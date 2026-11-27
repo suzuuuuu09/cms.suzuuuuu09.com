@@ -23,6 +23,7 @@
 | [017](017-github-app.md) | GitHub AppによるAPI認証 | Accepted |
 | [018](018-draft-branch-naming.md) | 下書きブランチの命名規則 | Accepted |
 | [019](019-autosave.md) | IndexedDBとGitHubによる自動保存 | Accepted |
+| [020](020-direct-publication.md) | PRを経由しない記事公開 | Accepted |
 
 ## 運用
 
