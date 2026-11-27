@@ -37,6 +37,7 @@
 | [031](031-video-conversion.md) | 既存動画変換設定の継承 | Accepted |
 | [032](032-editable-media-settings.md) | 画像・動画変換設定の変更機能 | Accepted |
 | [033](033-formatting-and-link-title.md) | Markdown整形とリンクタイトル取得の継承 | Accepted |
+| [034](034-editor-migration-scope.md) | その他のObsidian編集支援の移行範囲 | Accepted |
 
 ## 運用
 

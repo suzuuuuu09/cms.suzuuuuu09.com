@@ -27,3 +27,5 @@
 - 既存テンプレートは `templates/blog.md` と `templates/product.md`。未知のFrontmatter項目も保持する。
 
 - ZIPではBetter Word Countの単語数・文字数表示、Emoji Shortcodesの補完・即時置換、Templaterのフォルダ別テンプレート（blog/product/award）、QuickAddの公開・更新マクロ、Update Time on Editの`modifiedDate`（日本時間、1分間隔、作成日時は無効）を確認した。awardテンプレートは旧運用の残存物であり現在は未使用と利用者に確認済み。移行対象外とし、その他の機能の移行要否はO-17で扱う。
+
+- その他の編集支援の移行範囲はADR-034で確定。文字数・単語数表示とblog/productテンプレートを継承する。絵文字補完とmodifiedDate自動更新は不要と利用者が指定した。QuickAddは既存の公開・更新機能で代替する。
