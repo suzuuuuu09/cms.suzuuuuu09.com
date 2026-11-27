@@ -30,7 +30,7 @@ flowchart TD
 - CMSバックエンド：認証境界、GitHubおよびR2への権限付きアクセス、保存・公開処理。GitHub APIには専用GitHub Appの短期インストールトークンを使用する（[ADR-017](decisions/017-github-app.md)）。秘密鍵はWorkers Secretsで管理する。
 - GitHub：Markdownの正本。記事ごとの下書きブランチ `draft/<種別>/<識別子>` と公開用 `main`（[ADR-018](decisions/018-draft-branch-naming.md)）。
 - R2：アセット保存。新規メディアをGitに複製しない。新規キーは `assets/<slug>-<Unixミリ秒>.<拡張子>` を基本とする（[ADR-015](decisions/015-asset-key.md)）。既存キーは変更しない。下書き用の非公開バケットを追加し、公開操作時に参照される新規アセットを既存の公開バケットへコピーする（[ADR-016](decisions/016-private-draft-assets.md)）。
-- 共通パッケージ：Frontmatter検証、Markdown変換、アセットURL解決、公開前チェックのうち共有可能な処理。ポートフォリオリポジトリ内で管理し、npm Registryの公開パッケージとして配布する（[ADR-023](decisions/023-public-shared-package.md)）。非公開記事・資格情報は含めない。
+- 共通パッケージ：Frontmatter検証、Markdown変換、アセットURL解決、公開前チェックのうち共有可能な処理。ポートフォリオリポジトリ内で管理し、npm Registryの公開パッケージとして配布する（[ADR-023](decisions/023-public-shared-package.md)）。非公開記事・資格情報は含めない。単一パッケージの複数エントリーポイントに分離する（[ADR-024](decisions/024-shared-package-exports.md)）。
 - 公開前プレビュー：ブラウザ側で共通Markdown処理と記事用CSSを利用する（[ADR-014](decisions/014-browser-preview.md)）。未対応のNode依存処理は分離し、差異を検証する。
 - ポートフォリオ：現行の公開ビルドと公開サイトを維持する。
 

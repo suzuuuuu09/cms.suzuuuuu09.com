@@ -27,6 +27,7 @@
 | [021](021-squash-publication.md) | 公開時のSquash相当コミット | Accepted |
 | [022](022-draft-cleanup.md) | 公開後の下書きブランチ削除 | Accepted |
 | [023](023-public-shared-package.md) | 共通パッケージの公開配布 | Accepted |
+| [024](024-shared-package-exports.md) | 共通パッケージの複数エントリーポイント | Accepted |
 
 ## 運用
 
