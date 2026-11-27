@@ -2,7 +2,9 @@
 
 ## Status
 
-Accepted
+Superseded by [ADR-42](042-shared-package-and-preview.md)
+
+2026-11-27：文書統合。以下は当時の判断履歴。現行仕様は統合先を参照する。
 
 ## Date
 
