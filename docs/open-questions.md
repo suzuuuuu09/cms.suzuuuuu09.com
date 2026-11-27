@@ -13,7 +13,7 @@
 | O-07 | Git操作 | GitHub Appを採用（[ADR-017](decisions/017-github-app.md)）。ブランチ命名規則を採用（[ADR-018](decisions/018-draft-branch-naming.md)）。自動保存間隔を採用（[ADR-019](decisions/019-autosave.md)）。PRを経由しない公開方式を採用（[ADR-020](decisions/020-direct-publication.md)）。Squash相当の公開コミットを採用（[ADR-021](decisions/021-squash-publication.md)）。main反映成功後の下書き削除を採用（[ADR-022](decisions/022-draft-cleanup.md)）。競合アルゴリズム、安全な削除の並行制御、スラッグ未設定時の識別子と衝突処理は未決定 |
 | O-08 | 公開フロー | 既存 `main` の下書きの扱い、公開済み記事の更新日、非公開化、固定ページ、デプロイ失敗・再試行 |
 | O-09 | 共通パッケージ | npm Registryでの公開配布を採用（[ADR-023](decisions/023-public-shared-package.md)）。単一パッケージ・複数エントリーポイントを採用（[ADR-024](decisions/024-shared-package-exports.md)）。名前、具体的なAPI・依存分割・リリース手順・既存コード移行は要検証 |
-| O-10 | 校正 | textlintの既存ルール取得、実行場所、遅延・スマホ負荷 |
+| O-10 | 校正 | Web Workerでのtextlint実行を採用（[ADR-025](decisions/025-browser-textlint.md)）。既存Obsidianのルール・設定取得、ブラウザ互換性、スマホ負荷は要検証 |
 | O-11 | 認証・運用 | Accessのポリシーとオリジン保護、GitHub Appの権限・鍵管理、R2の最小権限、バックアップ |
 | O-12 | UI | 一覧・編集・プレビュー・競合解決・固定ページの画面構成 |
 | O-13 | リポジトリ | 名称 `cms.suzuuuuu09.com` と Private は[ADR-007](decisions/007-private-repository.md)に従い設定済み。ライセンスは未決定 |
