@@ -32,6 +32,7 @@
 | [026](026-desktop-layout.md) | PC版の3ペイン画面構成 | Accepted |
 | [027](027-mobile-layout.md) | スマートフォン版の1ペイン画面構成 | Accepted |
 | [028](028-conflict-resolution.md) | 端末間・GitHubとの競合解決 | Accepted |
+| [029](029-publication-lifecycle.md) | 公開・更新・非公開化・削除の規則 | Accepted |
 
 ## 運用
 
