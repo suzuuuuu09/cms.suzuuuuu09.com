@@ -28,7 +28,7 @@ flowchart TD
 
 - CMS：CodeMirror 6を基盤としたMarkdown編集（[ADR-011](decisions/011-codemirror.md)）。ライブプレビュー拡張はAtomic Editorを第一候補とする（[ADR-012](decisions/012-atomic-editor.md)）、ブラウザ内自動保存・プレビュー・校正・変換・記事管理UI。
 - CMSバックエンド：認証境界、GitHubおよびR2への権限付きアクセス、保存・公開処理。GitHub APIには専用GitHub Appの短期インストールトークンを使用する（[ADR-017](decisions/017-github-app.md)）。秘密鍵はWorkers Secretsで管理する。
-- GitHub：Markdownの正本。記事ごとの下書きブランチと公開用 `main`。
+- GitHub：Markdownの正本。記事ごとの下書きブランチ `draft/<種別>/<識別子>` と公開用 `main`（[ADR-018](decisions/018-draft-branch-naming.md)）。
 - R2：アセット保存。新規メディアをGitに複製しない。新規キーは `assets/<slug>-<Unixミリ秒>.<拡張子>` を基本とする（[ADR-015](decisions/015-asset-key.md)）。既存キーは変更しない。下書き用の非公開バケットを追加し、公開操作時に参照される新規アセットを既存の公開バケットへコピーする（[ADR-016](decisions/016-private-draft-assets.md)）。
 - 共通パッケージ：Frontmatter検証、Markdown変換、アセットURL解決、公開前チェックのうち共有可能な処理。ポートフォリオリポジトリ内で管理し、npm Registryから配布する。
 - 公開前プレビュー：ブラウザ側で共通Markdown処理と記事用CSSを利用する（[ADR-014](decisions/014-browser-preview.md)）。未対応のNode依存処理は分離し、差異を検証する。
@@ -36,7 +36,7 @@ flowchart TD
 
 ## 記事ライフサイクル
 
-1. 新規作成・公開済み記事の編集時に、`main` から記事用のブランチを作る。
+1. 新規作成・公開済み記事の編集時に、`main` から記事用のブランチを作る。編集中にスラッグを変更してもブランチ名は維持する。
 2. 編集内容をブラウザ内に自動保存し、一定間隔でブランチへ保存する。
 3. リモート変更があれば共通の基点を用いて3-way mergeを試み、解消できない場合は利用者に提示する。
 4. 公開操作時に検証・競合確認を行い、記事から参照される新規アセットを公開R2へコピーして確認した後、`isPublish: true` と既存の日付規則を適用して `main` へ反映する。
