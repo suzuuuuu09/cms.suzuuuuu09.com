@@ -1,11 +1,11 @@
 # アーキテクチャ
 
-設計段階の論理構成。CMSのホスティング先はCloudflare Workers（[ADR-008](decisions/008-cloudflare-workers.md)）。フレームワークは未決定。
+設計段階の論理構成。CMSのホスティング先はCloudflare Workers（[ADR-008](decisions/008-cloudflare-workers.md)）。フレームワークはVoid、UIはReact、言語はTypeScript、開発ツールチェーンはVite+（[ADR-009](decisions/009-void-react-vite-plus.md)）。
 
 ```mermaid
 flowchart TD
     U[PC / スマートフォン] --> A[Cloudflare Access]
-    A --> C[CMS / Cloudflare Workers]
+    A --> C[CMS / Void / Cloudflare Workers]
     C --> G[GitHub: portfolio-content]
     C --> R[Cloudflare R2]
     C --> P[共通コンテンツパッケージ]
