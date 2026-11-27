@@ -15,7 +15,7 @@
 | O-09 | 共通パッケージ | npm Registryでの公開配布を採用（[ADR-023](decisions/023-public-shared-package.md)）。単一パッケージ・複数エントリーポイントを採用（[ADR-024](decisions/024-shared-package-exports.md)）。名前、具体的なAPI・依存分割・リリース手順・既存コード移行は要検証 |
 | O-10 | 校正 | Web Workerでのtextlint実行を採用（[ADR-025](decisions/025-browser-textlint.md)）。既存Obsidianのルール・設定取得、ブラウザ互換性、スマホ負荷は要検証 |
 | O-11 | 認証・運用 | Accessのポリシーとオリジン保護、GitHub Appの権限・鍵管理、R2の最小権限、バックアップ |
-| O-12 | UI | PC版は3ペイン構成を採用（[ADR-026](decisions/026-desktop-layout.md)）。スマートフォン版の画面遷移、ツールバー、プレビュー、競合解決の詳細は未決定 |
+| O-12 | UI | PC版は3ペイン構成を採用（[ADR-026](decisions/026-desktop-layout.md)）。スマートフォン版は1ペイン＋ドロワー方式を採用（[ADR-027](decisions/027-mobile-layout.md)）。具体的な画面遷移、ツールバーの項目、競合解決のUI、実機対応は実装時に検証 |
 | O-13 | リポジトリ | 名称 `cms.suzuuuuu09.com` と Private は[ADR-007](decisions/007-private-repository.md)に従い設定済み。ライセンスは未決定 |
 | O-14 | スラッグと削除 | 許容文字、既存slugとの互換性、変更時のリダイレクト、削除確認と復元 |
 | O-15 | 費用管理 | 追加固定費0円を採用（[ADR-010](decisions/010-zero-additional-cost.md)）。既存Cloudflare利用量との合算、無料枠の監視・超過防止、依存ライセンスを確認 |
