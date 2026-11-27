@@ -25,6 +25,7 @@
 | [019](019-autosave.md) | IndexedDBとGitHubによる自動保存 | Accepted |
 | [020](020-direct-publication.md) | PRを経由しない記事公開 | Accepted |
 | [021](021-squash-publication.md) | 公開時のSquash相当コミット | Accepted |
+| [022](022-draft-cleanup.md) | 公開後の下書きブランチ削除 | Accepted |
 
 ## 運用
 
