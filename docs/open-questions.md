@@ -20,6 +20,6 @@
 | O-14 | スラッグと削除 | 許容文字、既存slugとの互換性、変更時のリダイレクト、削除確認と復元 |
 | O-15 | 費用管理 | 追加固定費0円を採用（[ADR-010](decisions/010-zero-additional-cost.md)）。既存Cloudflare利用量との合算、無料枠の監視・超過防止、依存ライセンスを確認 |
 | O-16 | 編集支援 | Obsidian LinterとAuto Link Titleの継承を採用（[ADR-033](decisions/033-formatting-and-link-title.md)）。ZIPからLinterの有効ルール・保存時実行条件とAuto Link Titleの同梱コード上の初期設定を確認済み。自動保存との整合、差分・undo、URL取得の安全性、失敗時の動作、ブラウザ互換性は要検証 |
-| O-17 | その他のObsidian機能 | ZIPからBetter Word Countの単語・文字数表示、Emoji Shortcodesの補完・即時置換、Templaterのフォルダ別テンプレート、Update Time on EditのmodifiedDateを確認。移行範囲は利用者と確認する。awardテンプレートは存在するが、現在のCMS対象・現行サイトとの関係は別途確認 |
+| O-17 | その他のObsidian機能 | ZIPからBetter Word Countの単語・文字数表示、Emoji Shortcodesの補完・即時置換、Templaterのフォルダ別テンプレート、Update Time on EditのmodifiedDateを確認。移行範囲は利用者と確認する。awardテンプレートは旧運用の残存物で現在は未使用と利用者に確認済み。CMSの移行・管理対象外 |
 
 実装は[実装計画](implementation-plan.md)を参考に段階的に進める。費用・公開範囲・認証・不可逆な変更に関わる未決定事項は該当機能の実施前に確認し、設計変更が必要になった場合はADRへ記録する。

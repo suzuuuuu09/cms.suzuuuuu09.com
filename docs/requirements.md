@@ -6,7 +6,7 @@
 
 自分専用のWeb CMSとして、PC・スマートフォンから利用する。Obsidianとの編集環境の互換性は保証せず、CMSへ移行する。既存Markdown形式と公開サイトとの互換性は維持する。
 
-管理対象は `blog/`、`product/`、`about.md`、`profile.md`、`privacy-policy.md`。Obsidian設定・内部スクリプト・その他のノートは対象外。
+管理対象は `blog/`、`product/`、`about.md`、`profile.md`、`privacy-policy.md`。Obsidian設定・内部スクリプト・その他のノートは対象外。旧運用のawardテンプレートは現在未使用のため移行対象外とする。
 
 ## 機能要件
 

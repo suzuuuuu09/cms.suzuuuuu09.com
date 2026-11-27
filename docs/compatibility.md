@@ -26,4 +26,4 @@
 - `portfolio-content/.obsidian/community-plugins.json` に `image-converter`、`ffmpeg-converter`、`textlint` 等がある。その後、利用者提供のZIPで画像・動画・Linter・Auto Link Titleの同梱設定・初期値、およびtextlintの同梱設定を確認した（ADR-025、030、031、033の追記）。ZIP自体や秘密情報は保存していない。
 - 既存テンプレートは `templates/blog.md` と `templates/product.md`。未知のFrontmatter項目も保持する。
 
-- ZIPではBetter Word Countの単語数・文字数表示、Emoji Shortcodesの補完・即時置換、Templaterのフォルダ別テンプレート（blog/product/award）、QuickAddの公開・更新マクロ、Update Time on Editの`modifiedDate`（日本時間、1分間隔、作成日時は無効）を確認した。移行要否はO-17で扱う。
+- ZIPではBetter Word Countの単語数・文字数表示、Emoji Shortcodesの補完・即時置換、Templaterのフォルダ別テンプレート（blog/product/award）、QuickAddの公開・更新マクロ、Update Time on Editの`modifiedDate`（日本時間、1分間隔、作成日時は無効）を確認した。awardテンプレートは旧運用の残存物であり現在は未使用と利用者に確認済み。移行対象外とし、その他の機能の移行要否はO-17で扱う。
