@@ -30,6 +30,7 @@ flowchart TD
 - 画像変換：ブラウザでWebP品質75、長辺上限1200px、縮小のみ、ファイルサイズ増加不可の初期設定を適用する（[ADR-030](decisions/030-image-conversion.md)）。
 - 動画変換：ブラウザでMP4、映像2000kbit/s、音声30kbit/s、幅・高さ上限1200px、最大60fpsの初期設定を適用する（[ADR-031](decisions/031-video-conversion.md)）。コーデックと変換手段は検証する。
 - メディア変換設定：CMSの設定画面から画像・動画の変換パラメータを変更・保存し、初期値へ戻せる。変更は以後の変換に適用する（[ADR-032](decisions/032-editable-media-settings.md)）。設定の保存方式と端末間同期は実装時に設計する。
+- 編集支援：Obsidian Linter相当のMarkdown整形とAuto Link Title相当のリンクタイトル取得を提供する（[ADR-033](decisions/033-formatting-and-link-title.md)）。校正とは別機能とし、既存設定と安全なURL取得方法を確認する。
 - 文章校正：ブラウザのWeb Workerでtextlintを実行し、入力停止1秒後にCodeMirror上へ警告を表示する（[ADR-025](decisions/025-browser-textlint.md)）。
 - CMSバックエンド：認証境界、GitHubおよびR2への権限付きアクセス、保存・公開処理。GitHub APIには専用GitHub Appの短期インストールトークンを使用する（[ADR-017](decisions/017-github-app.md)）。秘密鍵はWorkers Secretsで管理する。
 - GitHub：Markdownの正本。記事ごとの下書きブランチ `draft/<種別>/<識別子>` と公開用 `main`（[ADR-018](decisions/018-draft-branch-naming.md)）。
