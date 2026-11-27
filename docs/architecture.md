@@ -1,6 +1,6 @@
 # アーキテクチャ
 
-設計段階の論理構成。CMSのホスティング先はCloudflare Workers（[ADR-008](decisions/008-cloudflare-workers.md)）。フレームワークはVoid、UIはReact、言語はTypeScript、開発ツールチェーンはVite+（[ADR-009](decisions/009-void-react-vite-plus.md)）。
+設計段階の論理構成。CMSのホスティング先はCloudflare Workers（[ADR-008](decisions/008-cloudflare-workers.md)）。フレームワークはVoid、UIはReact、言語はTypeScript、開発ツールチェーンはVite+（[ADR-009](decisions/009-void-react-vite-plus.md)）。UIコンポーネントにはshadcn/ui、スタイルにはTailwind CSSを採用する（[ADR-013](decisions/013-shadcn-tailwind.md)）。
 
 ```mermaid
 flowchart TD
