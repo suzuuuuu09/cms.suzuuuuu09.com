@@ -1,0 +1,19 @@
+# Architecture Decision Records
+
+重要な設計判断を、理由・比較した代替案・影響とともに記録する。番号は3桁の連番とし、採用した判断にはAcceptedを付ける。
+
+| ADR | 内容 | 状態 |
+| --- | --- | --- |
+| [001](001-personal-web-cms.md) | 自分専用Web CMSへの移行 | Accepted |
+| [002](002-git-content-workflow.md) | GitHubを正本にする記事単位の編集・公開 | Accepted |
+| [003](003-markdown-editing-preview.md) | Markdownライブプレビューと公開前プレビューの分離 | Accepted |
+| [004](004-r2-media.md) | 新規メディアのR2単独保存とブラウザ動画変換 | Accepted |
+| [005](005-shared-package.md) | 独立CMSとポートフォリオ側共通パッケージ | Accepted |
+| [006](006-access-authentication.md) | Cloudflare Accessによる認証 | Accepted |
+| [007](007-private-repository.md) | CMSの独立Privateリポジトリ | Accepted |
+
+## 運用
+
+`Proposed`（提案）、`Accepted`（採用）、`Superseded by ADR-XXX`（置換）、`Deprecated`（廃止）を使う。判断が変わった場合は新ADRを作成し、旧ADRを削除せず関連付ける。Acceptedは設計の合意であり実装済みを意味しない。
+
+テンプレートは [template.md](template.md)。
