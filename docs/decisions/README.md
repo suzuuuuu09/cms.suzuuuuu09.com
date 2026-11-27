@@ -34,6 +34,7 @@
 | [028](028-conflict-resolution.md) | 端末間・GitHubとの競合解決 | Accepted |
 | [029](029-publication-lifecycle.md) | 公開・更新・非公開化・削除の規則 | Accepted |
 | [030](030-image-conversion.md) | 既存WebP画像変換プリセットの継承 | Accepted |
+| [031](031-video-conversion.md) | 既存動画変換設定の継承 | Accepted |
 
 ## 運用
 
