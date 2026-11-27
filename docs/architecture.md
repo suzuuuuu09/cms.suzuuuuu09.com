@@ -27,7 +27,7 @@ flowchart TD
 - CMS：CodeMirror 6を基盤としたMarkdown編集（[ADR-011](decisions/011-codemirror.md)）。ライブプレビュー拡張はAtomic Editorを第一候補とする（[ADR-012](decisions/012-atomic-editor.md)）、ブラウザ内自動保存・プレビュー・校正・変換・記事管理UI。
 - CMSバックエンド：認証境界、GitHubおよびR2への権限付きアクセス、保存・公開処理。
 - GitHub：Markdownの正本。記事ごとの下書きブランチと公開用 `main`。
-- R2：アセット保存。新規メディアをGitに複製しない。
+- R2：アセット保存。新規メディアをGitに複製しない。新規キーは `assets/<slug>-<Unixミリ秒>.<拡張子>` を基本とする（[ADR-015](decisions/015-asset-key.md)）。既存キーは変更しない。
 - 共通パッケージ：Frontmatter検証、Markdown変換、アセットURL解決、公開前チェックのうち共有可能な処理。ポートフォリオリポジトリ内で管理し、npm Registryから配布する。
 - 公開前プレビュー：ブラウザ側で共通Markdown処理と記事用CSSを利用する（[ADR-014](decisions/014-browser-preview.md)）。未対応のNode依存処理は分離し、差異を検証する。
 - ポートフォリオ：現行の公開ビルドと公開サイトを維持する。

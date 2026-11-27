@@ -18,6 +18,7 @@
 | [012](012-atomic-editor.md) | Atomic Editorをライブプレビュー拡張の第一候補に採用 | Accepted |
 | [013](013-shadcn-tailwind.md) | shadcn/ui + Tailwind CSSの採用 | Accepted |
 | [014](014-browser-preview.md) | ブラウザでの公開前プレビュー | Accepted |
+| [015](015-asset-key.md) | スラッグとUnixミリ秒によるR2キー | Accepted |
 
 ## 運用
 

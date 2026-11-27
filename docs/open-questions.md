@@ -7,7 +7,7 @@
 | O-01 | ホスティング | Cloudflare Workersを採用（[ADR-008](decisions/008-cloudflare-workers.md)）。描画・校正処理の実行場所と実行環境の互換性はO-03・O-10で検証 |
 | O-02 | 技術スタック | Void + React + TypeScript + Vite+ を採用（[ADR-009](decisions/009-void-react-vite-plus.md)）。エディター基盤はCodeMirror 6（[ADR-011](decisions/011-codemirror.md)）。ライブプレビュー拡張の第一候補はAtomic Editor（[ADR-012](decisions/012-atomic-editor.md)）。UIはshadcn/ui + Tailwind CSS（[ADR-013](decisions/013-shadcn-tailwind.md)）。IME・モバイル対応、既存Markdownとの互換性、ビルド互換性は要検証 |
 | O-03 | プレビュー | ブラウザ描画を採用（[ADR-014](decisions/014-browser-preview.md)）。共通化範囲、Node依存処理の代替、表示差異、下書き保護を検証 |
-| O-04 | アセットキー | スラッグとUnixミリ秒の利用、フラットかディレクトリか、衝突防止。実R2の確認と既存URL互換性 |
+| O-04 | アセットキー | スラッグ＋Unixミリ秒のフラットなキーを採用（[ADR-015](decisions/015-asset-key.md)）。衝突防止、固定ページの識別子、実R2との互換性を検証 |
 | O-05 | 下書きアセット | 公開前の画像・動画を公開R2へ置いてよいか。非公開領域や公開時移動の要否 |
 | O-06 | メディア変換 | 圧縮品質・最大サイズ・動画コンテナ・コーデック・スマホでの失敗時挙動 |
 | O-07 | Git操作 | GitHub認証方式、ブランチ名、保存間隔、競合アルゴリズム、PR要否、マージと削除の条件 |
