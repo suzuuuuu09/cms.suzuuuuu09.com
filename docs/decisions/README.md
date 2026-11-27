@@ -31,6 +31,7 @@
 | [025](025-browser-textlint.md) | Web Workerでのtextlint実行 | Accepted |
 | [026](026-desktop-layout.md) | PC版の3ペイン画面構成 | Accepted |
 | [027](027-mobile-layout.md) | スマートフォン版の1ペイン画面構成 | Accepted |
+| [028](028-conflict-resolution.md) | 端末間・GitHubとの競合解決 | Accepted |
 
 ## 運用
 

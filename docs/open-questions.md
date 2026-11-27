@@ -10,12 +10,12 @@
 | O-04 | アセットキー | スラッグ＋Unixミリ秒のフラットなキーを採用（[ADR-015](decisions/015-asset-key.md)）。衝突防止、固定ページの識別子、実R2との互換性を検証 |
 | O-05 | 下書きアセット | 非公開R2バケットを採用（[ADR-016](decisions/016-private-draft-assets.md)）。認証付き配信、公開時コピーの再試行、失敗時の残留コピー、下書き側の整理・費用管理は要設計 |
 | O-06 | メディア変換 | 既存Obsidianの画像変換設定を利用者が後日確認する。長辺1200pxは記憶に基づく暫定候補で未確定。WebP品質、リサイズ例外、メタデータ処理は未決定。動画も既存ObsidianのFFmpeg Converter設定を引き継ぐ方針とし、形式・解像度・圧縮品質を画像設定と併せて後日確認する。ブラウザでのコーデック対応、端末負荷、失敗時挙動は要検証 |
-| O-07 | Git操作 | GitHub Appを採用（[ADR-017](decisions/017-github-app.md)）。ブランチ命名規則を採用（[ADR-018](decisions/018-draft-branch-naming.md)）。自動保存間隔を採用（[ADR-019](decisions/019-autosave.md)）。PRを経由しない公開方式を採用（[ADR-020](decisions/020-direct-publication.md)）。Squash相当の公開コミットを採用（[ADR-021](decisions/021-squash-publication.md)）。main反映成功後の下書き削除を採用（[ADR-022](decisions/022-draft-cleanup.md)）。競合アルゴリズム、安全な削除の並行制御、スラッグ未設定時の識別子と衝突処理は未決定 |
+| O-07 | Git操作 | GitHub Appを採用（[ADR-017](decisions/017-github-app.md)）。ブランチ命名規則を採用（[ADR-018](decisions/018-draft-branch-naming.md)）。自動保存間隔を採用（[ADR-019](decisions/019-autosave.md)）。PRを経由しない公開方式を採用（[ADR-020](decisions/020-direct-publication.md)）。Squash相当の公開コミットを採用（[ADR-021](decisions/021-squash-publication.md)）。main反映成功後の下書き削除を採用（[ADR-022](decisions/022-draft-cleanup.md)）。競合解決方針を採用（[ADR-028](decisions/028-conflict-resolution.md)）。具体的なマージ実装、安全な削除の並行制御、スラッグ未設定時の識別子と衝突処理は要検証 |
 | O-08 | 公開フロー | 既存 `main` の下書きの扱い、公開済み記事の更新日、非公開化、固定ページ、デプロイ失敗・再試行 |
 | O-09 | 共通パッケージ | npm Registryでの公開配布を採用（[ADR-023](decisions/023-public-shared-package.md)）。単一パッケージ・複数エントリーポイントを採用（[ADR-024](decisions/024-shared-package-exports.md)）。名前、具体的なAPI・依存分割・リリース手順・既存コード移行は要検証 |
 | O-10 | 校正 | Web Workerでのtextlint実行を採用（[ADR-025](decisions/025-browser-textlint.md)）。既存Obsidianのルール・設定取得、ブラウザ互換性、スマホ負荷は要検証 |
 | O-11 | 認証・運用 | Accessのポリシーとオリジン保護、GitHub Appの権限・鍵管理、R2の最小権限、バックアップ |
-| O-12 | UI | PC版は3ペイン構成を採用（[ADR-026](decisions/026-desktop-layout.md)）。スマートフォン版は1ペイン＋ドロワー方式を採用（[ADR-027](decisions/027-mobile-layout.md)）。具体的な画面遷移、ツールバーの項目、競合解決のUI、実機対応は実装時に検証 |
+| O-12 | UI | PC版は3ペイン構成を採用（[ADR-026](decisions/026-desktop-layout.md)）。スマートフォン版は1ペイン＋ドロワー方式を採用（[ADR-027](decisions/027-mobile-layout.md)）。具体的な画面遷移、ツールバーの項目、競合解決のUI詳細（ADR-028）、実機対応は実装時に検証 |
 | O-13 | リポジトリ | 名称 `cms.suzuuuuu09.com` と Private は[ADR-007](decisions/007-private-repository.md)に従い設定済み。ライセンスは未決定 |
 | O-14 | スラッグと削除 | 許容文字、既存slugとの互換性、変更時のリダイレクト、削除確認と復元 |
 | O-15 | 費用管理 | 追加固定費0円を採用（[ADR-010](decisions/010-zero-additional-cost.md)）。既存Cloudflare利用量との合算、無料枠の監視・超過防止、依存ライセンスを確認 |
