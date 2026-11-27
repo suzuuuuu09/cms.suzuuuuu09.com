@@ -29,6 +29,7 @@
 | [023](023-public-shared-package.md) | 共通パッケージの公開配布 | Accepted |
 | [024](024-shared-package-exports.md) | 共通パッケージの複数エントリーポイント | Accepted |
 | [025](025-browser-textlint.md) | Web Workerでのtextlint実行 | Accepted |
+| [026](026-desktop-layout.md) | PC版の3ペイン画面構成 | Accepted |
 
 ## 運用
 
