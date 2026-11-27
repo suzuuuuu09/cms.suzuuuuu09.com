@@ -20,6 +20,7 @@
 | [014](014-browser-preview.md) | ブラウザでの公開前プレビュー | Accepted |
 | [015](015-asset-key.md) | スラッグとUnixミリ秒によるR2キー | Accepted |
 | [016](016-private-draft-assets.md) | 下書きアセットの非公開R2管理 | Accepted |
+| [017](017-github-app.md) | GitHub AppによるAPI認証 | Accepted |
 
 ## 運用
 
