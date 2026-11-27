@@ -4,7 +4,7 @@
 
 | ID | 論点 | 検討内容 |
 | --- | --- | --- |
-| O-01 | ホスティング | Cloudflare Workersを候補とするが未承認。Node依存のMarkdown描画・textlintとの互換性を調査 |
+| O-01 | ホスティング | Cloudflare Workersを採用（[ADR-008](decisions/008-cloudflare-workers.md)）。描画・校正処理の実行場所と実行環境の互換性はO-03・O-10で検証 |
 | O-02 | 技術スタック | React / TypeScript / Vite / Honoは候補。エディター、IME、モバイル操作、ライブラリ選定 |
 | O-03 | プレビュー | 既存AstroのMarkdownパイプラインとスタイルの共有方法。Node依存処理と下書き保護 |
 | O-04 | アセットキー | スラッグとUnixミリ秒の利用、フラットかディレクトリか、衝突防止。実R2の確認と既存URL互換性 |

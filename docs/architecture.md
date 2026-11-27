@@ -1,11 +1,11 @@
 # アーキテクチャ
 
-設計段階の論理構成。フレームワークとCMSのホスティング先はまだ確定していない。
+設計段階の論理構成。CMSのホスティング先はCloudflare Workers（[ADR-008](decisions/008-cloudflare-workers.md)）。フレームワークは未決定。
 
 ```mermaid
 flowchart TD
     U[PC / スマートフォン] --> A[Cloudflare Access]
-    A --> C[CMS]
+    A --> C[CMS / Cloudflare Workers]
     C --> G[GitHub: portfolio-content]
     C --> R[Cloudflare R2]
     C --> P[共通コンテンツパッケージ]

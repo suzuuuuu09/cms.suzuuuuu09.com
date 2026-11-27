@@ -12,6 +12,8 @@
 | [006](006-access-authentication.md) | Cloudflare Accessによる認証 | Accepted |
 | [007](007-private-repository.md) | CMSの独立Privateリポジトリ | Accepted |
 
+| [008](008-cloudflare-workers.md) | Cloudflare WorkersによるCMSのホスティング | Accepted |
+
 ## 運用
 
 `Proposed`（提案）、`Accepted`（採用）、`Superseded by ADR-XXX`（置換）、`Deprecated`（廃止）を使う。判断が変わった場合は新ADRを作成し、旧ADRを削除せず関連付ける。Acceptedは設計の合意であり実装済みを意味しない。
