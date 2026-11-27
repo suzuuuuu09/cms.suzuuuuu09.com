@@ -12,8 +12,8 @@
 | [006](006-access-authentication.md) | Cloudflare Accessによる認証 | Accepted |
 | [007](007-private-repository.md) | CMSの独立Privateリポジトリ | Accepted |
 | [008](008-cloudflare-workers.md) | Cloudflare WorkersによるCMSのホスティング | Accepted |
-
 | [009](009-void-react-vite-plus.md) | Void・React・Vite+の採用 | Accepted |
+| [010](010-zero-additional-cost.md) | 追加固定費0円と課金の事前承認 | Accepted |
 
 ## 運用
 

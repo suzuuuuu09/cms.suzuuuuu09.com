@@ -9,5 +9,6 @@
 - 非公開記事、資格情報、デプロイフックURL、トークンを公開リポジトリ・ログ・配布パッケージへ含めない。
 - 外部依存や実行環境の仕様は公式資料・実コードで確認する。未検証事項と実装済み事項を区別する。
 - JavaScript/TypeScriptの依存管理にはpnpmを使用する。
+- CMSの追加固定費0円を維持する。新規依存や外部サービスの無料利用条件・ライセンス・無料枠を確認し、有料プランへの移行や従量課金が新たに発生し得る機能の導入は利用者の事前承認を得る。既存サービスの使用量との合算を考慮する。
 
 ドキュメント方針の参照：[documentation-and-adrs](https://github.com/addyosmani/agent-skills/blob/main/skills/documentation-and-adrs/SKILL.md)。
