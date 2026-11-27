@@ -41,3 +41,7 @@ CMSへの移行にあたり、既存Obsidian Image Converterの設定を引き�
 - メタデータ処理、透過・アニメーション画像、リサイズ例外、変換失敗時の扱いは画面からは確定できないため別途検証する。
 - 動画変換とtextlintの既存設定は未確認。
 - 実装・試験は未実施。
+
+## 追記：ZIPによる確認（2026-11-27）
+
+`selectedConversionPreset` は `wbp` であり、品質75・長辺1200px・Reduce・allowLargerFiles falseを確認した。一方、`selectedGlobalPreset` の `WebP 75` はリサイズなしの別プリセットを参照しており、実際の優先順位は設定値のみでは確定できない。CMSは先に合意したwbpを初期値として維持する。既存リンク形式はWikilink（Shortest）。`revertToOriginalIfLarger` はfalse、`minimumCompressionSavingsInKB` は30であり、サイズ増加時の実挙動は検証する。

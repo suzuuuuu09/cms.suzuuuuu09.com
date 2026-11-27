@@ -9,7 +9,7 @@
 | O-03 | プレビュー | ブラウザ描画を採用（[ADR-014](decisions/014-browser-preview.md)）。共通化範囲、Node依存処理の代替、表示差異、下書き保護を検証 |
 | O-04 | アセットキー | スラッグ＋Unixミリ秒のフラットなキーを採用（[ADR-015](decisions/015-asset-key.md)）。衝突防止、固定ページの識別子、実R2との互換性を検証 |
 | O-05 | 下書きアセット | 非公開R2バケットを採用（[ADR-016](decisions/016-private-draft-assets.md)）。認証付き配信、公開時コピーの再試行、失敗時の残留コピー、下書き側の整理・費用管理は要設計 |
-| O-06 | メディア変換 | 画像は既存wbpプリセットを採用（[ADR-030](decisions/030-image-conversion.md)）。変換後のサイズ増加時の扱い、リサイズ例外、メタデータ処理は要検証。動画は既存FFmpeg Converterの設定を採用（[ADR-031](decisions/031-video-conversion.md)）。具体的なコーデック、入力形式の対応範囲、ブラウザ互換性、端末負荷、失敗時挙動は要検証。変換設定は編集可能とする（[ADR-032](decisions/032-editable-media-settings.md)）。設定の永続化・端末間同期・入力値の許容範囲は実装時に設計 |
+| O-06 | メディア変換 | 画像は既存wbpプリセットを採用（[ADR-030](decisions/030-image-conversion.md)）。変換後のサイズ増加時の扱い、リサイズ例外、メタデータ処理は要検証。動画は既存FFmpeg Converterの設定を採用（[ADR-031](decisions/031-video-conversion.md)）。ZIPで既存動画の入力形式トグルと音声32kbit/sを確認済み。具体的なコーデック、ブラウザでの入力形式の対応範囲、ブラウザ互換性、端末負荷、失敗時挙動は要検証。変換設定は編集可能とする（[ADR-032](decisions/032-editable-media-settings.md)）。設定の永続化・端末間同期・入力値の許容範囲は実装時に設計 |
 | O-07 | Git操作 | GitHub Appを採用（[ADR-017](decisions/017-github-app.md)）。ブランチ命名規則を採用（[ADR-018](decisions/018-draft-branch-naming.md)）。自動保存間隔を採用（[ADR-019](decisions/019-autosave.md)）。PRを経由しない公開方式を採用（[ADR-020](decisions/020-direct-publication.md)）。Squash相当の公開コミットを採用（[ADR-021](decisions/021-squash-publication.md)）。main反映成功後の下書き削除を採用（[ADR-022](decisions/022-draft-cleanup.md)）。競合解決方針を採用（[ADR-028](decisions/028-conflict-resolution.md)）。具体的なマージ実装、安全な削除の並行制御、スラッグ未設定時の識別子と衝突処理は要検証 |
 | O-08 | 公開フロー | 既存公開規則を維持（[ADR-029](decisions/029-publication-lifecycle.md)）。既存 `main` の下書きの列挙、日付規則、固定ページの個別スキーマ、デプロイ状態の取得・再試行を検証 |
 | O-09 | 共通パッケージ | npm Registryでの公開配布を採用（[ADR-023](decisions/023-public-shared-package.md)）。単一パッケージ・複数エントリーポイントを採用（[ADR-024](decisions/024-shared-package-exports.md)）。名前、具体的なAPI・依存分割・リリース手順・既存コード移行は要検証 |
@@ -19,6 +19,7 @@
 | O-13 | リポジトリ | 名称 `cms.suzuuuuu09.com` と Private は[ADR-007](decisions/007-private-repository.md)に従い設定済み。ライセンスは未決定 |
 | O-14 | スラッグと削除 | 許容文字、既存slugとの互換性、変更時のリダイレクト、削除確認と復元 |
 | O-15 | 費用管理 | 追加固定費0円を採用（[ADR-010](decisions/010-zero-additional-cost.md)）。既存Cloudflare利用量との合算、無料枠の監視・超過防止、依存ライセンスを確認 |
-| O-16 | 編集支援 | Obsidian LinterとAuto Link Titleの継承を採用（[ADR-033](decisions/033-formatting-and-link-title.md)）。既存の整形設定・実行条件・リンク生成条件を確認する。URL取得の安全性、失敗時の動作、ブラウザ互換性は要検証 |
+| O-16 | 編集支援 | Obsidian LinterとAuto Link Titleの継承を採用（[ADR-033](decisions/033-formatting-and-link-title.md)）。ZIPからLinterの有効ルール・保存時実行条件とAuto Link Titleの同梱コード上の初期設定を確認済み。自動保存との整合、差分・undo、URL取得の安全性、失敗時の動作、ブラウザ互換性は要検証 |
+| O-17 | その他のObsidian機能 | ZIPからBetter Word Countの単語・文字数表示、Emoji Shortcodesの補完・即時置換、Templaterのフォルダ別テンプレート、Update Time on EditのmodifiedDateを確認。移行範囲は利用者と確認する。awardテンプレートは存在するが、現在のCMS対象・現行サイトとの関係は別途確認 |
 
 実装は[実装計画](implementation-plan.md)を参考に段階的に進める。費用・公開範囲・認証・不可逆な変更に関わる未決定事項は該当機能の実施前に確認し、設計変更が必要になった場合はADRへ記録する。

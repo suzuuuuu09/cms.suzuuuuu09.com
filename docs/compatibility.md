@@ -17,11 +17,13 @@
 - [WikiLink変換](https://github.com/suzuuuuu09/suzuuuuu09.com/blob/HEAD/src/lib/satteri/wiki-links/mdast.ts) と [サムネイルURL変換](https://github.com/suzuuuuu09/suzuuuuu09.com/blob/HEAD/src/lib/thumbnail.ts) は `assets/` から始まるパスをR2のベースURLへ連結し、ファイル名のみなら `/assets/` を補う。
 - 既定R2オリジンは `https://content.suzuuuuu09.com`（環境変数で上書き可能）。既存Gitツリーには `assets/` 直下にタイトル＋Unixミリ秒の画像や手動名の動画がある。
 - `![[image.webp]]` と `![[assets/image.webp]]` はどちらも `/assets/image.webp` へ解決される。`![[assets/slug/image.webp]]` もコード上は解決できるが、実際のR2配置・運用とは別途照合が必要。
-- 既存ファイルの改名・移動は行わない。新規ファイルのキーは空白等を避ける。具体的命名形式は未決定。
+- 既存ファイルの改名・移動は行わない。新規ファイルのキーは空白等を避ける。新規キーはADR-015に従う。
 - 過去には空白を含むファイル名等で取得に失敗したとの報告がある。原因の再現・切り分けは未実施。
 
 ## 既存の編集支援
 
 - [Publish Desk](https://github.com/suzuuuuu09/suzuuuuu09.com/tree/HEAD/tools/publish-desk) はデスクトップ専用のObsidianプラグインで、公開検査のドメイン処理とUIが分離されている。純粋な検査処理の再利用を検討する。
-- `portfolio-content/.obsidian/community-plugins.json` に `image-converter`、`ffmpeg-converter`、`textlint` 等がある。各プラグインのローカル設定は取得していない。
+- `portfolio-content/.obsidian/community-plugins.json` に `image-converter`、`ffmpeg-converter`、`textlint` 等がある。その後、利用者提供のZIPで画像・動画・Linter・Auto Link Titleの同梱設定・初期値、およびtextlintの同梱設定を確認した（ADR-025、030、031、033の追記）。ZIP自体や秘密情報は保存していない。
 - 既存テンプレートは `templates/blog.md` と `templates/product.md`。未知のFrontmatter項目も保持する。
+
+- ZIPではBetter Word Countの単語数・文字数表示、Emoji Shortcodesの補完・即時置換、Templaterのフォルダ別テンプレート（blog/product/award）、QuickAddの公開・更新マクロ、Update Time on Editの`modifiedDate`（日本時間、1分間隔、作成日時は無効）を確認した。移行要否はO-17で扱う。

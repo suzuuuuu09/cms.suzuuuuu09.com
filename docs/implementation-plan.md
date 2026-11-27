@@ -15,7 +15,7 @@
 ## 実装前・導入時の確認
 
 - textlintの既存パッケージ一覧と実際の設定JSONはADR-025に記録済み。導入時の最新安定版を使用し、既存設定との互換性を検証する。画像・動画の初期設定はADR-030・031で確認済み。変更・保存・復元機能はADR-032に従う。
-- Obsidian Linter・Auto Link Titleの既存設定と操作を確認し、ADR-033に従って移植する。
+- Obsidian Linter・Auto Link Titleの設定・初期動作はZIPで確認済み（ADR-033追記）。保存時整形と自動保存の整合、差分確認、URL取得の安全性を検証する。
 - 互換性：Void/Vite+/pnpm、Atomic Editor、日本語IME、ブラウザ用Markdown処理、動画変換、textlintルール。
 - 費用・セキュリティ：Cloudflareの契約と使用量、無料枠超過対策、Access、GitHub App、R2の権限と公開設定。
 - 共通パッケージ：名前、ライセンス、公開ファイルの範囲、既存リポジトリへの変更と互換性。
