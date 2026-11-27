@@ -24,6 +24,7 @@
 | [018](018-draft-branch-naming.md) | 下書きブランチの命名規則 | Accepted |
 | [019](019-autosave.md) | IndexedDBとGitHubによる自動保存 | Accepted |
 | [020](020-direct-publication.md) | PRを経由しない記事公開 | Accepted |
+| [021](021-squash-publication.md) | 公開時のSquash相当コミット | Accepted |
 
 ## 運用
 
