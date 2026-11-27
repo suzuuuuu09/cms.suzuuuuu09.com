@@ -50,3 +50,50 @@ Obsidianで利用しているtextlintによる文章校正をCMSでも利用し�
 - [Performance improvements in textlint and its rules](https://textlint.org/blog/2026/11/23/textlint-performance/)
 
 パッケージ一覧のみでは実際に有効なルール、個別オプション、allowlistの内容は確定できない。既存の設定ファイルを確認してから互換性を検証する。実装・依存追加・バンドル試験は未実施。
+
+## 追記：実際の有効ルールと設定（2026-11-27）
+
+利用者から現在の設定JSONを受領した。以下を移行時の基準とし、前の追記で列挙したインストール済みパッケージと実際の有効ルールを区別する。
+
+```json
+{
+  "rules": {
+    "preset-ja-technical-writing": {
+      "no-exclamation-question-mark": false,
+      "ja-no-weak-phrase": false,
+      "max-kanji-continuous-len": {
+        "max": 8
+      },
+      "ja-no-successive-word": {
+        "allow": [
+          "〜",
+          "～",
+          "？",
+          "！",
+          "?",
+          "!",
+          "。",
+          "、"
+        ]
+      }
+    },
+    "preset-japanese": {
+      "ja-no-mixed-period": true
+    },
+    "ja-no-abusage": true,
+    "preset-ai-words-ja": true
+  },
+  "filters": {
+    "allowlist": {
+      "allow": [
+        "/\\[\\[.*\\]\\]/u"
+      ]
+    }
+  }
+}
+```
+
+- 有効なルールは `preset-ja-technical-writing`、`preset-japanese`、`ja-no-abusage`、`preset-ai-words-ja` の4つ。`@textlint-ja/textlint-rule-preset-ai-writing` はインストール済み一覧にあったが、この設定では有効ではないため自動で追加・有効化しない。
+- `allowlist` フィルターを継承する。正規表現は元の設定をそのまま保存する。同一行に複数のWikiLinkがある場合に `.*` が貪欲に一致する可能性は、導入時に検証する。挙動を無断で変更しない。
+- バージョンは導入時点の最新安定版を優先する。設定キーやルールの互換性、重複指摘、フィルターの挙動、ブラウザでの実行可否をテストする。未検証の追加ルールを有効化しない。
+- 既存設定の確認は完了。依存追加・実装・実機試験は未実施。

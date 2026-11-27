@@ -1,6 +1,6 @@
 # 未決定事項
 
-主要な設計判断はADR-001〜032で確定済み。以下は保留事項と実装時の検証項目であり、未確定の仕様を実装済みとして扱わない。textlintの既存パッケージ一覧は確認済み（ADR-025追記）。導入時の最新安定版を使用し、旧バージョンに固定しない。有効ルール・個別オプション・除外設定は未確認。画像・動画の初期変換設定はADR-030・031で確定済み。設定画面での変更はADR-032に従う。
+主要な設計判断はADR-001〜032で確定済み。以下は保留事項と実装時の検証項目であり、未確定の仕様を実装済みとして扱わない。textlintの既存パッケージ一覧は確認済み（ADR-025追記）。導入時の最新安定版を使用し、旧バージョンに固定しない。有効ルール・個別オプション・除外設定も利用者提供のJSONで確認済み（ADR-025追記）。画像・動画の初期変換設定はADR-030・031で確定済み。設定画面での変更はADR-032に従う。
 
 | ID | 論点 | 検討内容 |
 | --- | --- | --- |
@@ -13,7 +13,7 @@
 | O-07 | Git操作 | GitHub Appを採用（[ADR-017](decisions/017-github-app.md)）。ブランチ命名規則を採用（[ADR-018](decisions/018-draft-branch-naming.md)）。自動保存間隔を採用（[ADR-019](decisions/019-autosave.md)）。PRを経由しない公開方式を採用（[ADR-020](decisions/020-direct-publication.md)）。Squash相当の公開コミットを採用（[ADR-021](decisions/021-squash-publication.md)）。main反映成功後の下書き削除を採用（[ADR-022](decisions/022-draft-cleanup.md)）。競合解決方針を採用（[ADR-028](decisions/028-conflict-resolution.md)）。具体的なマージ実装、安全な削除の並行制御、スラッグ未設定時の識別子と衝突処理は要検証 |
 | O-08 | 公開フロー | 既存公開規則を維持（[ADR-029](decisions/029-publication-lifecycle.md)）。既存 `main` の下書きの列挙、日付規則、固定ページの個別スキーマ、デプロイ状態の取得・再試行を検証 |
 | O-09 | 共通パッケージ | npm Registryでの公開配布を採用（[ADR-023](decisions/023-public-shared-package.md)）。単一パッケージ・複数エントリーポイントを採用（[ADR-024](decisions/024-shared-package-exports.md)）。名前、具体的なAPI・依存分割・リリース手順・既存コード移行は要検証 |
-| O-10 | 校正 | Web Workerでのtextlint実行を採用（[ADR-025](decisions/025-browser-textlint.md)）。既存パッケージ一覧はADR-025に記録済み。導入時の最新安定版と互換性、プリセット間の重複、有効ルール・個別オプション・除外設定、ブラウザ向けバンドル生成、辞書、スマホ負荷を検証 |
+| O-10 | 校正 | Web Workerでのtextlint実行を採用（[ADR-025](decisions/025-browser-textlint.md)）。既存パッケージ一覧と実際の設定JSONはADR-025に記録済み。導入時の最新安定版と互換性、プリセット間の重複、allowlistの適用範囲、ブラウザ向けバンドル生成、辞書、スマホ負荷を検証 |
 | O-11 | 認証・運用 | Accessのポリシーとオリジン保護、GitHub Appの権限・鍵管理、R2の最小権限、バックアップ |
 | O-12 | UI | PC版は3ペイン構成を採用（[ADR-026](decisions/026-desktop-layout.md)）。スマートフォン版は1ペイン＋ドロワー方式を採用（[ADR-027](decisions/027-mobile-layout.md)）。具体的な画面遷移、ツールバーの項目、競合解決のUI詳細（ADR-028）、実機対応は実装時に検証 |
 | O-13 | リポジトリ | 名称 `cms.suzuuuuu09.com` と Private は[ADR-007](decisions/007-private-repository.md)に従い設定済み。ライセンスは未決定 |
