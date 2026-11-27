@@ -24,7 +24,7 @@ flowchart TD
 
 ## 責務
 
-- CMS：CodeMirror 6を基盤としたMarkdown編集（[ADR-011](decisions/011-codemirror.md)）、ブラウザ内自動保存・プレビュー・校正・変換・記事管理UI。
+- CMS：CodeMirror 6を基盤としたMarkdown編集（[ADR-011](decisions/011-codemirror.md)）。ライブプレビュー拡張はAtomic Editorを第一候補とする（[ADR-012](decisions/012-atomic-editor.md)）、ブラウザ内自動保存・プレビュー・校正・変換・記事管理UI。
 - CMSバックエンド：認証境界、GitHubおよびR2への権限付きアクセス、保存・公開処理。
 - GitHub：Markdownの正本。記事ごとの下書きブランチと公開用 `main`。
 - R2：アセット保存。新規メディアをGitに複製しない。

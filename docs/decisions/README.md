@@ -15,6 +15,7 @@
 | [009](009-void-react-vite-plus.md) | Void・React・Vite+の採用 | Accepted |
 | [010](010-zero-additional-cost.md) | 追加固定費0円と課金の事前承認 | Accepted |
 | [011](011-codemirror.md) | CodeMirror 6をMarkdown編集の基盤に採用 | Accepted |
+| [012](012-atomic-editor.md) | Atomic Editorをライブプレビュー拡張の第一候補に採用 | Accepted |
 
 ## 運用
 
