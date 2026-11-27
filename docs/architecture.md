@@ -68,3 +68,7 @@ flowchart TD
 ## その他の編集支援
 
 文字数・単語数表示と既存のブログ・作品テンプレートを提供する。QuickAddの公開・更新操作はCMSの既存公開機能で代替する。絵文字ショートコード補完とmodifiedDateの自動更新は対象外とする（[ADR-034](decisions/034-editor-migration-scope.md)）。既存の絵文字・modifiedDateは保持し、公開日・更新日の規則はADR-029に従う。
+
+## 追加の編集支援
+
+Shift+EnterによるMarkdown強制改行、見出しアウトライン、バックリンク、本文幅の制限を提供する。ファイル名変更に伴う内部リンクの更新は、参照解決と競合検査を経て関連ファイルの差分を提示し、安全に適用する（[ADR-035](decisions/035-additional-editor-features.md)）。ファイル名と公開slugは区別する。関連する公開済みファイルを自動保存だけでmainに反映しない。
