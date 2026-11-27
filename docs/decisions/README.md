@@ -26,6 +26,7 @@
 | [020](020-direct-publication.md) | PRを経由しない記事公開 | Accepted |
 | [021](021-squash-publication.md) | 公開時のSquash相当コミット | Accepted |
 | [022](022-draft-cleanup.md) | 公開後の下書きブランチ削除 | Accepted |
+| [023](023-public-shared-package.md) | 共通パッケージの公開配布 | Accepted |
 
 ## 運用
 
