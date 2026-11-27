@@ -4,7 +4,7 @@
 
 ## リポジトリとドメイン
 
-- リポジトリ：`suzuuuuu09/cms.suzuuuu09.com`（Private、正式名称との差異はADR-007参照）
+- リポジトリ：`suzuuuuu09/cms.suzuuuuu09.com`（Private）
 - CMS用ドメイン：`cms.suzuuuuu09.com`（予定）
 
 ## 開発状況

@@ -29,3 +29,5 @@ CMSのリポジトリ名を `suzuuuuu09/cms.suzuuuuu09.com` とし、Privateで�
 ## 実施状況
 
 2026-11-27：作成されたPrivateリポジトリの実名は `suzuuuuu09/cms.suzuuuu09.com`（正式名称より u が1文字少ない）だった。ドキュメントはこのリポジトリに登録する。正式名称への変更は未実施で、予定ドメインは変更しない。
+
+2026-11-27：正式名称 `suzuuuuu09/cms.suzuuuuu09.com` への変更とPrivate設定をGitHub APIで確認した。上記の名称差異は解消済み。
