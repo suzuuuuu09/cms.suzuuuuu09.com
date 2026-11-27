@@ -5,7 +5,7 @@
 | ID | 論点 | 検討内容 |
 | --- | --- | --- |
 | O-01 | ホスティング | Cloudflare Workersを採用（[ADR-008](decisions/008-cloudflare-workers.md)）。描画・校正処理の実行場所と実行環境の互換性はO-03・O-10で検証 |
-| O-02 | 技術スタック | Void + React + TypeScript + Vite+ を採用（[ADR-009](decisions/009-void-react-vite-plus.md)）。エディター、UIライブラリ、IME・モバイル対応、ビルド互換性は要検証 |
+| O-02 | 技術スタック | Void + React + TypeScript + Vite+ を採用（[ADR-009](decisions/009-void-react-vite-plus.md)）。エディター基盤はCodeMirror 6（[ADR-011](decisions/011-codemirror.md)）。ライブプレビュー拡張、UIライブラリ、IME・モバイル対応、ビルド互換性は要検証 |
 | O-03 | プレビュー | 既存AstroのMarkdownパイプラインとスタイルの共有方法。Node依存処理と下書き保護 |
 | O-04 | アセットキー | スラッグとUnixミリ秒の利用、フラットかディレクトリか、衝突防止。実R2の確認と既存URL互換性 |
 | O-05 | 下書きアセット | 公開前の画像・動画を公開R2へ置いてよいか。非公開領域や公開時移動の要否 |
