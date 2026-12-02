@@ -16,6 +16,8 @@ Accepted
 
 CMSで記事の変更履歴・差分閲覧・復元を提供する。復元は下書きに適用し、明示公開までmainを変更しない。PC・スマホ間のCMS設定を認証境界内で同期する。変換設定は[ADR-041](041-media-storage-and-conversion.md)、textlint設定は[ADR-044](044-lint-and-link-title.md)、テーマは[ADR-043](043-editor-and-responsive-ui.md)に従う。一般設定に資格情報を含めない。
 
+履歴にはAPI側で認証された変更元（Web UI・CLI）を記録する。エージェント名は記録しない。CLIによる変更も通常の履歴・差分・復元で扱い、復元時はリビジョンを検証する（[ADR-047](047-cli-design.md)）。
+
 ## Alternatives Considered
 
 GitHub画面のみの履歴確認は復元に不便。端末ローカルのみの設定は端末間で不一致を生む。
