@@ -365,17 +365,22 @@ console.log("Runtime verification passed.");
   assert.ok(browserJsFiles.length > 0, "Expected browser JS bundle");
   assert.ok(browserCssFiles.length > 0, "Expected browser CSS bundle");
 
-  for (const file of browserJsFiles) {
-    const content = readFileSync(file, "utf8");
-    for (const forbidden of [
+  const assertCleanBundle = (files, label) => {
+    const forbiddenPatterns = [
       /["'`]node:[a-z0-9/_-]+["'`]/,
       /open-graph-scraper/,
       /\bundici\b/,
       /satteri-autolink-headings|satteri-external-links|satteri-katex|satteri-slug|@bruits\/satteri/,
-    ]) {
-      assert.doesNotMatch(content, forbidden, `Browser bundle ${file} leaked ${forbidden}`);
+    ];
+    for (const file of files) {
+      const content = readFileSync(file, "utf8");
+      for (const forbidden of forbiddenPatterns) {
+        assert.doesNotMatch(content, forbidden, `${label} ${file} leaked ${forbidden}`);
+      }
     }
-  }
+  };
+
+  assertCleanBundle(browserJsFiles, "Browser bundle");
 
   const combinedBrowserCss = browserCssFiles.map((f) => readFileSync(f, "utf8")).join("\n");
   assert.match(combinedBrowserCss, /\.markdown-content\b/);
@@ -393,17 +398,7 @@ console.log("Runtime verification passed.");
     (f) => f.endsWith(".js") || f.endsWith(".mjs"),
   );
   assert.ok(workerJsFiles.length > 0, "Expected Worker JS bundle");
-  for (const file of workerJsFiles) {
-    const content = readFileSync(file, "utf8");
-    for (const forbidden of [
-      /["'`]node:[a-z0-9/_-]+["'`]/,
-      /open-graph-scraper/,
-      /\bundici\b/,
-      /satteri-autolink-headings|satteri-external-links|satteri-katex|satteri-slug|@bruits\/satteri/,
-    ]) {
-      assert.doesNotMatch(content, forbidden, `Worker bundle ${file} leaked ${forbidden}`);
-    }
-  }
+  assertCleanBundle(workerJsFiles, "Worker bundle");
 
   const workerModuleUrl = new URL(`file://${join(workspaceDir, "dist-worker", "entry-worker.js")}`);
   const workerMod = await import(workerModuleUrl.href);
