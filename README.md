@@ -6,10 +6,48 @@
 
 - リポジトリ：`suzuuuuu09/cms.suzuuuuu09.com`（Private）
 - CMS用ドメイン：`cms.suzuuuuu09.com`（予定）
+- CLI API用ドメイン：`cms-cli.suzuuuuu09.com`（予定、同一Worker上の別Accessアプリ境界）
 
 ## 開発状況
 
-主要な設計判断は現行ADR-037〜045・047に記録済み（旧ADRは履歴）。段階的な実装に着手できる状態だが、アプリケーション、依存関係、実行コマンドはまだ存在しない。実装開始後にセットアップと検証コマンドを追記する。パッケージ管理にはpnpmを使用する。
+- **Phase 0（ローカル基盤・PoC）完了**：`pnpm` モノレポ（`apps/cms` / `packages/api-contract`）、Void + React + Vite+ + Tailwind CSS v4 + shadcn/ui、Voidから型付きHono RPC（`@cms/api-contract`）へのAPI委譲、認証バイパスなしのCloudflare Access JWT検証・オリジン保護・Web/CLI権限分離を実装し、ローカルビルド・単体テスト・devサーバー疎通を確認済み。
+- **Phase 1〜6・実クラウド連携は未着手**：実Cloudflare Access / `cloudflared` 連携、実GitHub App / GraphQL `updateRefs`、R2実バケット、共通パッケージ統合、エディター本実装、Bun CLI本体はこれから着手する。
+
+## ローカル開発・検証コマンド
+
+前提：Node.js 24以上、`pnpm` 12以上。
+
+```bash
+# 依存関係のインストール
+pnpm install
+
+# 初回のみ：ローカル開発用ES256鍵ペア（.dev-keys/）と apps/cms/.env（公開JWKSのみ）を生成
+pnpm dev:setup-auth
+
+# 開発サーバー起動（http://localhost:5173）
+pnpm dev
+
+# ローカル確認用JWTを発行（--actor web または cli）
+pnpm dev:token --actor web
+pnpm dev:token --actor cli
+
+# フォーマット・Lint・型チェック・テスト・本番ビルド
+pnpm fmt
+pnpm fmt:check
+pnpm lint
+pnpm check
+pnpm typecheck
+pnpm test
+pnpm build
+```
+
+ローカル開発時にブラウザで動作を確認する場合は、`pnpm dev` 起動後に `http://localhost:5173/__dev/login` へアクセスすると、ローカル鍵で署名したWeb用JWTが `CF_Authorization` Cookie に設定される（`/__dev/login` は開発サーバー専用ミドルウェアであり、本番ビルドのWorkerには含まれない）。
+
+## ワークスペース構成
+
+- `apps/cms`（`@cms/web`）：Void + `@void/react` + Tailwind CSS v4 + shadcn/ui + Workers API（`/api/*`）
+- `packages/api-contract`（`@cms/api-contract`）：Zodスキーマ・記事ID検証・Honoルートビルダー・型専用Hono RPCクライアント
+- `scripts/dev-auth.mjs`：ローカル検証用ES256鍵ペア生成・テストJWT発行スクリプト
 
 ## ドキュメント
 

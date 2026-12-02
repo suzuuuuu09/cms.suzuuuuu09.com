@@ -1,6 +1,6 @@
 # アーキテクチャ
 
-設計段階。現行ADRは [一覧](decisions/README.md)、機能の範囲は [要件](requirements.md)、残る検証は [未決定事項](open-questions.md) を参照する。
+Phase 0（モノレポ基盤・Void×Hono RPC・ローカルJWT認証境界）実装済み。Phase 1〜6は未着手。現行ADRは [一覧](decisions/README.md)、機能の範囲は [要件](requirements.md)、残る検証は [未決定事項](open-questions.md) を参照する。
 
 ```mermaid
 flowchart TD
@@ -32,9 +32,9 @@ flowchart TD
 | 校正・整形 | Web Worker textlint、保存時CJKスペース整形、URLタイトル取得。[ADR-044](decisions/044-lint-and-link-title.md) |
 | 履歴・設定 | 差分閲覧・下書き復元、端末間同期。保存方式は未決定。[ADR-045](decisions/045-history-and-settings.md) |
 
-CLIはTypeScript / Bun / Citty / Hono RPCで実装し、Web UIと共通のAPIを利用する。AccessアプリケーションとJWTのaudで権限を分離し、CLIは下書き編集・画像アップロード・読み取りに限定する。本文のローカル入出力・textlint・画像変換は端末側で行う。GitHubを正本とし、書き込み時のリビジョン不一致は拒否する。[ADR-047](decisions/047-cli-design.md)
+CLIはTypeScript / Bun / Citty / Hono RPCで実装予定とし、Web UIと共通のAPI（`@cms/api-contract`）を利用する。AccessアプリケーションとJWTのaudで権限を分離し、CLIは下書き編集・画像アップロード・読み取りに限定する。本文のローカル入出力・textlint・画像変換は端末側で行う。GitHubを正本とし、書き込み時のリビジョン不一致は拒否する。[ADR-047](decisions/047-cli-design.md)、[ADR-048](decisions/048-phase0-monorepo-and-api-boundary.md)。
 
-CMS/APIの同一オリジン（`/api/*`）は推奨案で未決定。公開サイトは `suzuuuuu09.com`、既存R2配信は `content.suzuuuuu09.com`。
+構成はpnpm workspaceモノレポ（`apps/cms` と `packages/api-contract`、Phase 3以降で `packages/cli` を追加）とし、単一Worker上でVoidが `/api` および `/api/*` を型付きHonoアプリへ委譲する。Web UIは同一オリジン（`cms.suzuuuuu09.com/api/*`）、CLIはCloudflare Free Universal SSLの範囲内の別1階層サブドメイン（暫定 `cms-cli.suzuuuuu09.com/api/*`）から接続する。公開サイトは `suzuuuuu09.com`、既存R2配信は `content.suzuuuuu09.com`。[ADR-048](decisions/048-phase0-monorepo-and-api-boundary.md)。
 
 ## 記事ライフサイクル
 
