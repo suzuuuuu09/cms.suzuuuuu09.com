@@ -32,7 +32,7 @@ flowchart TD
 | 校正・整形 | Web Worker textlint、保存時CJKスペース整形、URLタイトル取得。[ADR-044](decisions/044-lint-and-link-title.md) |
 | 履歴・設定 | 差分閲覧・下書き復元、端末間同期。保存方式は未決定。[ADR-045](decisions/045-history-and-settings.md) |
 
-CLIはWeb UIと共通の認証・認可済みAPIを利用する。ローカルMarkdownを作業コピーとして扱い、GitHubの正本・下書き競合処理を迂回しない。CLI用認証・権限の詳細は実装前に設計する。[ADR-046](decisions/046-agent-cli.md)
+CLIはTypeScript / Bun / Citty / Hono RPCで実装し、Web UIと共通のAPIを利用する。AccessアプリケーションとJWTのaudで権限を分離し、CLIは下書き編集・画像アップロード・読み取りに限定する。本文のローカル入出力・textlint・画像変換は端末側で行う。GitHubを正本とし、書き込み時のリビジョン不一致は拒否する。[ADR-047](decisions/047-cli-design.md)
 
 CMS/APIの同一オリジン（`/api/*`）は推奨案で未決定。公開サイトは `suzuuuuu09.com`、既存R2配信は `content.suzuuuuu09.com`。
 
