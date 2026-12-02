@@ -1,0 +1,29 @@
+# Dependencies & package manager
+node_modules/
+.pnpm-store/
+
+# Build & tool caches
+dist/
+build/
+.void/
+.void-wrangler.jsonc
+.cloudflare/
+.wrangler/
+.vite/
+*.tsbuildinfo
+
+# Local dev secrets & environment variables
+.dev.vars
+.dev.vars.*
+.dev-keys/
+.env
+.env.*
+!.env.example
+
+# Test & coverage artifacts
+coverage/
+test-results/
+
+# OS & editor files
+.DS_Store
+Thumbs.db

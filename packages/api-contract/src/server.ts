@@ -1,0 +1,242 @@
+import { zValidator } from "@hono/zod-validator";
+import { Hono, type MiddlewareHandler } from "hono";
+import { HTTPException } from "hono/http-exception";
+import type { ContentfulStatusCode } from "hono/utils/http-status";
+import {
+  CMS_API_VERSION,
+  CMS_API_VERSION_HEADER,
+  CMS_CLIENT_API_VERSION_HEADER,
+  type CmsActorType,
+} from "./constants";
+import { CmsApiHttpError, createApiErrorBody } from "./errors";
+import {
+  type ArticleDocument,
+  type ArticleSummary,
+  type CreateArticleInput,
+  createArticleInputSchema,
+  createHealthResponse,
+  type GetArticleQuery,
+  getArticleQuerySchema,
+  type ListArticlesMeta,
+  type ListArticlesQuery,
+  listArticlesQuerySchema,
+  type PublishArticleInput,
+  publishArticleInputSchema,
+  type PublishResult,
+  type UpdateArticleInput,
+  updateArticleInputSchema,
+} from "./schemas";
+
+export interface CmsApiPrincipal {
+  actor: CmsActorType;
+  email: string;
+  aud: string;
+}
+
+export interface CmsApiVariables {
+  principal: CmsApiPrincipal;
+}
+
+export interface CmsApiEnv {
+  Variables: CmsApiVariables;
+}
+
+export interface CmsApiAuthHooks {
+  authenticate: MiddlewareHandler<CmsApiEnv>;
+  enforceOrigin: MiddlewareHandler<CmsApiEnv>;
+  requireActor: (allowed: readonly CmsActorType[]) => MiddlewareHandler<CmsApiEnv>;
+}
+
+export interface CmsApiHandlers {
+  listArticles(
+    principal: CmsApiPrincipal,
+    query: ListArticlesQuery,
+  ): Promise<{ items: ArticleSummary[]; meta: ListArticlesMeta }>;
+  getArticle(principal: CmsApiPrincipal, query: GetArticleQuery): Promise<ArticleDocument>;
+  createArticle(principal: CmsApiPrincipal, input: CreateArticleInput): Promise<ArticleDocument>;
+  updateArticle(principal: CmsApiPrincipal, input: UpdateArticleInput): Promise<ArticleDocument>;
+  publishArticle(principal: CmsApiPrincipal, input: PublishArticleInput): Promise<PublishResult>;
+}
+
+export interface CreateCmsApiAppOptions {
+  hooks: CmsApiAuthHooks;
+  handlers: CmsApiHandlers;
+}
+
+const validationHook = (
+  result: {
+    success: boolean;
+    error?: { issues: ReadonlyArray<{ path: ReadonlyArray<PropertyKey>; message: string }> };
+  },
+  c: { json: (data: unknown, status?: ContentfulStatusCode) => Response },
+) => {
+  if (result.success) {
+    return;
+  }
+  const issues = result.error?.issues ?? [];
+  const hasInvalidArticleId = issues.some((issue) => issue.path.includes("id"));
+  const firstMessage = issues[0]?.message ?? "Request validation failed.";
+  const code = hasInvalidArticleId ? "INVALID_ARTICLE_ID" : "VALIDATION_ERROR";
+  const hint = hasInvalidArticleId
+    ? "Use a repository-relative article ID such as blog/<slug>.md, product/<slug>.md, or about.md."
+    : "Check the request parameters and payload schema.";
+
+  return c.json(
+    createApiErrorBody(code, firstMessage, hint, {
+      issues: issues.map((issue) => ({
+        path: issue.path.map(String).join("."),
+        message: issue.message,
+      })),
+    }),
+    400,
+  );
+};
+
+export function createCmsApiApp({ hooks, handlers }: CreateCmsApiAppOptions) {
+  const { authenticate, enforceOrigin, requireActor } = hooks;
+
+  const app = new Hono<CmsApiEnv>()
+    .basePath("/api")
+    .use("*", async (c, next) => {
+      c.header(CMS_API_VERSION_HEADER, CMS_API_VERSION);
+      const clientVersion = c.req.header(CMS_CLIENT_API_VERSION_HEADER);
+      if (clientVersion !== undefined && clientVersion !== CMS_API_VERSION) {
+        return c.json(
+          createApiErrorBody(
+            "INCOMPATIBLE_API_VERSION",
+            `Client API version "${clientVersion}" is incompatible with server version "${CMS_API_VERSION}".`,
+            "Update your CLI or reload the Web UI to match the current API version.",
+          ),
+          426,
+        );
+      }
+      await next();
+      c.header(CMS_API_VERSION_HEADER, CMS_API_VERSION);
+    })
+    .onError((err, c) => {
+      c.header(CMS_API_VERSION_HEADER, CMS_API_VERSION);
+      if (err instanceof CmsApiHttpError) {
+        return c.json(err.toBody(), err.status);
+      }
+      if (err instanceof HTTPException) {
+        const status = err.status as ContentfulStatusCode;
+        if (status === 400) {
+          return c.json(
+            createApiErrorBody(
+              "VALIDATION_ERROR",
+              "Malformed request body.",
+              "Send valid JSON matching the endpoint schema.",
+            ),
+            400,
+          );
+        }
+        return c.json(
+          createApiErrorBody("INTERNAL_ERROR", "Request processing failed."),
+          status >= 400 && status < 600 ? status : 500,
+        );
+      }
+      return c.json(
+        createApiErrorBody(
+          "INTERNAL_ERROR",
+          "An unexpected internal error occurred.",
+          "Retry the request or inspect server logs without exposing secrets.",
+        ),
+        500,
+      );
+    })
+    .get("/health", (c) => {
+      return c.json({ data: createHealthResponse() }, 200);
+    })
+    .get("/session", authenticate, enforceOrigin, requireActor(["web", "cli"]), (c) => {
+      const principal = c.get("principal");
+      return c.json(
+        {
+          data: {
+            actor: principal.actor,
+            email: principal.email,
+            apiVersion: CMS_API_VERSION,
+          },
+        },
+        200,
+      );
+    })
+    .get(
+      "/articles",
+      authenticate,
+      enforceOrigin,
+      requireActor(["web", "cli"]),
+      zValidator("query", listArticlesQuerySchema, validationHook),
+      async (c) => {
+        const principal = c.get("principal");
+        const query = c.req.valid("query");
+        const result = await handlers.listArticles(principal, query);
+        return c.json({ data: result.items, meta: result.meta }, 200);
+      },
+    )
+    .get(
+      "/articles/item",
+      authenticate,
+      enforceOrigin,
+      requireActor(["web", "cli"]),
+      zValidator("query", getArticleQuerySchema, validationHook),
+      async (c) => {
+        const principal = c.get("principal");
+        const query = c.req.valid("query");
+        const article = await handlers.getArticle(principal, query);
+        return c.json({ data: article }, 200);
+      },
+    )
+    .post(
+      "/articles",
+      authenticate,
+      enforceOrigin,
+      requireActor(["web", "cli"]),
+      zValidator("json", createArticleInputSchema, validationHook),
+      async (c) => {
+        const principal = c.get("principal");
+        const input = c.req.valid("json");
+        const article = await handlers.createArticle(principal, input);
+        return c.json({ data: article }, 201);
+      },
+    )
+    .patch(
+      "/articles/item",
+      authenticate,
+      enforceOrigin,
+      requireActor(["web", "cli"]),
+      zValidator("json", updateArticleInputSchema, validationHook),
+      async (c) => {
+        const principal = c.get("principal");
+        const input = c.req.valid("json");
+        const article = await handlers.updateArticle(principal, input);
+        return c.json({ data: article }, 200);
+      },
+    )
+    .post(
+      "/articles/publish",
+      authenticate,
+      enforceOrigin,
+      requireActor(["web"]),
+      zValidator("json", publishArticleInputSchema, validationHook),
+      async (c) => {
+        const principal = c.get("principal");
+        const input = c.req.valid("json");
+        const result = await handlers.publishArticle(principal, input);
+        return c.json({ data: result }, 200);
+      },
+    )
+    .notFound((c) => {
+      return c.json(
+        createApiErrorBody(
+          "NOT_FOUND",
+          "API endpoint not found.",
+          "Verify the endpoint path and HTTP method.",
+        ),
+        404,
+      );
+    });
+
+  return app;
+}
+
+export type CmsApiAppType = ReturnType<typeof createCmsApiApp>;

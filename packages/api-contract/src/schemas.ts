@@ -1,0 +1,135 @@
+import { z } from "zod";
+import {
+  ARTICLE_TYPES,
+  articleIdSchema,
+  getArticleTypeFromId,
+  MANAGED_FIXED_PAGES,
+  slugSchema,
+  validateArticleId,
+} from "./article-id";
+import { CMS_ACTOR_TYPES, CMS_API_VERSION } from "./constants";
+
+export * from "./article-id";
+export * from "./constants";
+export * from "./errors";
+
+export const articleTypeSchema = z.enum(ARTICLE_TYPES);
+export const creatableArticleTypeSchema = z.enum(["blog", "product"]);
+export type CreatableArticleType = z.infer<typeof creatableArticleTypeSchema>;
+
+export const articleStatusSchema = z.enum(["draft", "published", "unpublished"]);
+export type ArticleStatus = z.infer<typeof articleStatusSchema>;
+
+export const actorTypeSchema = z.enum(CMS_ACTOR_TYPES);
+
+export const healthDataSchema = z.object({
+  status: z.literal("ok"),
+  apiVersion: z.string(),
+});
+export type HealthData = z.infer<typeof healthDataSchema>;
+
+export const sessionDataSchema = z.object({
+  actor: actorTypeSchema,
+  email: z.string(),
+  apiVersion: z.string(),
+});
+export type SessionData = z.infer<typeof sessionDataSchema>;
+
+export const articleSummarySchema = z.object({
+  id: articleIdSchema,
+  type: articleTypeSchema,
+  slug: z.string(),
+  title: z.string(),
+  tags: z.array(z.string()),
+  status: articleStatusSchema,
+  hasDraft: z.boolean(),
+  revision: z.string().min(1),
+  updatedAt: z.string(),
+  updatedBy: actorTypeSchema,
+});
+export type ArticleSummary = z.infer<typeof articleSummarySchema>;
+
+export const articleRefSchema = z.enum(["draft", "main"]);
+export type ArticleRef = z.infer<typeof articleRefSchema>;
+
+export const articleDocumentSchema = articleSummarySchema.extend({
+  body: z.string(),
+  frontmatter: z.record(z.string(), z.unknown()),
+  ref: articleRefSchema,
+});
+export type ArticleDocument = z.infer<typeof articleDocumentSchema>;
+
+export const listArticlesQuerySchema = z.object({
+  query: z.string().max(200).optional(),
+  type: articleTypeSchema.optional(),
+  tag: z.string().max(100).optional(),
+  status: articleStatusSchema.optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(20),
+  cursor: z.string().optional(),
+});
+export type ListArticlesQuery = z.infer<typeof listArticlesQuerySchema>;
+
+export const listArticlesMetaSchema = z.object({
+  total: z.number().int().nonnegative(),
+  nextCursor: z.string().nullable(),
+});
+export type ListArticlesMeta = z.infer<typeof listArticlesMetaSchema>;
+
+export const getArticleQuerySchema = z.object({
+  id: articleIdSchema,
+  ref: articleRefSchema.default("draft"),
+});
+export type GetArticleQuery = z.infer<typeof getArticleQuerySchema>;
+
+export const createArticleInputSchema = z.object({
+  type: creatableArticleTypeSchema,
+  slug: slugSchema,
+  title: z.string().max(300).optional(),
+  tags: z.array(z.string().min(1).max(100)).max(50).optional(),
+  body: z.string().max(1_000_000).optional(),
+});
+export type CreateArticleInput = z.infer<typeof createArticleInputSchema>;
+
+export const updateArticleInputSchema = z
+  .object({
+    id: articleIdSchema,
+    revision: z.string().min(1, "Revision is required."),
+    title: z.string().max(300).optional(),
+    slug: slugSchema.optional(),
+    tags: z.array(z.string().min(1).max(100)).max(50).optional(),
+    clearTags: z.boolean().optional(),
+    body: z.string().max(1_000_000).optional(),
+  })
+  .superRefine((data, ctx) => {
+    if (data.tags !== undefined && data.clearTags === true) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["tags"],
+        message: "tags and clearTags=true are mutually exclusive.",
+      });
+    }
+  });
+export type UpdateArticleInput = z.infer<typeof updateArticleInputSchema>;
+
+export const publishArticleInputSchema = z.object({
+  id: articleIdSchema,
+  revision: z.string().min(1, "Revision is required."),
+});
+export type PublishArticleInput = z.infer<typeof publishArticleInputSchema>;
+
+export const publishResultSchema = z.object({
+  id: articleIdSchema,
+  status: z.literal("published"),
+  publishedAt: z.string(),
+  commitSha: z.string(),
+});
+export type PublishResult = z.infer<typeof publishResultSchema>;
+
+export function createHealthResponse(): HealthData {
+  return {
+    status: "ok",
+    apiVersion: CMS_API_VERSION,
+  };
+}
+
+export { getArticleTypeFromId, MANAGED_FIXED_PAGES, validateArticleId };

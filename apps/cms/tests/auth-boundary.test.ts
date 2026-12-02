@@ -1,0 +1,432 @@
+import { exportJWK, generateKeyPair, SignJWT, type JSONWebKeySet } from "jose";
+import { beforeAll, describe, expect, it } from "vite-plus/test";
+import { createCmsServerApi } from "../src/server/api-app";
+import { type AccessAuthConfig, loadAccessAuthConfigFromEnv } from "../src/server/auth/access-jwt";
+
+const TEST_ISSUER = "https://example-team.cloudflareaccess.com";
+const TEST_WEB_AUD = "web-aud-123";
+const TEST_CLI_AUD = "cli-aud-456";
+const TEST_EMAIL = "owner@example.com";
+const TEST_WEB_HOST = "cms.suzuuuuu09.com";
+const TEST_CLI_HOST = "cms-cli.suzuuuuu09.com";
+const TEST_WEB_ORIGIN = `https://${TEST_WEB_HOST}`;
+
+let signingPrivateKey: CryptoKey;
+let otherPrivateKey: CryptoKey;
+let authConfig: AccessAuthConfig;
+
+async function signAccessJwt(options: {
+  privateKey?: CryptoKey;
+  issuer?: string;
+  aud?: string | string[];
+  email?: string;
+  expiresIn?: string;
+}) {
+  const builder = new SignJWT(options.email !== undefined ? { email: options.email } : {})
+    .setProtectedHeader({ alg: "ES256", kid: "test-key-1", typ: "JWT" })
+    .setIssuer(options.issuer ?? TEST_ISSUER)
+    .setIssuedAt()
+    .setExpirationTime(options.expiresIn ?? "1h");
+
+  if (options.aud !== undefined) {
+    builder.setAudience(options.aud);
+  }
+
+  return builder.sign(options.privateKey ?? signingPrivateKey);
+}
+
+beforeAll(async () => {
+  const primary = await generateKeyPair("ES256", { extractable: true });
+  const secondary = await generateKeyPair("ES256", { extractable: true });
+  signingPrivateKey = primary.privateKey;
+  otherPrivateKey = secondary.privateKey;
+
+  const publicJwk = await exportJWK(primary.publicKey);
+  publicJwk.kid = "test-key-1";
+  publicJwk.alg = "ES256";
+  publicJwk.use = "sig";
+
+  const jwks: JSONWebKeySet = { keys: [publicJwk] };
+  authConfig = {
+    issuer: TEST_ISSUER,
+    webAud: TEST_WEB_AUD,
+    cliAud: TEST_CLI_AUD,
+    allowedEmail: TEST_EMAIL,
+    webOrigin: TEST_WEB_ORIGIN,
+    webAllowedHost: TEST_WEB_HOST,
+    cliAllowedHost: TEST_CLI_HOST,
+    jwks: { kind: "local", jwks },
+  };
+});
+
+describe("Access JWT authentication, actor separation, and origin boundary", () => {
+  it("allows unauthenticated /api/health without leaking sensitive data", async () => {
+    const app = createCmsServerApi({ resolveConfig: () => authConfig });
+    const res = await app.request(`https://${TEST_WEB_HOST}/api/health`);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      data: { status: "ok", apiVersion: "1" },
+    });
+  });
+
+  it("rejects missing, tampered, expired, wrong-issuer, wrong-aud, ambiguous-aud, and wrong-email JWTs", async () => {
+    const app = createCmsServerApi({ resolveConfig: () => authConfig });
+
+    const missing = await app.request(`https://${TEST_WEB_HOST}/api/session`);
+    expect(missing.status).toBe(401);
+
+    const wrongKey = await signAccessJwt({
+      privateKey: otherPrivateKey,
+      aud: TEST_WEB_AUD,
+      email: TEST_EMAIL,
+    });
+    const resWrongKey = await app.request(`https://${TEST_WEB_HOST}/api/session`, {
+      headers: { "cf-access-jwt-assertion": wrongKey },
+    });
+    expect(resWrongKey.status).toBe(401);
+
+    const expired = await signAccessJwt({
+      aud: TEST_WEB_AUD,
+      email: TEST_EMAIL,
+      expiresIn: "-10s",
+    });
+    const resExpired = await app.request(`https://${TEST_WEB_HOST}/api/session`, {
+      headers: { "cf-access-jwt-assertion": expired },
+    });
+    expect(resExpired.status).toBe(401);
+
+    const wrongIss = await signAccessJwt({
+      issuer: "https://evil.cloudflareaccess.com",
+      aud: TEST_WEB_AUD,
+      email: TEST_EMAIL,
+    });
+    const resWrongIss = await app.request(`https://${TEST_WEB_HOST}/api/session`, {
+      headers: { "cf-access-jwt-assertion": wrongIss },
+    });
+    expect(resWrongIss.status).toBe(401);
+
+    const unknownAud = await signAccessJwt({ aud: "other-app-aud", email: TEST_EMAIL });
+    const resUnknownAud = await app.request(`https://${TEST_WEB_HOST}/api/session`, {
+      headers: { "cf-access-jwt-assertion": unknownAud },
+    });
+    expect(resUnknownAud.status).toBe(401);
+
+    const ambiguousAud = await signAccessJwt({
+      aud: [TEST_WEB_AUD, TEST_CLI_AUD],
+      email: TEST_EMAIL,
+    });
+    const resAmbiguous = await app.request(`https://${TEST_WEB_HOST}/api/session`, {
+      headers: { "cf-access-jwt-assertion": ambiguousAud },
+    });
+    expect(resAmbiguous.status).toBe(401);
+
+    const wrongEmail = await signAccessJwt({ aud: TEST_WEB_AUD, email: "intruder@example.com" });
+    const resWrongEmail = await app.request(`https://${TEST_WEB_HOST}/api/session`, {
+      headers: { "cf-access-jwt-assertion": wrongEmail },
+    });
+    expect(resWrongEmail.status).toBe(403);
+    expect(((await resWrongEmail.json()) as { error: { code: string } }).error.code).toBe(
+      "FORBIDDEN",
+    );
+  });
+
+  it("permits full Web flow including publish with valid cookie/header and matching Origin", async () => {
+    const app = createCmsServerApi({ resolveConfig: () => authConfig });
+    const webToken = await signAccessJwt({ aud: TEST_WEB_AUD, email: TEST_EMAIL });
+
+    const sessionRes = await app.request(`https://${TEST_WEB_HOST}/api/session`, {
+      headers: { cookie: `CF_Authorization=${webToken}` },
+    });
+    expect(sessionRes.status).toBe(200);
+    expect(await sessionRes.json()).toEqual({
+      data: { actor: "web", email: TEST_EMAIL, apiVersion: "1" },
+    });
+
+    const createRes = await app.request(`https://${TEST_WEB_HOST}/api/articles`, {
+      method: "POST",
+      headers: {
+        cookie: `CF_Authorization=${webToken}`,
+        origin: TEST_WEB_ORIGIN,
+        "sec-fetch-site": "same-origin",
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        type: "blog",
+        slug: "web-created",
+        title: "Web Created",
+      }),
+    });
+    expect(createRes.status).toBe(201);
+    const created = (await createRes.json()) as { data: { id: string; revision: string } };
+
+    const publishRes = await app.request(`https://${TEST_WEB_HOST}/api/articles/publish`, {
+      method: "POST",
+      headers: {
+        cookie: `CF_Authorization=${webToken}`,
+        origin: TEST_WEB_ORIGIN,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        id: created.data.id,
+        revision: created.data.revision,
+      }),
+    });
+    expect(publishRes.status).toBe(200);
+    const published = (await publishRes.json()) as { data: { status: string } };
+    expect(published.data.status).toBe("published");
+  });
+
+  it("enforces Origin and Sec-Fetch-Site protection on Web state-changing endpoints", async () => {
+    const app = createCmsServerApi({ resolveConfig: () => authConfig });
+    const webToken = await signAccessJwt({ aud: TEST_WEB_AUD, email: TEST_EMAIL });
+
+    const missingOrigin = await app.request(`https://${TEST_WEB_HOST}/api/articles`, {
+      method: "POST",
+      headers: {
+        cookie: `CF_Authorization=${webToken}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ type: "blog", slug: "no-origin" }),
+    });
+    expect(missingOrigin.status).toBe(403);
+    expect(((await missingOrigin.json()) as { error: { code: string } }).error.code).toBe(
+      "ORIGIN_MISMATCH",
+    );
+
+    const badOrigin = await app.request(`https://${TEST_WEB_HOST}/api/articles`, {
+      method: "POST",
+      headers: {
+        cookie: `CF_Authorization=${webToken}`,
+        origin: "https://evil.example",
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ type: "blog", slug: "bad-origin" }),
+    });
+    expect(badOrigin.status).toBe(403);
+    expect(((await badOrigin.json()) as { error: { code: string } }).error.code).toBe(
+      "ORIGIN_MISMATCH",
+    );
+
+    const crossSite = await app.request(`https://${TEST_WEB_HOST}/api/articles`, {
+      method: "POST",
+      headers: {
+        cookie: `CF_Authorization=${webToken}`,
+        origin: TEST_WEB_ORIGIN,
+        "sec-fetch-site": "cross-site",
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ type: "blog", slug: "cross-site" }),
+    });
+    expect(crossSite.status).toBe(403);
+    expect(((await crossSite.json()) as { error: { code: string } }).error.code).toBe(
+      "ORIGIN_MISMATCH",
+    );
+  });
+
+  it("permits CLI draft read/create/update via header, but rejects publish, cookies, browser Origin, and wrong host", async () => {
+    const app = createCmsServerApi({ resolveConfig: () => authConfig });
+    const cliToken = await signAccessJwt({ aud: TEST_CLI_AUD, email: TEST_EMAIL });
+
+    const sessionRes = await app.request(`https://${TEST_CLI_HOST}/api/session`, {
+      headers: { "cf-access-jwt-assertion": cliToken },
+    });
+    expect(sessionRes.status).toBe(200);
+    expect(await sessionRes.json()).toEqual({
+      data: { actor: "cli", email: TEST_EMAIL, apiVersion: "1" },
+    });
+
+    const createRes = await app.request(`https://${TEST_CLI_HOST}/api/articles`, {
+      method: "POST",
+      headers: {
+        "cf-access-jwt-assertion": cliToken,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        type: "blog",
+        slug: "cli-draft",
+        title: "CLI Draft",
+      }),
+    });
+    expect(createRes.status).toBe(201);
+    const created = (await createRes.json()) as {
+      data: { id: string; revision: string; updatedBy: string };
+    };
+    expect(created.data.updatedBy).toBe("cli");
+
+    const updateRes = await app.request(`https://${TEST_CLI_HOST}/api/articles/item`, {
+      method: "PATCH",
+      headers: {
+        "cf-access-jwt-assertion": cliToken,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        id: created.data.id,
+        revision: created.data.revision,
+        body: "Updated by CLI",
+      }),
+    });
+    expect(updateRes.status).toBe(200);
+    const updated = (await updateRes.json()) as { data: { revision: string; updatedBy: string } };
+    expect(updated.data.updatedBy).toBe("cli");
+
+    // CLI cannot publish
+    const publishRes = await app.request(`https://${TEST_CLI_HOST}/api/articles/publish`, {
+      method: "POST",
+      headers: {
+        "cf-access-jwt-assertion": cliToken,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        id: created.data.id,
+        revision: updated.data.revision,
+      }),
+    });
+    expect(publishRes.status).toBe(403);
+    expect(((await publishRes.json()) as { error: { code: string } }).error.code).toBe(
+      "FORBIDDEN_FOR_CLI",
+    );
+
+    // CLI token sent as cookie-only is rejected
+    const cookieOnly = await app.request(`https://${TEST_CLI_HOST}/api/session`, {
+      headers: { cookie: `CF_Authorization=${cliToken}` },
+    });
+    expect(cookieOnly.status).toBe(401);
+
+    // CLI mutation carrying a browser Origin header is rejected
+    const withBrowserOrigin = await app.request(`https://${TEST_CLI_HOST}/api/articles`, {
+      method: "POST",
+      headers: {
+        "cf-access-jwt-assertion": cliToken,
+        origin: TEST_WEB_ORIGIN,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ type: "blog", slug: "cli-origin" }),
+    });
+    expect(withBrowserOrigin.status).toBe(403);
+    expect(((await withBrowserOrigin.json()) as { error: { code: string } }).error.code).toBe(
+      "ORIGIN_MISMATCH",
+    );
+
+    // Host-to-aud mismatches
+    const cliToWebHost = await app.request(`https://${TEST_WEB_HOST}/api/session`, {
+      headers: { "cf-access-jwt-assertion": cliToken },
+    });
+    expect(cliToWebHost.status).toBe(403);
+    expect(((await cliToWebHost.json()) as { error: { code: string } }).error.code).toBe(
+      "HOST_AUD_MISMATCH",
+    );
+
+    const webToken = await signAccessJwt({ aud: TEST_WEB_AUD, email: TEST_EMAIL });
+    const webToCliHost = await app.request(`https://${TEST_CLI_HOST}/api/session`, {
+      headers: { "cf-access-jwt-assertion": webToken },
+    });
+    expect(webToCliHost.status).toBe(403);
+    expect(((await webToCliHost.json()) as { error: { code: string } }).error.code).toBe(
+      "HOST_AUD_MISMATCH",
+    );
+  });
+
+  it("handles optimistic revision conflict, duplicate slug, and unknown endpoints cleanly", async () => {
+    const app = createCmsServerApi({ resolveConfig: () => authConfig });
+    const cliToken = await signAccessJwt({ aud: TEST_CLI_AUD, email: TEST_EMAIL });
+
+    const conflict = await app.request(`https://${TEST_CLI_HOST}/api/articles/item`, {
+      method: "PATCH",
+      headers: {
+        "cf-access-jwt-assertion": cliToken,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        id: "blog/phase0-hello-world.md",
+        revision: "stale-revision",
+        title: "Conflict",
+      }),
+    });
+    expect(conflict.status).toBe(409);
+    expect(((await conflict.json()) as { error: { code: string } }).error.code).toBe(
+      "REVISION_CONFLICT",
+    );
+
+    const duplicate = await app.request(`https://${TEST_CLI_HOST}/api/articles`, {
+      method: "POST",
+      headers: {
+        "cf-access-jwt-assertion": cliToken,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        type: "blog",
+        slug: "phase0-hello-world",
+      }),
+    });
+    expect(duplicate.status).toBe(409);
+    expect(((await duplicate.json()) as { error: { code: string } }).error.code).toBe(
+      "ARTICLE_ALREADY_EXISTS",
+    );
+
+    const notFound = await app.request(`https://${TEST_CLI_HOST}/api/nonexistent`, {
+      headers: { "cf-access-jwt-assertion": cliToken },
+    });
+    expect(notFound.status).toBe(404);
+    expect(((await notFound.json()) as { error: { code: string } }).error.code).toBe("NOT_FOUND");
+  });
+
+  it("fails closed when auth environment configuration is missing or invalid", async () => {
+    expect(() => loadAccessAuthConfigFromEnv({})).toThrow();
+
+    expect(() =>
+      loadAccessAuthConfigFromEnv({
+        CF_ACCESS_TEAM_DOMAIN: "myteam.cloudflareaccess.com",
+        WEB_ACCESS_AUD: "same",
+        CLI_ACCESS_AUD: "same",
+        ALLOWED_EMAIL: TEST_EMAIL,
+        WEB_ORIGIN: TEST_WEB_ORIGIN,
+      }),
+    ).toThrow();
+
+    expect(() =>
+      loadAccessAuthConfigFromEnv({
+        CF_ACCESS_TEAM_DOMAIN: "myteam.cloudflareaccess.com",
+        WEB_ACCESS_AUD: "w",
+        CLI_ACCESS_AUD: "c",
+        ALLOWED_EMAIL: TEST_EMAIL,
+        WEB_ORIGIN: TEST_WEB_ORIGIN,
+        WEB_ALLOWED_HOST: TEST_WEB_HOST,
+      }),
+    ).toThrow();
+
+    expect(() =>
+      loadAccessAuthConfigFromEnv({
+        CF_ACCESS_TEAM_DOMAIN: "myteam.cloudflareaccess.com",
+        CF_ACCESS_JWKS_JSON: '{"keys":[{"kty":"EC"}]}',
+        CF_ACCESS_ISSUER: TEST_ISSUER,
+        WEB_ACCESS_AUD: "w",
+        CLI_ACCESS_AUD: "c",
+        ALLOWED_EMAIL: TEST_EMAIL,
+        WEB_ORIGIN: TEST_WEB_ORIGIN,
+      }),
+    ).toThrow();
+
+    const remoteConfig = loadAccessAuthConfigFromEnv({
+      CF_ACCESS_TEAM_DOMAIN: "myteam.cloudflareaccess.com",
+      WEB_ACCESS_AUD: TEST_WEB_AUD,
+      CLI_ACCESS_AUD: TEST_CLI_AUD,
+      ALLOWED_EMAIL: TEST_EMAIL,
+      WEB_ORIGIN: TEST_WEB_ORIGIN,
+      WEB_ALLOWED_HOST: TEST_WEB_HOST,
+      CLI_ALLOWED_HOST: TEST_CLI_HOST,
+    });
+    expect(remoteConfig.jwks).toEqual({
+      kind: "remote",
+      jwksUrl: "https://myteam.cloudflareaccess.com/cdn-cgi/access/certs",
+    });
+
+    const app = createCmsServerApi({
+      resolveConfig: (c) => loadAccessAuthConfigFromEnv((c.env ?? {}) as Record<string, unknown>),
+    });
+    const res = await app.request(`https://${TEST_WEB_HOST}/api/session`);
+    expect(res.status).toBe(500);
+    expect(((await res.json()) as { error: { code: string } }).error.code).toBe(
+      "AUTH_CONFIG_INVALID",
+    );
+  });
+});
