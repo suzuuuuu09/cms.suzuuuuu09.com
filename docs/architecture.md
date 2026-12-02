@@ -5,6 +5,7 @@
 ```mermaid
 flowchart TD
     U[PC / スマートフォン] --> A[Cloudflare Access]
+    L[外部エージェント / CLI] --> A
     A --> C[CMS / Void / Cloudflare Workers]
     C --> G[GitHub: portfolio-content]
     C --> D[非公開 R2 / 下書き]
@@ -30,6 +31,8 @@ flowchart TD
 | 共通処理・プレビュー | ポートフォリオ側の公開npmパッケージ、ブラウザプレビュー。[ADR-042](decisions/042-shared-package-and-preview.md) |
 | 校正・整形 | Web Worker textlint、保存時CJKスペース整形、URLタイトル取得。[ADR-044](decisions/044-lint-and-link-title.md) |
 | 履歴・設定 | 差分閲覧・下書き復元、端末間同期。保存方式は未決定。[ADR-045](decisions/045-history-and-settings.md) |
+
+CLIはWeb UIと共通の認証・認可済みAPIを利用する。ローカルMarkdownを作業コピーとして扱い、GitHubの正本・下書き競合処理を迂回しない。CLI用認証・権限の詳細は実装前に設計する。[ADR-046](decisions/046-agent-cli.md)
 
 CMS/APIの同一オリジン（`/api/*`）は推奨案で未決定。公開サイトは `suzuuuuu09.com`、既存R2配信は `content.suzuuuuu09.com`。
 

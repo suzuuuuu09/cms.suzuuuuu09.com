@@ -1,6 +1,6 @@
 # Architecture Decision Records
 
-現行の設計判断は9件。旧ADR-001〜036は判断履歴として保持する。文書整理は機能変更・実装完了を意味しない。
+現行の設計判断は10件。旧ADR-001〜036は判断履歴として保持する。文書整理は機能変更・実装完了を意味しない。
 
 ## 現行ADR
 
@@ -15,6 +15,7 @@
 | [043](043-editor-and-responsive-ui.md) | Markdown編集・レスポンシブUI・編集支援 | Accepted |
 | [044](044-lint-and-link-title.md) | 文章校正・Markdown整形・リンクタイトル | Accepted |
 | [045](045-history-and-settings.md) | 変更履歴・復元・端末間設定同期 | Accepted |
+| [046](046-agent-cli.md) | 外部エージェント連携用CLI | Accepted |
 
 ## 過去のADR（統合済み）
 
@@ -60,6 +61,6 @@
 ## 運用
 
 - `Proposed`、`Accepted`、`Superseded by ADR-XXX`、`Deprecated` を使用する。
-- 判断を変更する場合は新ADRを作り、旧ADRに統合先を記す。削除・番号再利用はしない。次の番号は046。
+- 判断を変更する場合は新ADRを作り、旧ADRに統合先を記す。削除・番号再利用はしない。次の番号は047。
 - 仕様は要件、判断と理由はADR、実装順序は実装計画、未検証事項は未決定事項に記録する。Acceptedは実装済みを意味しない。
 - [テンプレート](template.md)
