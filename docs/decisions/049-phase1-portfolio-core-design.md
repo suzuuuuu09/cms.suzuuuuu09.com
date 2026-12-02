@@ -21,7 +21,7 @@ Accepted
 ## Decision
 
 1. **パッケージ識別・ライセンス・配布境界**
-   - 共有パッケージ名は `@suzuuuuu09/portfolio-core`（npm 未取得確認済み）、ライセンスは `Apache-2.0` とする（[ADR-048](048-phase0-monorepo-and-api-boundary.md) の CMS 本体非公開 `UNLICENSED` とは独立に公開配布し、既存依存が `MIT`・`ISC` で互換であることを確認）。
+   - 共有パッケージ名は `@suzuuuuu09/portfolio-core`（npm 未取得確認済み）、ライセンスは `Apache-2.0` とする（[ADR-048](048-phase0-monorepo-and-api-boundary.md) の CMS 本体非公開 `UNLICENSED` とは独立に公開配布し、既存依存が `MIT`・`ISC`・`BSD-2-Clause` で互換であることを確認）。
    - `suzuuuuu09.com` リポジトリ内の `packages/portfolio-core` で管理し、`files` ホワイトリストを `dist`・`LICENSE`・`README.md` のみに限定する。`pnpm pack` 出力に対して `src/content`・`.obsidian`・`.env`・ソース・テストを含まない自動境界検査を義務付ける（npm 本公開は別途承認後に行う）。
 
 2. **7 つの Subpath Exports による依存隔離**
@@ -32,8 +32,8 @@ Accepted
      - `/markdown`: Node/環境変数/ネットワーク依存を持たない共有 Unified プラグイン群
      - `/browser`: 安全なブラウザ向け **公開前プレビュー** HTML 変換（`safePreview`）
      - `/styles`: Panda CSS 非依存の純粋 CSS（単一正本）
-     - `/node`: Node 向け OGP 取得（`open-graph-scraper`・`undici` は `optional: true` の `peerDependencies`）
-   - `/node` 以外の 6 export には `node:` 組み込み、`process.env`、`open-graph-scraper`、`undici` を一切含めない。
+     - `/node`: Node 向け SSRF 対策付き OGP 取得と oEmbed サニタイズ（`open-graph-scraper`・`undici`・`@mixmark-io/domino` は `optional: true` の `peerDependencies`）
+   - `/node` 以外の 6 export には `node:` 組み込み、`process.env`、`open-graph-scraper`、`undici`、`@mixmark-io/domino` を一切含めない。
 
 3. **2 段階スキーマと固定ページ分離・`publication-rules` 統合**
    - `/schema` で **コレクション記事**（`blog`・`product`）用 **下書き** スキーマ（任意入力の型のみ検査）と **公開済み** スキーマ（`title`・非空 `slug`・有効 `publishDate`・`blog` の `careerDate`/`careerTitle` 対・`product` の空文字を除外した `thumbnail`/非空 `carousel` 排他を必須化）、および **固定ページ** 用スキーマ（`isPublish`/`slug` 不要、任意の `title`/`publishDate`/`updateDate` のみ型検査）を提供する。すべて未知 Frontmatter 項目を保持する（`looseObject`）。

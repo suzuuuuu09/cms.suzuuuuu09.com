@@ -370,6 +370,7 @@ console.log("Runtime verification passed.");
       /["'`]node:[a-z0-9/_-]+["'`]/,
       /open-graph-scraper/,
       /\bundici\b/,
+      /@mixmark-io\/domino/,
       /satteri-autolink-headings|satteri-external-links|satteri-katex|satteri-slug|@bruits\/satteri/,
     ];
     for (const file of files) {
