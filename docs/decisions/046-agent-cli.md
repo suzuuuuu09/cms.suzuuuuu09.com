@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Superseded by [ADR-047](047-cli-design.md)
 
 ## Date
 
