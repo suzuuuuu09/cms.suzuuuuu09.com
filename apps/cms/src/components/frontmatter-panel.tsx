@@ -101,8 +101,16 @@ function ListField({ id, value, onCommit, suggestions = [] }: ListFieldProps) {
     onCommit(textToList(next));
   };
 
-  const pick = (item: string) =>
-    change([...finished.filter((line) => line.trim() !== ""), item, ""].join("\n"));
+  const pick = (item: string) => {
+    const next = [...finished.filter((line) => line.trim() !== ""), item].join("\n");
+    if (typing === null) {
+      // Picked without typing in the box: there is no blur to hand the
+      // display back to the YAML, so only the value is saved.
+      onCommit(textToList(next));
+    } else {
+      change(`${next}\n`);
+    }
+  };
 
   return (
     <>
