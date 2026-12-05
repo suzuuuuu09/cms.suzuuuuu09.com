@@ -3,11 +3,11 @@ import type { ArticleSummary, ArticleType } from "@cms/api-contract/schemas";
 import { Menu, X } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { ArticleEditor } from "@/components/article-editor";
+import { ArticleList } from "@/components/article-list";
 import { NewArticleDialog } from "@/components/new-article-dialog";
-import { Badge } from "@/components/ui/badge";
+import { ResponsivePane, usePane } from "@/components/responsive-pane";
 import { Button } from "@/components/ui/button";
 import { listAllArticles } from "@/lib/list-all-articles";
-import { cn } from "@/lib/utils";
 import { listUnsyncedArticleIds, type RemoteArticle } from "@/lib/unsynced-changes";
 
 type OpenArticle =
@@ -29,7 +29,7 @@ export default function EditPage() {
   const [listError, setListError] = useState<string | null>(null);
   const [unsyncedIds, setUnsyncedIds] = useState<Set<string>>(new Set());
   const [openArticle, setOpenArticle] = useState<OpenArticle>({ status: "none" });
-  const [navOpen, setNavOpen] = useState(false);
+  const navPane = usePane("cms.pane.nav");
 
   // Created after mount, not during render: the page is server-rendered, and a
   // client-only value in the first render would not match the server HTML.
@@ -103,64 +103,56 @@ export default function EditPage() {
 
   return (
     <div className="flex h-dvh">
-      {/* PC: fixed left pane. Phone: the same list as a drawer over the body (ADR-043). */}
-      <nav
-        aria-label="記事一覧"
-        className={cn(
-          "fixed inset-y-0 left-0 z-20 w-72 flex-col overflow-y-auto border-r border-border bg-background md:static md:flex",
-          navOpen ? "flex" : "hidden",
-        )}
+      {/* PC: left pane. Narrower screens: the same list as a drawer over the body (ADR-043). */}
+      <ResponsivePane
+        pane={navPane}
+        side="left"
+        label="記事一覧"
+        className="w-72 overflow-y-auto border-r border-border"
       >
-        <div className="flex items-center justify-between border-b border-border px-4 py-2">
-          <span className="text-sm font-semibold">記事</span>
-          {client && <NewArticleDialog client={client} onCreated={openArticlePage} />}
-          <Button
-            variant="ghost"
-            size="icon"
-            className="md:hidden"
-            onClick={() => setNavOpen(false)}
-            aria-label="記事一覧を閉じる"
-          >
-            <X className="h-4 w-4" />
-          </Button>
-        </div>
-        {listError && (
-          <p role="alert" className="px-4 py-2 text-sm text-destructive">
-            記事一覧を取得できません（{listError}）。
-            {/* /__dev/login exists only on the dev server. */}
-            {import.meta.env.DEV && (
-              <a className="underline" href="/__dev/login">
-                再ログイン
-              </a>
-            )}
-          </p>
-        )}
-        <ul className="flex flex-col">
-          {articles.map((article) => (
-            <li key={article.id}>
-              <a
-                href={`/edit?id=${encodeURIComponent(article.id)}`}
-                aria-current={article.id === currentId ? "page" : undefined}
-                className="flex flex-col gap-1 px-4 py-2 text-sm hover:bg-muted aria-[current=page]:bg-muted"
-              >
-                <span className="font-medium">{article.title || "（無題）"}</span>
-                <span className="flex items-center gap-1 text-xs text-muted-foreground">
-                  <code>{article.id}</code>
-                  {unsyncedIds.has(article.id) && <Badge variant="secondary">未同期</Badge>}
-                </span>
-              </a>
-            </li>
-          ))}
-        </ul>
-      </nav>
+        {/* The pane is an aside or a dialog, so the navigation landmark is kept inside it. */}
+        <nav aria-label="記事一覧" className="flex flex-col">
+          <div className="flex items-center justify-between border-b border-border px-4 py-2">
+            <span className="text-sm font-semibold">記事</span>
+            {client && <NewArticleDialog client={client} onCreated={openArticlePage} />}
+            <Button
+              variant="ghost"
+              size="icon"
+              className="lg:hidden"
+              onClick={() => navPane.setOpen(false)}
+              aria-label="記事一覧を閉じる"
+            >
+              <X className="h-4 w-4" />
+            </Button>
+          </div>
+          {listError && (
+            <p role="alert" className="px-4 py-2 text-sm text-destructive">
+              記事一覧を取得できません（{listError}）。
+              {/* /__dev/login exists only on the dev server. */}
+              {import.meta.env.DEV && (
+                <a className="underline" href="/__dev/login">
+                  再ログイン
+                </a>
+              )}
+            </p>
+          )}
+          <ArticleList
+            articles={articles}
+            currentId={currentId}
+            currentType={openArticle.status === "ready" ? openArticle.type : null}
+            unsyncedIds={unsyncedIds}
+          />
+        </nav>
+      </ResponsivePane>
 
       <main className="flex min-w-0 flex-1 flex-col">
-        <header className="flex items-center gap-2 border-b border-border px-2 py-1 md:hidden">
+        <header className="flex items-center gap-2 border-b border-border px-2 py-1">
           <Button
             variant="ghost"
             size="icon"
-            onClick={() => setNavOpen(true)}
-            aria-label="記事一覧を開く"
+            onClick={navPane.toggle}
+            aria-expanded={navPane.open}
+            aria-label="記事一覧を開閉"
           >
             <Menu className="h-4 w-4" />
           </Button>
