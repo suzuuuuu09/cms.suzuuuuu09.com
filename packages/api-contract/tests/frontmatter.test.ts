@@ -1,0 +1,143 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vite-plus/test";
+import { checkDraftFrontmatter, editFrontmatterField, readFrontmatter } from "../src/frontmatter";
+
+const blogRaw = `# 手で書いたコメント
+title: 旧タイトル
+slug: old-slug
+emoji: 🗒️
+category: tech
+tags:
+  - cms
+customUnknownField: keep me
+isPublish: false
+publishDate:
+`;
+
+describe("editFrontmatterField", () => {
+  it("changes only the edited line, keeping comments, blanks and unknown fields", () => {
+    const edited = editFrontmatterField(blogRaw, "title", "新タイトル");
+
+    expect(edited).toBe(blogRaw.replace("title: 旧タイトル", "title: 新タイトル"));
+  });
+
+  it("writes a cleared field as a blank key like the templates do", () => {
+    const edited = editFrontmatterField(blogRaw, "category", null);
+
+    expect(edited).toContain("\ncategory:\n");
+  });
+
+  it("appends a field the article did not have yet", () => {
+    const edited = editFrontmatterField("title: a\n", "careerTitle", "賞");
+
+    expect(edited).toBe("title: a\ncareerTitle: 賞\n");
+  });
+});
+
+describe("readFrontmatter", () => {
+  it("returns the fields of valid YAML", () => {
+    expect(readFrontmatter(blogRaw)).toMatchObject({
+      ok: true,
+      fields: { title: "旧タイトル", tags: ["cms"], publishDate: null },
+    });
+  });
+
+  it("reports the line of a syntax error", () => {
+    const result = readFrontmatter("title: a\nbad: key: value\nslug: s\n");
+
+    expect(result).toMatchObject({ ok: false, line: 2 });
+  });
+
+  it("treats empty frontmatter as no fields", () => {
+    expect(readFrontmatter("")).toEqual({ ok: true, fields: {} });
+  });
+});
+
+describe("checkDraftFrontmatter", () => {
+  it("accepts an unfinished draft made from the template", () => {
+    const raw = "title:\nslug: new\ncategory:\ntags:\nisPublish: false\n";
+
+    expect(checkDraftFrontmatter("blog", raw)).toEqual([]);
+  });
+
+  it("rejects a blog category outside the site's list", () => {
+    const issues = checkDraftFrontmatter("blog", "category: diary\n");
+
+    expect(issues).toEqual([expect.objectContaining({ field: "category" })]);
+  });
+
+  it("rejects a product that sets both a thumbnail and a carousel", () => {
+    const raw = "thumbnail: assets/a.webp\ncarousel:\n  - assets/b.webp\n";
+
+    expect(checkDraftFrontmatter("product", raw)).toEqual([
+      expect.objectContaining({ field: "thumbnail" }),
+    ]);
+  });
+
+  it("leaves a half-filled career pair to the publish check", () => {
+    expect(checkDraftFrontmatter("blog", "careerDate: 2026-01-01\n")).toEqual([]);
+  });
+
+  it("rejects a changed slug that breaks the slug rule", () => {
+    const issues = checkDraftFrontmatter("blog", "slug: Bad Slug\n", "slug: old\n");
+
+    expect(issues).toEqual([expect.objectContaining({ field: "slug" })]);
+  });
+
+  it("does not re-judge an existing slug that predates the slug rule", () => {
+    expect(checkDraftFrontmatter("blog", "slug: Old_Slug\n", "slug: Old_Slug\n")).toEqual([]);
+  });
+
+  it("rejects changing the slug of an article that has been published", () => {
+    const previous = "slug: live\npublishedOnce: true\n";
+
+    const issues = checkDraftFrontmatter("blog", "slug: moved\npublishedOnce: true\n", previous);
+
+    expect(issues).toEqual([expect.objectContaining({ field: "slug" })]);
+  });
+
+  it("reports a syntax error without a field", () => {
+    expect(checkDraftFrontmatter("blog", "tags: [\n")).toEqual([
+      expect.objectContaining({ field: null }),
+    ]);
+  });
+
+  it("rejects frontmatter that is not a key-value mapping", () => {
+    expect(checkDraftFrontmatter("blog", "- a\n- b\n")).toEqual([
+      expect.objectContaining({ field: null }),
+    ]);
+  });
+});
+
+// Real articles may be private drafts and this repository is public, so they are
+// only read from a local checkout and never copied into fixtures.
+const realContentDir = process.env.CMS_EDITOR_POC_CONTENT_DIR;
+
+function listRealArticles(contentDir: string): string[] {
+  return [
+    ...["blog", "product"].flatMap((dir) =>
+      readdirSync(join(contentDir, dir))
+        .filter((name) => name.endsWith(".md"))
+        .map((name) => join(dir, name)),
+    ),
+    "templates/blog.md",
+    "templates/product.md",
+  ];
+}
+
+describe.skipIf(!realContentDir)("frontmatter of the real articles", () => {
+  // The describe body runs even when skipped, so nothing is read without the directory.
+  const files = realContentDir ? listRealArticles(realContentDir) : [];
+
+  it.each(files)("%s changes by exactly one line when one field is edited", (file) => {
+    const text = readFileSync(join(realContentDir ?? "", file), "utf8");
+    const raw = /^---\n([\s\S]*?\n)---/.exec(text)?.[1] ?? "";
+
+    const before = raw.split("\n");
+    const after = editFrontmatterField(raw, "title", "編集後").split("\n");
+
+    expect(after.length).toBe(before.length);
+    expect(after.filter((line, i) => line !== before[i])).toHaveLength(1);
+  });
+});

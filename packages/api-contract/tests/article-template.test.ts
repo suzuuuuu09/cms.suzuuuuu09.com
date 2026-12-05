@@ -2,53 +2,25 @@ import { describe, expect, it } from "vite-plus/test";
 import { buildNewArticle, findCreateConflict } from "../src/article-template";
 
 describe("buildNewArticle", () => {
-  it("fills a new blog article from the blog template, blanks left as null", () => {
+  it("copies the blog template verbatim, filling in only the slug", () => {
     const article = buildNewArticle({ type: "blog", slug: "first-post" });
 
-    expect(Object.keys(article.frontmatter)).toEqual([
-      "title",
-      "slug",
-      "author",
-      "emoji",
-      "description",
-      "category",
-      "tags",
-      "isPublish",
-      "publishDate",
-      "updateDate",
-    ]);
-    expect(article.frontmatter).toMatchObject({
-      title: null,
-      slug: "first-post",
-      author: "suzu",
-      emoji: "🗒️",
-      category: null,
-      tags: null,
-      isPublish: false,
-    });
+    expect(article.frontmatterRaw).toBe(
+      "title:\nslug: first-post\nauthor: suzu\nemoji: 🗒️\ndescription:\ncategory:\ntags:\nisPublish: false\npublishDate:\nupdateDate:\n",
+    );
     expect(article.body).toBe("## 概要\n");
   });
 
-  it("fills a new product article from the product template with an empty body", () => {
+  it("copies the product template verbatim with an empty body", () => {
     const article = buildNewArticle({ type: "product", slug: "my-app" });
 
-    expect(Object.keys(article.frontmatter)).toEqual([
-      "title",
-      "author",
-      "slug",
-      "tags",
-      "thumbnail",
-      "carousel",
-      "description",
-      "isPublish",
-      "publishDate",
-      "updateDate",
-    ]);
-    expect(article.frontmatter).toMatchObject({ thumbnail: null, carousel: null });
+    expect(article.frontmatterRaw).toBe(
+      "title:\nauthor: suzu\nslug: my-app\ntags:\nthumbnail:\ncarousel:\ndescription:\nisPublish: false\npublishDate:\nupdateDate:\n",
+    );
     expect(article.body).toBe("");
   });
 
-  it("uses the given title, tags and body without reordering the template", () => {
+  it("puts the given title and tags in the template's own places", () => {
     const article = buildNewArticle({
       type: "blog",
       slug: "with-fields",
@@ -57,8 +29,8 @@ describe("buildNewArticle", () => {
       body: "本文\n",
     });
 
-    expect(Object.keys(article.frontmatter)[0]).toBe("title");
-    expect(article.frontmatter).toMatchObject({ title: "タイトル", tags: ["cms"] });
+    expect(article.frontmatterRaw).toMatch(/^title: タイトル\nslug: with-fields\n/);
+    expect(article.frontmatterRaw).toContain("\ntags:\n  - cms\nisPublish: false\n");
     expect(article.body).toBe("本文\n");
   });
 });

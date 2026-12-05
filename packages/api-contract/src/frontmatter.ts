@@ -1,0 +1,103 @@
+import { isMap, parseDocument } from "yaml";
+import { slugSchema } from "./article-id";
+import type { ArticleType } from "./article-id";
+
+// Blank `key:` and unwrapped long values are how the existing articles and
+// templates are written; with these options all 32 of them re-serialize byte
+// for byte, so an edit touches only the edited line (ADR-053).
+const KEEP_EXISTING_STYLE = { nullStr: "", lineWidth: 0 } as const;
+
+export const BLOG_CATEGORIES = ["tech", "idea", "private", "work"] as const;
+
+export type FrontmatterFields = Record<string, unknown>;
+
+export type FrontmatterReadResult =
+  | { ok: true; fields: FrontmatterFields }
+  | { ok: false; line: number | null; message: string };
+
+export interface FrontmatterIssue {
+  /** `null` when the YAML as a whole is unusable. */
+  field: string | null;
+  message: string;
+}
+
+export function readFrontmatter(raw: string): FrontmatterReadResult {
+  const doc = parseDocument(raw);
+
+  const error = doc.errors[0];
+  if (error) {
+    return { ok: false, line: error.linePos?.[0].line ?? null, message: error.message };
+  }
+
+  if (doc.contents === null) {
+    return { ok: true, fields: {} };
+  }
+  if (!isMap(doc.contents)) {
+    return { ok: false, line: null, message: "Frontmatter must be key: value pairs." };
+  }
+
+  return { ok: true, fields: doc.toJS() as FrontmatterFields };
+}
+
+/** Sets one field in place; `null` leaves a blank `key:` instead of removing it. */
+export function editFrontmatterField(raw: string, key: string, value: unknown): string {
+  const doc = parseDocument(raw);
+  doc.set(key, value);
+  return doc.toString(KEEP_EXISTING_STYLE);
+}
+
+function isFilled(value: unknown): boolean {
+  if (Array.isArray(value)) {
+    return value.length > 0;
+  }
+  return value !== null && value !== undefined && value !== "";
+}
+
+/**
+ * Rejects only contradictions a draft can never resolve by being filled in
+ * further. Missing or half-filled fields (such as one half of the career pair)
+ * are left to the publish check, so saving mid-edit never fails (ADR-053).
+ */
+export function checkDraftFrontmatter(
+  type: ArticleType,
+  raw: string,
+  previousRaw?: string,
+): FrontmatterIssue[] {
+  const read = readFrontmatter(raw);
+  if (!read.ok) {
+    const where = read.line === null ? "" : ` (line ${read.line})`;
+    return [{ field: null, message: `${read.message}${where}` }];
+  }
+
+  const fields = read.fields;
+  const issues: FrontmatterIssue[] = [];
+
+  if (type === "blog" && isFilled(fields.category)) {
+    if (!(BLOG_CATEGORIES as readonly unknown[]).includes(fields.category)) {
+      issues.push({
+        field: "category",
+        message: `category must be one of ${BLOG_CATEGORIES.join(", ")}.`,
+      });
+    }
+  }
+
+  if (type === "product" && isFilled(fields.thumbnail) && isFilled(fields.carousel)) {
+    issues.push({ field: "thumbnail", message: "Set either thumbnail or carousel, not both." });
+  }
+
+  const previous = previousRaw === undefined ? undefined : readFrontmatter(previousRaw);
+  const previousFields = previous?.ok ? previous.fields : {};
+  const slugChanged = previous !== undefined && fields.slug !== previousFields.slug;
+
+  // Existing slugs predate the ADR-052 rule, so only a changed slug is judged.
+  if (slugChanged && previousFields.publishedOnce === true) {
+    issues.push({ field: "slug", message: "The slug of a published article cannot change." });
+  } else if (slugChanged && isFilled(fields.slug)) {
+    const slug = slugSchema.safeParse(fields.slug);
+    if (!slug.success) {
+      issues.push({ field: "slug", message: slug.error.issues[0]?.message ?? "Invalid slug." });
+    }
+  }
+
+  return issues;
+}

@@ -27,7 +27,7 @@ function createTestApiApp() {
         updatedAt: "2026-12-02T00:00:00.000Z",
         updatedBy: "web",
         body: "Hello",
-        frontmatter: { title: "Sample" },
+        frontmatterRaw: "title: Sample\n",
         ref: "draft",
       },
     ],
@@ -36,7 +36,7 @@ function createTestApiApp() {
   const handlers: CmsApiHandlers = {
     async listArticles() {
       const items = Array.from(articles.values()).map(
-        ({ body: _b, frontmatter: _f, ref: _r, ...s }) => s,
+        ({ body: _b, frontmatterRaw: _f, ref: _r, ...s }) => s,
       );
       return { items, meta: { total: items.length, nextCursor: null } };
     },
@@ -61,7 +61,7 @@ function createTestApiApp() {
         updatedAt: "2026-12-02T00:00:00.000Z",
         updatedBy: principal.actor,
         body: input.body ?? "",
-        frontmatter: {},
+        frontmatterRaw: "",
         ref: "draft" as const,
       };
       articles.set(id, created);
@@ -211,6 +211,11 @@ describe("@cms/api-contract Hono RPC client and contract", () => {
     const pkg = JSON.parse(
       readFileSync(resolve(import.meta.dirname, "../package.json"), "utf8"),
     ) as { dependencies: Record<string, string> };
-    expect(Object.keys(pkg.dependencies).sort()).toEqual(["@hono/zod-validator", "hono", "zod"]);
+    expect(Object.keys(pkg.dependencies).sort()).toEqual([
+      "@hono/zod-validator",
+      "hono",
+      "yaml",
+      "zod",
+    ]);
   });
 });

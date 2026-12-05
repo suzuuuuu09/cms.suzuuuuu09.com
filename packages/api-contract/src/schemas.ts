@@ -13,6 +13,7 @@ export * from "./article-id";
 export * from "./article-template";
 export * from "./constants";
 export * from "./errors";
+export * from "./frontmatter";
 
 export const articleTypeSchema = z.enum(ARTICLE_TYPES);
 export const creatableArticleTypeSchema = z.enum(["blog", "product"]);
@@ -55,7 +56,8 @@ export type ArticleRef = z.infer<typeof articleRefSchema>;
 
 export const articleDocumentSchema = articleSummarySchema.extend({
   body: z.string(),
-  frontmatter: z.record(z.string(), z.unknown()),
+  /** YAML between the `---` fences; the source of truth for every frontmatter field (ADR-053). */
+  frontmatterRaw: z.string(),
   ref: articleRefSchema,
 });
 export type ArticleDocument = z.infer<typeof articleDocumentSchema>;
@@ -99,9 +101,22 @@ export const updateArticleInputSchema = z
     slug: slugSchema.optional(),
     tags: z.array(z.string().min(1).max(100)).max(50).optional(),
     clearTags: z.boolean().optional(),
+    frontmatterRaw: z.string().max(100_000).optional(),
     body: z.string().max(1_000_000).optional(),
   })
   .superRefine((data, ctx) => {
+    const editsSingleFields =
+      data.title !== undefined ||
+      data.slug !== undefined ||
+      data.tags !== undefined ||
+      data.clearTags === true;
+    if (data.frontmatterRaw !== undefined && editsSingleFields) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["frontmatterRaw"],
+        message: "Send either frontmatterRaw or title/slug/tags, not both.",
+      });
+    }
     if (data.tags !== undefined && data.clearTags === true) {
       ctx.addIssue({
         code: "custom",

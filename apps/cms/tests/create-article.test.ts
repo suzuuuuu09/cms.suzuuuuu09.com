@@ -14,7 +14,7 @@ describe("creating an article", () => {
     expect(created.id).toBe("blog/new-post.md");
     expect(created.status).toBe("draft");
     expect(created.title).toBe("");
-    expect(created.frontmatter).toMatchObject({ title: null, slug: "new-post", author: "suzu" });
+    expect(created.frontmatterRaw).toMatch(/^title:\nslug: new-post\nauthor: suzu\n/);
     expect(created.body).toBe("## 概要\n");
   });
 

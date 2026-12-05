@@ -2,14 +2,17 @@ import {
   type ArticleDocument,
   type ArticleSummary,
   buildNewArticle,
+  checkDraftFrontmatter,
   CmsApiHttpError,
   type CreateArticleInput,
+  editFrontmatterField,
   findCreateConflict,
   type GetArticleQuery,
   type ListArticlesMeta,
   type ListArticlesQuery,
   type PublishArticleInput,
   type PublishResult,
+  readFrontmatter,
   type UpdateArticleInput,
 } from "@cms/api-contract/schemas";
 import type { CmsApiHandlers, CmsApiPrincipal } from "@cms/api-contract/server";
@@ -28,7 +31,17 @@ function cloneDocument(doc: ArticleDocument): ArticleDocument {
   return {
     ...doc,
     tags: [...doc.tags],
-    frontmatter: { ...doc.frontmatter },
+  };
+}
+
+// The list shows what the YAML says, so a YAML-only edit is reflected there too.
+function summaryFields(frontmatterRaw: string, fallbackSlug: string) {
+  const read = readFrontmatter(frontmatterRaw);
+  const fields = read.ok ? read.fields : {};
+  return {
+    title: typeof fields.title === "string" ? fields.title : "",
+    slug: typeof fields.slug === "string" ? fields.slug : fallbackSlug,
+    tags: Array.isArray(fields.tags) ? fields.tags.filter((t) => typeof t === "string") : [],
   };
 }
 
@@ -61,13 +74,16 @@ function buildSeedRecords(): Map<string, StoredMockArticle> {
     updatedAt: "2026-12-02T00:00:00.000Z",
     updatedBy: "web",
     body: "# Phase 0 Sandbox Draft\n\nThis mock draft validates Hono RPC, JWT auth boundaries, and optimistic revisions.",
-    frontmatter: {
-      title: "Phase 0 Sandbox Draft",
-      slug: "phase0-hello-world",
-      tags: ["cms", "phase0"],
-      isPublish: false,
-      customUnknownField: "preserved-in-mock",
-    },
+    frontmatterRaw: [
+      "title: Phase 0 Sandbox Draft",
+      "slug: phase0-hello-world",
+      "tags:",
+      "  - cms",
+      "  - phase0",
+      "isPublish: false",
+      "customUnknownField: preserved-in-mock",
+      "",
+    ].join("\n"),
     ref: "draft",
   };
 
@@ -84,14 +100,17 @@ function buildSeedRecords(): Map<string, StoredMockArticle> {
     updatedAt: "2026-12-01T12:00:00.000Z",
     updatedBy: "web",
     body: "# Sample Portfolio Product\n\nSynthetic Phase 0 fixture entry representing a published product.",
-    frontmatter: {
-      title: "Sample Portfolio Product",
-      slug: "sample-project",
-      tags: ["typescript", "workers"],
-      isPublish: true,
-      publishDate: "2026-12-01",
-      publishedOnce: true,
-    },
+    frontmatterRaw: [
+      "title: Sample Portfolio Product",
+      "slug: sample-project",
+      "tags:",
+      "  - typescript",
+      "  - workers",
+      "isPublish: true",
+      "publishDate: 2026-12-01",
+      "publishedOnce: true",
+      "",
+    ].join("\n"),
     ref: "main",
   };
 
@@ -108,9 +127,7 @@ function buildSeedRecords(): Map<string, StoredMockArticle> {
     updatedAt: "2026-11-30T09:00:00.000Z",
     updatedBy: "web",
     body: "# About\n\nSynthetic fixed-page fixture for Phase 0 API boundary verification.",
-    frontmatter: {
-      title: "About (Mock Page)",
-    },
+    frontmatterRaw: "title: About (Mock Page)\n",
     ref: "main",
   };
 
@@ -219,22 +236,19 @@ export function createMockArticleHandlers(): CmsApiHandlers {
       }
 
       const now = new Date().toISOString();
-      const { frontmatter, body } = buildNewArticle(input);
-      const tags = input.tags ?? [];
+      const { frontmatterRaw, body } = buildNewArticle(input);
       const doc: ArticleDocument = {
         id,
         type: input.type,
-        slug: input.slug,
-        // Left blank rather than filled with the slug, so the missing title stays visible.
-        title: typeof frontmatter.title === "string" ? frontmatter.title : "",
-        tags: [...tags],
+        // Title stays blank rather than filled with the slug, so the missing title stays visible.
+        ...summaryFields(frontmatterRaw, input.slug),
         status: "draft",
         hasDraft: true,
         revision: makeRevision(id, 1, true),
         updatedAt: now,
         updatedBy: principal.actor,
         body,
-        frontmatter,
+        frontmatterRaw,
         ref: "draft",
       };
 
@@ -265,35 +279,40 @@ export function createMockArticleHandlers(): CmsApiHandlers {
         );
       }
 
+      let nextRaw = input.frontmatterRaw ?? current.frontmatterRaw;
+      if (input.title !== undefined) {
+        nextRaw = editFrontmatterField(nextRaw, "title", input.title);
+      }
+      if (input.slug !== undefined) {
+        nextRaw = editFrontmatterField(nextRaw, "slug", input.slug);
+      }
+      if (input.tags !== undefined || input.clearTags) {
+        nextRaw = editFrontmatterField(nextRaw, "tags", input.clearTags ? null : input.tags);
+      }
+
+      const issues = checkDraftFrontmatter(current.type, nextRaw, current.frontmatterRaw);
+      if (issues.length > 0) {
+        throw new CmsApiHttpError(422, "INVALID_FRONTMATTER", "Frontmatter cannot be saved.", {
+          hint: "Fix the listed fields and save again.",
+          details: { issues },
+        });
+      }
+
       const nextVersion = entry.version + 1;
-      const nextTags = input.clearTags
-        ? []
-        : input.tags !== undefined
-          ? [...input.tags]
-          : [...current.tags];
-      const nextTitle = input.title !== undefined ? input.title : current.title;
-      const nextSlug = input.slug !== undefined ? input.slug : current.slug;
       const nextBody = input.body !== undefined ? input.body : current.body;
       const nextRevision = makeRevision(input.id, nextVersion, true);
       const now = new Date().toISOString();
 
       const updated: ArticleDocument = {
         ...current,
-        title: nextTitle,
-        slug: nextSlug,
-        tags: nextTags,
+        ...summaryFields(nextRaw, current.slug),
         body: nextBody,
         hasDraft: true,
         revision: nextRevision,
         updatedAt: now,
         updatedBy: principal.actor,
         ref: "draft",
-        frontmatter: {
-          ...current.frontmatter,
-          title: nextTitle,
-          slug: nextSlug,
-          tags: nextTags,
-        },
+        frontmatterRaw: nextRaw,
       };
 
       entry.version = nextVersion;
@@ -326,6 +345,15 @@ export function createMockArticleHandlers(): CmsApiHandlers {
 
       const nextVersion = entry.version + 1;
       const now = new Date().toISOString();
+
+      const read = readFrontmatter(current.frontmatterRaw);
+      const publishDate = read.ok ? read.fields.publishDate : undefined;
+      let publishedRaw = editFrontmatterField(current.frontmatterRaw, "isPublish", true);
+      publishedRaw = editFrontmatterField(publishedRaw, "publishedOnce", true);
+      if (typeof publishDate !== "string") {
+        publishedRaw = editFrontmatterField(publishedRaw, "publishDate", now.slice(0, 10));
+      }
+
       const publishedDoc: ArticleDocument = {
         ...current,
         status: "published",
@@ -334,15 +362,7 @@ export function createMockArticleHandlers(): CmsApiHandlers {
         updatedAt: now,
         updatedBy: principal.actor,
         ref: "main",
-        frontmatter: {
-          ...current.frontmatter,
-          isPublish: true,
-          publishedOnce: true,
-          publishDate:
-            typeof current.frontmatter.publishDate === "string"
-              ? current.frontmatter.publishDate
-              : now.slice(0, 10),
-        },
+        frontmatterRaw: publishedRaw,
       };
 
       entry.version = nextVersion;
