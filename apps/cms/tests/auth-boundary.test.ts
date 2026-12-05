@@ -360,7 +360,7 @@ describe("Access JWT authentication, actor separation, and origin boundary", () 
     });
     expect(duplicate.status).toBe(409);
     expect(((await duplicate.json()) as { error: { code: string } }).error.code).toBe(
-      "ARTICLE_ALREADY_EXISTS",
+      "SLUG_ALREADY_USED",
     );
 
     const notFound = await app.request(`https://${TEST_CLI_HOST}/api/nonexistent`, {

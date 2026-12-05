@@ -1,8 +1,10 @@
 import {
   type ArticleDocument,
   type ArticleSummary,
+  buildNewArticle,
   CmsApiHttpError,
   type CreateArticleInput,
+  findCreateConflict,
   type GetArticleQuery,
   type ListArticlesMeta,
   type ListArticlesQuery,
@@ -194,36 +196,45 @@ export function createMockArticleHandlers(): CmsApiHandlers {
       input: CreateArticleInput,
     ): Promise<ArticleDocument> {
       const id = `${input.type}/${input.slug}.md`;
-      if (records.has(id)) {
+      const existing = Array.from(records.values())
+        .flatMap((entry) => [entry.draft, entry.main])
+        .filter((doc): doc is ArticleDocument => doc !== undefined);
+
+      const conflict = findCreateConflict(existing, input.type, input.slug);
+      if (conflict === "slug-in-use") {
+        throw new CmsApiHttpError(
+          409,
+          "SLUG_ALREADY_USED",
+          `Slug '${input.slug}' is already used in ${input.type}.`,
+          { hint: "Choose a different slug." },
+        );
+      }
+      if (conflict === "file-exists") {
         throw new CmsApiHttpError(
           409,
           "ARTICLE_ALREADY_EXISTS",
           `Article '${id}' already exists.`,
-          { hint: "Choose a different slug or update the existing draft." },
+          { hint: "Choose a different slug or open the existing article." },
         );
       }
 
       const now = new Date().toISOString();
-      const title = input.title?.trim() || input.slug;
+      const { frontmatter, body } = buildNewArticle(input);
       const tags = input.tags ?? [];
       const doc: ArticleDocument = {
         id,
         type: input.type,
         slug: input.slug,
-        title,
+        // Left blank rather than filled with the slug, so the missing title stays visible.
+        title: input.title?.trim() ?? "",
         tags: [...tags],
         status: "draft",
         hasDraft: true,
         revision: makeRevision(id, 1, true),
         updatedAt: now,
         updatedBy: principal.actor,
-        body: input.body ?? "",
-        frontmatter: {
-          title,
-          slug: input.slug,
-          tags: [...tags],
-          isPublish: false,
-        },
+        body,
+        frontmatter,
         ref: "draft",
       };
 

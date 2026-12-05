@@ -1,6 +1,6 @@
 import { createCmsRpcClient } from "@cms/api-contract/client";
 import type { ArticleSummary, HealthData, SessionData } from "@cms/api-contract/schemas";
-import { Moon, Plus, RefreshCw, ShieldCheck, Sun, Upload } from "lucide-react";
+import { Moon, RefreshCw, ShieldCheck, Sun, Upload } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -76,30 +76,6 @@ export default function HomePage() {
     const next = !dark;
     setDark(next);
     document.documentElement.classList.toggle("dark", next);
-  };
-
-  const handleCreateDraft = async () => {
-    if (!client) {
-      return;
-    }
-    const slug = `sandbox-${Date.now().toString(36)}`;
-    const res = await client.api.articles.$post({
-      json: {
-        type: "blog",
-        slug,
-        title: `Sandbox ${slug}`,
-        tags: ["phase0", "sandbox"],
-        body: "# Sandbox Draft\n\nCreated via same-origin Hono RPC.",
-      },
-    });
-    if (!res.ok) {
-      const err = (await res.json().catch(() => null)) as { error?: { message?: string } } | null;
-      setActionMessage(err?.error?.message ?? "Failed to create draft.");
-      return;
-    }
-    const created = await res.json();
-    setActionMessage(`Created draft: ${created.data.id}`);
-    await loadState();
   };
 
   const handlePublish = async (article: ArticleSummary) => {
@@ -234,10 +210,9 @@ export default function HomePage() {
                 Synthetic fixture entries exercising Hono RPC and Web-only publish checks
               </CardDescription>
             </div>
-            <Button size="sm" onClick={() => void handleCreateDraft()}>
-              <Plus className="h-4 w-4" />
-              New Sandbox Draft
-            </Button>
+            <a href="/edit" className="text-sm underline underline-offset-4">
+              編集画面で新規作成
+            </a>
           </CardHeader>
           <CardContent className="flex flex-col gap-3">
             {articles.map((article) => (
