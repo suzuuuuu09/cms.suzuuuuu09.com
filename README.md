@@ -4,7 +4,7 @@
 
 ## リポジトリとドメイン
 
-- リポジトリ：`suzuuuuu09/cms.suzuuuuu09.com`（Private）
+- リポジトリ：`suzuuuuu09/cms.suzuuuuu09.com`（Public）
 - CMS用ドメイン：`cms.suzuuuuu09.com`（予定）
 - CLI API用ドメイン：`cms-cli.suzuuuuu09.com`（予定、同一Worker上の別Accessアプリ境界）
 
