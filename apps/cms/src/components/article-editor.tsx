@@ -4,6 +4,7 @@ import type { ArticleSummary, ArticleType } from "@cms/api-contract/schemas";
 import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
 import { BacklinksPanel } from "@/components/backlinks-panel";
 import { FrontmatterPanel } from "@/components/frontmatter-panel";
+import { MarkdownToolbar } from "@/components/markdown-toolbar";
 import { OutlinePanel, useOutline } from "@/components/outline-panel";
 import { ResponsivePane, usePane } from "@/components/responsive-pane";
 import {
@@ -64,6 +65,8 @@ export function ArticleEditor({
   const [hasUnsyncedChange, setHasUnsyncedChange] = useState(false);
   const [storageProblem, setStorageProblem] = useState<"load" | "save" | null>(null);
   const { count, extension: countExtension } = useDocumentCount(resumed?.body ?? "");
+  const ownEditorHandleRef = useRef<AtomicCodeMirrorEditorHandle | null>(null);
+  const handleRef = editorHandleRef ?? ownEditorHandleRef;
   const outline = useOutline();
   const [sideTab, setSideTab] = useState<SideTab>("frontmatter");
   // Read through a ref: the editor keeps its extensions from mount, while the
@@ -231,7 +234,7 @@ export function ArticleEditor({
             key={articleId}
             markdownSource={resumed.body}
             onMarkdownChange={(body) => handleContentChange({ body })}
-            editorHandleRef={editorHandleRef}
+            editorHandleRef={handleRef}
             extensions={editorExtensions}
           />
         </div>
@@ -291,6 +294,8 @@ export function ArticleEditor({
           </div>
         </ResponsivePane>
       </div>
+
+      <MarkdownToolbar editorHandleRef={handleRef} />
 
       <div className="hidden justify-end border-t border-border px-4 py-1 text-xs text-muted-foreground lg:flex">
         <DocumentCountLong count={count} />

@@ -4,7 +4,14 @@ import { ensureSyntaxTree } from "@codemirror/language";
 import { EditorSelection, EditorState } from "@codemirror/state";
 import { EditorView, runScopeHandlers } from "@codemirror/view";
 import { afterEach, describe, expect, it } from "vite-plus/test";
-import { hardBreakKeymap } from "@/lib/markdown-commands";
+import {
+  HEADING_MARKER,
+  hardBreakKeymap,
+  insertLink,
+  LIST_MARKER,
+  toggleLinePrefix,
+  wrapSelection,
+} from "@/lib/markdown-commands";
 
 const views: EditorView[] = [];
 
@@ -14,14 +21,16 @@ afterEach(() => {
   }
 });
 
-/** `|` marks the cursor. */
+/** `|` marks the cursor; two of them mark a selection. */
 function openEditor(textWithCursor: string) {
-  const cursor = textWithCursor.indexOf("|");
-  const doc = textWithCursor.replace("|", "");
+  const anchor = textWithCursor.indexOf("|");
+  const head = textWithCursor.indexOf("|", anchor + 1);
+  const doc = textWithCursor.replaceAll("|", "");
   const view = new EditorView({
     state: EditorState.create({
       doc,
-      selection: EditorSelection.cursor(cursor),
+      selection:
+        head === -1 ? EditorSelection.cursor(anchor) : EditorSelection.range(anchor, head - 1),
       extensions: [markdown(), hardBreakKeymap],
     }),
     parent: document.body,
@@ -62,5 +71,48 @@ describe("Shift+Enter", () => {
 
     expect(pressShiftEnter(view)).toBe(false);
     expect(view.state.doc.toString()).toBe("```js\nconst a = 1;\n```");
+  });
+});
+
+describe("toolbar commands", () => {
+  it("turns lines into a heading, changes a heading's level, and toggles it off", () => {
+    const view = openEditor("|概要|");
+
+    toggleLinePrefix(view, "## ", HEADING_MARKER);
+    expect(view.state.doc.toString()).toBe("## 概要");
+
+    toggleLinePrefix(view, "## ", HEADING_MARKER);
+    expect(view.state.doc.toString()).toBe("概要");
+
+    const sub = openEditor("### 詳細|");
+    toggleLinePrefix(sub, "## ", HEADING_MARKER);
+    expect(sub.state.doc.toString()).toBe("## 詳細");
+  });
+
+  it("makes every selected line a list item, and a list item a task", () => {
+    const view = openEditor("|一つ目\n二つ目|");
+
+    toggleLinePrefix(view, "- ", LIST_MARKER);
+    expect(view.state.doc.toString()).toBe("- 一つ目\n- 二つ目");
+
+    toggleLinePrefix(view, "- [ ] ", LIST_MARKER);
+    expect(view.state.doc.toString()).toBe("- [ ] 一つ目\n- [ ] 二つ目");
+  });
+
+  it("bolds the selection, or leaves the cursor between the marks", () => {
+    const selected = openEditor("とても|大事|な話");
+    wrapSelection(selected, "**");
+    expect(selected.state.doc.toString()).toBe("とても**大事**な話");
+
+    const empty = openEditor("文|");
+    wrapSelection(empty, "**");
+    expect(textWithCursor(empty)).toBe("文**|**");
+  });
+
+  it("makes the selection a link's text and waits for the URL", () => {
+    const view = openEditor("|公式サイト|");
+
+    insertLink(view);
+    expect(textWithCursor(view)).toBe("[公式サイト](|)");
   });
 });
