@@ -10,11 +10,13 @@ const cleanups: Array<() => void> = [];
 const originalMatchMedia = window.matchMedia;
 const originalStorage = Object.getOwnPropertyDescriptor(window, "localStorage");
 
+let screenIsWide = true;
+
 beforeEach(() => {
   localStorage.clear();
-  // A desktop-width screen, where panes dock beside the body.
+  screenIsWide = true;
   window.matchMedia = ((query: string) => ({
-    matches: true,
+    matches: screenIsWide,
     media: query,
     addEventListener() {},
     removeEventListener() {},
@@ -42,7 +44,13 @@ function PaneWithToggle() {
       side: "left",
       label: "ペイン",
       className: "",
-      children: createElement("input", { "aria-label": "入力欄" }),
+      children: createElement(
+        Fragment,
+        null,
+        createElement("input", { "aria-label": "入力欄" }),
+        // Stands in for the create dialog that lives inside the nav drawer.
+        createElement("dialog", { "aria-label": "入れ子" }),
+      ),
     }),
   );
 }
@@ -69,6 +77,8 @@ function renderPage() {
       }
     },
     textInPane: () => host.querySelector("input")?.value,
+    overlay: () => host.querySelector<HTMLDialogElement>('dialog[aria-label="ペイン"]'),
+    nested: () => host.querySelector<HTMLDialogElement>('dialog[aria-label="入れ子"]'),
     toggle: () => act(() => host.querySelector("button")?.click()),
     unmount,
   };
@@ -112,5 +122,50 @@ describe("desktop pane", () => {
 
     page.toggle();
     expect(page.paneShown()).toBe(false);
+  });
+});
+
+describe("narrow-screen overlay", () => {
+  beforeEach(() => {
+    screenIsWide = false;
+  });
+
+  it("starts closed even when the desktop pane was left open", () => {
+    expect(renderPage().overlay()?.open).toBe(false);
+  });
+
+  it("opens as a modal dialog from the toggle", () => {
+    const page = renderPage();
+    page.toggle();
+
+    expect(page.overlay()?.open).toBe(true);
+  });
+
+  it("closes when the backdrop is tapped", () => {
+    const page = renderPage();
+    page.toggle();
+
+    act(() => page.overlay()?.click());
+    expect(page.overlay()?.open).toBe(false);
+  });
+
+  it("opens again on the next toggle after the browser closed it (Esc)", () => {
+    const page = renderPage();
+    page.toggle();
+
+    act(() => page.overlay()?.close());
+    page.toggle();
+
+    expect(page.overlay()?.open).toBe(true);
+  });
+
+  it("stays open when a dialog inside it closes", () => {
+    const page = renderPage();
+    page.toggle();
+
+    act(() => page.nested()?.showModal());
+    act(() => page.nested()?.close());
+
+    expect(page.overlay()?.open).toBe(true);
   });
 });
