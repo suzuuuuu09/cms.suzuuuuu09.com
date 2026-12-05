@@ -1,7 +1,7 @@
-import { createCmsRpcClient } from "@cms/api-contract/client";
+import { type CmsRpcClient, createCmsRpcClient } from "@cms/api-contract/client";
 import type { ArticleSummary } from "@cms/api-contract/schemas";
 import { Menu, X } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { ArticleEditor } from "@/components/article-editor";
 import { NewArticleDialog } from "@/components/new-article-dialog";
 import { Badge } from "@/components/ui/badge";
@@ -30,10 +30,13 @@ export default function EditPage() {
   const [openArticle, setOpenArticle] = useState<OpenArticle>({ status: "none" });
   const [navOpen, setNavOpen] = useState(false);
 
-  const client = useMemo(
-    () => (typeof window !== "undefined" ? createCmsRpcClient(window.location.origin) : null),
-    [],
-  );
+  // Created after mount, not during render: the page is server-rendered, and a
+  // client-only value in the first render would not match the server HTML.
+  const [client, setClient] = useState<CmsRpcClient | null>(null);
+
+  useEffect(() => {
+    setClient(createCmsRpcClient(window.location.origin));
+  }, []);
 
   useEffect(() => {
     if (!client) {
