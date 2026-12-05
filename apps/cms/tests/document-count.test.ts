@@ -31,7 +31,8 @@ async function openEditor(body: string) {
     root.render(
       createElement(ArticleEditor, {
         articleId: `blog/count-${(openedCount += 1)}.md`,
-        remote: { body, revision: "rev-1" },
+        articleType: "blog",
+        remote: { body, frontmatterRaw: "", revision: "rev-1" },
         editorHandleRef: handleRef,
       }),
     );

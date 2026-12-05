@@ -1,42 +1,45 @@
+import { editFrontmatterField } from "./frontmatter";
 import type { CreatableArticleType } from "./schemas";
 
 export interface ArticleTemplate {
-  /** Key order matches `portfolio-content/templates/*.md`; `null` stands for a blank `key:`. */
-  frontmatter: Record<string, unknown>;
+  /** YAML between the `---` fences, as the file stores it. */
+  frontmatterRaw: string;
   body: string;
 }
 
-// Copied from portfolio-content/templates (unchanged since 2026-11-11) instead of
-// read from GitHub, because templates/ is outside the CMS-managed tree (ADR-052).
+// Copied byte for byte from portfolio-content/templates (unchanged since 2026-11-11)
+// instead of read from GitHub, because templates/ is outside the CMS-managed tree (ADR-052).
 const ARTICLE_TEMPLATES: Record<CreatableArticleType, ArticleTemplate> = {
   blog: {
-    frontmatter: {
-      title: null,
-      slug: null,
-      author: "suzu",
-      emoji: "\u{1F5D2}️",
-      description: null,
-      category: null,
-      tags: null,
-      isPublish: false,
-      publishDate: null,
-      updateDate: null,
-    },
+    frontmatterRaw: [
+      "title:",
+      "slug:",
+      "author: suzu",
+      "emoji: \u{1F5D2}\uFE0F",
+      "description:",
+      "category:",
+      "tags:",
+      "isPublish: false",
+      "publishDate:",
+      "updateDate:",
+      "",
+    ].join("\n"),
     body: "## 概要\n",
   },
   product: {
-    frontmatter: {
-      title: null,
-      author: "suzu",
-      slug: null,
-      tags: null,
-      thumbnail: null,
-      carousel: null,
-      description: null,
-      isPublish: false,
-      publishDate: null,
-      updateDate: null,
-    },
+    frontmatterRaw: [
+      "title:",
+      "author: suzu",
+      "slug:",
+      "tags:",
+      "thumbnail:",
+      "carousel:",
+      "description:",
+      "isPublish: false",
+      "publishDate:",
+      "updateDate:",
+      "",
+    ].join("\n"),
     body: "",
   },
 };
@@ -55,10 +58,11 @@ export function buildNewArticle(fields: NewArticleFields): ArticleTemplate {
   const title = fields.title?.trim() || null;
   const tags = fields.tags && fields.tags.length > 0 ? [...fields.tags] : null;
 
-  return {
-    frontmatter: { ...template.frontmatter, title, slug: fields.slug, tags },
-    body: fields.body ?? template.body,
-  };
+  let frontmatterRaw = editFrontmatterField(template.frontmatterRaw, "slug", fields.slug);
+  frontmatterRaw = editFrontmatterField(frontmatterRaw, "title", title);
+  frontmatterRaw = editFrontmatterField(frontmatterRaw, "tags", tags);
+
+  return { frontmatterRaw, body: fields.body ?? template.body };
 }
 
 export interface ExistingArticleRef {

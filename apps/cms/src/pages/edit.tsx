@@ -1,5 +1,5 @@
 import { type CmsRpcClient, createCmsRpcClient } from "@cms/api-contract/client";
-import type { ArticleSummary } from "@cms/api-contract/schemas";
+import type { ArticleSummary, ArticleType } from "@cms/api-contract/schemas";
 import { Menu, X } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { ArticleEditor } from "@/components/article-editor";
@@ -14,7 +14,7 @@ type OpenArticle =
   | { status: "none" }
   | { status: "loading" }
   | { status: "error"; message: string }
-  | { status: "ready"; id: string; title: string; remote: RemoteArticle };
+  | { status: "ready"; id: string; type: ArticleType; title: string; remote: RemoteArticle };
 
 function readArticleIdFromUrl(): string | null {
   return new URLSearchParams(window.location.search).get("id");
@@ -26,6 +26,7 @@ function openArticlePage(articleId: string) {
 
 export default function EditPage() {
   const [articles, setArticles] = useState<ArticleSummary[]>([]);
+  const [listError, setListError] = useState<string | null>(null);
   const [unsyncedIds, setUnsyncedIds] = useState<Set<string>>(new Set());
   const [openArticle, setOpenArticle] = useState<OpenArticle>({ status: "none" });
   const [navOpen, setNavOpen] = useState(false);
@@ -35,7 +36,9 @@ export default function EditPage() {
   const [client, setClient] = useState<CmsRpcClient | null>(null);
 
   useEffect(() => {
-    setClient(createCmsRpcClient(window.location.origin));
+    // Wrapped because the Hono client is a callable Proxy: passed directly,
+    // React would treat it as a state updater and store its return value.
+    setClient(() => createCmsRpcClient(window.location.origin));
   }, []);
 
   useEffect(() => {
@@ -43,9 +46,12 @@ export default function EditPage() {
       return;
     }
 
+    // An empty list alone looks like "no articles", so the reason is shown.
     void listAllArticles(client)
       .then(setArticles)
-      .catch(() => {});
+      .catch((error: unknown) =>
+        setListError(error instanceof Error ? error.message : String(error)),
+      );
 
     void listUnsyncedArticleIds()
       .then((ids) => setUnsyncedIds(new Set(ids)))
@@ -74,8 +80,9 @@ export default function EditPage() {
       setOpenArticle({
         status: "ready",
         id: doc.id,
+        type: doc.type,
         title: doc.title,
-        remote: { body: doc.body, revision: doc.revision },
+        remote: { body: doc.body, frontmatterRaw: doc.frontmatterRaw, revision: doc.revision },
       });
     })().catch(articleUnavailable);
   }, [client]);
@@ -117,6 +124,17 @@ export default function EditPage() {
             <X className="h-4 w-4" />
           </Button>
         </div>
+        {listError && (
+          <p role="alert" className="px-4 py-2 text-sm text-destructive">
+            記事一覧を取得できません（{listError}）。
+            {/* /__dev/login exists only on the dev server. */}
+            {import.meta.env.DEV && (
+              <a className="underline" href="/__dev/login">
+                再ログイン
+              </a>
+            )}
+          </p>
+        )}
         <ul className="flex flex-col">
           {articles.map((article) => (
             <li key={article.id}>
@@ -167,6 +185,7 @@ export default function EditPage() {
             <ArticleEditor
               key={openArticle.id}
               articleId={openArticle.id}
+              articleType={openArticle.type}
               remote={openArticle.remote}
               onUnsyncedChange={handleUnsyncedChange}
             />

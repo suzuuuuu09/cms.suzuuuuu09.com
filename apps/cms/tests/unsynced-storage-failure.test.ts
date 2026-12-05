@@ -36,7 +36,7 @@ vi.mock("idb-keyval", () => ({
   keys: async () => [],
 }));
 
-const remote = { body: "本文\n", revision: "rev-1" };
+const remote = { body: "本文\n", frontmatterRaw: "title: a\n", revision: "rev-1" };
 
 const cleanups: Array<() => void> = [];
 
@@ -61,7 +61,12 @@ async function openEditor() {
 
   await act(async () => {
     root.render(
-      createElement(ArticleEditor, { articleId: "blog/a.md", remote, editorHandleRef: handleRef }),
+      createElement(ArticleEditor, {
+        articleId: "blog/a.md",
+        articleType: "blog",
+        remote,
+        editorHandleRef: handleRef,
+      }),
     );
   });
   for (let attempt = 0; attempt < 50 && !handleRef.current; attempt += 1) {
