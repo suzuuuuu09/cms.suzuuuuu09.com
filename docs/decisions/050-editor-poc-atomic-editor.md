@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed
+Accepted
 
 ## Date
 
@@ -34,4 +34,8 @@ Proposed
 - `portfolio-content` の実Markdown 38件（76テスト）は全件合格。実記事にCRLFは0件。
 - パッケージは拡張子なしの相対ESM importを含み、Node.jsから直接importできない。バンドラー経由では動作するため、Vitestでは `server.deps.inline` で変換させる。
 
-未検証：Android Chrome + Gboardでの日本語IME・カーソル・キーボード表示・選択・Undo・貼り付け（`/editor-poc` の手動確認項目）。結果を本ADRに追記し、採用ならAccepted、不採用なら代替方式を記録する。
+Android実機確認の結果（2026-12-05、Android Chrome + Gboard日本語入力、`/editor-poc` の手動確認項目5件）：文字の消失・二重入力、確定後のカーソル移動、キーボード表示中の入力行の隠れ、選択・Undo・貼り付けの異常、原文改変はいずれもなし。不採用基準に該当しないため、Atomic Editorを採用する。
+
+軽微な問題：エディターの配色が見づらい。Atomic Editorは既定でダーク配色を使い、ライト配色にするには `data-theme="light"` の指定が必要なため、ライト配色のCMS画面と一致していない。Phase 2のライト・ダークモード実装でCMSのテーマと連動させる。
+
+残る確認：iOS Safari、アクセシビリティ、ツールバー・画面遷移（ADR-043の検証項目）はPhase 2本体で扱う。

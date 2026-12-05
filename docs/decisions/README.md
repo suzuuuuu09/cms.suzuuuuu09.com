@@ -18,7 +18,7 @@
 | [047](047-cli-design.md) | CLIの機能・認証・インターフェース設計 | Accepted |
 | [048](048-phase0-monorepo-and-api-boundary.md) | Phase 0 モノレポ構成・API境界・認証検証方式 | Accepted |
 | [049](049-phase1-portfolio-core-design.md) | Phase 1 共有パッケージ設計とドメイン分離 | Accepted |
-| [050](050-editor-poc-atomic-editor.md) | Atomic Editor採否のPoC基準と結果 | Proposed |
+| [050](050-editor-poc-atomic-editor.md) | Atomic Editor採否のPoC基準と結果 | Accepted |
 
 ## 過去のADR（統合済み）
 
