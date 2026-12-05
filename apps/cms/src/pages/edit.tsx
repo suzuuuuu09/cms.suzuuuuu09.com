@@ -26,6 +26,7 @@ function openArticlePage(articleId: string) {
 
 export default function EditPage() {
   const [articles, setArticles] = useState<ArticleSummary[]>([]);
+  const [listError, setListError] = useState<string | null>(null);
   const [unsyncedIds, setUnsyncedIds] = useState<Set<string>>(new Set());
   const [openArticle, setOpenArticle] = useState<OpenArticle>({ status: "none" });
   const [navOpen, setNavOpen] = useState(false);
@@ -35,7 +36,9 @@ export default function EditPage() {
   const [client, setClient] = useState<CmsRpcClient | null>(null);
 
   useEffect(() => {
-    setClient(createCmsRpcClient(window.location.origin));
+    // Wrapped because the Hono client is a callable Proxy: passed directly,
+    // React would treat it as a state updater and store its return value.
+    setClient(() => createCmsRpcClient(window.location.origin));
   }, []);
 
   useEffect(() => {
@@ -43,9 +46,12 @@ export default function EditPage() {
       return;
     }
 
+    // An empty list alone looks like "no articles", so the reason is shown.
     void listAllArticles(client)
       .then(setArticles)
-      .catch(() => {});
+      .catch((error: unknown) =>
+        setListError(error instanceof Error ? error.message : String(error)),
+      );
 
     void listUnsyncedArticleIds()
       .then((ids) => setUnsyncedIds(new Set(ids)))
@@ -118,6 +124,17 @@ export default function EditPage() {
             <X className="h-4 w-4" />
           </Button>
         </div>
+        {listError && (
+          <p role="alert" className="px-4 py-2 text-sm text-destructive">
+            記事一覧を取得できません（{listError}）。
+            {/* /__dev/login exists only on the dev server. */}
+            {import.meta.env.DEV && (
+              <a className="underline" href="/__dev/login">
+                再ログイン
+              </a>
+            )}
+          </p>
+        )}
         <ul className="flex flex-col">
           {articles.map((article) => (
             <li key={article.id}>
