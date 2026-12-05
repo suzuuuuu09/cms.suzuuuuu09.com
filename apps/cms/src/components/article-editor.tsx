@@ -3,6 +3,7 @@ import "@atomic-editor/editor/styles.css";
 import type { ArticleType } from "@cms/api-contract/schemas";
 import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
 import { FrontmatterPanel } from "@/components/frontmatter-panel";
+import { OutlinePanel, useOutline } from "@/components/outline-panel";
 import { ResponsivePane, usePane } from "@/components/responsive-pane";
 import {
   DocumentCountLong,
@@ -24,6 +25,12 @@ import { hardBreakKeymap } from "@/lib/markdown-commands";
 
 // ADR-039: save to the device 500 ms after typing stops.
 export const LOCAL_SAVE_DELAY_MS = 500;
+
+const SIDE_TABS = [
+  { tab: "frontmatter", label: "Frontmatter" },
+  { tab: "outline", label: "アウトライン" },
+] as const;
+type SideTab = (typeof SIDE_TABS)[number]["tab"];
 
 interface ArticleEditorProps {
   articleId: string;
@@ -49,7 +56,12 @@ export function ArticleEditor({
   const [hasUnsyncedChange, setHasUnsyncedChange] = useState(false);
   const [storageProblem, setStorageProblem] = useState<"load" | "save" | null>(null);
   const { count, extension: countExtension } = useDocumentCount(resumed?.body ?? "");
-  const editorExtensions = useMemo(() => [countExtension, hardBreakKeymap], [countExtension]);
+  const outline = useOutline();
+  const [sideTab, setSideTab] = useState<SideTab>("frontmatter");
+  const editorExtensions = useMemo(
+    () => [countExtension, outline.extension, hardBreakKeymap],
+    [countExtension, outline.extension],
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -168,7 +180,7 @@ export function ArticleEditor({
           aria-expanded={frontmatterPane.open}
           onClick={frontmatterPane.toggle}
         >
-          Frontmatter
+          記事情報
         </Button>
         {storageProblem === "load" && (
           <span role="alert" className="text-destructive">
@@ -202,18 +214,51 @@ export function ArticleEditor({
         <ResponsivePane
           pane={frontmatterPane}
           side="bottom"
-          label="Frontmatter"
+          label="記事情報"
           className="w-80 overflow-y-auto border-l border-border"
         >
-          <FrontmatterPanel
-            articleType={articleType}
-            frontmatterRaw={frontmatterRaw}
-            remoteFrontmatterRaw={remote.frontmatterRaw}
-            onChange={(raw) => {
-              setFrontmatterRaw(raw);
-              handleContentChange({ frontmatterRaw: raw });
-            }}
-          />
+          <div
+            role="group"
+            aria-label="表示する情報"
+            className="flex gap-1 border-b border-border px-2 py-1"
+          >
+            {SIDE_TABS.map(({ tab, label }) => (
+              <Button
+                key={tab}
+                size="sm"
+                variant={sideTab === tab ? "secondary" : "ghost"}
+                aria-pressed={sideTab === tab}
+                onClick={() => setSideTab(tab)}
+              >
+                {label}
+              </Button>
+            ))}
+          </div>
+
+          {/* Hidden rather than unmounted, so a half-typed YAML edit survives a look at the outline. */}
+          <div hidden={sideTab !== "frontmatter"}>
+            <FrontmatterPanel
+              articleType={articleType}
+              frontmatterRaw={frontmatterRaw}
+              remoteFrontmatterRaw={remote.frontmatterRaw}
+              onChange={(raw) => {
+                setFrontmatterRaw(raw);
+                handleContentChange({ frontmatterRaw: raw });
+              }}
+            />
+          </div>
+          <div hidden={sideTab !== "outline"}>
+            <OutlinePanel
+              headings={outline.headings}
+              onSelect={(heading) => {
+                // On a phone the sheet covers the body, so it gets out of the way of the jump.
+                if (frontmatterPane.isOverlay) {
+                  frontmatterPane.setOpen(false);
+                }
+                outline.jumpTo(heading);
+              }}
+            />
+          </div>
         </ResponsivePane>
       </div>
 
