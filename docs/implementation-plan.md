@@ -5,7 +5,7 @@
 | フェーズ | 内容 | 主な完了条件 |
 | --- | --- | --- |
 | 0（ローカル完了） | Void + React + TypeScript + Vite+ + pnpmモノレポの初期化、shadcn/ui・Tailwind CSS v4、Vitest基盤、モック記事ストア、認証バイパスなしの実JWT検証・オリジン保護・Web UI/CLI共通Hono RPC境界（ADR-048） | ローカル開発・ビルド・lint・format・testが実行でき、実行方法がREADMEに記載されている |
-| 1（ローカル検証済み） | 既存スキーマ・公開規則・Markdown処理・CSSの `@suzuuuuu09/portfolio-core` 切り出しと検証（ADR-049、`GLOSSARY.md` 整備） | ブラウザ/Workers向け依存とNode依存（OGP/`satteri` WASM）を切り分け、既存サイト回帰テスト・`pnpm pack` 検査・Vite+ブラウザ＋Tailwind v4ビルド、Workers向けバンドル静的検査とNode.js上のスモークを通過済み（実`workerd`実行、npm公開とPlaywright環境での全Astroビルドは別途承認/CI確認） |
+| 1（ローカル検証済み） | 既存スキーマ・公開規則・Markdown処理・CSSの `@suzuuuuu09/portfolio-core` 切り出しと検証（ADR-049、`GLOSSARY.md` 整備） | ブラウザ/Workers向け依存とNode依存（OGP/`satteri` WASM）を切り分け、既存サイト回帰テスト・`pnpm pack` 検査・Vite+ブラウザ＋Tailwind v4ビルド、Workers向けバンドル静的検査とローカル`workerd`上のスモークを通過済み（Cloudflare上のデプロイ環境での実行、npm公開とPlaywright環境での全Astroビルドは別途承認/CI確認） |
 | 2 | PC・スマホの画面基盤、記事一覧、テンプレート、文字数・単語数表示、強制改行・アウトライン・バックリンク・本文幅、WikiLink・タグ補完、ライト・ダークモード、Frontmatter、CodeMirror 6・Atomic Editor、IndexedDB | テストデータで編集・再開でき、特殊記法の原文保持、日本語IME、スマホ操作を確認できる |
 | 3 | API認証・認可・オリジン保護、GitHub App、記事取得、下書きブランチ、自動同期、設定同期、変更履歴・復元、競合解決、ファイル名変更に伴う内部リンク更新、CLIの最小機能（検索・記事取得・下書き作成・更新） | 認証・認可のテストを行い、テスト用リポジトリまたはモックで並行編集、再試行、未同期データ保護、関連ファイルのリンク更新と公開整合性、CLIからWebの記事一覧・エディターへの自動反映、変更元記録・履歴復元・古いリビジョン拒否・同一スナップショット取得・変更なし保存・記事ID由来のブランチ命名・復帰時の再同期・競合時の未同期変更保護を確認できる |
 | 4 | 画像・動画変換・設定画面、R2アセット管理・アップロード進捗・キャンセル、公開前プレビュー、textlint・設定変更、Markdown整形・リンクタイトル取得、CLIのローカル校正・画像変換・アップロード | 設定の変更・保存・初期値への復元を確認し、非公開アセットの認証付き取得・記事間再利用、変換失敗、R2条件付き書き込み・冪等キーによる画像アップロード復旧、設定非互換時の拒否、Web/CLI間の保存時整形の一致、既存記事との表示差異、端末負荷を検証できる |
