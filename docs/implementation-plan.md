@@ -1,6 +1,6 @@
 # 実装計画
 
-2026-12-05時点の推奨順序。現行ADR-037〜045・047〜053を前提とし、具体的な実装手段は検証結果に応じて調整する。Phase 0（ローカル開発基盤とVoid/Vite+/Hono RPC/JWT境界のローカルPoC）は完了、Phase 1（共通パッケージ `@suzuuuuu09/portfolio-core` の設計・切り出し・`pnpm pack`/Vite+/Workersローカル結合検証）もローカル検証済み（npm本公開は別途承認）。Phase 2はエディターPoC（ADR-050）でAtomic Editorの採用を決定済みで、未同期の変更の再開、記事テンプレートによる新規作成、文字数・単語数表示（ADR-052）、Frontmatterのフォーム編集とYAML直接編集（ADR-053）をモックストア上で実装済み。Phase 3〜6（および実クラウド環境でのAccess/`cloudflared`/GitHub GraphQL PoC）は未着手。この計画は本番デプロイ・課金・公開・削除の実行許可ではない。
+2026-12-06時点の推奨順序。現行ADR-037〜045・047〜053を前提とし、具体的な実装手段は検証結果に応じて調整する。Phase 0（ローカル開発基盤とVoid/Vite+/Hono RPC/JWT境界のローカルPoC）は完了、Phase 1（共通パッケージ `@suzuuuuu09/portfolio-core` の設計・切り出し・`pnpm pack`/Vite+/Workersローカル結合検証）もローカル検証済み（npm本公開は別途承認）。Phase 2はエディターPoC（ADR-050）でAtomic Editorの採用を決定済みで、未同期の変更の再開、記事テンプレートによる新規作成、文字数・単語数表示（ADR-052）、Frontmatterのフォーム編集とYAML直接編集（ADR-053）をモックストア上で実装済み。Phase 3〜6（および実クラウド環境でのAccess/`cloudflared`/GitHub GraphQL PoC）は未着手。この計画は本番デプロイ・課金・公開・削除の実行許可ではない。
 
 | フェーズ | 内容 | 主な完了条件 |
 | --- | --- | --- |
