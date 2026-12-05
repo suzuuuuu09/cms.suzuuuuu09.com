@@ -11,6 +11,9 @@ import {
   type GetArticleQuery,
   type ListArticlesMeta,
   type ListArticlesQuery,
+  type ListBacklinksQuery,
+  findReferencedPaths,
+  publicPathOf,
   matchesArticleFilter,
   type PublishArticleInput,
   type PublishResult,
@@ -195,6 +198,30 @@ export function createMockArticleHandlers(): CmsApiHandlers {
         throw new CmsApiHttpError(404, "NOT_FOUND", `Article '${query.id}' was not found.`);
       }
       return cloneDocument(active);
+    },
+
+    async listBacklinks(
+      _principal: CmsApiPrincipal,
+      query: ListBacklinksQuery,
+    ): Promise<ArticleSummary[]> {
+      const entry = records.get(query.id);
+      const target = entry?.draft ?? entry?.main;
+      if (!target) {
+        throw new CmsApiHttpError(404, "NOT_FOUND", `Article '${query.id}' was not found.`);
+      }
+
+      const targetPath = publicPathOf(target);
+      if (!targetPath) {
+        return [];
+      }
+
+      // ponytail: scans every body per request; Phase 3 needs an index or cache against GitHub.
+      return Array.from(records.values())
+        .map((other) => other.draft ?? other.main)
+        .filter((doc): doc is ArticleDocument => doc !== undefined && doc.id !== target.id)
+        .filter((doc) => findReferencedPaths(doc.body).has(targetPath))
+        .sort(compareByRecentUpdate)
+        .map(toSummary);
     },
 
     async createArticle(

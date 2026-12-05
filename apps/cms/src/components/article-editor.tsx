@@ -1,7 +1,8 @@
 import { AtomicCodeMirrorEditor, type AtomicCodeMirrorEditorHandle } from "@atomic-editor/editor";
 import "@atomic-editor/editor/styles.css";
-import type { ArticleType } from "@cms/api-contract/schemas";
+import type { ArticleSummary, ArticleType } from "@cms/api-contract/schemas";
 import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
+import { BacklinksPanel } from "@/components/backlinks-panel";
 import { FrontmatterPanel } from "@/components/frontmatter-panel";
 import { OutlinePanel, useOutline } from "@/components/outline-panel";
 import { ResponsivePane, usePane } from "@/components/responsive-pane";
@@ -29,6 +30,7 @@ export const LOCAL_SAVE_DELAY_MS = 500;
 const SIDE_TABS = [
   { tab: "frontmatter", label: "Frontmatter" },
   { tab: "outline", label: "アウトライン" },
+  { tab: "backlinks", label: "バックリンク" },
 ] as const;
 type SideTab = (typeof SIDE_TABS)[number]["tab"];
 
@@ -36,6 +38,7 @@ interface ArticleEditorProps {
   articleId: string;
   articleType: ArticleType;
   remote: RemoteArticle;
+  backlinks?: { articles: ArticleSummary[] | null; failed: boolean };
   onUnsyncedChange?: (articleId: string, hasUnsyncedChange: boolean) => void;
   editorHandleRef?: RefObject<AtomicCodeMirrorEditorHandle | null>;
 }
@@ -44,6 +47,7 @@ export function ArticleEditor({
   articleId,
   articleType,
   remote,
+  backlinks = { articles: null, failed: false },
   onUnsyncedChange,
   editorHandleRef,
 }: ArticleEditorProps) {
@@ -258,6 +262,9 @@ export function ArticleEditor({
                 outline.jumpTo(heading);
               }}
             />
+          </div>
+          <div hidden={sideTab !== "backlinks"}>
+            <BacklinksPanel backlinks={backlinks.articles} failed={backlinks.failed} />
           </div>
         </ResponsivePane>
       </div>

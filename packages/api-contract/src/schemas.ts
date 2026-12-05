@@ -10,6 +10,7 @@ import {
 import { CMS_ACTOR_TYPES, CMS_API_VERSION } from "./constants";
 
 export * from "./article-id";
+export * from "./article-references";
 export * from "./article-search";
 export * from "./article-template";
 export * from "./constants";
@@ -84,6 +85,11 @@ export const getArticleQuerySchema = z.object({
   ref: articleRefSchema.default("draft"),
 });
 export type GetArticleQuery = z.infer<typeof getArticleQuerySchema>;
+
+export const listBacklinksQuerySchema = z.object({
+  id: articleIdSchema,
+});
+export type ListBacklinksQuery = z.infer<typeof listBacklinksQuerySchema>;
 
 export const createArticleInputSchema = z.object({
   type: creatableArticleTypeSchema,

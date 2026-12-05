@@ -30,6 +30,10 @@ export default function EditPage() {
   const [listError, setListError] = useState<string | null>(null);
   const [unsyncedIds, setUnsyncedIds] = useState<Set<string>>(new Set());
   const [openArticle, setOpenArticle] = useState<OpenArticle>({ status: "none" });
+  const [backlinks, setBacklinks] = useState<{
+    articles: ArticleSummary[] | null;
+    failed: boolean;
+  }>({ articles: null, failed: false });
   const navPane = usePane("cms.pane.nav");
 
   // Created after mount, not during render: the page is server-rendered, and a
@@ -86,6 +90,15 @@ export default function EditPage() {
         remote: { body: doc.body, frontmatterRaw: doc.frontmatterRaw, revision: doc.revision },
       });
     })().catch(articleUnavailable);
+
+    // Separate from the article itself so a failed lookup never blocks editing.
+    void (async () => {
+      const res = await client.api.articles.backlinks.$get({ query: { id } });
+      if (!res.ok) {
+        throw new Error(`Backlinks request failed with ${res.status}`);
+      }
+      setBacklinks({ articles: (await res.json()).data, failed: false });
+    })().catch(() => setBacklinks({ articles: null, failed: true }));
   }, [client]);
 
   const handleUnsyncedChange = useCallback((articleId: string, hasUnsyncedChange: boolean) => {
@@ -181,6 +194,7 @@ export default function EditPage() {
               articleId={openArticle.id}
               articleType={openArticle.type}
               remote={openArticle.remote}
+              backlinks={backlinks}
               onUnsyncedChange={handleUnsyncedChange}
             />
           )}
