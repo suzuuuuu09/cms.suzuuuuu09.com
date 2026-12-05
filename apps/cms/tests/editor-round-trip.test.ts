@@ -105,18 +105,27 @@ describe("Atomic Editor preserves the original Markdown", () => {
     expect(handle.getMarkdown()).toBe(source);
   });
 
-  it.each(cases)("%s keeps bytes outside an edited range", async (_name, source) => {
+  it.each(cases)("%s keeps typed text and bytes outside an edited range", async (_name, source) => {
     const { handle, view, emittedChanges } = await mountEditor(source);
     const insertAt = Math.floor(source.length / 2);
+    const typed = "追記 *強調* `code` [リンク](";
 
     await act(async () => {
       view.dispatch({ selection: { anchor: insertAt } });
-      typeText(view, "追記 *強調* `code` [リンク](");
+      typeText(view, typed);
     });
 
     const edited = handle.getMarkdown();
-    expect(edited.startsWith(source.slice(0, insertAt))).toBe(true);
-    expect(edited.endsWith(source.slice(insertAt))).toBe(true);
+    const before = source.slice(0, insertAt);
+    const after = source.slice(insertAt);
+
+    // Input helpers may add characters such as a closing ")", but must never drop
+    // typed ones; the length check stops before/after from overlapping in a
+    // shorter result.
+    expect(edited.length).toBeGreaterThanOrEqual(source.length + typed.length);
+    expect(edited.startsWith(before)).toBe(true);
+    expect(edited.endsWith(after)).toBe(true);
+    expect(edited.slice(before.length, edited.length - after.length)).toContain(typed);
     expect(emittedChanges.at(-1)).toBe(edited);
   });
 });
