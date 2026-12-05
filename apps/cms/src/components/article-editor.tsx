@@ -3,6 +3,7 @@ import "@atomic-editor/editor/styles.css";
 import type { ArticleType } from "@cms/api-contract/schemas";
 import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
 import { FrontmatterPanel } from "@/components/frontmatter-panel";
+import { ResponsivePane, usePane } from "@/components/responsive-pane";
 import {
   DocumentCountLong,
   DocumentCountShort,
@@ -10,7 +11,6 @@ import {
 } from "@/components/text-count-status";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { cn } from "@/lib/utils";
 import {
   type ArticleContent,
   differsFromRemote,
@@ -41,7 +41,7 @@ export function ArticleEditor({
 }: ArticleEditorProps) {
   const [resumed, setResumed] = useState<ResumedArticle | null>(null);
   const [frontmatterRaw, setFrontmatterRaw] = useState("");
-  const [frontmatterOpen, setFrontmatterOpen] = useState(false);
+  const frontmatterPane = usePane("cms.pane.frontmatter");
   // The editor owns the body text, so the latest of both halves is kept here
   // for whichever half changes next to save them together.
   const latestContent = useRef<ArticleContent>({ body: "", frontmatterRaw: "" });
@@ -157,15 +157,15 @@ export function ArticleEditor({
           {hasUnsyncedChange ? "未同期の変更あり" : "リモートと一致"}
         </Badge>
         {/* Phone keeps the bottom edge for the keyboard toolbar (ADR-043), so the count sits here. */}
-        <span className="text-muted-foreground md:hidden">
+        <span className="text-muted-foreground lg:hidden">
           <DocumentCountShort count={count} />
         </span>
         <Button
           size="sm"
           variant="outline"
-          className="ml-auto h-6 md:hidden"
-          aria-expanded={frontmatterOpen}
-          onClick={() => setFrontmatterOpen((open) => !open)}
+          className="ml-auto h-6"
+          aria-expanded={frontmatterPane.open}
+          onClick={frontmatterPane.toggle}
         >
           Frontmatter
         </Button>
@@ -197,13 +197,12 @@ export function ArticleEditor({
           />
         </div>
 
-        {/* A sheet on phones so the body keeps the full width while typing (ADR-043). */}
-        <aside
-          className={cn(
-            "fixed inset-x-0 bottom-0 z-30 max-h-[70dvh] overflow-y-auto border-t border-border bg-background shadow-lg",
-            "md:static md:block md:max-h-none md:w-80 md:border-t-0 md:border-l md:shadow-none",
-            frontmatterOpen ? "block" : "hidden",
-          )}
+        {/* A sheet on narrower screens so the body keeps the full width while typing (ADR-043). */}
+        <ResponsivePane
+          pane={frontmatterPane}
+          side="bottom"
+          label="Frontmatter"
+          className="w-80 overflow-y-auto border-l border-border"
         >
           <FrontmatterPanel
             articleType={articleType}
@@ -214,10 +213,10 @@ export function ArticleEditor({
               handleContentChange({ frontmatterRaw: raw });
             }}
           />
-        </aside>
+        </ResponsivePane>
       </div>
 
-      <div className="hidden justify-end border-t border-border px-4 py-1 text-xs text-muted-foreground md:flex">
+      <div className="hidden justify-end border-t border-border px-4 py-1 text-xs text-muted-foreground lg:flex">
         <DocumentCountLong count={count} />
       </div>
     </div>

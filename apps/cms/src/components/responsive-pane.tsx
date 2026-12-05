@@ -1,0 +1,130 @@
+import { type ReactNode, useEffect, useRef, useState } from "react";
+import { cn } from "@/lib/utils";
+
+// Tailwind `lg`. Below it, the left nav (w-72) and right pane (w-80) together
+// would squeeze the body to a sliver, so both become overlays (ADR-043).
+const DESKTOP_QUERY = "(min-width: 1024px)";
+
+// null until mounted: the page is server-rendered and the server cannot know
+// the width, so the first render must not depend on it.
+function useIsDesktop(): boolean | null {
+  const [isDesktop, setIsDesktop] = useState<boolean | null>(null);
+
+  useEffect(() => {
+    const query = window.matchMedia(DESKTOP_QUERY);
+    const update = () => setIsDesktop(query.matches);
+
+    update();
+    query.addEventListener("change", update);
+    return () => query.removeEventListener("change", update);
+  }, []);
+
+  return isDesktop;
+}
+
+// Private windows and blocked site data throw here; the panes then simply
+// start open and forget the choice, which is harmless.
+function readStoredOpen(storageKey: string): boolean {
+  try {
+    return localStorage.getItem(storageKey) !== "closed";
+  } catch {
+    return true;
+  }
+}
+
+function storeOpen(storageKey: string, open: boolean) {
+  try {
+    localStorage.setItem(storageKey, open ? "open" : "closed");
+  } catch {}
+}
+
+/**
+ * Desktop open/closed is remembered per device; the phone overlay always
+ * starts closed so the body gets the whole screen.
+ */
+export function usePane(storageKey: string) {
+  const isDesktop = useIsDesktop();
+  const [desktopOpen, setDesktopOpen] = useState(true);
+  const [overlayOpen, setOverlayOpen] = useState(false);
+
+  useEffect(() => setDesktopOpen(readStoredOpen(storageKey)), [storageKey]);
+
+  const isOverlay = isDesktop === false;
+  const open = isOverlay ? overlayOpen : desktopOpen;
+
+  const setOpen = (next: boolean) => {
+    if (isOverlay) {
+      setOverlayOpen(next);
+      return;
+    }
+    setDesktopOpen(next);
+    storeOpen(storageKey, next);
+  };
+
+  return { isOverlay, open, setOpen, toggle: () => setOpen(!open) };
+}
+
+export type Pane = ReturnType<typeof usePane>;
+
+const OVERLAY_SIDE = {
+  left: "inset-y-0 right-auto left-0 h-dvh max-h-none w-72 max-w-[85vw] border-r",
+  bottom: "inset-x-0 top-auto bottom-0 w-full max-w-none max-h-[70dvh] border-t",
+};
+
+interface ResponsivePaneProps {
+  pane: Pane;
+  side: keyof typeof OVERLAY_SIDE;
+  label: string;
+  /** Layout of the docked desktop pane (width, border). */
+  className: string;
+  children: ReactNode;
+}
+
+export function ResponsivePane({ pane, side, label, className, children }: ResponsivePaneProps) {
+  const dialogRef = useRef<HTMLDialogElement>(null);
+
+  // showModal gives focus trapping, Esc and the backdrop without a dialog library.
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) {
+      return;
+    }
+
+    if (pane.open && !dialog.open) {
+      dialog.showModal();
+    } else if (!pane.open && dialog.open) {
+      dialog.close();
+    }
+  }, [pane.open, pane.isOverlay]);
+
+  if (!pane.isOverlay) {
+    // Before the width is known, `hidden lg:flex` decides alone, so a desktop
+    // never flashes the phone layout and a phone never flashes the pane.
+    return pane.open ? (
+      <aside aria-label={label} className={cn("hidden shrink-0 flex-col lg:flex", className)}>
+        {children}
+      </aside>
+    ) : null;
+  }
+
+  return (
+    <dialog
+      ref={dialogRef}
+      aria-label={label}
+      // Esc and close() both end here, keeping React state in step.
+      onClose={() => pane.setOpen(false)}
+      // A click landing on the dialog itself (not its content) hit the backdrop.
+      onClick={(event) => {
+        if (event.target === event.currentTarget) {
+          pane.setOpen(false);
+        }
+      }}
+      className={cn(
+        "fixed m-0 overflow-y-auto border-border bg-background p-0 text-foreground shadow-lg backdrop:bg-black/40",
+        OVERLAY_SIDE[side],
+      )}
+    >
+      <div className="flex min-h-full flex-col">{children}</div>
+    </dialog>
+  );
+}
