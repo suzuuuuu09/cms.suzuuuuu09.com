@@ -53,7 +53,7 @@ node scripts/verify-portfolio-core.mjs /path/to/suzuuuuu09-portfolio-core-0.1.0.
 - `apps/cms`（`@cms/web`）：Void + `@void/react` + Tailwind CSS v4 + shadcn/ui + Workers API（`/api/*`）
 - `packages/api-contract`（`@cms/api-contract`）：Zodスキーマ・記事ID検証・Honoルートビルダー・型専用Hono RPCクライアント
 - `scripts/dev-auth.mjs`：ローカル検証用ES256鍵ペア生成・テストJWT発行スクリプト
-- `scripts/verify-portfolio-core.mjs`：`@suzuuuuu09/portfolio-core` tarball の境界・型・Vite+ブラウザ結合、Workers 向けバンドル静的検査と Node.js 上のスモーク検証スクリプト
+- `scripts/verify-portfolio-core.mjs`：`@suzuuuuu09/portfolio-core` tarball の境界・型・Vite+ブラウザ結合、Workers 向けバンドル静的検査と、ローカル `workerd`（Miniflare、`nodejs_compat` なし）上での `fetch()` スモーク検証スクリプト
 
 ## ドキュメント
 
