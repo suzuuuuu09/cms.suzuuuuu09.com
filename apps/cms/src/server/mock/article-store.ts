@@ -10,6 +10,7 @@ import {
   type GetArticleQuery,
   type ListArticlesMeta,
   type ListArticlesQuery,
+  matchesArticleFilter,
   type PublishArticleInput,
   type PublishResult,
   readFrontmatter,
@@ -149,23 +150,10 @@ export function createMockArticleHandlers(): CmsApiHandlers {
       items: ArticleSummary[];
       meta: ListArticlesMeta;
     }> {
-      const search = query.query?.trim().toLowerCase();
       const all = Array.from(records.values())
         .map((entry) => entry.draft ?? entry.main)
         .filter((doc): doc is ArticleDocument => doc !== undefined)
-        .filter((doc) => (query.type ? doc.type === query.type : true))
-        .filter((doc) => (query.status ? doc.status === query.status : true))
-        .filter((doc) => (query.tag ? doc.tags.includes(query.tag) : true))
-        .filter((doc) => {
-          if (!search) {
-            return true;
-          }
-          return (
-            doc.id.toLowerCase().includes(search) ||
-            doc.title.toLowerCase().includes(search) ||
-            doc.slug.toLowerCase().includes(search)
-          );
-        })
+        .filter((doc) => matchesArticleFilter(doc, query))
         .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 
       const offset = query.cursor ? Math.max(0, Number.parseInt(query.cursor, 10) || 0) : 0;
