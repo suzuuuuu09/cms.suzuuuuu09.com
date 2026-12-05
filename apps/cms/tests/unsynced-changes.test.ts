@@ -94,6 +94,9 @@ describe("resuming unsynced changes", () => {
     const first = await openEditor("blog/resume.md");
     await typeAtEnd(first.view, "追記");
     await act(() => wait(LOCAL_SAVE_DELAY_MS + 100));
+    // Checked before closing, because closing saves on its own and would hide a
+    // broken save timer.
+    expect((await loadUnsyncedChange("blog/resume.md"))?.body).toBe(`${remote.body}追記`);
     await first.close();
 
     const second = await openEditor("blog/resume.md");
