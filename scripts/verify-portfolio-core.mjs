@@ -165,6 +165,46 @@ export async function verifyConsumer(markdown: string) {
   );
 
   writeFileSync(
+    join(workspaceDir, "src", "entry-node.ts"),
+    `import {
+	assertSafePublicUrl,
+	createNodeUnifiedEmbedLinks,
+	createSafeDispatcher,
+	fetchOembedHtml,
+	fetchOGP,
+	hasOembedBlockquote,
+	isPrivateOrReservedIp,
+	normalizeFaviconUrl,
+	sanitizeOembedHtml,
+} from "@suzuuuuu09/portfolio-core/node";
+
+export function verifyNodeConsumerTypes() {
+	const url = assertSafePublicUrl("https://example.com/post");
+	const dispatcher = createSafeDispatcher();
+	const favicon = normalizeFaviconUrl(url.href, "/favicon.ico");
+	const blockedIp = isPrivateOrReservedIp("127.0.0.1");
+	const plugin = createNodeUnifiedEmbedLinks();
+	const iframe = sanitizeOembedHtml(
+		'<iframe src="https://www.youtube.com/embed/abc"></iframe>',
+		["www.youtube.com"],
+	);
+	const hasQuote = hasOembedBlockquote("<blockquote>quote</blockquote>");
+	return {
+		url,
+		dispatcher,
+		favicon,
+		blockedIp,
+		plugin,
+		iframe,
+		hasQuote,
+		fetchOembedHtml,
+		fetchOGP,
+	};
+}
+`,
+  );
+
+  writeFileSync(
     join(workspaceDir, "src", "entry-worker.ts"),
     `import { buildThumbnailUrl } from "@suzuuuuu09/portfolio-core/assets";
 import {
@@ -298,8 +338,30 @@ const transitioned = computePublicationTransition(
 	{ now: new Date("2026-12-02T00:05:00Z") },
 );
 assert.equal(transitioned.ok, true);
+assert.equal(transitioned.frontmatter.isPublish, true);
+assert.equal(transitioned.frontmatter.publishedOnce, true);
 assert.equal(transitioned.frontmatter.publishDate, "2026-12-02T09:05+09:00");
 assert.equal(transitioned.frontmatter.customNote, "keep");
+
+const unpublished = computePublicationTransition(
+	"unpublish",
+	transitioned.frontmatter,
+	{ now: new Date("2026-12-03T00:00:00Z") },
+);
+assert.equal(unpublished.ok, true);
+assert.equal(unpublished.frontmatter.isPublish, false);
+assert.equal(unpublished.frontmatter.publishedOnce, true);
+assert.equal(unpublished.frontmatter.publishDate, "2026-12-02T09:05+09:00");
+
+const republished = computePublicationTransition(
+	"publish",
+	unpublished.frontmatter,
+	{ now: new Date("2026-12-04T00:00:00Z") },
+);
+assert.equal(republished.ok, true);
+assert.equal(republished.frontmatter.isPublish, true);
+assert.equal(republished.frontmatter.publishedOnce, true);
+assert.equal(republished.frontmatter.publishDate, "2026-12-02T09:05+09:00");
 
 assert.deepEqual(parseMediaReferences("![[draft.webp|320]]"), ["draft.webp"]);
 assert.equal(
@@ -333,8 +395,16 @@ globalThis.fetch = async () => {
 	throw new Error("Unexpected network fetch in browser preview");
 };
 try {
+	await assert.rejects(
+		async () => renderPreviewHtml("# x"),
+		/requires options\\.resolveAssetUrl or a non-empty options\\.assetBaseUrl/,
+	);
+	await assert.rejects(
+		async () => renderPreviewHtml("![[draft.webp]]", { assetBaseUrl: "   " }),
+		/requires options\\.resolveAssetUrl or a non-empty options\\.assetBaseUrl/,
+	);
 	const { html, hasMath } = await renderPreviewHtml(
-		"# Hi\\n\\n==Mark== %%hide%% $E=mc^2$\\n\\n![[img.webp]]\\n\\n[YT](https://www.youtube.com/watch?v=abc)\\n\\n<script>alert(1)</script><iframe src=\\"https://evil.example\\"></iframe><object data=\\"https://evil.example\\"></object><embed src=\\"https://evil.example\\" /><img src=x onerror=alert(2)><a href=\\"javascript:alert(1)\\">bad</a><noscript><p title=\\"</noscript><img src=x onerror=alert(3)>\\"></noscript><style>@import url(\\"https://attacker.example/leak.css\\");</style><textarea><p title=\\"</textarea><img src=x onerror=alert(4)>\\"></textarea><link rel=\\"stylesheet\\" href=\\"https://attacker.example/leak.css\\"><meta http-equiv=\\"refresh\\" content=\\"0;url=javascript:alert(1)\\"><svg><a href=\\"https://example.com\\"><set attributeName=\\"href\\" to=\\"javascript:alert(5)\\" /></a></svg>",
+		"# Hi\\n\\n==Mark== %%hide%% $E=mc^2$\\n\\n![[img.webp]]\\n\\n[YT](https://www.youtube.com/watch?v=abc)\\n\\n<script>alert(1)</script><iframe src=\\"https://evil.example\\"></iframe><object data=\\"https://evil.example\\"></object><embed src=\\"https://evil.example\\" /><img src=x onerror=alert(2)><a href=\\"javascript:alert(1)\\">bad</a><noscript><p title=\\"</noscript><img src=x onerror=alert(3)>\\"></noscript><template><img src=x onerror=alert(6)></template><base href=\\"https://attacker.example/\\"><style>@import url(\\"https://attacker.example/leak.css\\");</style><textarea><p title=\\"</textarea><img src=x onerror=alert(4)>\\"></textarea><link rel=\\"stylesheet\\" href=\\"https://attacker.example/leak.css\\"><meta http-equiv=\\"refresh\\" content=\\"0;url=javascript:alert(1)\\"><svg><a href=\\"https://example.com\\"><set attributeName=\\"href\\" to=\\"javascript:alert(5)\\" /></a></svg>![Remote](https://attacker.example/tracker.png)",
 		{
 			resolveAssetUrl: (key) => \`/api/assets/draft?key=\${encodeURIComponent(key)}\`,
 		},
@@ -347,6 +417,8 @@ try {
 	assert.doesNotMatch(html, /<embed/i);
 	assert.doesNotMatch(html, /<noscript/i);
 	assert.doesNotMatch(html, /<\\/noscript/i);
+	assert.doesNotMatch(html, /<template\\b/i);
+	assert.doesNotMatch(html, /<base\\b/i);
 	assert.doesNotMatch(html, /<style\\b/i);
 	assert.doesNotMatch(html, /<textarea\\b/i);
 	assert.doesNotMatch(html, /<link\\b/i);
