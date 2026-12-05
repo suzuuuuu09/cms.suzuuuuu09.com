@@ -24,15 +24,15 @@ Accepted
    - 共有パッケージ名は `@suzuuuuu09/portfolio-core`（npm 未取得確認済み）、ライセンスは `Apache-2.0` とする（[ADR-048](048-phase0-monorepo-and-api-boundary.md) の CMS 本体非公開 `UNLICENSED` とは独立に公開配布し、既存依存が `MIT`・`ISC`・`BSD-2-Clause` で互換であることを確認）。
    - `suzuuuuu09.com` リポジトリ内の `packages/portfolio-core` で管理し、`files` ホワイトリストを `dist`・`LICENSE`・`README.md` のみに限定する。`pnpm pack` 出力に対して `src/content`・`.obsidian`・`.env`・ソース・テストを含まない自動境界検査を義務付ける（npm 本公開は別途承認後に行う）。
 
-2. **7 つの Subpath Exports による依存隔離**
-   - [ADR-042](042-shared-package-and-preview.md) の 6 export に Node 専用 OGP 取得用の `/node` を加え、計 7 つの export に分離する。
+2. **7 つの Subpath Exports による依存隔離（[ADR-042](042-shared-package-and-preview.md) の拡張・更新）**
+   - 本 ADR は [ADR-042](042-shared-package-and-preview.md) の 6 export 設計を拡張・更新し、仮名だったパッケージ名・ライセンス確定値および Node 専用 OGP / oEmbed 処理用の `/node` を加えた計 7 つの export に分離する。
      - `/schema`: Astro 非依存の純粋 Zod スキーマ（`zod` のみ）
      - `/assets`: アセット参照正規化と URL 解決（DI ベース、ブラウザ/Workers 互換）
      - `/publication`: 公開前検証・参照抽出・重複スラッグ・JST 遷移計算（ESM + Obsidian 向け CJS 提供）
      - `/markdown`: Node/環境変数/ネットワーク依存を持たない共有 Unified プラグイン群
-     - `/browser`: 安全なブラウザ向け **公開前プレビュー** HTML 変換（`safePreview`）
+     - `/browser`: 安全なブラウザ向け **公開前プレビュー** HTML 変換（`renderPreviewHtml`、内部で `createUnifiedEmbedLinks({ safePreview: true })` と HTML5 パーサー＋ホワイトリストサニタイズを使用）
      - `/styles`: Panda CSS 非依存の純粋 CSS（単一正本）
-     - `/node`: Node 向け SSRF 対策付き OGP 取得と oEmbed サニタイズ（`open-graph-scraper`・`undici`・`@mixmark-io/domino` は `optional: true` の `peerDependencies`）
+     - `/node`: Node 向け SSRF 対策付き OGP 取得と oEmbed サニタイズ（`open-graph-scraper`・`undici`・`@mixmark-io/domino` を `peerDependencies` に置き、`peerDependenciesMeta` でそれぞれ `optional: true` を宣言）
    - `/node` 以外の 6 export には `node:` 組み込み、`process.env`、`open-graph-scraper`、`undici`、`@mixmark-io/domino` を一切含めない。
 
 3. **2 段階スキーマと固定ページ分離・`publication-rules` 統合**
@@ -42,7 +42,7 @@ Accepted
 4. **`/assets` の DI 化・`satteri` NAPI/WASM 依存排除・`/browser` プレビューの安全制限**
    - `/assets` は `process.env` を読まず、ベース URL または `resolveAssetUrl` コールバック注入により **公開アセット** と認証付き **未公開アセット** プロキシを切り替え可能とする。
    - Vite+ 実バンドル検証で `satteri`（および `satteri-*`）が NAPI-RS の `browser.js` 経由で未導入の `@bruits/satteri-wasm32-wasi` と Node 組み込みを要求することが判明したため、共有パッケージの `/markdown`・`/browser` から `satteri` 系実行時依存を外し、純粋 JS 依存（`katex` `MIT`・`github-slugger` `ISC`・純粋 HAST/MDAST プラグイン）で出力互換を維持する構成に置き換える。
-   - `/browser` の **公開前プレビュー** は外部への自動 fetch を一切行わず（リンクカードはタイトル／ホスト名のみのフォールバックカード表示）、埋め込み・Raw HTML を問わず `<script>`・`<iframe>`・`<object>`・`<embed>`・インライン `on*` 属性・`javascript:` URI を出力・残存させない。`rehype-mermaid`（Playwright）と `astro-expressive-code` は Phase 1 では言語クラス付きコードブロックおよび `data-preview-fallback="mermaid"` 属性出力にとどめ、クライアント側描画は後続フェーズの検証項目として分離する。
+   - `/browser` の **公開前プレビュー** は明示的な `resolveAssetUrl` または `assetBaseUrl` の指定を必須として下書きからの公開 R2 誤フォールバックを防ぎ、外部への自動 fetch を一切行わない（リンクカードはタイトル／ホスト名のみのフォールバックカード表示）。さらに HTML5 パーサー＋ホワイトリスト方式（`rehype-raw` + `rehype-sanitize`）で、埋め込み・Raw HTML を問わず `<script>`・`<iframe>`・`<object>`・`<embed>`・`<noscript>`・`<template>`・`<style>`・`<textarea>`・`<link>`・`<meta>`・`<base>`・SVG SMIL・インライン `on*` 属性・危険 URI を出力・残存させない。`rehype-mermaid`（Playwright）と `astro-expressive-code` は Phase 1 では言語クラス付きコードブロックおよび `data-preview-fallback="mermaid"` 属性出力にとどめ、クライアント側描画は後続フェーズの検証項目として分離する。
 
 5. **`/styles` の純粋 CSS 単一正本化**
    - 記事本文・埋め込み・コールアウトのスタイルを Panda CSS 非依存の純粋 CSS（`.markdown-content` スコープ、CSS カスタムプロパティ、`[data-theme="dark"]` と `.dark` 両対応、システムフォントフォールバック付き）として `/styles` から配布する。
@@ -52,7 +52,7 @@ Accepted
 
 - **MIT ライセンス採用**: 既存 `@suzuuuuu09/astro-iconify` との統一案もあったが、特許条項の明示を含め利用者指定により `Apache-2.0` を採用。
 - **Panda CSS 定義と互換 CSS の並存管理**: `suzuuuuu09.com` 側を触らない利点はあるが、スタイル変更のたびに表示乖離が生じるため単一正本化を選択。
-- **Preview 時も外部 fetch / `<script>` 埋め込みを許可する方式**: 下書き内 URL の外部リークや XSS・端末負荷リスクがあるため、`safePreview` による非実行出力を選択。
+- **Preview 時も外部 fetch / `<script>` 埋め込みを許可する方式**: 下書き内 URL の外部リークや XSS・端末負荷リスクがあるため、`renderPreviewHtml`（`createUnifiedEmbedLinks({ safePreview: true })` と HTML5 ホワイトリストサニタイズによる非実行出力）を選択。
 
 ## Consequences
 

@@ -12,11 +12,11 @@
 
 - **Phase 0（ローカル基盤・PoC）完了**：`pnpm` モノレポ（`apps/cms` / `packages/api-contract`）、Void + React + Vite+ + Tailwind CSS v4 + shadcn/ui、Voidから型付きHono RPC（`@cms/api-contract`）へのAPI委譲、認証バイパスなしのCloudflare Access JWT検証・オリジン保護・Web/CLI権限分離を実装し、ローカルビルド・単体テスト・devサーバー疎通を確認済み。
 - **Phase 1（共通パッケージ検証）ローカル完了**：`suzuuuuu09.com` 側の分離ブランチで `@suzuuuuu09/portfolio-core`（`Apache-2.0`、7 exports）の切り出し・回帰試験・`pnpm pack` 境界検査を実施し、本リポジトリから `.tgz` を使った Vite+（ブラウザ＋Tailwind CSS v4＋Cloudflare Workers）・strict `tsc` 結合検証を通過済み（[ADR-049](docs/decisions/049-phase1-portfolio-core-design.md)、npm公開は別途承認）。
-- **Phase 2〜6・実クラウド連携は未着手**：実Cloudflare Access / `cloudflared` 連携、実GitHub App / GraphQL `updateRefs`、R2実バケット、`apps/cms` エディター本実装、Bun CLI本体はこれから着手する。
+- **Phase 2〜6・実クラウド連携は未着手**：実Cloudflare Access / `cloudflared` 連携、実GitHub App / GraphQL `updateRefs`、R2実バケット、`apps/cms` エディター本実装、`@suzuuuuu09/portfolio-core` の `apps/cms` 組み込み、Bun CLI本体はこれから着手する。
 
 ## ローカル開発・検証コマンド
 
-前提：Node.js 24以上、`pnpm` 12以上。
+前提：Node.js 24以上、`pnpm` 12以上（`scripts/verify-portfolio-core.mjs` 実行時は `tar` コマンドを使用）。
 
 ```bash
 # 依存関係のインストール

@@ -12,6 +12,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 
 const tarballArg = process.argv[2];
 if (!tarballArg) {
@@ -68,7 +69,7 @@ try {
 
 overrides:
   vite: npm:@voidzero-dev/vite-plus-core@8.3.8001
-  zod: ^4.6.7
+  zod: 4.6.7
 `,
   );
 
@@ -81,14 +82,14 @@ overrides:
         type: "module",
         dependencies: {
           "@suzuuuuu09/portfolio-core": `file:${tarballPath}`,
-          "@tailwindcss/vite": "^4.3.5",
-          tailwindcss: "^4.3.5",
-          zod: "^4.6.7",
+          "@tailwindcss/vite": "4.3.5",
+          tailwindcss: "4.3.5",
+          zod: "4.6.7",
         },
         devDependencies: {
-          "@types/node": "^24.19.4",
-          typescript: "^5.9.3",
-          "vite-plus": "^1.8.0",
+          "@types/node": "24.19.4",
+          typescript: "5.9.3",
+          "vite-plus": "1.8.0",
         },
       },
       null,
@@ -106,7 +107,7 @@ overrides:
           moduleResolution: "Bundler",
           strict: true,
           noEmit: true,
-          skipLibCheck: true,
+          skipLibCheck: false,
           lib: ["ES2023", "DOM"],
           types: ["node"],
         },
@@ -259,6 +260,10 @@ import { createRequire } from "node:module";
 import { buildThumbnailUrl } from "@suzuuuuu09/portfolio-core/assets";
 import { renderPreviewHtml } from "@suzuuuuu09/portfolio-core/browser";
 import {
+	assertSafePublicUrl,
+	normalizeFaviconUrl,
+} from "@suzuuuuu09/portfolio-core/node";
+import {
 	computePublicationTransition,
 	inspectContentReferences,
 	parseMediaReferences,
@@ -317,13 +322,19 @@ const require = createRequire(import.meta.url);
 const cjsPublication = require("@suzuuuuu09/portfolio-core/publication");
 assert.equal(typeof cjsPublication.getCollectionFrontmatterIssues, "function");
 
+assert.equal(
+	normalizeFaviconUrl("https://example.com/post", "/favicon.ico"),
+	"https://example.com/favicon.ico",
+);
+assert.throws(() => assertSafePublicUrl("http://127.0.0.1/secret"));
+
 const originalFetch = globalThis.fetch;
 globalThis.fetch = async () => {
 	throw new Error("Unexpected network fetch in browser preview");
 };
 try {
 	const { html, hasMath } = await renderPreviewHtml(
-		"# Hi\\n\\n==Mark== %%hide%% $E=mc^2$\\n\\n![[img.webp]]\\n\\n[YT](https://www.youtube.com/watch?v=abc)\\n\\n<script>alert(1)</script><img src=x onerror=alert(2)>",
+		"# Hi\\n\\n==Mark== %%hide%% $E=mc^2$\\n\\n![[img.webp]]\\n\\n[YT](https://www.youtube.com/watch?v=abc)\\n\\n<script>alert(1)</script><iframe src=\\"https://evil.example\\"></iframe><object data=\\"https://evil.example\\"></object><embed src=\\"https://evil.example\\" /><img src=x onerror=alert(2)><a href=\\"javascript:alert(1)\\">bad</a><noscript><p title=\\"</noscript><img src=x onerror=alert(3)>\\"></noscript><style>@import url(\\"https://attacker.example/leak.css\\");</style><textarea><p title=\\"</textarea><img src=x onerror=alert(4)>\\"></textarea><link rel=\\"stylesheet\\" href=\\"https://attacker.example/leak.css\\"><meta http-equiv=\\"refresh\\" content=\\"0;url=javascript:alert(1)\\"><svg><a href=\\"https://example.com\\"><set attributeName=\\"href\\" to=\\"javascript:alert(5)\\" /></a></svg>",
 		{
 			resolveAssetUrl: (key) => \`/api/assets/draft?key=\${encodeURIComponent(key)}\`,
 		},
@@ -331,7 +342,19 @@ try {
 	assert.equal(hasMath, true);
 	assert.match(html, /src="\\/api\\/assets\\/draft\\?key=assets%2Fimg\\.webp"/);
 	assert.doesNotMatch(html, /<script/i);
+	assert.doesNotMatch(html, /<iframe/i);
+	assert.doesNotMatch(html, /<object/i);
+	assert.doesNotMatch(html, /<embed/i);
+	assert.doesNotMatch(html, /<noscript/i);
+	assert.doesNotMatch(html, /<\\/noscript/i);
+	assert.doesNotMatch(html, /<style\\b/i);
+	assert.doesNotMatch(html, /<textarea\\b/i);
+	assert.doesNotMatch(html, /<link\\b/i);
+	assert.doesNotMatch(html, /<meta\\b/i);
+	assert.doesNotMatch(html, /<set\\b/i);
+	assert.doesNotMatch(html, /attacker\\.example/i);
 	assert.doesNotMatch(html, /onerror=/i);
+	assert.doesNotMatch(html, /javascript:/i);
 } finally {
 	globalThis.fetch = originalFetch;
 }
@@ -342,11 +365,13 @@ console.log("Runtime verification passed.");
   execFileSync("pnpm", ["install", "--prefer-offline"], {
     cwd: workspaceDir,
     stdio: "inherit",
+    shell: process.platform === "win32",
   });
 
   execFileSync("pnpm", ["exec", "tsc", "-p", "tsconfig.json"], {
     cwd: workspaceDir,
     stdio: "inherit",
+    shell: process.platform === "win32",
   });
 
   execFileSync(process.execPath, ["verify-runtime.mjs"], {
@@ -357,6 +382,7 @@ console.log("Runtime verification passed.");
   execFileSync("pnpm", ["exec", "vp", "build", "--config", "vite.browser.config.ts"], {
     cwd: workspaceDir,
     stdio: "inherit",
+    shell: process.platform === "win32",
   });
 
   const browserFiles = listFilesRecursive(join(workspaceDir, "dist-browser"));
@@ -368,6 +394,7 @@ console.log("Runtime verification passed.");
   const assertCleanBundle = (files, label) => {
     const forbiddenPatterns = [
       /["'`]node:[a-z0-9/_-]+["'`]/,
+      /\bprocess\.env\b/,
       /open-graph-scraper/,
       /\bundici\b/,
       /@mixmark-io\/domino/,
@@ -393,6 +420,7 @@ console.log("Runtime verification passed.");
   execFileSync("pnpm", ["exec", "vp", "build", "--config", "vite.worker.config.ts"], {
     cwd: workspaceDir,
     stdio: "inherit",
+    shell: process.platform === "win32",
   });
 
   const workerJsFiles = listFilesRecursive(join(workspaceDir, "dist-worker")).filter(
@@ -401,7 +429,7 @@ console.log("Runtime verification passed.");
   assert.ok(workerJsFiles.length > 0, "Expected Worker JS bundle");
   assertCleanBundle(workerJsFiles, "Worker bundle");
 
-  const workerModuleUrl = new URL(`file://${join(workspaceDir, "dist-worker", "entry-worker.js")}`);
+  const workerModuleUrl = pathToFileURL(join(workspaceDir, "dist-worker", "entry-worker.js"));
   const workerMod = await import(workerModuleUrl.href);
   const workerRes = await workerMod.default.fetch();
   assert.equal(workerRes.status, 200);
