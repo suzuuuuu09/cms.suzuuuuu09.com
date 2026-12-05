@@ -12,7 +12,6 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
 
 const tarballArg = process.argv[2];
 if (!tarballArg) {
@@ -66,6 +65,7 @@ try {
     join(workspaceDir, "pnpm-workspace.yaml"),
     `allowBuilds:
   esbuild: true
+  workerd: true
 
 overrides:
   vite: npm:@voidzero-dev/vite-plus-core@8.3.8001
@@ -88,6 +88,9 @@ overrides:
         },
         devDependencies: {
           "@types/node": "24.19.4",
+          // Pinned to the miniflare/workerd pair already in the CMS lockfile via @cloudflare/vite-plugin,
+          // so this check exercises the same local runtime without adding a new dependency.
+          miniflare: "5.20261123.1-beta",
           typescript: "5.9.3",
           "vite-plus": "1.8.0",
         },
@@ -501,19 +504,56 @@ console.log("Runtime verification passed.");
   assert.ok(workerJsFiles.length > 0, "Expected Worker JS bundle");
   assertCleanBundle(workerJsFiles, "Worker bundle");
 
-  const workerModuleUrl = pathToFileURL(join(workspaceDir, "dist-worker", "entry-worker.js"));
-  const workerMod = await import(workerModuleUrl.href);
-  const workerRes = await workerMod.default.fetch();
-  assert.equal(workerRes.status, 200);
-  const workerBody = await workerRes.json();
-  assert.equal(workerBody.productOk, true);
-  assert.equal(workerBody.fixedOk, true);
-  assert.equal(workerBody.transition?.ok, true);
-  assert.equal(workerBody.url, "/api/assets/draft?key=assets%2Fcover.webp");
-  assert.equal(workerBody.refs?.[0]?.code, "reference.unresolved");
+  // No nodejs_compat flag: the Workers-facing subpaths must run on plain workerd.
+  // Run from a child process so Miniflare is resolved from the temporary consumer workspace.
+  writeFileSync(
+    join(workspaceDir, "verify-workerd.mjs"),
+    `import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { Miniflare } from "miniflare";
+
+const mf = new Miniflare({
+	workers: [
+		{
+			config: {
+				name: "portfolio-core-smoke",
+				compatibilityDate: "2026-02-24",
+				manifest: {
+					mainModule: "entry-worker.js",
+					modules: {
+						"entry-worker.js": {
+							type: "esm",
+							contents: readFileSync("dist-worker/entry-worker.js", "utf8"),
+						},
+					},
+				},
+			},
+		},
+	],
+});
+try {
+	const res = await mf.dispatchFetch("http://localhost/");
+	assert.equal(res.status, 200);
+	const body = await res.json();
+	assert.equal(body.productOk, true);
+	assert.equal(body.fixedOk, true);
+	assert.equal(body.transition?.ok, true);
+	assert.equal(body.url, "/api/assets/draft?key=assets%2Fcover.webp");
+	assert.equal(body.refs?.[0]?.code, "reference.unresolved");
+} finally {
+	await mf.dispose();
+}
+console.log("workerd runtime smoke passed.");
+`,
+  );
+
+  execFileSync(process.execPath, ["verify-workerd.mjs"], {
+    cwd: workspaceDir,
+    stdio: "inherit",
+  });
 
   console.log(
-    `verify-portfolio-core passed: ${tarList.length} tarball files, tsc strict, runtime, Vite+ browser + Tailwind v4 CSS, and Workers-targeted bundle + Node.js host smoke verified.`,
+    `verify-portfolio-core passed: ${tarList.length} tarball files, tsc strict, runtime, Vite+ browser + Tailwind v4 CSS, and Workers-targeted bundle + local workerd (Miniflare) smoke verified.`,
   );
 } finally {
   rmSync(workspaceDir, { recursive: true, force: true });
