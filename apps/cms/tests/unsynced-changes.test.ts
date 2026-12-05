@@ -10,13 +10,18 @@ import {
   listUnsyncedArticleIds,
   loadUnsyncedChange,
   type RemoteArticle,
+  recordEdit,
   resumeArticle,
 } from "@/lib/unsynced-changes";
 import { typeText } from "./type-text";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const remote: RemoteArticle = { body: "# 見出し\n\n本文\n", revision: "rev-1" };
+const remote: RemoteArticle = {
+  body: "# 見出し\n\n本文\n",
+  frontmatterRaw: "title: 見出し\n",
+  revision: "rev-1",
+};
 
 const cleanups: Array<() => void> = [];
 
@@ -42,6 +47,7 @@ async function openEditor(articleId: string, remoteArticle: RemoteArticle = remo
     root.render(
       createElement(ArticleEditor, {
         articleId,
+        articleType: "blog",
         remote: remoteArticle,
         editorHandleRef: handleRef,
       }),
@@ -134,7 +140,11 @@ describe("resuming unsynced changes", () => {
     await typeAtEnd(first.view, "端末");
     await first.close();
 
-    const second = await openEditor("blog/moved.md", { body: "別端末の本文\n", revision: "rev-2" });
+    const second = await openEditor("blog/moved.md", {
+      body: "別端末の本文\n",
+      frontmatterRaw: remote.frontmatterRaw,
+      revision: "rev-2",
+    });
 
     expect(second.handle.getMarkdown()).toBe(`${remote.body}端末`);
     expect(second.host.querySelector('[role="alert"]')?.textContent).toContain(
@@ -146,15 +156,59 @@ describe("resuming unsynced changes", () => {
 describe("resumeArticle", () => {
   it("keeps the revision the edit started from as the merge base", () => {
     const resumed = resumeArticle(
-      { body: "new", revision: "rev-2" },
-      { articleId: "a.md", body: "mine", baseRevision: "rev-1", updatedAt: "" },
+      { body: "new", frontmatterRaw: "title: new\n", revision: "rev-2" },
+      {
+        articleId: "a.md",
+        body: "mine",
+        frontmatterRaw: "title: mine\n",
+        baseRevision: "rev-1",
+        updatedAt: "",
+      },
     );
 
     expect(resumed).toEqual({
       body: "mine",
+      frontmatterRaw: "title: mine\n",
       baseRevision: "rev-1",
       hasUnsyncedChange: true,
       remoteChangedSinceEdit: true,
+    });
+  });
+});
+
+describe("frontmatter edits on the device", () => {
+  it("keeps an edit that changed only the frontmatter", async () => {
+    const edited = { body: remote.body, frontmatterRaw: "title: 変更\n" };
+
+    await recordEdit("blog/fm-only.md", edited, remote, remote.revision);
+
+    expect(await loadUnsyncedChange("blog/fm-only.md")).toMatchObject(edited);
+  });
+
+  it("drops the record once body and frontmatter both match the remote", async () => {
+    await recordEdit(
+      "blog/fm-back.md",
+      { body: remote.body, frontmatterRaw: "x: 1\n" },
+      remote,
+      "r",
+    );
+
+    await recordEdit("blog/fm-back.md", remote, remote, "r");
+
+    expect(await loadUnsyncedChange("blog/fm-back.md")).toBeUndefined();
+  });
+
+  it("resumes a record saved before frontmatter was kept with the remote frontmatter", () => {
+    const resumed = resumeArticle(remote, {
+      articleId: "blog/old.md",
+      body: "古い端末の本文",
+      baseRevision: "rev-1",
+      updatedAt: "",
+    });
+
+    expect(resumed).toMatchObject({
+      body: "古い端末の本文",
+      frontmatterRaw: remote.frontmatterRaw,
     });
   });
 });

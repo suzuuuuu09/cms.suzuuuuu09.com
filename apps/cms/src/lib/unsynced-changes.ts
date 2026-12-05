@@ -3,19 +3,25 @@ import { createStore, del, get, keys, set, type UseStore } from "idb-keyval";
 export interface UnsyncedChange {
   articleId: string;
   body: string;
+  // Optional because records saved before frontmatter editing existed lack it;
+  // those never changed the frontmatter, so the remote one applies.
+  frontmatterRaw?: string;
   // Kept although nothing reads it until Phase 3: the 3-way merge needs the
   // revision the edit started from, and adding it later would orphan records.
   baseRevision: string;
   updatedAt: string;
 }
 
-export interface RemoteArticle {
+export interface ArticleContent {
   body: string;
+  frontmatterRaw: string;
+}
+
+export interface RemoteArticle extends ArticleContent {
   revision: string;
 }
 
-export interface ResumedArticle {
-  body: string;
+export interface ResumedArticle extends ArticleContent {
   baseRevision: string;
   hasUnsyncedChange: boolean;
   remoteChangedSinceEdit: boolean;
@@ -41,22 +47,27 @@ export async function listUnsyncedArticleIds(): Promise<string[]> {
 // instead of being kept as a stale copy.
 export async function recordEdit(
   articleId: string,
-  body: string,
+  content: ArticleContent,
   remote: RemoteArticle,
   baseRevision: string,
 ): Promise<void> {
-  if (body === remote.body) {
+  if (!differsFromRemote(content, remote)) {
     await del(articleId, unsyncedStore());
     return;
   }
 
   const change: UnsyncedChange = {
     articleId,
-    body,
+    body: content.body,
+    frontmatterRaw: content.frontmatterRaw,
     baseRevision,
     updatedAt: new Date().toISOString(),
   };
   await set(articleId, change, unsyncedStore());
+}
+
+export function differsFromRemote(content: ArticleContent, remote: RemoteArticle): boolean {
+  return content.body !== remote.body || content.frontmatterRaw !== remote.frontmatterRaw;
 }
 
 // The device copy always wins until Phase 3 can merge: preferring the remote
@@ -65,6 +76,7 @@ export function resumeArticle(remote: RemoteArticle, local?: UnsyncedChange): Re
   if (!local) {
     return {
       body: remote.body,
+      frontmatterRaw: remote.frontmatterRaw,
       baseRevision: remote.revision,
       hasUnsyncedChange: false,
       remoteChangedSinceEdit: false,
@@ -73,6 +85,7 @@ export function resumeArticle(remote: RemoteArticle, local?: UnsyncedChange): Re
 
   return {
     body: local.body,
+    frontmatterRaw: local.frontmatterRaw ?? remote.frontmatterRaw,
     baseRevision: local.baseRevision,
     hasUnsyncedChange: true,
     remoteChangedSinceEdit: local.baseRevision !== remote.revision,

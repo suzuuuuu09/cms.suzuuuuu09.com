@@ -1,5 +1,5 @@
 import { type CmsRpcClient, createCmsRpcClient } from "@cms/api-contract/client";
-import type { ArticleSummary } from "@cms/api-contract/schemas";
+import type { ArticleSummary, ArticleType } from "@cms/api-contract/schemas";
 import { Menu, X } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { ArticleEditor } from "@/components/article-editor";
@@ -14,7 +14,7 @@ type OpenArticle =
   | { status: "none" }
   | { status: "loading" }
   | { status: "error"; message: string }
-  | { status: "ready"; id: string; title: string; remote: RemoteArticle };
+  | { status: "ready"; id: string; type: ArticleType; title: string; remote: RemoteArticle };
 
 function readArticleIdFromUrl(): string | null {
   return new URLSearchParams(window.location.search).get("id");
@@ -74,8 +74,9 @@ export default function EditPage() {
       setOpenArticle({
         status: "ready",
         id: doc.id,
+        type: doc.type,
         title: doc.title,
-        remote: { body: doc.body, revision: doc.revision },
+        remote: { body: doc.body, frontmatterRaw: doc.frontmatterRaw, revision: doc.revision },
       });
     })().catch(articleUnavailable);
   }, [client]);
@@ -167,6 +168,7 @@ export default function EditPage() {
             <ArticleEditor
               key={openArticle.id}
               articleId={openArticle.id}
+              articleType={openArticle.type}
               remote={openArticle.remote}
               onUnsyncedChange={handleUnsyncedChange}
             />

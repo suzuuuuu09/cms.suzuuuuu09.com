@@ -1,0 +1,239 @@
+import {
+  type ArticleType,
+  BLOG_CATEGORIES,
+  checkDraftFrontmatter,
+  editFrontmatterField,
+  readFrontmatter,
+} from "@cms/api-contract/schemas";
+import { useState } from "react";
+import { Button } from "@/components/ui/button";
+
+type FieldKind = "text" | "list" | "category";
+
+interface FieldDef {
+  key: string;
+  label: string;
+  kind: FieldKind;
+}
+
+const text = (key: string, label: string): FieldDef => ({ key, label, kind: "text" });
+
+// Keys in the order of the templates (ADR-052), so the form reads like the file.
+const EDITABLE_FIELDS: Record<ArticleType, FieldDef[]> = {
+  blog: [
+    text("title", "タイトル"),
+    text("slug", "slug"),
+    text("author", "著者"),
+    text("emoji", "絵文字"),
+    text("description", "説明"),
+    { key: "category", label: "カテゴリー", kind: "category" },
+    { key: "tags", label: "タグ（1行に1つ）", kind: "list" },
+    text("careerDate", "経歴の日付"),
+    text("careerTitle", "経歴の題名"),
+  ],
+  product: [
+    text("title", "タイトル"),
+    text("author", "著者"),
+    text("slug", "slug"),
+    { key: "tags", label: "タグ（1行に1つ）", kind: "list" },
+    text("thumbnail", "サムネイル"),
+    { key: "carousel", label: "カルーセル（1行に1つ）", kind: "list" },
+    text("description", "説明"),
+  ],
+  page: [text("title", "タイトル")],
+};
+
+// Set by the publish operations (ADR-040), so the form only shows them.
+const MANAGED_FIELDS = ["isPublish", "publishDate", "updateDate", "publishedOnce", "modifiedDate"];
+
+const inputClass =
+  "w-full rounded-md border border-input bg-background px-2 py-1 text-sm read-only:bg-muted read-only:text-muted-foreground";
+
+function displayValue(value: unknown): string {
+  if (value === null || value === undefined) {
+    return "";
+  }
+  return typeof value === "string" ? value : JSON.stringify(value);
+}
+
+function listToText(value: unknown): string {
+  return Array.isArray(value) ? value.map(displayValue).join("\n") : displayValue(value);
+}
+
+function textToList(value: string): string[] | null {
+  const items = value
+    .split("\n")
+    .map((item) => item.trim())
+    .filter((item) => item !== "");
+  return items.length > 0 ? items : null;
+}
+
+interface ListFieldProps {
+  id: string;
+  value: unknown;
+  onCommit: (value: string[] | null) => void;
+}
+
+// Kept as local text until blur: re-deriving it from the YAML on every key
+// press would swallow the empty line a new item starts with.
+function ListField({ id, value, onCommit }: ListFieldProps) {
+  const [draft, setDraft] = useState<string | null>(null);
+
+  return (
+    <textarea
+      id={id}
+      rows={3}
+      className={inputClass}
+      value={draft ?? listToText(value)}
+      onChange={(event) => setDraft(event.target.value)}
+      onBlur={() => {
+        if (draft !== null) {
+          onCommit(textToList(draft));
+          setDraft(null);
+        }
+      }}
+    />
+  );
+}
+
+interface FrontmatterPanelProps {
+  articleType: ArticleType;
+  frontmatterRaw: string;
+  /** The last synced YAML; decides whether the slug is still free to change. */
+  remoteFrontmatterRaw: string;
+  onChange: (frontmatterRaw: string) => void;
+}
+
+export function FrontmatterPanel({
+  articleType,
+  frontmatterRaw,
+  remoteFrontmatterRaw,
+  onChange,
+}: FrontmatterPanelProps) {
+  const [mode, setMode] = useState<"form" | "yaml">("form");
+  const read = readFrontmatter(frontmatterRaw);
+  const issues = checkDraftFrontmatter(articleType, frontmatterRaw, remoteFrontmatterRaw);
+
+  const remote = readFrontmatter(remoteFrontmatterRaw);
+  const slugLocked = remote.ok && remote.fields.publishedOnce === true;
+
+  // YAML that does not parse cannot fill the form; staying in the text view
+  // keeps the broken text in front of the user instead of hiding it.
+  const showForm = mode === "form" && read.ok;
+  const setField = (key: string, value: unknown) =>
+    onChange(editFrontmatterField(frontmatterRaw, key, value));
+
+  const editable = EDITABLE_FIELDS[articleType];
+  const editableKeys = new Set(editable.map((field) => field.key));
+  const fields = read.ok ? read.fields : {};
+  const otherKeys = Object.keys(fields).filter((key) => !editableKeys.has(key));
+
+  return (
+    <section aria-label="Frontmatter" className="flex flex-col gap-3 p-4 text-sm">
+      <div className="flex gap-1" role="group" aria-label="編集方法">
+        <Button
+          size="sm"
+          variant={showForm ? "secondary" : "ghost"}
+          aria-pressed={showForm}
+          onClick={() => setMode("form")}
+        >
+          フォーム
+        </Button>
+        <Button
+          size="sm"
+          variant={showForm ? "ghost" : "secondary"}
+          aria-pressed={!showForm}
+          onClick={() => setMode("yaml")}
+        >
+          YAML
+        </Button>
+      </div>
+
+      {issues.length > 0 && (
+        <ul role="alert" className="flex flex-col gap-1 text-destructive">
+          {issues.map((issue) => (
+            <li key={`${issue.field}:${issue.message}`}>
+              {issue.field ? <code>{issue.field}</code> : "YAML"}：{issue.message}
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {!showForm && (
+        <textarea
+          aria-label="Frontmatter（YAML）"
+          spellCheck={false}
+          rows={14}
+          className={`${inputClass} font-mono`}
+          value={frontmatterRaw}
+          onChange={(event) => onChange(event.target.value)}
+        />
+      )}
+
+      {showForm && (
+        <>
+          {editable.map((field) => {
+            const id = `frontmatter-${field.key}`;
+            const value = fields[field.key];
+
+            return (
+              <div key={field.key} className="flex flex-col gap-1">
+                <label htmlFor={id} className="text-xs text-muted-foreground">
+                  {field.label}
+                </label>
+                {field.kind === "text" && (
+                  <input
+                    id={id}
+                    className={inputClass}
+                    readOnly={field.key === "slug" && slugLocked}
+                    value={displayValue(value)}
+                    onChange={(event) => setField(field.key, event.target.value || null)}
+                  />
+                )}
+                {field.kind === "category" && (
+                  <select
+                    id={id}
+                    className={inputClass}
+                    value={displayValue(value)}
+                    onChange={(event) => setField(field.key, event.target.value || null)}
+                  >
+                    <option value="">（未選択）</option>
+                    {BLOG_CATEGORIES.map((category) => (
+                      <option key={category} value={category}>
+                        {category}
+                      </option>
+                    ))}
+                    {/* Keeps an invalid value visible instead of silently showing "unselected". */}
+                    {typeof value === "string" &&
+                      value !== "" &&
+                      !(BLOG_CATEGORIES as readonly string[]).includes(value) && (
+                        <option value={value}>{value}</option>
+                      )}
+                  </select>
+                )}
+                {field.kind === "list" && (
+                  <ListField id={id} value={value} onCommit={(list) => setField(field.key, list)} />
+                )}
+              </div>
+            );
+          })}
+
+          {otherKeys.length > 0 && (
+            <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 border-t border-border pt-3 text-xs">
+              {otherKeys.map((key) => (
+                <div key={key} className="contents">
+                  <dt className="text-muted-foreground">
+                    {key}
+                    {MANAGED_FIELDS.includes(key) ? "（公開操作で設定）" : ""}
+                  </dt>
+                  <dd className="break-all">{displayValue(fields[key])}</dd>
+                </div>
+              ))}
+              <p className="col-span-2 text-muted-foreground">これらの項目は YAML で編集します。</p>
+            </dl>
+          )}
+        </>
+      )}
+    </section>
+  );
+}

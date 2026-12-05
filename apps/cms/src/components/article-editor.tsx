@@ -1,13 +1,19 @@
 import { AtomicCodeMirrorEditor, type AtomicCodeMirrorEditorHandle } from "@atomic-editor/editor";
 import "@atomic-editor/editor/styles.css";
+import type { ArticleType } from "@cms/api-contract/schemas";
 import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
+import { FrontmatterPanel } from "@/components/frontmatter-panel";
 import {
   DocumentCountLong,
   DocumentCountShort,
   useDocumentCount,
 } from "@/components/text-count-status";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import {
+  type ArticleContent,
+  differsFromRemote,
   loadUnsyncedChange,
   type RemoteArticle,
   type ResumedArticle,
@@ -20,6 +26,7 @@ export const LOCAL_SAVE_DELAY_MS = 500;
 
 interface ArticleEditorProps {
   articleId: string;
+  articleType: ArticleType;
   remote: RemoteArticle;
   onUnsyncedChange?: (articleId: string, hasUnsyncedChange: boolean) => void;
   editorHandleRef?: RefObject<AtomicCodeMirrorEditorHandle | null>;
@@ -27,11 +34,17 @@ interface ArticleEditorProps {
 
 export function ArticleEditor({
   articleId,
+  articleType,
   remote,
   onUnsyncedChange,
   editorHandleRef,
 }: ArticleEditorProps) {
   const [resumed, setResumed] = useState<ResumedArticle | null>(null);
+  const [frontmatterRaw, setFrontmatterRaw] = useState("");
+  const [frontmatterOpen, setFrontmatterOpen] = useState(false);
+  // The editor owns the body text, so the latest of both halves is kept here
+  // for whichever half changes next to save them together.
+  const latest = useRef<ArticleContent>({ body: "", frontmatterRaw: "" });
   const [hasUnsyncedChange, setHasUnsyncedChange] = useState(false);
   const [storageProblem, setStorageProblem] = useState<"load" | "save" | null>(null);
   const { count, extension: countExtension } = useDocumentCount(resumed?.body ?? "");
@@ -55,7 +68,9 @@ export function ArticleEditor({
         return;
       }
       const next = resumeArticle(remote, local);
+      latest.current = { body: next.body, frontmatterRaw: next.frontmatterRaw };
       setResumed(next);
+      setFrontmatterRaw(next.frontmatterRaw);
       setHasUnsyncedChange(next.hasUnsyncedChange);
     });
 
@@ -69,7 +84,7 @@ export function ArticleEditor({
   // the text under the article it was typed into.
   const pendingEdit = useRef<{
     articleId: string;
-    body: string;
+    content: ArticleContent;
     remote: RemoteArticle;
     baseRevision: string;
   } | null>(null);
@@ -84,7 +99,7 @@ export function ArticleEditor({
     }
     pendingEdit.current = null;
 
-    recordEdit(edit.articleId, edit.body, edit.remote, edit.baseRevision).then(
+    recordEdit(edit.articleId, edit.content, edit.remote, edit.baseRevision).then(
       () => setStorageProblem((problem) => (problem === "save" ? null : problem)),
       () => {
         // Put the edit back unless newer text replaced it, so the next flush
@@ -114,15 +129,17 @@ export function ArticleEditor({
     };
   }, []);
 
-  const handleMarkdownChange = (body: string) => {
+  const handleContentChange = (change: Partial<ArticleContent>) => {
     if (!resumed) {
       return;
     }
-    pendingEdit.current = { articleId, body, remote, baseRevision: resumed.baseRevision };
+    const content = { ...latest.current, ...change };
+    latest.current = content;
+    pendingEdit.current = { articleId, content, remote, baseRevision: resumed.baseRevision };
     clearTimeout(saveTimer.current);
     saveTimer.current = setTimeout(() => flushRef.current(), LOCAL_SAVE_DELAY_MS);
 
-    const unsynced = body !== remote.body;
+    const unsynced = differsFromRemote(content, remote);
     if (unsynced !== hasUnsyncedChange) {
       setHasUnsyncedChange(unsynced);
       onUnsyncedChange?.(articleId, unsynced);
@@ -143,6 +160,15 @@ export function ArticleEditor({
         <span className="text-muted-foreground md:hidden">
           <DocumentCountShort count={count} />
         </span>
+        <Button
+          size="sm"
+          variant="outline"
+          className="ml-auto h-6 md:hidden"
+          aria-expanded={frontmatterOpen}
+          onClick={() => setFrontmatterOpen((open) => !open)}
+        >
+          Frontmatter
+        </Button>
         {storageProblem === "load" && (
           <span role="alert" className="text-destructive">
             端末の保存領域を読み込めません。リモートの内容を表示しています。
@@ -160,14 +186,35 @@ export function ArticleEditor({
         )}
       </div>
 
-      <div className="min-h-0 flex-1">
-        <AtomicCodeMirrorEditor
-          key={articleId}
-          markdownSource={resumed.body}
-          onMarkdownChange={handleMarkdownChange}
-          editorHandleRef={editorHandleRef}
-          extensions={editorExtensions}
-        />
+      <div className="flex min-h-0 flex-1">
+        <div className="min-h-0 min-w-0 flex-1">
+          <AtomicCodeMirrorEditor
+            key={articleId}
+            markdownSource={resumed.body}
+            onMarkdownChange={(body) => handleContentChange({ body })}
+            editorHandleRef={editorHandleRef}
+            extensions={editorExtensions}
+          />
+        </div>
+
+        {/* PC: right pane. Phone: bottom sheet over the body, so the body keeps the full width (ADR-043). */}
+        <aside
+          className={cn(
+            "fixed inset-x-0 bottom-0 z-30 max-h-[70dvh] overflow-y-auto border-t border-border bg-background shadow-lg",
+            "md:static md:block md:max-h-none md:w-80 md:border-t-0 md:border-l md:shadow-none",
+            frontmatterOpen ? "block" : "hidden",
+          )}
+        >
+          <FrontmatterPanel
+            articleType={articleType}
+            frontmatterRaw={frontmatterRaw}
+            remoteFrontmatterRaw={remote.frontmatterRaw}
+            onChange={(raw) => {
+              setFrontmatterRaw(raw);
+              handleContentChange({ frontmatterRaw: raw });
+            }}
+          />
+        </aside>
       </div>
 
       <div className="hidden justify-end border-t border-border px-4 py-1 text-xs text-muted-foreground md:flex">
