@@ -23,14 +23,19 @@ const LABEL: Record<ThemePreference, string> = {
 const ICON = { system: Monitor, light: Sun, dark: Moon };
 
 export function ThemeToggle() {
-  // Read after mount: the server cannot know what this device stored.
-  const [preference, setPreference] = useState<ThemePreference>("system");
+  // null until read after mount: the server cannot know what this device
+  // stored, and applying a guess would undo what the head script already set.
+  const [preference, setPreference] = useState<ThemePreference | null>(null);
 
   useEffect(() => {
     setPreference(readThemePreference());
   }, []);
 
   useEffect(() => {
+    if (preference === null) {
+      return;
+    }
+
     applyTheme(preference);
     if (preference !== "system") {
       return;
@@ -42,16 +47,17 @@ export function ThemeToggle() {
     return () => media.removeEventListener("change", follow);
   }, [preference]);
 
-  const Icon = ICON[preference];
+  const shown = preference ?? "system";
+  const Icon = ICON[shown];
 
   return (
     <Button
       variant="ghost"
       size="icon"
-      aria-label={`テーマ：${LABEL[preference]}（押すと${LABEL[NEXT[preference]]}）`}
-      title={`テーマ：${LABEL[preference]}`}
+      aria-label={`テーマ：${LABEL[shown]}（押すと${LABEL[NEXT[shown]]}）`}
+      title={`テーマ：${LABEL[shown]}`}
       onClick={() => {
-        const next = NEXT[preference];
+        const next = NEXT[shown];
         saveThemePreference(next);
         setPreference(next);
       }}
