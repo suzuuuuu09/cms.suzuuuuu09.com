@@ -71,6 +71,25 @@ describe("saving frontmatter as YAML text", () => {
     await expect(saving).rejects.toMatchObject({ code: "INVALID_FRONTMATTER" });
   });
 
+  it("refuses to clear publishedOnce, so the slug cannot be unlocked in two saves", async () => {
+    const handlers = createMockArticleHandlers();
+    const published = await handlers.getArticle(web, {
+      id: "product/sample-project.md",
+      ref: "main",
+    });
+
+    const saving = handlers.updateArticle(web, {
+      id: published.id,
+      revision: published.revision,
+      frontmatterRaw: published.frontmatterRaw.replace("publishedOnce: true\n", ""),
+    });
+
+    await expect(saving).rejects.toMatchObject({
+      code: "INVALID_FRONTMATTER",
+      details: { issues: [expect.objectContaining({ field: "publishedOnce" })] },
+    });
+  });
+
   it("keeps the rest of the YAML when only the title field is updated", async () => {
     const { handlers, created } = await newBlogDraft();
 

@@ -97,6 +97,17 @@ describe("checkDraftFrontmatter", () => {
     expect(issues).toEqual([expect.objectContaining({ field: "slug" })]);
   });
 
+  it("refuses to drop publishedOnce, which would unlock the slug on the next save", () => {
+    const previous = "slug: live\npublishedOnce: true\n";
+
+    expect(checkDraftFrontmatter("blog", "slug: live\n", previous)).toEqual([
+      expect.objectContaining({ field: "publishedOnce" }),
+    ]);
+    expect(checkDraftFrontmatter("blog", "slug: live\npublishedOnce: false\n", previous)).toEqual([
+      expect.objectContaining({ field: "publishedOnce" }),
+    ]);
+  });
+
   it("reports a syntax error without a field", () => {
     expect(checkDraftFrontmatter("blog", "tags: [\n")).toEqual([
       expect.objectContaining({ field: null }),

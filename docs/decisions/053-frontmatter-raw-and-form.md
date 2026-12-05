@@ -36,7 +36,8 @@ R-03（Frontmatter のフォーム編集と YAML 直接編集の切り替え）�
   - product の `thumbnail` と、空でない `carousel` の両方を指定している
   - 変更後の slug が [ADR-052](052-article-template-and-word-count.md) の規則に合わない（既存の slug は変更しない限り検査しない）
   - 公開したことがある記事（`publishedOnce: true`）の slug を変更した
-- `careerDate`・`careerTitle` の組の検証は公開時に行い、下書きでは行わない。フォームで片方を入力した時点で保存が失敗するのを避けるためである（[ADR-049](049-phase1-portfolio-core-design.md) の公開済みスキーマと同じ扱い）。
+  - 公開したことがある記事の `publishedOnce: true` を削除した、または `true` 以外に変えた。slug の固定は前回保存した原文の `publishedOnce` で判定するため、これを許すと「1回目の保存で `publishedOnce` を消し、2回目で slug を変える」手順で固定を外せてしまう
+- `careerDate`・`careerTitle` の組の検証は公開時に行い、下書きでは行わない。フォームで片方を入力した時点で保存が失敗するのを避けるためである（[ADR-049](049-phase1-portfolio-core-design.md) の公開済みスキーマと同じ扱い）。公開時の検証は Phase 5 で実装する予定で、この変更の時点では未実装である。モックの公開処理は組を検証せずに公開する。
 
 ### フォーム
 

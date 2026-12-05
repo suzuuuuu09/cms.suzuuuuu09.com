@@ -92,9 +92,19 @@ export function checkDraftFrontmatter(
   const previous = previousRaw === undefined ? undefined : readFrontmatter(previousRaw);
   const previousFields = previous?.ok ? previous.fields : {};
   const slugChanged = previous !== undefined && fields.slug !== previousFields.slug;
+  const wasPublished = previousFields.publishedOnce === true;
+
+  // The slug lock reads publishedOnce from the previous save, so letting a
+  // save drop it would unlock the slug for the save after (ADR-053).
+  if (wasPublished && fields.publishedOnce !== true) {
+    issues.push({
+      field: "publishedOnce",
+      message: "publishedOnce of a published article cannot be removed.",
+    });
+  }
 
   // Existing slugs predate the ADR-052 rule, so only a changed slug is judged.
-  if (slugChanged && previousFields.publishedOnce === true) {
+  if (slugChanged && wasPublished) {
     issues.push({ field: "slug", message: "The slug of a published article cannot change." });
   } else if (slugChanged && isFilled(fields.slug)) {
     const slug = slugSchema.safeParse(fields.slug);
