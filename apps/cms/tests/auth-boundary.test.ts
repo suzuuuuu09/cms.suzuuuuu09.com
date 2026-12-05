@@ -429,4 +429,24 @@ describe("Access JWT authentication, actor separation, and origin boundary", () 
       "AUTH_CONFIG_INVALID",
     );
   });
+  it("serves backlinks to the web UI and the CLI only when authenticated", async () => {
+    const app = createCmsServerApi({ resolveConfig: () => authConfig });
+    const cliToken = await signAccessJwt({ aud: TEST_CLI_AUD, email: TEST_EMAIL });
+    const url = `https://${TEST_CLI_HOST}/api/articles/backlinks?id=about.md`;
+
+    const anonymous = await app.request(url);
+    expect(anonymous.status).toBe(401);
+
+    const allowed = await app.request(url, {
+      headers: { "cf-access-jwt-assertion": cliToken },
+    });
+    expect(allowed.status).toBe(200);
+    expect(await allowed.json()).toEqual({ data: [] });
+
+    const outsideTree = await app.request(
+      `https://${TEST_CLI_HOST}/api/articles/backlinks?id=../secret.md`,
+      { headers: { "cf-access-jwt-assertion": cliToken } },
+    );
+    expect(outsideTree.status).toBe(400);
+  });
 });
