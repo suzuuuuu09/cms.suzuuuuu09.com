@@ -22,6 +22,7 @@
 | [051](051-public-cms-repository.md) | CMSリポジトリの公開 | Accepted |
 | [052](052-article-template-and-word-count.md) | 記事テンプレートによる新規作成と文字数・単語数の表示 | Accepted |
 | [053](053-frontmatter-raw-and-form.md) | Frontmatter の原文正本とフォーム編集 | Accepted |
+| [054](054-article-references.md) | 記事参照の補完とバックリンク | Accepted |
 
 ## 過去のADR（統合済み）
 
@@ -68,6 +69,6 @@
 ## 運用
 
 - `Proposed`、`Accepted`、`Superseded by ADR-XXX`、`Deprecated` を使用する。
-- 判断を変更する場合は新ADRを作り、旧ADRに統合先を記す。削除・番号再利用はしない。次の番号は054。
+- 判断を変更する場合は新ADRを作り、旧ADRに統合先を記す。削除・番号再利用はしない。次の番号は055。
 - 仕様は要件、判断と理由はADR、実装順序は実装計画、未検証事項は未決定事項に記録する。Acceptedは実装済みを意味しない。
 - [テンプレート](template.md)
