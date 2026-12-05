@@ -81,11 +81,22 @@ function localDevAuthSessionPlugin(): Plugin {
 
 export default defineConfig({
   build: {
-    // The editor page bundles CodeMirror with the Markdown/HTML/CSS/JS grammars that
-    // @codemirror/lang-markdown pulls in (~590 kB). It is already its own page chunk,
-    // so splitting further would not shrink what that page must load. Revisit the
-    // limit if a non-editor page approaches it.
-    chunkSizeWarningLimit: 700,
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          // CodeMirror and its Markdown/HTML/CSS/JS grammars push the editor page
+          // past the 500 kB warning. Splitting them out keeps the default warning
+          // limit meaningful for every other chunk instead of raising it app-wide.
+          groups: [
+            {
+              name: "codemirror",
+              test: /node_modules[\\/](@codemirror|@lezer)[\\/]/,
+              maxSize: 400_000,
+            },
+          ],
+        },
+      },
+    },
   },
   resolve: {
     alias: {
