@@ -27,7 +27,7 @@ Obsidian風の編集体験をPC・スマートフォンで維持し、既存Mark
 
 ## Consequences
 
-Atomic Editorの採否基準と検証結果は[ADR-050](050-editor-poc-atomic-editor.md)に記録する。検証失敗時はCodeMirrorを維持し、代替拡張または最小限の独自拡張を検討してADRに記録する。日本語IME、Android/iOSキーボード・ビューポート・セーフエリア、Undo・選択・カーソル・貼り付け・ドロップ、未知記法の原文保持、アクセシビリティ、React/Void/Vite+互換性、配布・ライセンス、計数・テンプレート条件、補完・参照解析、画面遷移・幅・ツールバーを検証する。下書きを公開サイトに混入させない。
+Atomic Editorの採否基準と検証結果は[ADR-050](050-editor-poc-atomic-editor.md)に記録する。検証失敗時はCodeMirrorを維持し、代替拡張または最小限の独自拡張を検討してADRに記録する。日本語IME、Android/iOSキーボード（iOSは[ADR-050](050-editor-poc-atomic-editor.md)で対象外）・ビューポート・セーフエリア、Undo・選択・カーソル・貼り付け・ドロップ、未知記法の原文保持、アクセシビリティ、React/Void/Vite+互換性、配布・ライセンス、計数・テンプレート条件、補完・参照解析、画面遷移・幅・ツールバーを検証する。下書きを公開サイトに混入させない。
 
 参考：[CodeMirror](https://codemirror.net/)、[Atomic Editor](https://github.com/kenforthewin/atomic-editor)、[shadcn/ui](https://ui.shadcn.com/)、[Tailwind CSS](https://tailwindcss.com/)。
 
