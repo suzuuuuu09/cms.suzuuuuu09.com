@@ -10,6 +10,7 @@ import {
 import { CMS_ACTOR_TYPES, CMS_API_VERSION } from "./constants";
 
 export * from "./article-id";
+export * from "./article-template";
 export * from "./constants";
 export * from "./errors";
 

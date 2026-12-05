@@ -1,8 +1,9 @@
-import { createCmsRpcClient } from "@cms/api-contract/client";
+import { type CmsRpcClient, createCmsRpcClient } from "@cms/api-contract/client";
 import type { ArticleSummary } from "@cms/api-contract/schemas";
 import { Menu, X } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { ArticleEditor } from "@/components/article-editor";
+import { NewArticleDialog } from "@/components/new-article-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { listAllArticles } from "@/lib/list-all-articles";
@@ -19,14 +20,28 @@ function readArticleIdFromUrl(): string | null {
   return new URLSearchParams(window.location.search).get("id");
 }
 
+function openArticlePage(articleId: string) {
+  window.location.href = `/edit?id=${encodeURIComponent(articleId)}`;
+}
+
 export default function EditPage() {
   const [articles, setArticles] = useState<ArticleSummary[]>([]);
   const [unsyncedIds, setUnsyncedIds] = useState<Set<string>>(new Set());
   const [openArticle, setOpenArticle] = useState<OpenArticle>({ status: "none" });
   const [navOpen, setNavOpen] = useState(false);
 
+  // Created after mount, not during render: the page is server-rendered, and a
+  // client-only value in the first render would not match the server HTML.
+  const [client, setClient] = useState<CmsRpcClient | null>(null);
+
   useEffect(() => {
-    const client = createCmsRpcClient(window.location.origin);
+    setClient(createCmsRpcClient(window.location.origin));
+  }, []);
+
+  useEffect(() => {
+    if (!client) {
+      return;
+    }
 
     void listAllArticles(client)
       .then(setArticles)
@@ -63,7 +78,7 @@ export default function EditPage() {
         remote: { body: doc.body, revision: doc.revision },
       });
     })().catch(articleUnavailable);
-  }, []);
+  }, [client]);
 
   const handleUnsyncedChange = useCallback((articleId: string, hasUnsyncedChange: boolean) => {
     setUnsyncedIds((previous) => {
@@ -91,6 +106,7 @@ export default function EditPage() {
       >
         <div className="flex items-center justify-between border-b border-border px-4 py-2">
           <span className="text-sm font-semibold">記事</span>
+          {client && <NewArticleDialog client={client} onCreated={openArticlePage} />}
           <Button
             variant="ghost"
             size="icon"
@@ -109,7 +125,7 @@ export default function EditPage() {
                 aria-current={article.id === currentId ? "page" : undefined}
                 className="flex flex-col gap-1 px-4 py-2 text-sm hover:bg-muted aria-[current=page]:bg-muted"
               >
-                <span className="font-medium">{article.title}</span>
+                <span className="font-medium">{article.title || "（無題）"}</span>
                 <span className="flex items-center gap-1 text-xs text-muted-foreground">
                   <code>{article.id}</code>
                   {unsyncedIds.has(article.id) && <Badge variant="secondary">未同期</Badge>}
@@ -131,7 +147,7 @@ export default function EditPage() {
             <Menu className="h-4 w-4" />
           </Button>
           <span className="truncate text-sm font-medium">
-            {openArticle.status === "ready" ? openArticle.title : "記事を選択"}
+            {openArticle.status === "ready" ? openArticle.title || "（無題）" : "記事を選択"}
           </span>
         </header>
 

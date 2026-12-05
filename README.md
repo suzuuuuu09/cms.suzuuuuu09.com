@@ -12,7 +12,7 @@
 
 - **Phase 0（ローカル基盤・PoC）完了**：`pnpm` モノレポ（`apps/cms` / `packages/api-contract`）、Void + React + Vite+ + Tailwind CSS v4 + shadcn/ui、Voidから型付きHono RPC（`@cms/api-contract`）へのAPI委譲、認証バイパスなしのCloudflare Access JWT検証・オリジン保護・Web/CLI権限分離を実装し、ローカルビルド・単体テスト・devサーバー疎通を確認済み。
 - **Phase 1（共通パッケージ検証）ローカル完了**：`suzuuuuu09.com` 側の分離ブランチで `@suzuuuuu09/portfolio-core`（`Apache-2.0`、7 exports）の切り出し・回帰試験・`pnpm pack` 境界検査を実施し、本リポジトリから `.tgz` を使った Vite+（ブラウザ＋Tailwind CSS v4＋Workers 向けバンドル静的検査とローカル `workerd` 上のスモーク）・strict `tsc` 結合検証を通過済み。Cloudflare 上へのデプロイ環境での実行検証は未実施（[ADR-049](docs/decisions/049-phase1-portfolio-core-design.md)、npm公開は別途承認）。
-- **Phase 2 着手**：エディターPoCで原文保持とAndroid実機の日本語入力を確認し、Atomic Editorの採用を決定（[ADR-050](docs/decisions/050-editor-poc-atomic-editor.md)）。編集画面（`pnpm dev` 後に `http://localhost:5173/edit`）は記事一覧とエディターを持ち、入力停止500ms後に未同期の変更をIndexedDBへ保存し、開き直したときに再開する（[ADR-039](docs/decisions/039-draft-sync-and-conflicts.md)）。実記事での往復テストは `CMS_EDITOR_POC_CONTENT_DIR=/path/to/portfolio-content pnpm test` で実行する（実記事はコミットしない）。
+- **Phase 2 着手**：エディターPoCで原文保持とAndroid実機の日本語入力を確認し、Atomic Editorの採用を決定（[ADR-050](docs/decisions/050-editor-poc-atomic-editor.md)）。編集画面（`pnpm dev` 後に `http://localhost:5173/edit`）は記事一覧とエディターを持ち、入力停止500ms後に未同期の変更をIndexedDBへ保存し、開き直したときに再開する（[ADR-039](docs/decisions/039-draft-sync-and-conflicts.md)）。記事一覧の「新規作成」から blog・product のテンプレートで下書きを作成でき、エディターには本文の文字数・単語数を表示する（[ADR-052](docs/decisions/052-article-template-and-word-count.md)。作成はモックストア上のみ）。実記事での往復テストは `CMS_EDITOR_POC_CONTENT_DIR=/path/to/portfolio-content pnpm test` で実行する（実記事はコミットしない）。
 - **Phase 3〜6・実クラウド連携は未着手**：実Cloudflare Access / `cloudflared` 連携、実GitHub App / GraphQL `updateRefs`、R2実バケット、`apps/cms` エディター本実装、`@suzuuuuu09/portfolio-core` の `apps/cms` 組み込み、Bun CLI本体はこれから着手する。
 
 ## ローカル開発・検証コマンド

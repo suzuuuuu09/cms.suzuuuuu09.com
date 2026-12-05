@@ -1,6 +1,11 @@
 import { AtomicCodeMirrorEditor, type AtomicCodeMirrorEditorHandle } from "@atomic-editor/editor";
 import "@atomic-editor/editor/styles.css";
-import { type RefObject, useEffect, useRef, useState } from "react";
+import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
+import {
+  DocumentCountLong,
+  DocumentCountShort,
+  useDocumentCount,
+} from "@/components/text-count-status";
 import { Badge } from "@/components/ui/badge";
 import {
   loadUnsyncedChange,
@@ -29,6 +34,8 @@ export function ArticleEditor({
   const [resumed, setResumed] = useState<ResumedArticle | null>(null);
   const [hasUnsyncedChange, setHasUnsyncedChange] = useState(false);
   const [storageProblem, setStorageProblem] = useState<"load" | "save" | null>(null);
+  const { count, extension: countExtension } = useDocumentCount(resumed?.body ?? "");
+  const editorExtensions = useMemo(() => [countExtension], [countExtension]);
 
   useEffect(() => {
     let cancelled = false;
@@ -132,6 +139,10 @@ export function ArticleEditor({
         <Badge variant={hasUnsyncedChange ? "secondary" : "outline"}>
           {hasUnsyncedChange ? "未同期の変更あり" : "リモートと一致"}
         </Badge>
+        {/* Phone keeps the bottom edge for the keyboard toolbar (ADR-043), so the count sits here. */}
+        <span className="text-muted-foreground md:hidden">
+          <DocumentCountShort count={count} />
+        </span>
         {storageProblem === "load" && (
           <span role="alert" className="text-destructive">
             端末の保存領域を読み込めません。リモートの内容を表示しています。
@@ -155,7 +166,12 @@ export function ArticleEditor({
           markdownSource={resumed.body}
           onMarkdownChange={handleMarkdownChange}
           editorHandleRef={editorHandleRef}
+          extensions={editorExtensions}
         />
+      </div>
+
+      <div className="hidden justify-end border-t border-border px-4 py-1 text-xs text-muted-foreground md:flex">
+        <DocumentCountLong count={count} />
       </div>
     </div>
   );
