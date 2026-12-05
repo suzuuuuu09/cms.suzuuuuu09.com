@@ -1,3 +1,4 @@
+import { resolve } from "node:path";
 import { defineConfig } from "vite-plus";
 
 export default defineConfig({
@@ -24,6 +25,12 @@ export default defineConfig({
       "pnpm-lock.yaml",
       "**/*.md",
     ],
+  },
+  resolve: {
+    alias: {
+      // Mirrors apps/cms/vite.config.ts so tests can import CMS components that use "@/".
+      "@": resolve(import.meta.dirname, "apps/cms/src"),
+    },
   },
   test: {
     include: ["packages/*/tests/**/*.test.ts", "apps/*/tests/**/*.test.ts"],

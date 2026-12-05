@@ -6,6 +6,7 @@ import { EditorView } from "@codemirror/view";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
+import { typeText } from "./type-text";
 
 // Real articles may be private drafts and this repository is public, so they are
 // only read from a local directory and never copied into fixtures.
@@ -60,28 +61,6 @@ async function mountEditor(source: string) {
   }
 
   return { handle, view, emittedChanges };
-}
-
-// A plain dispatch would bypass the input handlers (bracket closing, list and
-// emphasis helpers) that can rewrite text while typing, so route each character
-// through them the way keyboard input does.
-function typeText(view: EditorView, text: string) {
-  for (const character of text) {
-    const { from, to } = view.state.selection.main;
-    const insert = () =>
-      view.state.update({
-        changes: { from, to, insert: character },
-        selection: { anchor: from + character.length },
-        userEvent: "input.type",
-      });
-
-    const handled = view.state
-      .facet(EditorView.inputHandler)
-      .some((handler) => handler(view, from, to, character, insert));
-    if (!handled) {
-      view.dispatch(insert());
-    }
-  }
 }
 
 const cases: Array<[name: string, source: string]> = [
