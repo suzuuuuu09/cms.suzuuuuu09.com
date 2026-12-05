@@ -12,7 +12,8 @@
 
 - **Phase 0（ローカル基盤・PoC）完了**：`pnpm` モノレポ（`apps/cms` / `packages/api-contract`）、Void + React + Vite+ + Tailwind CSS v4 + shadcn/ui、Voidから型付きHono RPC（`@cms/api-contract`）へのAPI委譲、認証バイパスなしのCloudflare Access JWT検証・オリジン保護・Web/CLI権限分離を実装し、ローカルビルド・単体テスト・devサーバー疎通を確認済み。
 - **Phase 1（共通パッケージ検証）ローカル完了**：`suzuuuuu09.com` 側の分離ブランチで `@suzuuuuu09/portfolio-core`（`Apache-2.0`、7 exports）の切り出し・回帰試験・`pnpm pack` 境界検査を実施し、本リポジトリから `.tgz` を使った Vite+（ブラウザ＋Tailwind CSS v4＋Workers 向けバンドル静的検査と Node.js 上のスモーク）・strict `tsc` 結合検証を通過済み。`workerd` ランタイム上での実行検証は未実施（[ADR-049](docs/decisions/049-phase1-portfolio-core-design.md)、npm公開は別途承認）。
-- **Phase 2〜6・実クラウド連携は未着手**：実Cloudflare Access / `cloudflared` 連携、実GitHub App / GraphQL `updateRefs`、R2実バケット、`apps/cms` エディター本実装、`@suzuuuuu09/portfolio-core` の `apps/cms` 組み込み、Bun CLI本体はこれから着手する。
+- **Phase 2 エディターPoC中**：`/editor-poc`（`pnpm dev` 後に `http://localhost:5173/editor-poc`）でAtomic Editorを検証中。原文保持は自動テストで確認済み、Android実機でのIME確認が残る（[ADR-050](docs/decisions/050-editor-poc-atomic-editor.md)）。実記事での往復テストは `CMS_EDITOR_POC_CONTENT_DIR=/path/to/portfolio-content pnpm test` で実行する（実記事はコミットしない）。
+- **Phase 3〜6・実クラウド連携は未着手**：実Cloudflare Access / `cloudflared` 連携、実GitHub App / GraphQL `updateRefs`、R2実バケット、`apps/cms` エディター本実装、`@suzuuuuu09/portfolio-core` の `apps/cms` 組み込み、Bun CLI本体はこれから着手する。
 
 ## ローカル開発・検証コマンド
 

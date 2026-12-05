@@ -80,6 +80,13 @@ function localDevAuthSessionPlugin(): Plugin {
 }
 
 export default defineConfig({
+  build: {
+    // The editor page bundles CodeMirror with the Markdown/HTML/CSS/JS grammars that
+    // @codemirror/lang-markdown pulls in (~590 kB). It is already its own page chunk,
+    // so splitting further would not shrink what that page must load.
+    // ponytail: raise only to cover the editor; revisit if another page nears it.
+    chunkSizeWarningLimit: 700,
+  },
   resolve: {
     alias: {
       "@": resolve(import.meta.dirname, "src"),
