@@ -57,6 +57,6 @@ Accepted
 ## Consequences
 
 - `suzuuuuu09.com` 側の分離 worktree（`feat/portfolio-core`）で `packages/portfolio-core` 単体テスト・サイト回帰テスト・`tools/publish-desk` 検査・Panda CSS ビルド・公開境界テスト・`pnpm pack` 検査が通る単一ソースが確立した。なお、ローカルに Playwright Chromium バイナリがない環境では `scripts/build.mjs --check` の全記事 Astro ビルド自体は未完了だが、Vite + `@pandacss/dev/postcss` による `src/styles/global.css` コンパイルは検証済み。
-- `cms.suzuuuuu09.com` 側の `scripts/verify-portfolio-core.mjs` により、パック済み `.tgz` を用いて strict `tsc`・ランタイム動作・Vite+ 本番ブラウザバンドル（Tailwind CSS v4 統合・非ツリーシェイク状態で Node 組み込み／OGP／`satteri` 混入ゼロ）・Vite+ Cloudflare Workers バンドル（`workerd` 条件＋`node:` ゼロ＋実 `fetch()` 実行）の結合検証を完了した。
+- `cms.suzuuuuu09.com` 側の `scripts/verify-portfolio-core.mjs` により、パック済み `.tgz` を用いて strict `tsc`・ランタイム動作・Vite+ 本番ブラウザバンドル（Tailwind CSS v4 統合・非ツリーシェイク状態で Node 組み込み／OGP／`satteri` 混入ゼロ）・Workers 向け Vite+ バンドルの検証を実施した。Workers 向け entry は `/schema`・`/assets`・`/publication` を import し、`workerd` 条件での解決と生成物内の `node:` 混入ゼロを検査する。entry の `fetch()` スモーク実行は Node.js 上であり、`workerd` ランタイム上の実行検証ではない。また `/markdown`・`/browser` はブラウザバンドルで検証し、Workers 向けバンドルの対象には含めない。
 - 本番サイトでの高機能コードブロック（Expressive Code）や SVG Mermaid とは Phase 1 の **公開前プレビュー** 上で表示差が生じるため、Phase 2 以降でクライアント描画の必要性と端末負荷を再評価する。
 - npm Registry への本公開、および CMS 本体（`apps/cms`）への組み込みは Phase 1 完了後の承認・Phase 2 以降で実施する。

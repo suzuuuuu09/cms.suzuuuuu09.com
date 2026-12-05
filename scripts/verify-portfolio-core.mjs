@@ -441,7 +441,7 @@ console.log("Runtime verification passed.");
   assert.equal(workerBody.refs?.[0]?.code, "reference.unresolved");
 
   console.log(
-    `verify-portfolio-core passed: ${tarList.length} tarball files, tsc strict, runtime, Vite+ browser + Tailwind v4 CSS, and Workers bundle verified.`,
+    `verify-portfolio-core passed: ${tarList.length} tarball files, tsc strict, runtime, Vite+ browser + Tailwind v4 CSS, and Workers-targeted bundle + Node.js host smoke verified.`,
   );
 } finally {
   rmSync(workspaceDir, { recursive: true, force: true });
