@@ -20,6 +20,8 @@ import {
   type ListArticlesMeta,
   type ListArticlesQuery,
   listArticlesQuerySchema,
+  type ListBacklinksQuery,
+  listBacklinksQuerySchema,
   type PublishArticleInput,
   publishArticleInputSchema,
   type PublishResult,
@@ -53,6 +55,8 @@ export interface CmsApiHandlers {
     query: ListArticlesQuery,
   ): Promise<{ items: ArticleSummary[]; meta: ListArticlesMeta }>;
   getArticle(principal: CmsApiPrincipal, query: GetArticleQuery): Promise<ArticleDocument>;
+  /** Articles whose body refers to the given one, in their current draft or published text. */
+  listBacklinks(principal: CmsApiPrincipal, query: ListBacklinksQuery): Promise<ArticleSummary[]>;
   createArticle(principal: CmsApiPrincipal, input: CreateArticleInput): Promise<ArticleDocument>;
   updateArticle(principal: CmsApiPrincipal, input: UpdateArticleInput): Promise<ArticleDocument>;
   publishArticle(principal: CmsApiPrincipal, input: PublishArticleInput): Promise<PublishResult>;
@@ -184,6 +188,19 @@ export function createCmsApiApp({ hooks, handlers }: CreateCmsApiAppOptions) {
         const query = c.req.valid("query");
         const article = await handlers.getArticle(principal, query);
         return c.json({ data: article }, 200);
+      },
+    )
+    .get(
+      "/articles/backlinks",
+      authenticate,
+      enforceOrigin,
+      requireActor(["web", "cli"]),
+      zValidator("query", listBacklinksQuerySchema, validationHook),
+      async (c) => {
+        const principal = c.get("principal");
+        const query = c.req.valid("query");
+        const backlinks = await handlers.listBacklinks(principal, query);
+        return c.json({ data: backlinks }, 200);
       },
     )
     .post(

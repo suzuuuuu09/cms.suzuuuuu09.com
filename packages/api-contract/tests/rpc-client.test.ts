@@ -47,6 +47,9 @@ function createTestApiApp() {
       }
       return found;
     },
+    async listBacklinks() {
+      return [];
+    },
     async createArticle(principal, input) {
       const id = `${input.type}/${input.slug}.md`;
       const created = {
