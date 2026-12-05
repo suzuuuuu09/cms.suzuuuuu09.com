@@ -20,6 +20,7 @@ import {
   recordEdit,
   resumeArticle,
 } from "@/lib/unsynced-changes";
+import { hardBreakKeymap } from "@/lib/markdown-commands";
 
 // ADR-039: save to the device 500 ms after typing stops.
 export const LOCAL_SAVE_DELAY_MS = 500;
@@ -48,7 +49,7 @@ export function ArticleEditor({
   const [hasUnsyncedChange, setHasUnsyncedChange] = useState(false);
   const [storageProblem, setStorageProblem] = useState<"load" | "save" | null>(null);
   const { count, extension: countExtension } = useDocumentCount(resumed?.body ?? "");
-  const editorExtensions = useMemo(() => [countExtension], [countExtension]);
+  const editorExtensions = useMemo(() => [countExtension, hardBreakKeymap], [countExtension]);
 
   useEffect(() => {
     let cancelled = false;
