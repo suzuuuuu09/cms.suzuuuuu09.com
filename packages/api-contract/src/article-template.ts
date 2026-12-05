@@ -104,6 +104,7 @@ export function findCreateConflict(
     if (normalizeSlugForComparison(article.slug) === newSlug) {
       return "slug-in-use";
     }
+
     if (article.id.toLowerCase() === newId) {
       fileExists = true;
     }

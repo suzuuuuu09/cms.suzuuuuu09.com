@@ -226,7 +226,7 @@ export function createMockArticleHandlers(): CmsApiHandlers {
         type: input.type,
         slug: input.slug,
         // Left blank rather than filled with the slug, so the missing title stays visible.
-        title: input.title?.trim() ?? "",
+        title: typeof frontmatter.title === "string" ? frontmatter.title : "",
         tags: [...tags],
         status: "draft",
         hasDraft: true,

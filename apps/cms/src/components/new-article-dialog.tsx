@@ -1,5 +1,10 @@
 import type { CmsRpcClient } from "@cms/api-contract/client";
-import { type CreatableArticleType, slugSchema } from "@cms/api-contract/schemas";
+import {
+  type CmsErrorCode,
+  type CreatableArticleType,
+  creatableArticleTypeSchema,
+  slugSchema,
+} from "@cms/api-contract/schemas";
 import { Plus } from "lucide-react";
 import { type FormEvent, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -9,6 +14,9 @@ interface NewArticleDialogProps {
   onCreated: (articleId: string) => void;
 }
 
+// Same limit as createArticleInputSchema.title.
+const TITLE_MAX_LENGTH = 300;
+
 const SLUG_FORMAT_MESSAGE =
   "slug は半角英小文字・数字と、間に挟む1つのハイフンだけで指定してください。";
 
@@ -16,12 +24,17 @@ const SLUG_FORMAT_MESSAGE =
  * Separates the rejection reasons because each needs a different fix:
  * a used slug needs another slug, an existing file may be the article to open instead.
  */
-function describeCreateError(code: string | undefined, type: CreatableArticleType, slug: string) {
+function describeCreateError(
+  code: CmsErrorCode | undefined,
+  type: CreatableArticleType,
+  slug: string,
+) {
   switch (code) {
     case "SLUG_ALREADY_USED":
       return `この slug は ${type} の別の記事で使われています。`;
     case "ARTICLE_ALREADY_EXISTS":
       return `${type}/${slug}.md が既にあります。`;
+    // The title field is capped at the API limit, so only the slug can fail validation.
     case "VALIDATION_ERROR":
       return SLUG_FORMAT_MESSAGE;
     default:
@@ -51,11 +64,15 @@ export function NewArticleDialog({ client, onCreated }: NewArticleDialogProps) {
       const res = await client.api.articles.$post({
         json: { type, slug, ...(title.trim() ? { title: title.trim() } : {}) },
       });
+
       if (!res.ok) {
-        const err = (await res.json().catch(() => null)) as { error?: { code?: string } } | null;
+        const err = (await res.json().catch(() => null)) as {
+          error?: { code?: CmsErrorCode };
+        } | null;
         setSlugError(describeCreateError(err?.error?.code, type, slug));
         return;
       }
+
       const created = (await res.json()).data;
       dialogRef.current?.close();
       onCreated(created.id);
@@ -85,7 +102,7 @@ export function NewArticleDialog({ client, onCreated }: NewArticleDialogProps) {
 
           <fieldset className="flex gap-4 text-sm">
             <legend className="mb-1 text-sm font-medium">コレクション</legend>
-            {(["blog", "product"] as const).map((option) => (
+            {creatableArticleTypeSchema.options.map((option) => (
               <label key={option} className="flex items-center gap-1">
                 <input
                   type="radio"
@@ -124,6 +141,7 @@ export function NewArticleDialog({ client, onCreated }: NewArticleDialogProps) {
             <span className="font-medium">タイトル（任意）</span>
             <input
               value={title}
+              maxLength={TITLE_MAX_LENGTH}
               onChange={(event) => setTitle(event.target.value)}
               className="rounded-md border border-input bg-background px-2 py-1"
             />
