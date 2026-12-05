@@ -49,7 +49,7 @@ Accepted
    - `validateArticleId` でトラバーサル（`..`）、バックスラッシュ、制御文字、先頭・末尾スラッシュ、エンコード済み区切り文字（`%2e` / `%2f` / `%5c`）、管理対象外パスを拒否し、既存の日本語・空白を含むファイル名は保持する。
 
 6. **ライセンス方針**
-   - 非公開リポジトリとしてルートおよび各パッケージに `"private": true`、`"license": "UNLICENSED"` を設定し、無料かつパーミッシブなOSS依存を採用する。
+   - （リポジトリの公開範囲は[ADR-051](051-public-cms-repository.md)でPublicに変更。ライセンス設定は維持）ルートおよび各パッケージに `"private": true`、`"license": "UNLICENSED"` を設定し、無料かつパーミッシブなOSS依存を採用する。
 
 ## Alternatives Considered
 

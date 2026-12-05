@@ -80,6 +80,24 @@ function localDevAuthSessionPlugin(): Plugin {
 }
 
 export default defineConfig({
+  build: {
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          // CodeMirror and its Markdown/HTML/CSS/JS grammars push the editor page
+          // past the 500 kB warning. Splitting them out keeps the default warning
+          // limit meaningful for every other chunk instead of raising it app-wide.
+          groups: [
+            {
+              name: "codemirror",
+              test: /node_modules[\\/](@codemirror|@lezer)[\\/]/,
+              maxSize: 400_000,
+            },
+          ],
+        },
+      },
+    },
+  },
   resolve: {
     alias: {
       "@": resolve(import.meta.dirname, "src"),

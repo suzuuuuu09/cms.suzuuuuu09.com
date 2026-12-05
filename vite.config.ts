@@ -28,5 +28,12 @@ export default defineConfig({
   test: {
     include: ["packages/*/tests/**/*.test.ts", "apps/*/tests/**/*.test.ts"],
     environment: "node",
+    server: {
+      deps: {
+        // @atomic-editor/editor ships extensionless relative ESM imports that only
+        // bundlers resolve, so Node's loader must not import it directly.
+        inline: ["@atomic-editor/editor"],
+      },
+    },
   },
 });

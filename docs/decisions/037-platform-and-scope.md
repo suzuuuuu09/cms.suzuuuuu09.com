@@ -15,7 +15,7 @@ Accepted
 ## Decision
 
 - 本人専用Web CMS。汎用CMS・Obsidianとの完全同期は対象外。管理範囲は[要件定義](../requirements.md)に従う。
-- リポジトリは `suzuuuuu09/cms.suzuuuuu09.com`（Private、正式名称確認済み）、ドメインは同名を予定。公開サイトとコンテンツリポジトリは分離する。
+- リポジトリは `suzuuuuu09/cms.suzuuuuu09.com`（正式名称確認済み。公開範囲は[ADR-051](051-public-cms-repository.md)でPublicに変更）、ドメインは同名を予定。公開サイトとコンテンツリポジトリは分離する。
 - Cloudflare Workersへ直接デプロイ。Void + React + TypeScript + Vite+、pnpmを採用。不要なDB・Void独自認証・有料テンプレートは導入しない。認証は[ADR-038](038-authentication-and-security.md)、UIは[ADR-043](043-editor-and-responsive-ui.md)。
 - 追加固定費0円を要件とし、従量課金込みの追加費用0円を目指す。無償利用可能な依存を選び、有料プランや新規課金の可能性がある機能は利用者の事前承認を要する。無料枠超過が見込まれる場合は処理削減・実行場所変更・機能制限を優先する。
 
