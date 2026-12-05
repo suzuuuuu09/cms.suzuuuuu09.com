@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import { ArticleEditor } from "@/components/article-editor";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { listAllArticles } from "@/lib/list-all-articles";
 import { cn } from "@/lib/utils";
 import { listUnsyncedArticleIds, type RemoteArticle } from "@/lib/unsynced-changes";
 
@@ -27,14 +28,13 @@ export default function EditPage() {
   useEffect(() => {
     const client = createCmsRpcClient(window.location.origin);
 
-    void (async () => {
-      const listRes = await client.api.articles.$get({ query: {} });
-      if (listRes.ok) {
-        setArticles((await listRes.json()).data);
-      }
-    })();
+    void listAllArticles(client)
+      .then(setArticles)
+      .catch(() => {});
 
-    void listUnsyncedArticleIds().then((ids) => setUnsyncedIds(new Set(ids)));
+    void listUnsyncedArticleIds()
+      .then((ids) => setUnsyncedIds(new Set(ids)))
+      .catch(() => {});
 
     const id = readArticleIdFromUrl();
     if (!id) {
@@ -42,6 +42,9 @@ export default function EditPage() {
     }
 
     setOpenArticle({ status: "loading" });
+    const articleUnavailable = () =>
+      setOpenArticle({ status: "error", message: "記事を取得できません。" });
+
     void (async () => {
       const res = await client.api.articles.item.$get({ query: { id } });
       if (!res.ok) {
@@ -59,7 +62,7 @@ export default function EditPage() {
         title: doc.title,
         remote: { body: doc.body, revision: doc.revision },
       });
-    })();
+    })().catch(articleUnavailable);
   }, []);
 
   const handleUnsyncedChange = useCallback((articleId: string, hasUnsyncedChange: boolean) => {
