@@ -6,6 +6,7 @@ import { ArticleEditor } from "@/components/article-editor";
 import { ArticleList } from "@/components/article-list";
 import { NewArticleDialog } from "@/components/new-article-dialog";
 import { ResponsivePane, usePane } from "@/components/responsive-pane";
+import { ThemeToggle } from "@/components/theme-toggle";
 import { Button } from "@/components/ui/button";
 import { listAllArticles } from "@/lib/list-all-articles";
 import { listUnsyncedArticleIds, type RemoteArticle } from "@/lib/unsynced-changes";
@@ -156,9 +157,10 @@ export default function EditPage() {
           >
             <Menu className="h-4 w-4" />
           </Button>
-          <span className="truncate text-sm font-medium">
+          <span className="min-w-0 flex-1 truncate text-sm font-medium">
             {openArticle.status === "ready" ? openArticle.title || "（無題）" : "記事を選択"}
           </span>
+          <ThemeToggle />
         </header>
 
         <div className="min-h-0 flex-1">
