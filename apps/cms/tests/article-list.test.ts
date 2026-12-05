@@ -230,6 +230,21 @@ describe("keeping the list conditions across page loads", () => {
     expect(list.titles()).toEqual(["いろは"]);
   });
 
+  it("ignores conditions from the address that the chosen kind of article cannot meet", () => {
+    window.history.replaceState(null, "", "/edit?type=page&status=unpublished&tag=astro");
+
+    expect(renderList().titles()).toEqual(["自己紹介"]);
+  });
+
+  it("does not let a tag from another kind of article empty the list", () => {
+    const list = renderList(null, [...blogPosts, ...defaultArticles]);
+
+    list.select("タグ", "astro");
+    list.choose("作品");
+
+    expect(list.titles()).toEqual(["作品記事"]);
+  });
+
   it("keeps the open article in the address while the conditions change", () => {
     window.history.replaceState(null, "", "/edit?id=blog/new.md");
     const list = renderList(null, blogPosts);

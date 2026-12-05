@@ -110,7 +110,6 @@ export function ArticleList({ articles, currentId, currentType, unsyncedIds }: A
   // null until the URL is read after mount: the page is server-rendered, and
   // reading the URL during render would not match the server HTML.
   const [loadedView, setLoadedView] = useState<ListView | null>(null);
-  const view = loadedView ?? DEFAULT_VIEW;
 
   useEffect(() => {
     setLoadedView(readView(window.location.search));
@@ -128,6 +127,7 @@ export function ArticleList({ articles, currentId, currentType, unsyncedIds }: A
     if (!loadedView) {
       return;
     }
+
     const params = writeView(new URLSearchParams(window.location.search), loadedView);
     const query = params.toString();
     window.history.replaceState(
@@ -137,16 +137,24 @@ export function ArticleList({ articles, currentId, currentType, unsyncedIds }: A
     );
   }, [loadedView]);
 
-  const update = (change: Partial<ListView>) => setLoadedView({ ...view, ...change });
+  const storedView = loadedView ?? DEFAULT_VIEW;
+  const articlesOfType = articles.filter((article) => article.type === storedView.type);
+  const tagOptions = [...new Set(articlesOfType.flatMap((article) => article.tags))].sort();
 
-  const chooseType = (type: ArticleType) => {
-    // A tag or status from another kind of article would leave the list empty for no visible reason.
-    const keepsStatus = statusOptionsFor(type).some((option) => option.status === view.status);
-    update({ type, tag: "", status: keepsStatus ? view.status : null });
+  // A tag or status from the address or from another kind of article may not
+  // exist in this tab; applied anyway, it would empty the list while the
+  // selects showed "all", with nothing on screen saying why.
+  const statusFits = statusOptionsFor(storedView.type).some(
+    (option) => option.status === storedView.status,
+  );
+  const view: ListView = {
+    ...storedView,
+    status: statusFits ? storedView.status : null,
+    tag: tagOptions.includes(storedView.tag) ? storedView.tag : "",
   };
 
-  const articlesOfType = articles.filter((article) => article.type === view.type);
-  const tagOptions = [...new Set(articlesOfType.flatMap((article) => article.tags))].sort();
+  const update = (change: Partial<ListView>) => setLoadedView({ ...view, ...change });
+
   const visibleArticles = articlesOfType
     .filter((article) =>
       matchesArticleFilter(article, {
@@ -169,7 +177,7 @@ export function ArticleList({ articles, currentId, currentType, unsyncedIds }: A
             size="sm"
             variant={view.type === type ? "secondary" : "ghost"}
             aria-pressed={view.type === type}
-            onClick={() => chooseType(type)}
+            onClick={() => update({ type })}
           >
             {label}
           </Button>
