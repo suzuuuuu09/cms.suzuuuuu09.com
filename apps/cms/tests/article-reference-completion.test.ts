@@ -1,5 +1,7 @@
 // @vitest-environment happy-dom
 import { CompletionContext } from "@codemirror/autocomplete";
+import { markdown } from "@codemirror/lang-markdown";
+import { ensureSyntaxTree } from "@codemirror/language";
 import type { ArticleSummary, ArticleType } from "@cms/api-contract/schemas";
 import { EditorSelection, EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
@@ -47,10 +49,12 @@ function complete(textWithCursor: string) {
     state: EditorState.create({
       doc: textWithCursor.replace("|", ""),
       selection: EditorSelection.cursor(cursor),
+      extensions: [markdown()],
     }),
     parent: document.body,
   });
   views.push(view);
+  ensureSyntaxTree(view.state, view.state.doc.length, 1000);
 
   const result = completeArticleReference(
     new CompletionContext(view.state, cursor, false),
@@ -97,6 +101,19 @@ describe("article reference completion", () => {
     pick(view, result!, "ARM STRIKE");
 
     expect(view.state.doc.toString()).toBe("https://suzuuuuu09.com/product/arm-strike");
+  });
+
+  it("puts the URL on a line of its own when picked mid-sentence", () => {
+    const { view, result } = complete("前回の[[ARM|の続き");
+    pick(view, result!, "ARM STRIKE");
+
+    expect(view.state.doc.toString()).toBe(
+      "前回の\nhttps://suzuuuuu09.com/product/arm-strike\nの続き",
+    );
+  });
+
+  it("offers nothing inside code", () => {
+    expect(complete("```\n[[ARM|\n```").result).toBeNull();
   });
 
   it("leaves out pages that have no URL of their own", () => {

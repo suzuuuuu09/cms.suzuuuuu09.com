@@ -5,7 +5,7 @@ import { type EditorView, keymap } from "@codemirror/view";
 
 const CODE_NODES = new Set(["FencedCode", "CodeBlock", "InlineCode"]);
 
-function isInCode(state: EditorState, pos: number): boolean {
+export function isInCode(state: EditorState, pos: number): boolean {
   for (let node = syntaxTree(state).resolveInner(pos, -1); node.parent; node = node.parent) {
     if (CODE_NODES.has(node.name)) {
       return true;

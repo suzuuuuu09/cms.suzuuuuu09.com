@@ -27,16 +27,24 @@ function normalizeSlug(slug: string): string {
   }
 }
 
+const FIXED_PAGE_PATTERN = Object.values(FIXED_PAGE_PATHS)
+  .map((path) => path.slice(1))
+  .join("|");
+
 /*
  * Articles point at each other with the full URL on its own line (shown as a
  * link card), a Markdown link to the full URL or the bare path, or a WikiLink
  * to the path. A bare path only counts after `(`, `[[`, `|`, `<`, a quote or
  * whitespace, so `example.com/blog/x` and `/blog/x` inside inline code do not.
+ * Slugs are lowercase ASCII words and hyphens (percent-encoded at most), so a
+ * `。`, `）` or sentence-ending `.` right after one ends it.
  */
-const REFERENCE_PATTERN =
-  /(?:https?:\/\/(?:www\.)?suzuuuuu09\.com|(?<=^|[\s(<"'[|]))\/(?:(blog|product)\/([^\s/?#)\]|"'<>`]+)|(about|privacy-policy))\/?(?=$|[\s)\]|#?"'<>`])/gm;
+const REFERENCE_PATTERN = new RegExp(
+  String.raw`(?:https?:\/\/(?:www\.)?suzuuuuu09\.com|(?<=^|[\s(<"'[|]))` +
+    String.raw`\/(?:(blog|product)\/([\w%-]+)|(${FIXED_PAGE_PATTERN}))\/?(?![\w%/-])`,
+  "gm",
+);
 
-/** Public paths of the articles that `body` refers to. */
 export function findReferencedPaths(body: string): Set<string> {
   const paths = new Set<string>();
 
