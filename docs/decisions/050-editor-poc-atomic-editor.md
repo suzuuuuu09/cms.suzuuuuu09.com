@@ -14,8 +14,8 @@ Proposed
 
 ## Decision
 
-- `@atomic-editor/editor` 0.6.2（MIT）を `apps/cms` に導入し、PoC画面 `/editor-poc` を置く。Frontmatterフォーム・IndexedDB・補完・テーマはPoC対象外とする。
-- 原文保持の合格基準：未編集で開いた原文とバイト単位で一致し、マウント時に変更を発生させないこと。部分編集時は編集範囲外がバイト単位で一致すること。`apps/cms/tests/editor-round-trip.test.ts` で自動検証する。
+- `@atomic-editor/editor` 0.6.2（MIT）と、そのpeer依存である `@codemirror/*`・`@lezer/*`（いずれもMIT）を `apps/cms` に導入し、テスト用DOMとして `happy-dom`（MIT、開発依存のみ）を追加する。いずれも無償で追加固定費は発生しない。PoC画面 `/editor-poc` を置く。Frontmatterフォーム・IndexedDB・補完・テーマはPoC対象外とする。
+- 原文保持の合格基準：未編集で開いた原文とバイト単位で一致し、マウント時に変更を発生させないこと。部分編集時は編集範囲外がバイト単位で一致すること。`apps/cms/tests/editor-round-trip.test.ts` で自動検証する。部分編集はCodeMirrorの入力ハンドラー（括弧補完・リスト/強調補助）を経由して1文字ずつ入力し、入力位置の前後が原文と一致することを確かめる。IME変換・タッチ操作は対象外。
 - テストデータ：コミットするのは自作の特殊記法サンプル（`apps/cms/fixtures/editor-poc/`）のみ。実記事は `CMS_EDITOR_POC_CONTENT_DIR` で指定したローカルディレクトリから読み込むだけにする。
 - 不採用基準：Android Chrome + Gboard日本語入力で、文字の消失・二重入力、確定後のカーソル移動、原文改変のいずれかが1件でもあれば不採用とし、ADR-043の代替（CodeMirror 6単体＋最小限の独自拡張）へ切り替える。表示ずれ等の軽微な問題は記録して継続する。
 - 改行はLFのみを対象とする。CodeMirrorは読み込み時にCRLFをLFへ正規化するため、CRLFの原文は保持されない。

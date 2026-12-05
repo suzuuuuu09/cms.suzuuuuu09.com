@@ -83,8 +83,8 @@ export default defineConfig({
   build: {
     // The editor page bundles CodeMirror with the Markdown/HTML/CSS/JS grammars that
     // @codemirror/lang-markdown pulls in (~590 kB). It is already its own page chunk,
-    // so splitting further would not shrink what that page must load.
-    // ponytail: raise only to cover the editor; revisit if another page nears it.
+    // so splitting further would not shrink what that page must load. Revisit the
+    // limit if a non-editor page approaches it.
     chunkSizeWarningLimit: 700,
   },
   resolve: {

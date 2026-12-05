@@ -62,6 +62,28 @@ async function mountEditor(source: string) {
   return { handle, view, emittedChanges };
 }
 
+// A plain dispatch would bypass the input handlers (bracket closing, list and
+// emphasis helpers) that can rewrite text while typing, so route each character
+// through them the way keyboard input does.
+function typeText(view: EditorView, text: string) {
+  for (const character of text) {
+    const { from, to } = view.state.selection.main;
+    const insert = () =>
+      view.state.update({
+        changes: { from, to, insert: character },
+        selection: { anchor: from + character.length },
+        userEvent: "input.type",
+      });
+
+    const handled = view.state
+      .facet(EditorView.inputHandler)
+      .some((handler) => handler(view, from, to, character, insert));
+    if (!handled) {
+      view.dispatch(insert());
+    }
+  }
+}
+
 const cases: Array<[name: string, source: string]> = [
   ...listMarkdownFiles(fixtureDir).map((path): [string, string] => [
     relative(fixtureDir, path),
@@ -84,13 +106,17 @@ describe("Atomic Editor preserves the original Markdown", () => {
   });
 
   it.each(cases)("%s keeps bytes outside an edited range", async (_name, source) => {
-    const { handle, view } = await mountEditor(source);
+    const { handle, view, emittedChanges } = await mountEditor(source);
     const insertAt = Math.floor(source.length / 2);
 
     await act(async () => {
-      view.dispatch({ changes: { from: insertAt, insert: "追記" } });
+      view.dispatch({ selection: { anchor: insertAt } });
+      typeText(view, "追記 *強調* `code` [リンク](");
     });
 
-    expect(handle.getMarkdown()).toBe(`${source.slice(0, insertAt)}追記${source.slice(insertAt)}`);
+    const edited = handle.getMarkdown();
+    expect(edited.startsWith(source.slice(0, insertAt))).toBe(true);
+    expect(edited.endsWith(source.slice(insertAt))).toBe(true);
+    expect(emittedChanges.at(-1)).toBe(edited);
   });
 });
