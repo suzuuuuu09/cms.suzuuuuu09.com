@@ -3,11 +3,15 @@ import { slugSchema } from "./article-id";
 import type { ArticleType } from "./article-id";
 
 // Blank `key:` and unwrapped long values are how the existing articles and
-// templates are written; with these options all 32 of them re-serialize byte
+// templates are written; with these options all 31 of them re-serialize byte
 // for byte, so an edit touches only the edited line (ADR-053).
 const KEEP_EXISTING_STYLE = { nullStr: "", lineWidth: 0 } as const;
 
 export const BLOG_CATEGORIES = ["tech", "idea", "private", "work"] as const;
+
+export function isBlogCategory(value: unknown): boolean {
+  return (BLOG_CATEGORIES as readonly unknown[]).includes(value);
+}
 
 export type FrontmatterFields = Record<string, unknown>;
 
@@ -73,7 +77,7 @@ export function checkDraftFrontmatter(
   const issues: FrontmatterIssue[] = [];
 
   if (type === "blog" && isFilled(fields.category)) {
-    if (!(BLOG_CATEGORIES as readonly unknown[]).includes(fields.category)) {
+    if (!isBlogCategory(fields.category)) {
       issues.push({
         field: "category",
         message: `category must be one of ${BLOG_CATEGORIES.join(", ")}.`,

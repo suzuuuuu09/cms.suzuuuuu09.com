@@ -71,6 +71,10 @@ function typeInto(
   });
 }
 
+function yamlBox(host: HTMLElement) {
+  return host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Frontmatter（YAML）"]');
+}
+
 function click(host: HTMLElement, name: string) {
   const button = Array.from(host.querySelectorAll("button")).find((b) => b.textContent === name);
   if (!button) {
@@ -89,11 +93,21 @@ describe("frontmatter panel", () => {
     expect(state.raw).toBe("# コメント\ntitle: 新\nslug: s\nmystery: 1\n");
   });
 
-  it("shows fields it has no input for, without letting the form change them", () => {
+  it("lists fields it has no input for as plain text", () => {
     const { host } = renderPanel("title: a\nmystery: 42\n");
 
     expect(host.textContent).toContain("mystery");
     expect(host.textContent).toContain("42");
+    expect(() => input(host, "mystery")).toThrow();
+  });
+
+  it("saves list items while they are being typed, not only on leaving the field", () => {
+    const { host, state } = renderPanel("title: a\ntags:\n");
+
+    typeInto(input(host, "タグ"), "cms\n");
+
+    expect(state.raw).toBe("title: a\ntags:\n  - cms\n");
+    expect(input(host, "タグ").value).toBe("cms\n");
   });
 
   it("names the field of a contradiction", () => {
@@ -112,11 +126,20 @@ describe("frontmatter panel", () => {
     const { host, state } = renderPanel("title: a\n");
 
     click(host, "YAML");
-    typeInto(host.querySelector("textarea") as HTMLTextAreaElement, "title: a\nbad: key: value\n");
+    typeInto(yamlBox(host) as HTMLTextAreaElement, "title: a\nbad: key: value\n");
     click(host, "フォーム");
 
     expect(state.raw).toBe("title: a\nbad: key: value\n");
-    expect(host.querySelector("textarea")).not.toBeNull();
-    expect(host.querySelector('[role="alert"]')?.textContent).toContain("2");
+    expect(yamlBox(host)).not.toBeNull();
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain("line 2");
+  });
+
+  it("keeps the YAML view open while the user fixes the text", () => {
+    const { host } = renderPanel("title: a\nbad: key: value\n");
+    click(host, "フォーム");
+
+    typeInto(yamlBox(host) as HTMLTextAreaElement, "title: a\n");
+
+    expect(yamlBox(host)).not.toBeNull();
   });
 });

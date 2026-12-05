@@ -3,6 +3,7 @@ import {
   BLOG_CATEGORIES,
   checkDraftFrontmatter,
   editFrontmatterField,
+  isBlogCategory,
   readFrontmatter,
 } from "@cms/api-contract/schemas";
 import { useState } from "react";
@@ -74,24 +75,23 @@ interface ListFieldProps {
   onCommit: (value: string[] | null) => void;
 }
 
-// Kept as local text until blur: re-deriving it from the YAML on every key
-// press would swallow the empty line a new item starts with.
+// Saved on every key press like the other fields, but displayed from local
+// text while focused: re-deriving it from the YAML would swallow the empty
+// line a new item starts with.
 function ListField({ id, value, onCommit }: ListFieldProps) {
-  const [draft, setDraft] = useState<string | null>(null);
+  const [typing, setTyping] = useState<string | null>(null);
 
   return (
     <textarea
       id={id}
       rows={3}
       className={inputClass}
-      value={draft ?? listToText(value)}
-      onChange={(event) => setDraft(event.target.value)}
-      onBlur={() => {
-        if (draft !== null) {
-          onCommit(textToList(draft));
-          setDraft(null);
-        }
+      value={typing ?? listToText(value)}
+      onChange={(event) => {
+        setTyping(event.target.value);
+        onCommit(textToList(event.target.value));
       }}
+      onBlur={() => setTyping(null)}
     />
   );
 }
@@ -110,15 +110,15 @@ export function FrontmatterPanel({
   remoteFrontmatterRaw,
   onChange,
 }: FrontmatterPanelProps) {
-  const [mode, setMode] = useState<"form" | "yaml">("form");
   const read = readFrontmatter(frontmatterRaw);
+  // Only an explicit click opens the form: switching by itself the moment the
+  // YAML being typed becomes valid would pull the text box away mid-sentence.
+  const [mode, setMode] = useState<"form" | "yaml">(read.ok ? "form" : "yaml");
   const issues = checkDraftFrontmatter(articleType, frontmatterRaw, remoteFrontmatterRaw);
 
   const remote = readFrontmatter(remoteFrontmatterRaw);
   const slugLocked = remote.ok && remote.fields.publishedOnce === true;
 
-  // YAML that does not parse cannot fill the form; staying in the text view
-  // keeps the broken text in front of the user instead of hiding it.
   const showForm = mode === "form" && read.ok;
   const setField = (key: string, value: unknown) =>
     onChange(editFrontmatterField(frontmatterRaw, key, value));
@@ -135,7 +135,12 @@ export function FrontmatterPanel({
           size="sm"
           variant={showForm ? "secondary" : "ghost"}
           aria-pressed={showForm}
-          onClick={() => setMode("form")}
+          // YAML that does not parse cannot fill the form; the alert below says why.
+          onClick={() => {
+            if (read.ok) {
+              setMode("form");
+            }
+          }}
         >
           フォーム
         </Button>
@@ -204,11 +209,9 @@ export function FrontmatterPanel({
                       </option>
                     ))}
                     {/* Keeps an invalid value visible instead of silently showing "unselected". */}
-                    {typeof value === "string" &&
-                      value !== "" &&
-                      !(BLOG_CATEGORIES as readonly string[]).includes(value) && (
-                        <option value={value}>{value}</option>
-                      )}
+                    {typeof value === "string" && value !== "" && !isBlogCategory(value) && (
+                      <option value={value}>{value}</option>
+                    )}
                   </select>
                 )}
                 {field.kind === "list" && (

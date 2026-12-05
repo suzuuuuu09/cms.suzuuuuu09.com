@@ -44,7 +44,7 @@ export function ArticleEditor({
   const [frontmatterOpen, setFrontmatterOpen] = useState(false);
   // The editor owns the body text, so the latest of both halves is kept here
   // for whichever half changes next to save them together.
-  const latest = useRef<ArticleContent>({ body: "", frontmatterRaw: "" });
+  const latestContent = useRef<ArticleContent>({ body: "", frontmatterRaw: "" });
   const [hasUnsyncedChange, setHasUnsyncedChange] = useState(false);
   const [storageProblem, setStorageProblem] = useState<"load" | "save" | null>(null);
   const { count, extension: countExtension } = useDocumentCount(resumed?.body ?? "");
@@ -68,7 +68,7 @@ export function ArticleEditor({
         return;
       }
       const next = resumeArticle(remote, local);
-      latest.current = { body: next.body, frontmatterRaw: next.frontmatterRaw };
+      latestContent.current = { body: next.body, frontmatterRaw: next.frontmatterRaw };
       setResumed(next);
       setFrontmatterRaw(next.frontmatterRaw);
       setHasUnsyncedChange(next.hasUnsyncedChange);
@@ -133,8 +133,8 @@ export function ArticleEditor({
     if (!resumed) {
       return;
     }
-    const content = { ...latest.current, ...change };
-    latest.current = content;
+    const content = { ...latestContent.current, ...change };
+    latestContent.current = content;
     pendingEdit.current = { articleId, content, remote, baseRevision: resumed.baseRevision };
     clearTimeout(saveTimer.current);
     saveTimer.current = setTimeout(() => flushRef.current(), LOCAL_SAVE_DELAY_MS);
@@ -197,7 +197,7 @@ export function ArticleEditor({
           />
         </div>
 
-        {/* PC: right pane. Phone: bottom sheet over the body, so the body keeps the full width (ADR-043). */}
+        {/* A sheet on phones so the body keeps the full width while typing (ADR-043). */}
         <aside
           className={cn(
             "fixed inset-x-0 bottom-0 z-30 max-h-[70dvh] overflow-y-auto border-t border-border bg-background shadow-lg",
