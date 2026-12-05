@@ -11,11 +11,12 @@
 ## 開発状況
 
 - **Phase 0（ローカル基盤・PoC）完了**：`pnpm` モノレポ（`apps/cms` / `packages/api-contract`）、Void + React + Vite+ + Tailwind CSS v4 + shadcn/ui、Voidから型付きHono RPC（`@cms/api-contract`）へのAPI委譲、認証バイパスなしのCloudflare Access JWT検証・オリジン保護・Web/CLI権限分離を実装し、ローカルビルド・単体テスト・devサーバー疎通を確認済み。
-- **Phase 1〜6・実クラウド連携は未着手**：実Cloudflare Access / `cloudflared` 連携、実GitHub App / GraphQL `updateRefs`、R2実バケット、共通パッケージ統合、エディター本実装、Bun CLI本体はこれから着手する。
+- **Phase 1（共通パッケージ検証）ローカル完了**：`suzuuuuu09.com` 側の分離ブランチで `@suzuuuuu09/portfolio-core`（`Apache-2.0`、7 exports）の切り出し・回帰試験・`pnpm pack` 境界検査を実施し、本リポジトリから `.tgz` を使った Vite+（ブラウザ＋Tailwind CSS v4＋Workers 向けバンドル静的検査と Node.js 上のスモーク）・strict `tsc` 結合検証を通過済み。`workerd` ランタイム上での実行検証は未実施（[ADR-049](docs/decisions/049-phase1-portfolio-core-design.md)、npm公開は別途承認）。
+- **Phase 2〜6・実クラウド連携は未着手**：実Cloudflare Access / `cloudflared` 連携、実GitHub App / GraphQL `updateRefs`、R2実バケット、`apps/cms` エディター本実装、`@suzuuuuu09/portfolio-core` の `apps/cms` 組み込み、Bun CLI本体はこれから着手する。
 
 ## ローカル開発・検証コマンド
 
-前提：Node.js 24以上、`pnpm` 12以上。
+前提：Node.js 24以上、`pnpm` 12以上（`scripts/verify-portfolio-core.mjs` 実行時は `tar` コマンドを使用）。
 
 ```bash
 # 依存関係のインストール
@@ -39,6 +40,9 @@ pnpm check
 pnpm typecheck
 pnpm test
 pnpm build
+
+# Phase 1 共通パッケージ tarball のローカル結合検証（pack 済み .tgz を指定）
+node scripts/verify-portfolio-core.mjs /path/to/suzuuuuu09-portfolio-core-0.1.0.tgz
 ```
 
 ローカル開発時にブラウザで動作を確認する場合は、`pnpm dev` 起動後に `http://localhost:5173/__dev/login` へアクセスすると、ローカル鍵で署名したWeb用JWTが `CF_Authorization` Cookie に設定される（`/__dev/login` は開発サーバー専用ミドルウェアであり、本番ビルドのWorkerには含まれない）。
@@ -48,9 +52,11 @@ pnpm build
 - `apps/cms`（`@cms/web`）：Void + `@void/react` + Tailwind CSS v4 + shadcn/ui + Workers API（`/api/*`）
 - `packages/api-contract`（`@cms/api-contract`）：Zodスキーマ・記事ID検証・Honoルートビルダー・型専用Hono RPCクライアント
 - `scripts/dev-auth.mjs`：ローカル検証用ES256鍵ペア生成・テストJWT発行スクリプト
+- `scripts/verify-portfolio-core.mjs`：`@suzuuuuu09/portfolio-core` tarball の境界・型・Vite+ブラウザ結合、Workers 向けバンドル静的検査と Node.js 上のスモーク検証スクリプト
 
 ## ドキュメント
 
+- [GLOSSARY.md](GLOSSARY.md)：CMS・公開ドメインの正準語彙
 - [要件](docs/requirements.md)：利用者・機能・対象外
 - [アーキテクチャ](docs/architecture.md)：責務分担と公開フロー
 - [既存実装との互換性](docs/compatibility.md)：確認したコードと制約

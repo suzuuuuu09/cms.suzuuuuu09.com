@@ -27,6 +27,8 @@ Accepted
 
 必要なコード・スタイルのみ公開し、非公開記事・下書き・秘密設定・資格情報は含めない。CMSやportfolio-content自体の公開は許可しない。公開前プレビューはブラウザで共通処理とCSSを使い、ライブプレビューとは区別する。Node固有の処理を分離し代替を検討する。下書きを外部描画サービスや公開ビルドへ送信しない。
 
+補足（2026-12-02）：確定したパッケージ名 `@suzuuuuu09/portfolio-core`、`Apache-2.0` ライセンス、および `/node` を加えた 7 exports 分割の最新仕様は本 ADR を拡張・更新した [ADR-049](049-phase1-portfolio-core-design.md) を参照。
+
 ## Alternatives Considered
 
 コードコピーは仕様乖離、全体Git依存・モノレポ・専用リポジトリは依存や管理増。非公開GitHub Packagesは認証・利用量管理が必要。複数パッケージはリリース負担、単一exportは環境固有依存混入リスク。Workers描画や記事ごとのAstroビルドはCPU・Node制約、下書き保護、ビルド負担がある。

@@ -1,6 +1,6 @@
 # 未決定事項・検証項目
 
-現行ADR-037〜045・047・048は合意済みで、Phase 0（基盤・Void×Hono RPC・ローカルJWT境界）はローカル検証済み。Phase 1〜6は未着手。既存Obsidianの設定確認は完了（Auto Link Titleは同梱コードの初期値）。以下は未決定・未検証事項の整理。採用済み仕様は [ADR一覧](decisions/README.md) を参照。
+現行ADR-037〜045・047〜049は合意済みで、Phase 0（基盤・Void×Hono RPC・ローカルJWT境界）および Phase 1（共通パッケージ `@suzuuuuu09/portfolio-core` のローカル切り出し・回帰試験・`pnpm pack`/Vite+検証）はローカル検証済み。Workers 向けは `workerd` 条件でのバンドルと Node.js 上の `fetch()` スモークまでで、`workerd` ランタイム上では未検証。Phase 2〜6は未着手。既存Obsidianの設定確認は完了（Auto Link Titleは同梱コードの初期値）。以下は未決定・未検証事項の整理。採用済み仕様は [ADR一覧](decisions/README.md)、正準ドメイン語彙は [GLOSSARY.md](../GLOSSARY.md) を参照。
 
 | ID | 領域 | 残る確認・設計 | 旧ID |
 | --- | --- | --- | --- |
@@ -10,7 +10,7 @@
 | V-04 | 公開・参照 | 既存main下書き、日付規則・固定ページ、公開前検証、slug許容文字・リダイレクト、参照解析・複数ファイル更新・同時公開、削除影響・復元、公開確定前の並行編集検出、履歴ref保持と安全なブランチ削除、デプロイ状態取得と再試行 | O-07,08,14,18,19 |
 | V-05 | R2 | 実R2・キー衝突・固定ページ識別子、認証配信・キャッシュ、公開コピーの再試行・残留コピー、複数記事から共有される未公開画像の下書き整理、アップロード制限・キャンセルと未完了データ、R2条件付き書き込みによる冪等キーの永続化・並行制御・保持期限・部分失敗復旧 | O-04,05,19 |
 | V-06 | メディア変換 | 画像のサイズ増加時処理・メタデータ・透過/アニメーション・例外、動画コーデック・入力形式・端末負荷・失敗、設定許容値・変換単位の上書き要否 | O-06 |
-| V-07 | 共通パッケージ・プレビュー | 名前・公開ライセンス・API/exports/CSS・依存分割、リリース・回帰試験、Node代替処理、表示差異と下書き保護 | O-03,09 |
+| V-07 | 共通パッケージ・プレビュー | （Phase 1ローカル解決済み：`@suzuuuuu09/portfolio-core` / `Apache-2.0`、7 exports `/schema` `/assets` `/publication` `/markdown` `/browser` `/styles` `/node`、2段階スキーマ＋固定ページ分離、JST遷移計算、`/publication` の CJS 互換、ブラウザ/Workers向け subpath からの Node/OGP・domino・`satteri` WASM 依存排除（Node専用 OGP/oEmbed 依存は `/node` のみに維持）、非fetch/非script安全プレビュー、純粋CSS単一正本化、`pnpm pack`/回帰試験/Vite+ブラウザバンドル・Workers向けバンドル静的検査と Node.js 上のスモーク検証。ADR-049）。残る確認：npm Registry本公開のタイミング承認、Playwright実Chromiumを含むCI環境でのAstro全ビルド確認、`workerd` ランタイム上での Workers 向け実行検証、`apps/cms` エディター組み込み時のMermaid・シンタックスハイライト描画および端末負荷検証 | O-03,09 |
 | V-08 | エディター・UI | Atomic Editor、IME・モバイル・原文保持、画面遷移・ツールバー・アクセシビリティ、計数・テンプレート条件、アウトライン・補完・テーマ | O-02,12,17,18,19 |
 | V-09 | 校正・整形・リンク | 最新安定版互換性・重複ルール・allowlist・辞書・バンドル・負荷、設定変更範囲、保存時整形・差分・Undo、URL取得安全性・失敗 | O-10,16,19 |
 | V-10 | 履歴・設定 | 履歴用Git refの命名・ライフサイクル識別・改名/削除/再作成・一覧取得・容量監視・復元とSquash/ブランチ削除の整合（Phase 3前）、設定保存先・競合処理・検証 | O-06,19 |

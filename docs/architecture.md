@@ -1,6 +1,6 @@
 # アーキテクチャ
 
-Phase 0（モノレポ基盤・Void×Hono RPC・ローカルJWT認証境界）実装済み。Phase 1〜6は未着手。現行ADRは [一覧](decisions/README.md)、機能の範囲は [要件](requirements.md)、残る検証は [未決定事項](open-questions.md) を参照する。
+Phase 0（モノレポ基盤・Void×Hono RPC・ローカルJWT認証境界）実装済み、Phase 1（共通パッケージ `@suzuuuuu09/portfolio-core` 設計・ローカル検証）完了。Phase 2〜6は未着手。現行ADRは [一覧](decisions/README.md)、機能の範囲は [要件](requirements.md)、正準ドメイン語彙は [GLOSSARY.md](../GLOSSARY.md)、残る検証は [未決定事項](open-questions.md) を参照する。
 
 ```mermaid
 flowchart TD
@@ -28,7 +28,7 @@ flowchart TD
 | 下書き | GitHubが正本、記事単位ブランチ、IndexedDB、3-way merge。[ADR-039](decisions/039-draft-sync-and-conflicts.md) |
 | 公開 | 明示操作、PRなしSquash相当コミット、既存デプロイ経路、リンク整合。[ADR-040](decisions/040-publication-and-references.md) |
 | アセット | ブラウザ変換、非公開下書きR2と既存公開R2。[ADR-041](decisions/041-media-storage-and-conversion.md) |
-| 共通処理・プレビュー | ポートフォリオ側の公開npmパッケージ、ブラウザプレビュー。[ADR-042](decisions/042-shared-package-and-preview.md) |
+| 共通処理・プレビュー | ポートフォリオ側管理 `@suzuuuuu09/portfolio-core`（`Apache-2.0`、7 exports：`/schema`・`/assets`・`/publication`・`/markdown`・`/browser`・`/styles`・Node用 `/node`）、ブラウザ安全プレビュー。[ADR-042](decisions/042-shared-package-and-preview.md)、[ADR-049](decisions/049-phase1-portfolio-core-design.md) |
 | 校正・整形 | Web Worker textlint、保存時CJKスペース整形、URLタイトル取得。[ADR-044](decisions/044-lint-and-link-title.md) |
 | 履歴・設定 | 差分閲覧・下書き復元、端末間同期。保存方式は未決定。[ADR-045](decisions/045-history-and-settings.md) |
 
