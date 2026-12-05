@@ -42,7 +42,7 @@ function PaneWithToggle() {
       side: "left",
       label: "ペイン",
       className: "",
-      children: "中身",
+      children: createElement("input", { "aria-label": "入力欄" }),
     }),
   );
 }
@@ -60,7 +60,15 @@ function renderPage() {
   cleanups.push(unmount);
 
   return {
-    paneShown: () => host.querySelector('aside[aria-label="ペイン"]') !== null,
+    paneShown: () =>
+      host.querySelector<HTMLElement>('aside[aria-label="ペイン"]')?.hidden === false,
+    typeInPane: (text: string) => {
+      const input = host.querySelector("input");
+      if (input) {
+        input.value = text;
+      }
+    },
+    textInPane: () => host.querySelector("input")?.value,
     toggle: () => act(() => host.querySelector("button")?.click()),
     unmount,
   };
@@ -78,6 +86,17 @@ describe("desktop pane", () => {
     first.unmount();
 
     expect(renderPage().paneShown()).toBe(false);
+  });
+
+  it("keeps what was typed in the pane across collapsing and reopening it", () => {
+    const page = renderPage();
+    page.typeInPane("入力途中");
+
+    page.toggle();
+    page.toggle();
+
+    expect(page.paneShown()).toBe(true);
+    expect(page.textInPane()).toBe("入力途中");
   });
 
   it("starts open and can still be toggled when site storage is blocked", () => {

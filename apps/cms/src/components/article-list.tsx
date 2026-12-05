@@ -4,7 +4,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 
 // Assets join this list with R-07 (Phase 4); an entry that does nothing yet is left out.
-const CATEGORIES: ReadonlyArray<{ type: ArticleType; label: string }> = [
+const TYPE_TABS: ReadonlyArray<{ type: ArticleType; label: string }> = [
   { type: "blog", label: "ブログ" },
   { type: "product", label: "作品" },
   { type: "page", label: "固定ページ" },
@@ -18,26 +18,26 @@ interface ArticleListProps {
 }
 
 export function ArticleList({ articles, currentId, currentType, unsyncedIds }: ArticleListProps) {
-  const [category, setCategory] = useState<ArticleType>("blog");
+  const [selectedType, setSelectedType] = useState<ArticleType>("blog");
 
   // The open article arrives after the list, so follow it once known to keep
   // it visible and highlighted.
   useEffect(() => {
     if (currentType) {
-      setCategory(currentType);
+      setSelectedType(currentType);
     }
   }, [currentType]);
 
   return (
     <>
       <div role="group" aria-label="種別" className="flex gap-1 border-b border-border px-2 py-1">
-        {CATEGORIES.map(({ type, label }) => (
+        {TYPE_TABS.map(({ type, label }) => (
           <Button
             key={type}
             size="sm"
-            variant={category === type ? "secondary" : "ghost"}
-            aria-pressed={category === type}
-            onClick={() => setCategory(type)}
+            variant={selectedType === type ? "secondary" : "ghost"}
+            aria-pressed={selectedType === type}
+            onClick={() => setSelectedType(type)}
           >
             {label}
           </Button>
@@ -46,7 +46,7 @@ export function ArticleList({ articles, currentId, currentType, unsyncedIds }: A
 
       <ul className="flex flex-col">
         {articles
-          .filter((article) => article.type === category)
+          .filter((article) => article.type === selectedType)
           .map((article) => (
             <li key={article.id}>
               <a

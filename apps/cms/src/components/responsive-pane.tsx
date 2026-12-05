@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 
 // Tailwind `lg`. Below it, the left nav (w-72) and right pane (w-80) together
@@ -47,9 +47,20 @@ export function usePane(storageKey: string) {
   const [desktopOpen, setDesktopOpen] = useState(true);
   const [overlayOpen, setOverlayOpen] = useState(false);
 
-  useEffect(() => setDesktopOpen(readStoredOpen(storageKey)), [storageKey]);
+  // Layout effect: applied before the first paint, so a pane the user closed
+  // does not flash open. Reading during render would mismatch the server HTML.
+  useLayoutEffect(() => setDesktopOpen(readStoredOpen(storageKey)), [storageKey]);
 
   const isOverlay = isDesktop === false;
+
+  // Widening removes an open dialog without a close event; without this reset
+  // it would pop open again the next time the screen narrows.
+  useEffect(() => {
+    if (!isOverlay) {
+      setOverlayOpen(false);
+    }
+  }, [isOverlay]);
+
   const open = isOverlay ? overlayOpen : desktopOpen;
 
   const setOpen = (next: boolean) => {
@@ -84,6 +95,7 @@ export function ResponsivePane({ pane, side, label, className, children }: Respo
   const dialogRef = useRef<HTMLDialogElement>(null);
 
   // showModal gives focus trapping, Esc and the backdrop without a dialog library.
+  // isOverlay is a dependency because the dialog element only exists once it is true.
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) {
@@ -100,19 +112,30 @@ export function ResponsivePane({ pane, side, label, className, children }: Respo
   if (!pane.isOverlay) {
     // Before the width is known, `hidden lg:flex` decides alone, so a desktop
     // never flashes the phone layout and a phone never flashes the pane.
-    return pane.open ? (
-      <aside aria-label={label} className={cn("hidden shrink-0 flex-col lg:flex", className)}>
+    // A collapsed pane is hidden rather than unmounted so its content keeps
+    // local state such as the frontmatter panel's YAML mode.
+    return (
+      <aside
+        aria-label={label}
+        hidden={!pane.open}
+        className={cn("hidden shrink-0 flex-col", pane.open && "lg:flex", className)}
+      >
         {children}
       </aside>
-    ) : null;
+    );
   }
 
   return (
     <dialog
       ref={dialogRef}
       aria-label={label}
-      // Esc and close() both end here, keeping React state in step.
-      onClose={() => pane.setOpen(false)}
+      // Esc and close() both end here, keeping React state in step. React passes
+      // a nested dialog's close (the create dialog in the nav) up to this one too.
+      onClose={(event) => {
+        if (event.target === event.currentTarget) {
+          pane.setOpen(false);
+        }
+      }}
       // A click landing on the dialog itself (not its content) hit the backdrop.
       onClick={(event) => {
         if (event.target === event.currentTarget) {
