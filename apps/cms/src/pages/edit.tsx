@@ -110,36 +110,39 @@ export default function EditPage() {
         label="記事一覧"
         className="w-72 overflow-y-auto border-r border-border"
       >
-        <div className="flex items-center justify-between border-b border-border px-4 py-2">
-          <span className="text-sm font-semibold">記事</span>
-          {client && <NewArticleDialog client={client} onCreated={openArticlePage} />}
-          <Button
-            variant="ghost"
-            size="icon"
-            className="lg:hidden"
-            onClick={() => navPane.setOpen(false)}
-            aria-label="記事一覧を閉じる"
-          >
-            <X className="h-4 w-4" />
-          </Button>
-        </div>
-        {listError && (
-          <p role="alert" className="px-4 py-2 text-sm text-destructive">
-            記事一覧を取得できません（{listError}）。
-            {/* /__dev/login exists only on the dev server. */}
-            {import.meta.env.DEV && (
-              <a className="underline" href="/__dev/login">
-                再ログイン
-              </a>
-            )}
-          </p>
-        )}
-        <ArticleList
-          articles={articles}
-          currentId={currentId}
-          currentType={openArticle.status === "ready" ? openArticle.type : null}
-          unsyncedIds={unsyncedIds}
-        />
+        {/* The pane is an aside or a dialog, so the navigation landmark is kept inside it. */}
+        <nav aria-label="記事一覧" className="flex flex-col">
+          <div className="flex items-center justify-between border-b border-border px-4 py-2">
+            <span className="text-sm font-semibold">記事</span>
+            {client && <NewArticleDialog client={client} onCreated={openArticlePage} />}
+            <Button
+              variant="ghost"
+              size="icon"
+              className="lg:hidden"
+              onClick={() => navPane.setOpen(false)}
+              aria-label="記事一覧を閉じる"
+            >
+              <X className="h-4 w-4" />
+            </Button>
+          </div>
+          {listError && (
+            <p role="alert" className="px-4 py-2 text-sm text-destructive">
+              記事一覧を取得できません（{listError}）。
+              {/* /__dev/login exists only on the dev server. */}
+              {import.meta.env.DEV && (
+                <a className="underline" href="/__dev/login">
+                  再ログイン
+                </a>
+              )}
+            </p>
+          )}
+          <ArticleList
+            articles={articles}
+            currentId={currentId}
+            currentType={openArticle.status === "ready" ? openArticle.type : null}
+            unsyncedIds={unsyncedIds}
+          />
+        </nav>
       </ResponsivePane>
 
       <main className="flex min-w-0 flex-1 flex-col">

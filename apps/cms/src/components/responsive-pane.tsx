@@ -1,9 +1,9 @@
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 
-// Tailwind `lg`. Below it, the left nav (w-72) and right pane (w-80) together
-// would squeeze the body to a sliver, so both become overlays (ADR-043).
-const DESKTOP_QUERY = "(min-width: 1024px)";
+// Tailwind `lg`, in the same unit so both switch at the same width. Below
+// it, the left nav (w-72) and right pane (w-80) together would squeeze the body to a sliver, so both become overlays (ADR-043).
+const DESKTOP_QUERY = "(min-width: 64rem)";
 
 // null until mounted: the page is server-rendered and the server cannot know
 // the width, so the first render must not depend on it.
