@@ -58,17 +58,19 @@ export function ArticleEditor({
 }: ArticleEditorProps) {
   const [resumed, setResumed] = useState<ResumedArticle | null>(null);
   const [frontmatterRaw, setFrontmatterRaw] = useState("");
-  const frontmatterPane = usePane("cms.pane.frontmatter");
+  const sidePane = usePane("cms.pane.frontmatter");
   // The editor owns the body text, so the latest of both halves is kept here
   // for whichever half changes next to save them together.
   const latestContent = useRef<ArticleContent>({ body: "", frontmatterRaw: "" });
   const [hasUnsyncedChange, setHasUnsyncedChange] = useState(false);
   const [storageProblem, setStorageProblem] = useState<"load" | "save" | null>(null);
   const { count, extension: countExtension } = useDocumentCount(resumed?.body ?? "");
+
   const ownEditorHandleRef = useRef<AtomicCodeMirrorEditorHandle | null>(null);
   const handleRef = editorHandleRef ?? ownEditorHandleRef;
   const outline = useOutline();
   const [sideTab, setSideTab] = useState<SideTab>("frontmatter");
+
   // Read through a ref: the editor keeps its extensions from mount, while the
   // list arrives later and changes when other articles are created.
   const otherArticles = useRef<ArticleSummary[]>([]);
@@ -77,6 +79,7 @@ export function ArticleEditor({
     () => articleReferenceCompletion(() => otherArticles.current),
     [],
   );
+
   const tagSuggestions = useMemo(
     () =>
       [
@@ -206,8 +209,8 @@ export function ArticleEditor({
           size="sm"
           variant="outline"
           className="ml-auto h-6"
-          aria-expanded={frontmatterPane.open}
-          onClick={frontmatterPane.toggle}
+          aria-expanded={sidePane.open}
+          onClick={sidePane.toggle}
         >
           記事情報
         </Button>
@@ -241,7 +244,7 @@ export function ArticleEditor({
 
         {/* A sheet on narrower screens so the body keeps the full width while typing (ADR-043). */}
         <ResponsivePane
-          pane={frontmatterPane}
+          pane={sidePane}
           side="bottom"
           label="記事情報"
           className="w-80 overflow-y-auto border-l border-border"
@@ -282,8 +285,8 @@ export function ArticleEditor({
               headings={outline.headings}
               onSelect={(heading) => {
                 // On a phone the sheet covers the body, so it gets out of the way of the jump.
-                if (frontmatterPane.isOverlay) {
-                  frontmatterPane.setOpen(false);
+                if (sidePane.isOverlay) {
+                  sidePane.setOpen(false);
                 }
                 outline.jumpTo(heading);
               }}
