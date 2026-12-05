@@ -1,0 +1,42 @@
+export type ThemePreference = "system" | "light" | "dark";
+
+export const THEME_STORAGE_KEY = "cms.theme";
+
+/**
+ * Also inlined into the page head as source text (see void.config.ts) so the
+ * theme is set before the first paint instead of flashing light first. It must
+ * therefore stay self-contained: no imports or outer variables.
+ */
+export function applyTheme(preference: string | null): void {
+  const dark =
+    preference === "dark" ||
+    (preference !== "light" && window.matchMedia("(prefers-color-scheme: dark)").matches);
+
+  document.documentElement.classList.toggle("dark", dark);
+  // Atomic Editor is dark by default and turns light only under data-theme="light".
+  document.documentElement.dataset.theme = dark ? "dark" : "light";
+}
+
+export function readThemePreference(): ThemePreference {
+  try {
+    const stored = localStorage.getItem(THEME_STORAGE_KEY);
+    return stored === "light" || stored === "dark" ? stored : "system";
+  } catch {
+    return "system";
+  }
+}
+
+// ponytail: per-device until CMS settings sync (R-24, Phase 3) can carry it.
+export function saveThemePreference(preference: ThemePreference): void {
+  try {
+    if (preference === "system") {
+      localStorage.removeItem(THEME_STORAGE_KEY);
+    } else {
+      localStorage.setItem(THEME_STORAGE_KEY, preference);
+    }
+  } catch {
+    // Blocked storage only means the choice lasts until the page is reloaded.
+  }
+}
+
+export const themeHeadScript = `(${applyTheme.toString()})((() => { try { return localStorage.getItem(${JSON.stringify(THEME_STORAGE_KEY)}); } catch { return null; } })());`;

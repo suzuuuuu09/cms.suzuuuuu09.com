@@ -1,10 +1,11 @@
 import { createCmsRpcClient } from "@cms/api-contract/client";
 import type { ArticleSummary, HealthData, SessionData } from "@cms/api-contract/schemas";
-import { Moon, RefreshCw, ShieldCheck, Sun, Upload } from "lucide-react";
+import { RefreshCw, ShieldCheck, Upload } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { ThemeToggle } from "@/components/theme-toggle";
 
 type AuthViewState =
   | { status: "loading" }
@@ -12,7 +13,6 @@ type AuthViewState =
   | { status: "authenticated"; session: SessionData };
 
 export default function HomePage() {
-  const [dark, setDark] = useState(false);
   const [health, setHealth] = useState<HealthData | null>(null);
   const [auth, setAuth] = useState<AuthViewState>({ status: "loading" });
   const [articles, setArticles] = useState<ArticleSummary[]>([]);
@@ -72,12 +72,6 @@ export default function HomePage() {
     void loadState();
   }, [loadState]);
 
-  const toggleTheme = () => {
-    const next = !dark;
-    setDark(next);
-    document.documentElement.classList.toggle("dark", next);
-  };
-
   const handlePublish = async (article: ArticleSummary) => {
     if (!client) {
       return;
@@ -122,9 +116,7 @@ export default function HomePage() {
             <RefreshCw className="h-4 w-4" />
             Refresh
           </Button>
-          <Button variant="outline" size="icon" onClick={toggleTheme} aria-label="Toggle theme">
-            {dark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-          </Button>
+          <ThemeToggle />
         </div>
       </header>
 
