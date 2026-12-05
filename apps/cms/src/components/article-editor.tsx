@@ -22,6 +22,7 @@ import {
   recordEdit,
   resumeArticle,
 } from "@/lib/unsynced-changes";
+import { articleReferenceCompletion } from "@/lib/article-reference-completion";
 import { hardBreakKeymap } from "@/lib/markdown-commands";
 
 // ADR-039: save to the device 500 ms after typing stops.
@@ -38,6 +39,8 @@ interface ArticleEditorProps {
   articleId: string;
   articleType: ArticleType;
   remote: RemoteArticle;
+  /** Other articles, for `[[` completion and tag suggestions. */
+  articles?: ArticleSummary[];
   backlinks?: { articles: ArticleSummary[] | null; failed: boolean };
   onUnsyncedChange?: (articleId: string, hasUnsyncedChange: boolean) => void;
   editorHandleRef?: RefObject<AtomicCodeMirrorEditorHandle | null>;
@@ -47,6 +50,7 @@ export function ArticleEditor({
   articleId,
   articleType,
   remote,
+  articles = [],
   backlinks = { articles: null, failed: false },
   onUnsyncedChange,
   editorHandleRef,
@@ -62,9 +66,27 @@ export function ArticleEditor({
   const { count, extension: countExtension } = useDocumentCount(resumed?.body ?? "");
   const outline = useOutline();
   const [sideTab, setSideTab] = useState<SideTab>("frontmatter");
+  // Read through a ref: the editor keeps its extensions from mount, while the
+  // list arrives later and changes when other articles are created.
+  const otherArticles = useRef<ArticleSummary[]>([]);
+  otherArticles.current = articles.filter((article) => article.id !== articleId);
+  const referenceCompletion = useMemo(
+    () => articleReferenceCompletion(() => otherArticles.current),
+    [],
+  );
+  const tagSuggestions = useMemo(
+    () =>
+      [
+        ...new Set(
+          articles.filter((article) => article.type === articleType).flatMap((a) => a.tags),
+        ),
+      ].sort(),
+    [articles, articleType],
+  );
+
   const editorExtensions = useMemo(
-    () => [countExtension, outline.extension, hardBreakKeymap],
-    [countExtension, outline.extension],
+    () => [countExtension, outline.extension, hardBreakKeymap, referenceCompletion],
+    [countExtension, outline.extension, referenceCompletion],
   );
 
   useEffect(() => {
@@ -245,6 +267,7 @@ export function ArticleEditor({
               articleType={articleType}
               frontmatterRaw={frontmatterRaw}
               remoteFrontmatterRaw={remote.frontmatterRaw}
+              tagSuggestions={tagSuggestions}
               onChange={(raw) => {
                 setFrontmatterRaw(raw);
                 handleContentChange({ frontmatterRaw: raw });
