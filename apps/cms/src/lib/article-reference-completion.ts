@@ -6,6 +6,7 @@ import {
   publicPathOf,
 } from "@cms/api-contract/schemas";
 import type { EditorView } from "@codemirror/view";
+import { isInCode } from "@/lib/markdown-commands";
 
 const MAX_OPTIONS = 20;
 
@@ -23,7 +24,8 @@ export function articleReferenceCompletion(source: () => ArticleSummary[]) {
 
 export function completeArticleReference(context: CompletionContext, articles: ArticleSummary[]) {
   const typed = context.matchBefore(/\[\[[^\]\n]*$/);
-  if (!typed) {
+  // In code, `[[` is just text the article shows.
+  if (!typed || isInCode(context.state, context.pos)) {
     return null;
   }
 
@@ -32,21 +34,15 @@ export function completeArticleReference(context: CompletionContext, articles: A
     .filter((article) => matchesArticleFilter(article, { query }))
     .flatMap((article) => {
       const path = publicPathOf(article);
-      return path ? [{ article, url: `${PUBLIC_SITE_ORIGIN}${path}` }] : [];
+      return path ? [{ article, path }] : [];
     })
     .slice(0, MAX_OPTIONS)
-    .map(({ article, url }) => ({
+    .map(({ article, path }) => ({
       label: article.title || article.id,
-      detail: url.slice(PUBLIC_SITE_ORIGIN.length),
+      detail: path,
       type: "text",
-      apply: (view: EditorView, _completion: Completion, from: number, to: number) => {
-        // Bracket auto-closing may have added `]]`, which would be left dangling.
-        const end = view.state.sliceDoc(to, to + 2) === "]]" ? to + 2 : to;
-        view.dispatch({
-          changes: { from: from - 2, to: end, insert: url },
-          selection: { anchor: from - 2 + url.length },
-        });
-      },
+      apply: (view: EditorView, _completion: Completion, from: number, to: number) =>
+        insertReferenceLine(view, from - 2, to, `${PUBLIC_SITE_ORIGIN}${path}`),
     }));
 
   return {
@@ -55,4 +51,22 @@ export function completeArticleReference(context: CompletionContext, articles: A
     // The source filters by ID and slug too, which the built-in matcher cannot see.
     filter: false,
   };
+}
+
+// The site makes a link card only from a URL alone on its line, so text on
+// either side is pushed onto lines of its own.
+function insertReferenceLine(view: EditorView, from: number, to: number, url: string) {
+  const { state } = view;
+
+  // Bracket auto-closing may have added `]]`, which would be left dangling.
+  const end = state.sliceDoc(to, to + 2) === "]]" ? to + 2 : to;
+  const line = state.doc.lineAt(from);
+  const before = state.sliceDoc(line.from, from).trim() === "" ? "" : "\n";
+  const after = state.sliceDoc(end, line.to).trim() === "" ? "" : "\n";
+  const insert = `${before}${url}${after}`;
+
+  view.dispatch({
+    changes: { from, to: end, insert },
+    selection: { anchor: from + before.length + url.length },
+  });
 }

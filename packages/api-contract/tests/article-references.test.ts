@@ -33,6 +33,20 @@ describe("findReferencedPaths", () => {
     expect(findReferencedPaths(body)).toEqual(new Set());
   });
 
+  it("ends a URL at the punctuation that follows it in a sentence", () => {
+    const body = [
+      "詳しくは https://suzuuuuu09.com/blog/exhibit-tgs-2025。",
+      "（https://suzuuuuu09.com/product/yomi）",
+      "See https://suzuuuuu09.com/product/arm-strike.",
+    ].join("\n");
+
+    expect([...findReferencedPaths(body)].sort()).toEqual([
+      "/blog/exhibit-tgs-2025",
+      "/product/arm-strike",
+      "/product/yomi",
+    ]);
+  });
+
   it("treats encoded and capitalized slugs as the same article", () => {
     expect(findReferencedPaths("https://suzuuuuu09.com/blog/My%2DPost")).toEqual(
       new Set(["/blog/my-post"]),
