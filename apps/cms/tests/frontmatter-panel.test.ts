@@ -15,7 +15,7 @@ afterEach(() => {
 });
 
 // Mirrors how the editor owns the YAML: the panel only reports new text.
-function renderPanel(initialRaw: string, remoteRaw = initialRaw) {
+function renderPanel(initialRaw: string, remoteRaw = initialRaw, tagSuggestions: string[] = []) {
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
@@ -27,6 +27,7 @@ function renderPanel(initialRaw: string, remoteRaw = initialRaw) {
         articleType: "blog",
         frontmatterRaw: state.raw,
         remoteFrontmatterRaw: remoteRaw,
+        tagSuggestions,
         onChange: (raw: string) => {
           state.raw = raw;
           render();
@@ -141,5 +142,38 @@ describe("frontmatter panel", () => {
     typeInto(yamlBox(host) as HTMLTextAreaElement, "title: a\n");
 
     expect(yamlBox(host)).not.toBeNull();
+  });
+});
+
+describe("tag suggestions", () => {
+  const used = ["astro", "astro-db", "cms"];
+
+  it("offers tags used elsewhere and adds a picked one after the existing ones", () => {
+    const raw = "title: a\ntags:\n  - astro\n";
+    const { host, state } = renderPanel(raw, raw, used);
+
+    click(host, "cms");
+
+    expect(state.raw).toBe("title: a\ntags:\n  - astro\n  - cms\n");
+  });
+
+  it("does not offer tags the article already has", () => {
+    const raw = "title: a\ntags:\n  - cms\n";
+    const { host } = renderPanel(raw, raw, used);
+
+    const offered = Array.from(
+      host.querySelectorAll('[aria-label="候補"] button'),
+      (button) => button.textContent,
+    );
+    expect(offered).toEqual(["astro", "astro-db"]);
+  });
+
+  it("narrows by the line being typed and completes it", () => {
+    const { host, state } = renderPanel("title: a\ntags:\n", "title: a\ntags:\n", used);
+
+    typeInto(input(host, "タグ"), "db");
+    click(host, "astro-db");
+
+    expect(state.raw).toBe("title: a\ntags:\n  - astro-db\n");
   });
 });

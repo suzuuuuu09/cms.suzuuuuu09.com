@@ -73,26 +73,65 @@ interface ListFieldProps {
   id: string;
   value: unknown;
   onCommit: (value: string[] | null) => void;
+  /** Values offered below the box, narrowed by the line being typed. */
+  suggestions?: readonly string[];
 }
+
+const MAX_SUGGESTIONS = 8;
 
 // Saved on every key press like the other fields, but displayed from local
 // text while focused: re-deriving it from the YAML would swallow the empty
 // line a new item starts with.
-function ListField({ id, value, onCommit }: ListFieldProps) {
+function ListField({ id, value, onCommit, suggestions = [] }: ListFieldProps) {
   const [typing, setTyping] = useState<string | null>(null);
+  const text = typing ?? listToText(value);
+
+  // Only while typing is the last line a value in progress; otherwise it is a
+  // finished item that picking a suggestion must not overwrite.
+  const lines = text.split("\n");
+  const finished = typing === null ? lines : lines.slice(0, -1);
+  const partial = typing === null ? "" : (lines.at(-1) ?? "").trim().toLowerCase();
+  const chosen = new Set(lines.map((line) => line.trim()));
+  const offered = suggestions
+    .filter((item) => !chosen.has(item) && item.toLowerCase().includes(partial))
+    .slice(0, MAX_SUGGESTIONS);
+
+  const change = (next: string) => {
+    setTyping(next);
+    onCommit(textToList(next));
+  };
+
+  const pick = (item: string) =>
+    change([...finished.filter((line) => line.trim() !== ""), item, ""].join("\n"));
 
   return (
-    <textarea
-      id={id}
-      rows={3}
-      className={inputClass}
-      value={typing ?? listToText(value)}
-      onChange={(event) => {
-        setTyping(event.target.value);
-        onCommit(textToList(event.target.value));
-      }}
-      onBlur={() => setTyping(null)}
-    />
+    <>
+      <textarea
+        id={id}
+        rows={3}
+        className={inputClass}
+        value={text}
+        onChange={(event) => change(event.target.value)}
+        onBlur={() => setTyping(null)}
+      />
+      {offered.length > 0 && (
+        <div role="group" aria-label="候補" className="flex flex-wrap gap-1">
+          {offered.map((item) => (
+            <Button
+              key={item}
+              size="sm"
+              variant="outline"
+              className="h-6 px-2 text-xs"
+              // Keeps focus in the box, which would otherwise re-render from the YAML mid-edit.
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => pick(item)}
+            >
+              {item}
+            </Button>
+          ))}
+        </div>
+      )}
+    </>
   );
 }
 
@@ -101,6 +140,8 @@ interface FrontmatterPanelProps {
   frontmatterRaw: string;
   /** The last synced YAML; decides whether the slug is still free to change. */
   remoteFrontmatterRaw: string;
+  /** Tags already used by articles of this kind. */
+  tagSuggestions?: readonly string[];
   onChange: (frontmatterRaw: string) => void;
 }
 
@@ -108,6 +149,7 @@ export function FrontmatterPanel({
   articleType,
   frontmatterRaw,
   remoteFrontmatterRaw,
+  tagSuggestions,
   onChange,
 }: FrontmatterPanelProps) {
   const read = readFrontmatter(frontmatterRaw);
@@ -215,7 +257,12 @@ export function FrontmatterPanel({
                   </select>
                 )}
                 {field.kind === "list" && (
-                  <ListField id={id} value={value} onCommit={(list) => setField(field.key, list)} />
+                  <ListField
+                    id={id}
+                    value={value}
+                    onCommit={(list) => setField(field.key, list)}
+                    suggestions={field.key === "tags" ? tagSuggestions : undefined}
+                  />
                 )}
               </div>
             );

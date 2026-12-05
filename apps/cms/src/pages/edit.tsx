@@ -194,6 +194,7 @@ export default function EditPage() {
               articleId={openArticle.id}
               articleType={openArticle.type}
               remote={openArticle.remote}
+              articles={articles}
               backlinks={backlinks}
               onUnsyncedChange={handleUnsyncedChange}
             />
