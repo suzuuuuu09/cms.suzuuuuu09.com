@@ -1,9 +1,11 @@
 import {
+  type ArticleFilter,
   type ArticleStatus,
   type ArticleSummary,
   type ArticleType,
   articleStatusSchema,
   articleTypeSchema,
+  compareByRecentUpdate,
   matchesArticleFilter,
 } from "@cms/api-contract/schemas";
 import { useEffect, useState } from "react";
@@ -26,11 +28,11 @@ const STATUS_OPTIONS: ReadonlyArray<{ status: ArticleStatus; label: string }> = 
 const SORT_ORDERS = {
   "updated-desc": {
     label: "更新が新しい順",
-    compare: (a: ArticleSummary, b: ArticleSummary) => b.updatedAt.localeCompare(a.updatedAt),
+    compare: compareByRecentUpdate,
   },
   "updated-asc": {
     label: "更新が古い順",
-    compare: (a: ArticleSummary, b: ArticleSummary) => a.updatedAt.localeCompare(b.updatedAt),
+    compare: (a: ArticleSummary, b: ArticleSummary) => compareByRecentUpdate(b, a),
   },
   title: {
     label: "タイトル順",
@@ -39,19 +41,20 @@ const SORT_ORDERS = {
 } as const;
 type SortOrder = keyof typeof SORT_ORDERS;
 
-interface ListView {
+function isSortOrder(value: string | null): value is SortOrder {
+  // Not `in`: that would also accept inherited names such as "toString".
+  return value !== null && Object.keys(SORT_ORDERS).includes(value);
+}
+
+interface ListView extends ArticleFilter {
   type: ArticleType;
   query: string;
-  status: ArticleStatus | null;
-  tag: string;
   sort: SortOrder;
 }
 
 const DEFAULT_VIEW: ListView = {
   type: "blog",
   query: "",
-  status: null,
-  tag: "",
   sort: "updated-desc",
 };
 
@@ -66,9 +69,9 @@ function readView(search: string): ListView {
   return {
     type: articleTypeSchema.safeParse(params.get("type")).data ?? DEFAULT_VIEW.type,
     query: params.get("q") ?? "",
-    status: articleStatusSchema.safeParse(params.get("status")).data ?? null,
-    tag: params.get("tag") ?? "",
-    sort: sort && sort in SORT_ORDERS ? (sort as SortOrder) : DEFAULT_VIEW.sort,
+    status: articleStatusSchema.safeParse(params.get("status")).data,
+    tag: params.get("tag") || undefined,
+    sort: isSortOrder(sort) ? sort : DEFAULT_VIEW.sort,
   };
 }
 
@@ -147,22 +150,17 @@ export function ArticleList({ articles, currentId, currentType, unsyncedIds }: A
   const statusFits = statusOptionsFor(storedView.type).some(
     (option) => option.status === storedView.status,
   );
+  const tagFits = storedView.tag !== undefined && tagOptions.includes(storedView.tag);
   const view: ListView = {
     ...storedView,
-    status: statusFits ? storedView.status : null,
-    tag: tagOptions.includes(storedView.tag) ? storedView.tag : "",
+    status: statusFits ? storedView.status : undefined,
+    tag: tagFits ? storedView.tag : undefined,
   };
 
   const update = (change: Partial<ListView>) => setLoadedView({ ...view, ...change });
 
-  const visibleArticles = articlesOfType
-    .filter((article) =>
-      matchesArticleFilter(article, {
-        query: view.query,
-        status: view.status ?? undefined,
-        tag: view.tag || undefined,
-      }),
-    )
+  const visibleArticles = articles
+    .filter((article) => matchesArticleFilter(article, view))
     .sort(SORT_ORDERS[view.sort].compare);
 
   const selectClass =
@@ -198,7 +196,7 @@ export function ArticleList({ articles, currentId, currentType, unsyncedIds }: A
             aria-label="公開状態"
             value={view.status ?? ""}
             onChange={(event) =>
-              update({ status: articleStatusSchema.safeParse(event.target.value).data ?? null })
+              update({ status: articleStatusSchema.safeParse(event.target.value).data })
             }
             className={selectClass}
           >
@@ -211,8 +209,8 @@ export function ArticleList({ articles, currentId, currentType, unsyncedIds }: A
           </select>
           <select
             aria-label="タグ"
-            value={view.tag}
-            onChange={(event) => update({ tag: event.target.value })}
+            value={view.tag ?? ""}
+            onChange={(event) => update({ tag: event.target.value || undefined })}
             className={selectClass}
           >
             <option value="">すべてのタグ</option>
@@ -225,7 +223,12 @@ export function ArticleList({ articles, currentId, currentType, unsyncedIds }: A
           <select
             aria-label="並び替え"
             value={view.sort}
-            onChange={(event) => update({ sort: event.target.value as SortOrder })}
+            onChange={(event) => {
+              const sort = event.target.value;
+              if (isSortOrder(sort)) {
+                update({ sort });
+              }
+            }}
             className={selectClass}
           >
             {Object.entries(SORT_ORDERS).map(([order, { label }]) => (

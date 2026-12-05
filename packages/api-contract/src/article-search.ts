@@ -29,3 +29,8 @@ export function matchesArticleFilter(article: ArticleSummary, filter: ArticleFil
     value.toLowerCase().includes(search),
   );
 }
+
+// The API's order and the web list's default order, kept as one so they agree.
+export function compareByRecentUpdate(a: ArticleSummary, b: ArticleSummary): number {
+  return b.updatedAt.localeCompare(a.updatedAt);
+}

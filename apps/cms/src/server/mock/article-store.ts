@@ -4,6 +4,7 @@ import {
   buildNewArticle,
   checkDraftFrontmatter,
   CmsApiHttpError,
+  compareByRecentUpdate,
   type CreateArticleInput,
   editFrontmatterField,
   findCreateConflict,
@@ -154,7 +155,7 @@ export function createMockArticleHandlers(): CmsApiHandlers {
         .map((entry) => entry.draft ?? entry.main)
         .filter((doc): doc is ArticleDocument => doc !== undefined)
         .filter((doc) => matchesArticleFilter(doc, query))
-        .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+        .sort(compareByRecentUpdate);
 
       const offset = query.cursor ? Math.max(0, Number.parseInt(query.cursor, 10) || 0) : 0;
       const sliced = all.slice(offset, offset + query.limit).map(toSummary);

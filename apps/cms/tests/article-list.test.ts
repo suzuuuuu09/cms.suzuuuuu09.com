@@ -236,6 +236,12 @@ describe("keeping the list conditions across page loads", () => {
     expect(renderList().titles()).toEqual(["自己紹介"]);
   });
 
+  it("falls back to the newest first for an unknown order in the address", () => {
+    window.history.replaceState(null, "", "/edit?sort=toString");
+
+    expect(renderList(null, blogPosts).titles()).toEqual(["あいう", "かきく", "いろは"]);
+  });
+
   it("does not let a tag from another kind of article empty the list", () => {
     const list = renderList(null, [...blogPosts, ...defaultArticles]);
 
