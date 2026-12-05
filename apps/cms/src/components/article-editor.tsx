@@ -28,12 +28,22 @@ export function ArticleEditor({
 }: ArticleEditorProps) {
   const [resumed, setResumed] = useState<ResumedArticle | null>(null);
   const [hasUnsyncedChange, setHasUnsyncedChange] = useState(false);
+  const [storageProblem, setStorageProblem] = useState<"load" | "save" | null>(null);
 
   useEffect(() => {
     let cancelled = false;
     setResumed(null);
 
-    void loadUnsyncedChange(articleId).then((local) => {
+    // Private windows and blocked site data reject IndexedDB. The remote body
+    // is already in hand, so the article stays editable instead of waiting.
+    const loadLocal = loadUnsyncedChange(articleId).catch(() => {
+      if (!cancelled) {
+        setStorageProblem("load");
+      }
+      return undefined;
+    });
+
+    void loadLocal.then((local) => {
       if (cancelled) {
         return;
       }
@@ -66,7 +76,16 @@ export function ArticleEditor({
       return;
     }
     pendingEdit.current = null;
-    void recordEdit(edit.articleId, edit.body, edit.remote, edit.baseRevision);
+
+    recordEdit(edit.articleId, edit.body, edit.remote, edit.baseRevision).then(
+      () => setStorageProblem((problem) => (problem === "save" ? null : problem)),
+      () => {
+        // Put the edit back unless newer text replaced it, so the next flush
+        // (typing, hiding the page) retries instead of losing it silently.
+        pendingEdit.current ??= edit;
+        setStorageProblem("save");
+      },
+    );
   };
 
   useEffect(() => {
@@ -113,6 +132,16 @@ export function ArticleEditor({
         <Badge variant={hasUnsyncedChange ? "secondary" : "outline"}>
           {hasUnsyncedChange ? "未同期の変更あり" : "リモートと一致"}
         </Badge>
+        {storageProblem === "load" && (
+          <span role="alert" className="text-destructive">
+            端末の保存領域を読み込めません。リモートの内容を表示しています。
+          </span>
+        )}
+        {storageProblem === "save" && (
+          <span role="alert" className="text-destructive">
+            端末に保存できませんでした。このまま閉じると編集が失われます。
+          </span>
+        )}
         {resumed.remoteChangedSinceEdit && (
           <span role="alert" className="text-destructive">
             編集を始めた後にリモートが更新されています。端末内の内容を表示しています。
