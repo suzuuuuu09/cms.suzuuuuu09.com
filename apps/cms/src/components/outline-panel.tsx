@@ -1,4 +1,4 @@
-import { syntaxTree } from "@codemirror/language";
+import { ensureSyntaxTree, syntaxTree } from "@codemirror/language";
 import type { EditorState } from "@codemirror/state";
 import { EditorView, ViewPlugin, type ViewUpdate } from "@codemirror/view";
 import { useMemo, useRef, useState } from "react";
@@ -10,26 +10,36 @@ export interface OutlineHeading {
   from: number;
 }
 
-const HEADING_NODE = /^(?:ATXHeading|SetextHeading)([1-6])$/;
+const HEADING_NODE = /^(ATXHeading|SetextHeading)([1-6])$/;
+
+// The editor parses lazily around the viewport; without this a long article's
+// later headings would be missing until scrolled to.
+const FULL_PARSE_BUDGET_MS = 50;
 
 // From the syntax tree rather than lines starting with `#`, so `#` lines in
 // code blocks and front-matter-like text are not taken for headings.
 export function readOutline(state: EditorState): OutlineHeading[] {
   const headings: OutlineHeading[] = [];
 
-  syntaxTree(state).iterate({
+  const tree = ensureSyntaxTree(state, state.doc.length, FULL_PARSE_BUDGET_MS) ?? syntaxTree(state);
+
+  tree.iterate({
     enter(node) {
-      const level = HEADING_NODE.exec(node.name)?.[1];
-      if (!level) {
+      const [, kind, level] = HEADING_NODE.exec(node.name) ?? [];
+      if (!kind || !level) {
         return;
       }
 
-      const line = state.doc.lineAt(node.from);
-      const text = line.text
-        .replace(/^\s*#{1,6}\s*/, "")
-        .replace(/\s+#+\s*$/, "")
-        .trim();
-      headings.push({ level: Number(level), text, from: node.from });
+      const text =
+        kind === "ATXHeading"
+          ? state.doc
+              .lineAt(node.from)
+              .text.replace(/^\s*#{1,6}\s*/, "")
+              .replace(/\s+#+\s*$/, "")
+          : // Everything above the `===`/`---` underline, which may span lines.
+            state.sliceDoc(node.from, state.doc.lineAt(node.to).from).replace(/\s+/g, " ");
+
+      headings.push({ level: Number(level), text: text.trim(), from: node.from });
       return false;
     },
   });
@@ -50,12 +60,24 @@ export function useOutline() {
     () =>
       ViewPlugin.define((view) => {
         viewRef.current = view;
-        setHeadings(readOutline(view.state));
+
+        // Most keystrokes leave the headings as they were; publishing an equal
+        // list would still re-render the editor's whole side pane.
+        let published = "";
+        const publish = (state: EditorState) => {
+          const next = readOutline(state);
+          const key = JSON.stringify(next);
+          if (key !== published) {
+            published = key;
+            setHeadings(next);
+          }
+        };
+        publish(view.state);
 
         return {
           update(update: ViewUpdate) {
             if (update.docChanged || syntaxTree(update.state) !== syntaxTree(update.startState)) {
-              setHeadings(readOutline(update.state));
+              publish(update.state);
             }
           },
           destroy() {
