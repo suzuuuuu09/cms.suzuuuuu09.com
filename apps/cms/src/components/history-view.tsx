@@ -30,9 +30,14 @@ function formatDate(iso: string): string {
 
 /** Frontmatter and body as one text, built the same way for both sides of the diff. */
 export function fileText(version: Pick<ArticleVersion, "frontmatterRaw" | "body">): string {
-  return version.frontmatterRaw
-    ? `---\n${version.frontmatterRaw}---\n${version.body}`
-    : version.body;
+  const { frontmatterRaw, body } = version;
+  if (frontmatterRaw === "") {
+    return body;
+  }
+
+  // YAML typed by hand may lack the last newline; saving adds it, so the diff must too.
+  const raw = frontmatterRaw.endsWith("\n") ? frontmatterRaw : `${frontmatterRaw}\n`;
+  return `---\n${raw}---\n${body}`;
 }
 
 async function readData<T>(res: Response & { json(): Promise<{ data: T }> }): Promise<T> {

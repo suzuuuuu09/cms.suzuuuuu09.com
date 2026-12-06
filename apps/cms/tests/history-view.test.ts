@@ -4,7 +4,7 @@ import type { ArticleVersion, LifecycleSummary, VersionSummary } from "@cms/api-
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { describe, expect, it } from "vite-plus/test";
-import { HistoryView } from "@/components/history-view";
+import { fileText, HistoryView } from "@/components/history-view";
 import { clearUnsyncedChange } from "@/lib/unsynced-changes";
 import {
   cleanups,
@@ -126,6 +126,9 @@ describe("history view in the editor", () => {
     await act(async () => button(host, "CLI").click());
     await settle();
 
+    expect(server.requests).toContain(
+      `/api/articles/version?id=${encodeURIComponent(ID)}&commit=${COMMIT}`,
+    );
     const sides = [...host.querySelectorAll("pre")].map((pre) => pre.textContent);
     expect(sides).toEqual(["古い本文\n", "本文\n追記"]);
 
@@ -158,6 +161,14 @@ describe("history view in the editor", () => {
 
     expect(server.requests).toContain(
       `/api/articles/history/versions?id=${encodeURIComponent(ID)}&lifecycle=20261201T090000Z-def456`,
+    );
+  });
+});
+
+describe("file text compared in the history", () => {
+  it("keeps the closing fence on its own line when the YAML lacks a final newline", () => {
+    expect(fileText({ frontmatterRaw: "title: x", body: "本文\n" })).toBe(
+      "---\ntitle: x\n---\n本文\n",
     );
   });
 });
