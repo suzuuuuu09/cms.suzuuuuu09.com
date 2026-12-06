@@ -1,0 +1,389 @@
+// @vitest-environment happy-dom
+import "fake-indexeddb/auto";
+import { createCmsRpcClient } from "@cms/api-contract/client";
+import {
+  type ArticleDocument,
+  type ArticleSummary,
+  type ArticleSyncState,
+  CMS_API_VERSION,
+  createApiErrorBody,
+} from "@cms/api-contract/schemas";
+import { act, createElement } from "react";
+import { createRoot } from "react-dom/client";
+import { afterEach, describe, expect, it } from "vite-plus/test";
+import { clearUnsyncedChange } from "@/lib/unsynced-changes";
+import EditPage from "@/pages/edit";
+import { typeText } from "./type-text";
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const cleanups: Array<() => Promise<void> | void> = [];
+
+afterEach(async () => {
+  Object.defineProperty(document, "visibilityState", { configurable: true, value: "visible" });
+  for (const cleanup of cleanups.splice(0)) {
+    await cleanup();
+  }
+});
+
+function wait(ms: number) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function jsonOk<T>(data: T, extra?: Record<string, unknown>, status = 200) {
+  return new Response(JSON.stringify({ data, ...extra }), {
+    status,
+    headers: { "content-type": "application/json", "x-cms-api-version": CMS_API_VERSION },
+  });
+}
+
+function jsonErr(
+  status: number,
+  code: Parameters<typeof createApiErrorBody>[0],
+  message: string,
+  details?: Record<string, unknown>,
+) {
+  return new Response(JSON.stringify(createApiErrorBody(code, message, undefined, details)), {
+    status,
+    headers: { "content-type": "application/json", "x-cms-api-version": CMS_API_VERSION },
+  });
+}
+
+function makeDoc(id: string, body: string, revision: string, hasDraft = true): ArticleDocument {
+  const slug = id.split("/").at(-1)?.replace(/\.md$/, "") ?? id;
+  return {
+    id,
+    type: "blog",
+    slug,
+    title: slug,
+    tags: [],
+    status: hasDraft ? "draft" : "published",
+    hasDraft,
+    revision,
+    updatedAt: "2026-12-06T00:00:00.000Z",
+    updatedBy: "web",
+    body,
+    frontmatterRaw: `title: ${slug}\nslug: ${slug}\n`,
+    ref: hasDraft ? "draft" : "main",
+  };
+}
+
+function toSummary(doc: ArticleDocument): ArticleSummary {
+  const { body: _b, frontmatterRaw: _f, ref: _r, ...summary } = doc;
+  return summary;
+}
+
+class FakeBackend {
+  mainVersion = "main-v1";
+  docs = new Map<string, ArticleDocument>([
+    ["blog/open.md", makeDoc("blog/open.md", "初期本文\n", "rev-open-1")],
+    ["blog/other.md", makeDoc("blog/other.md", "別記事\n", "rev-other-1")],
+  ]);
+  backlinks: ArticleSummary[] = [];
+  counts = { list: 0, syncState: 0, item: 0, backlinks: 0, patch: 0 };
+  syncStateOverride: (() => Response) | null = null;
+  itemNotFound = false;
+
+  getSyncState(): ArticleSyncState {
+    const drafts: Record<string, string> = {};
+    for (const [id, doc] of this.docs) {
+      if (doc.hasDraft) {
+        drafts[id] = doc.revision;
+      }
+    }
+    return { mainVersion: this.mainVersion, drafts };
+  }
+
+  createClient() {
+    return createCmsRpcClient("http://cms.local", {
+      fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = new URL(typeof input === "string" ? input : input.toString());
+        const method = init?.method ?? "GET";
+
+        if (url.pathname === "/api/articles" && method === "GET") {
+          this.counts.list += 1;
+          const items = [...this.docs.values()].map(toSummary);
+          return jsonOk(items, { meta: { total: items.length, nextCursor: null } });
+        }
+        if (url.pathname === "/api/articles/sync-state" && method === "GET") {
+          this.counts.syncState += 1;
+          if (this.syncStateOverride) {
+            return this.syncStateOverride();
+          }
+          return jsonOk(this.getSyncState());
+        }
+        if (url.pathname === "/api/articles/item" && method === "GET") {
+          this.counts.item += 1;
+          const id = url.searchParams.get("id") ?? "";
+          const doc = this.docs.get(id);
+          if (!doc || this.itemNotFound) {
+            return jsonErr(404, "NOT_FOUND", "Not found");
+          }
+          return jsonOk(doc);
+        }
+        if (url.pathname === "/api/articles/backlinks" && method === "GET") {
+          this.counts.backlinks += 1;
+          return jsonOk(this.backlinks);
+        }
+        if (url.pathname === "/api/articles/item" && method === "PATCH") {
+          this.counts.patch += 1;
+          const body = JSON.parse(String(init?.body ?? "{}")) as {
+            id: string;
+            revision: string;
+            body?: string;
+            frontmatterRaw?: string;
+          };
+          const current = this.docs.get(body.id);
+          if (!current) {
+            return jsonErr(404, "NOT_FOUND", "Not found");
+          }
+          if (current.revision !== body.revision) {
+            return jsonErr(409, "REVISION_CONFLICT", "Conflict");
+          }
+          const updated: ArticleDocument = {
+            ...current,
+            body: body.body ?? current.body,
+            frontmatterRaw: body.frontmatterRaw ?? current.frontmatterRaw,
+            hasDraft: true,
+            ref: "draft",
+            revision: `${current.revision}-next`,
+          };
+          this.docs.set(body.id, updated);
+          return jsonOk(updated);
+        }
+        throw new Error(`Unexpected request: ${method} ${url.pathname}`);
+      },
+    });
+  }
+}
+
+async function mountEditPage(
+  backend: FakeBackend,
+  options: {
+    articleId?: string | null;
+    pollIntervalMs?: number;
+    backoffInitialMs?: number;
+    backoffMaxMs?: number;
+    remoteSaveDelayMs?: number;
+  } = {},
+) {
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const client = backend.createClient();
+
+  await act(async () => {
+    root.render(
+      createElement(EditPage, {
+        client,
+        initialArticleId: options.articleId ?? "blog/open.md",
+        pollIntervalMs: options.pollIntervalMs ?? 60,
+        backoffInitialMs: options.backoffInitialMs ?? 40,
+        backoffMaxMs: options.backoffMaxMs ?? 160,
+        syncTimings: {
+          localSaveDelayMs: 20,
+          localSaveMaxWaitMs: 60,
+          remoteSaveDelayMs: options.remoteSaveDelayMs ?? 40,
+          remoteSaveMaxWaitMs: 120,
+          backoffInitialMs: 40,
+          backoffMaxMs: 160,
+        },
+      }),
+    );
+  });
+
+  // Wait for initial async fetches + IndexedDB resume to render the editor.
+  for (let i = 0; i < 60 && !host.querySelector(".cm-content"); i += 1) {
+    await act(() => wait(10));
+  }
+
+  cleanups.push(async () => {
+    await act(async () => root.unmount());
+    host.remove();
+    await wait(20);
+  });
+
+  return { host };
+}
+
+describe("EditPage common polling and selective refetch", () => {
+  it("fetches sync-state on mount and avoids extra fetches when nothing changed", async () => {
+    await clearUnsyncedChange("blog/open.md");
+    const backend = new FakeBackend();
+    await mountEditPage(backend, { pollIntervalMs: 50 });
+
+    const afterLoad = { ...backend.counts };
+    expect(afterLoad.list).toBe(1);
+    expect(afterLoad.syncState).toBeGreaterThanOrEqual(1);
+    expect(afterLoad.item).toBe(1);
+    expect(afterLoad.backlinks).toBe(1);
+
+    await act(() => wait(130));
+    expect(backend.counts.syncState).toBeGreaterThan(afterLoad.syncState);
+    expect(backend.counts.list).toBe(afterLoad.list);
+    expect(backend.counts.item).toBe(afterLoad.item);
+    expect(backend.counts.backlinks).toBe(afterLoad.backlinks);
+  });
+
+  it("refetches only the list when another article draft changes", async () => {
+    await clearUnsyncedChange("blog/open.md");
+    const backend = new FakeBackend();
+    await mountEditPage(backend, { pollIntervalMs: 50 });
+
+    const before = { ...backend.counts };
+    backend.docs.set("blog/other.md", makeDoc("blog/other.md", "更新\n", "rev-other-2"));
+
+    await act(() => wait(80));
+    expect(backend.counts.list).toBe(before.list + 1);
+    expect(backend.counts.item).toBe(before.item);
+    expect(backend.counts.backlinks).toBe(before.backlinks);
+  });
+
+  it("refetches item and updates editor live when the open draft changes remotely, without polling backlinks", async () => {
+    await clearUnsyncedChange("blog/open.md");
+    const backend = new FakeBackend();
+    const { host } = await mountEditPage(backend, { pollIntervalMs: 50 });
+
+    const before = { ...backend.counts };
+    backend.docs.set("blog/open.md", makeDoc("blog/open.md", "CLIから更新\n", "rev-open-2"));
+
+    await act(() => wait(80));
+    expect(backend.counts.list).toBe(before.list + 1);
+    expect(backend.counts.item).toBe(before.item + 1);
+    expect(backend.counts.backlinks).toBe(before.backlinks);
+    expect(host.querySelector(".cm-content")?.textContent).toContain("CLIから更新");
+
+    // Clicking the backlinks tab fetches backlinks on demand.
+    const backlinksTab = [...host.querySelectorAll("button")].find(
+      (b) => b.textContent === "バックリンク",
+    );
+    await act(async () => {
+      backlinksTab?.click();
+      await wait(30);
+    });
+    expect(backend.counts.backlinks).toBe(before.backlinks + 1);
+  });
+
+  it("refetches list on mainVersion change and fetches item only if the open article revision changed", async () => {
+    await clearUnsyncedChange("blog/open.md");
+    const backend = new FakeBackend();
+    await mountEditPage(backend, { pollIntervalMs: 50 });
+
+    // Unrelated main publish: mainVersion changes, open article revision does not.
+    const before = { ...backend.counts };
+    backend.mainVersion = "main-v2";
+    await act(() => wait(80));
+    expect(backend.counts.list).toBe(before.list + 1);
+    expect(backend.counts.item).toBe(before.item);
+
+    // Main change affecting the open article (e.g., published / updated on main).
+    backend.mainVersion = "main-v3";
+    backend.docs.set(
+      "blog/open.md",
+      makeDoc("blog/open.md", "公開後の内容\n", "rev-main-3", false),
+    );
+    await act(() => wait(80));
+    expect(backend.counts.list).toBe(before.list + 2);
+    expect(backend.counts.item).toBe(before.item + 1);
+  });
+
+  it("marks remoteMissing and preserves unsynced local text when the open article disappears remotely", async () => {
+    await clearUnsyncedChange("blog/open.md");
+    const backend = new FakeBackend();
+    const { host } = await mountEditPage(backend, { pollIntervalMs: 50, remoteSaveDelayMs: 5_000 });
+    const contentDom = host.querySelector(".cm-content") as HTMLElement;
+    const { EditorView } = await import("@codemirror/view");
+    const view = EditorView.findFromDOM(contentDom);
+    if (!view) throw new Error("view missing");
+
+    await act(async () => {
+      view.dispatch({ selection: { anchor: view.state.doc.length } });
+      typeText(view, "未保存テキスト");
+    });
+
+    // Simulate remote deletion / discard of the open article.
+    backend.docs.delete("blog/open.md");
+    backend.mainVersion = "main-v2";
+
+    await act(() => wait(80));
+    expect(host.textContent).toContain("リモートで見つかりません");
+    expect(host.textContent).toContain("未保存テキスト");
+  });
+
+  it("does not refetch the open article after saving from this tab", async () => {
+    await clearUnsyncedChange("blog/open.md");
+    const backend = new FakeBackend();
+    const { host } = await mountEditPage(backend, { pollIntervalMs: 60, remoteSaveDelayMs: 30 });
+    const contentDom = host.querySelector(".cm-content") as HTMLElement;
+    const { EditorView } = await import("@codemirror/view");
+    const view = EditorView.findFromDOM(contentDom);
+    if (!view) throw new Error("view missing");
+
+    const beforeItem = backend.counts.item;
+    await act(async () => {
+      view.dispatch({ selection: { anchor: view.state.doc.length } });
+      typeText(view, "自タブ保存");
+    });
+    await act(() => wait(120));
+
+    expect(backend.counts.patch).toBe(1);
+    expect(backend.counts.item).toBe(beforeItem);
+  });
+
+  it("pauses polling while hidden and polls immediately when visible again", async () => {
+    await clearUnsyncedChange("blog/open.md");
+    const backend = new FakeBackend();
+    await mountEditPage(backend, { pollIntervalMs: 40 });
+
+    Object.defineProperty(document, "visibilityState", { configurable: true, value: "hidden" });
+    await act(async () => {
+      document.dispatchEvent(new Event("visibilitychange"));
+      await wait(10);
+    });
+    const whileHiddenStart = backend.counts.syncState;
+    await act(() => wait(120));
+    expect(backend.counts.syncState).toBe(whileHiddenStart);
+
+    Object.defineProperty(document, "visibilityState", { configurable: true, value: "visible" });
+    await act(async () => {
+      document.dispatchEvent(new Event("visibilitychange"));
+      await wait(20);
+    });
+    expect(backend.counts.syncState).toBeGreaterThan(whileHiddenStart);
+  });
+
+  it("stops polling on 401/500/426 and backs off 503 until online recovery", async () => {
+    await clearUnsyncedChange("blog/open.md");
+    const backend503 = new FakeBackend();
+    backend503.syncStateOverride = () =>
+      jsonErr(503, "UPSTREAM_UNAVAILABLE", "Busy", { retryAfterSeconds: 60 });
+    const mounted503 = await mountEditPage(backend503, { pollIntervalMs: 40 });
+
+    await act(() => wait(70));
+    const afterFailure = backend503.counts.syncState;
+    expect(mounted503.host.textContent).toContain("再試行");
+
+    backend503.syncStateOverride = null;
+    backend503.docs.set("blog/other.md", makeDoc("blog/other.md", "復帰\n", "rev-other-9"));
+    await act(async () => {
+      window.dispatchEvent(new Event("online"));
+      await wait(30);
+    });
+    expect(backend503.counts.syncState).toBeGreaterThan(afterFailure);
+
+    for (const [status, code] of [
+      [401, "UNAUTHORIZED"],
+      [500, "UPSTREAM_MISCONFIGURED"],
+      [426, "INCOMPATIBLE_API_VERSION"],
+    ] as const) {
+      const backendFatal = new FakeBackend();
+      await mountEditPage(backendFatal, { pollIntervalMs: 40 });
+      backendFatal.syncStateOverride = () => jsonErr(status, code, `${code} err`);
+
+      await act(() => wait(60));
+      const stoppedCount = backendFatal.counts.syncState;
+      await act(() => wait(110));
+      expect(backendFatal.counts.syncState).toBe(stoppedCount);
+    }
+  });
+});

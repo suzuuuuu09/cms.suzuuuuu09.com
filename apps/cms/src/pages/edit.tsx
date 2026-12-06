@@ -1,21 +1,55 @@
 import { type CmsRpcClient, createCmsRpcClient } from "@cms/api-contract/client";
-import type { ArticleSummary, ArticleType } from "@cms/api-contract/schemas";
+import type {
+  ArticleDocument,
+  ArticleSummary,
+  ArticleSyncState,
+  ArticleType,
+} from "@cms/api-contract/schemas";
 import { Menu, X } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
-import { ArticleEditor } from "@/components/article-editor";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ArticleEditor, type SyncTimings } from "@/components/article-editor";
 import { ArticleList } from "@/components/article-list";
 import { NewArticleDialog } from "@/components/new-article-dialog";
 import { ResponsivePane, usePane } from "@/components/responsive-pane";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Button } from "@/components/ui/button";
 import { listAllArticles } from "@/lib/list-all-articles";
+import {
+  BACKOFF_INITIAL_MS,
+  BACKOFF_MAX_MS,
+  computeRetryDelayMs,
+  diffSyncState,
+  POLL_INTERVAL_MS,
+  parseApiErrorResponse,
+} from "@/lib/sync-polling";
 import { listUnsyncedArticleIds, type RemoteArticle } from "@/lib/unsynced-changes";
 
 type OpenArticle =
   | { status: "none" }
   | { status: "loading" }
   | { status: "error"; message: string }
-  | { status: "ready"; id: string; type: ArticleType; title: string; remote: RemoteArticle };
+  | {
+      status: "ready";
+      id: string;
+      type: ArticleType;
+      title: string;
+      remote: RemoteArticle;
+      remoteMissing: boolean;
+    };
+
+type PollNotice =
+  | { kind: "auth"; message: string }
+  | { kind: "unavailable"; message: string }
+  | { kind: "fatal"; message: string };
+
+export interface EditPageProps {
+  client?: CmsRpcClient;
+  initialArticleId?: string | null;
+  pollIntervalMs?: number;
+  syncTimings?: Partial<SyncTimings>;
+  backoffInitialMs?: number;
+  backoffMaxMs?: number;
+}
 
 function readArticleIdFromUrl(): string | null {
   return new URLSearchParams(window.location.search).get("id");
@@ -25,81 +59,347 @@ function openArticlePage(articleId: string) {
   window.location.href = `/edit?id=${encodeURIComponent(articleId)}`;
 }
 
-export default function EditPage() {
+function toSummary(doc: ArticleDocument): ArticleSummary {
+  const { body: _body, frontmatterRaw: _frontmatterRaw, ref: _ref, ...summary } = doc;
+  return summary;
+}
+
+function upsertArticleSummary(
+  articles: ArticleSummary[],
+  summary: ArticleSummary,
+): ArticleSummary[] {
+  const index = articles.findIndex((item) => item.id === summary.id);
+  if (index === -1) {
+    return [summary, ...articles];
+  }
+  const next = [...articles];
+  next[index] = summary;
+  return next;
+}
+
+export default function EditPage({
+  client: injectedClient,
+  initialArticleId,
+  pollIntervalMs = POLL_INTERVAL_MS,
+  syncTimings,
+  backoffInitialMs = BACKOFF_INITIAL_MS,
+  backoffMaxMs = BACKOFF_MAX_MS,
+}: EditPageProps) {
   const [articles, setArticles] = useState<ArticleSummary[]>([]);
   const [listError, setListError] = useState<string | null>(null);
   const [unsyncedIds, setUnsyncedIds] = useState<Set<string>>(new Set());
+  const [activeArticleId, setActiveArticleId] = useState<string | null>(null);
   const [openArticle, setOpenArticle] = useState<OpenArticle>({ status: "none" });
   const [backlinks, setBacklinks] = useState<{
     articles: ArticleSummary[] | null;
     failed: boolean;
   }>({ articles: null, failed: false });
+  const [pollNotice, setPollNotice] = useState<PollNotice | null>(null);
   const navPane = usePane("cms.pane.nav");
 
   // Created after mount, not during render: the page is server-rendered, and a
   // client-only value in the first render would not match the server HTML.
   const [client, setClient] = useState<CmsRpcClient | null>(null);
 
+  const openArticleRef = useRef<OpenArticle>(openArticle);
+  openArticleRef.current = openArticle;
+  const activeArticleIdRef = useRef<string | null>(activeArticleId);
+  activeArticleIdRef.current = activeArticleId;
+  const knownRevisionRef = useRef<string | null>(null);
+  const lastSyncStateRef = useRef<ArticleSyncState | null>(null);
+  const skipNextLoadIdRef = useRef<string | null>(null);
+
+  const pollTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const pollInFlightRef = useRef(false);
+  const pollStoppedRef = useRef(false);
+  const pollFailuresRef = useRef(0);
+  const pollNoticeRef = useRef<PollNotice | null>(null);
+  const updatePollNotice = useCallback((next: PollNotice | null) => {
+    pollNoticeRef.current = next;
+    setPollNotice(next);
+  }, []);
+
   useEffect(() => {
     // Wrapped because the Hono client is a callable Proxy: passed directly,
     // React would treat it as a state updater and store its return value.
-    setClient(() => createCmsRpcClient(window.location.origin));
+    setClient(() => injectedClient ?? createCmsRpcClient(window.location.origin));
+    setActiveArticleId(initialArticleId !== undefined ? initialArticleId : readArticleIdFromUrl());
+  }, [injectedClient, initialArticleId]);
+
+  const fetchBacklinks = useCallback(async (activeClient: CmsRpcClient, id: string) => {
+    try {
+      const res = await activeClient.api.articles.backlinks.$get({ query: { id } });
+      if (!res.ok) {
+        throw new Error(`Backlinks request failed with ${res.status}`);
+      }
+      const data = (await res.json()).data;
+      if (activeArticleIdRef.current === id) {
+        setBacklinks({ articles: data, failed: false });
+      }
+    } catch {
+      if (activeArticleIdRef.current === id) {
+        setBacklinks({ articles: null, failed: true });
+      }
+    }
+  }, []);
+
+  const fetchArticleDocument = useCallback(async (activeClient: CmsRpcClient, id: string) => {
+    const res = await activeClient.api.articles.item.$get({ query: { id } });
+    if (activeArticleIdRef.current !== id) {
+      return;
+    }
+    if (!res.ok) {
+      const parsed = await parseApiErrorResponse(res);
+      if (parsed.status === 404 || parsed.code === "NOT_FOUND") {
+        if (openArticleRef.current.status === "ready" && openArticleRef.current.id === id) {
+          setOpenArticle({ ...openArticleRef.current, remoteMissing: true });
+          return;
+        }
+        setOpenArticle({ status: "error", message: "記事が見つかりません。" });
+        return;
+      }
+      if (openArticleRef.current.status !== "ready" || openArticleRef.current.id !== id) {
+        setOpenArticle({
+          status: "error",
+          message: parsed.message ?? "記事を取得できません。",
+        });
+      }
+      return;
+    }
+
+    const doc = (await res.json()).data;
+    if (activeArticleIdRef.current !== id) {
+      return;
+    }
+    knownRevisionRef.current = doc.revision;
+    setOpenArticle({
+      status: "ready",
+      id: doc.id,
+      type: doc.type,
+      title: doc.title,
+      remote: { body: doc.body, frontmatterRaw: doc.frontmatterRaw, revision: doc.revision },
+      remoteMissing: false,
+    });
   }, []);
 
   useEffect(() => {
     if (!client) {
       return;
     }
+    if (activeArticleId && skipNextLoadIdRef.current === activeArticleId) {
+      skipNextLoadIdRef.current = null;
+      return;
+    }
+
+    pollStoppedRef.current = false;
+    pollFailuresRef.current = 0;
+    updatePollNotice(null);
 
     // An empty list alone looks like "no articles", so the reason is shown.
     void listAllArticles(client)
-      .then(setArticles)
+      .then((items) => {
+        setListError(null);
+        setArticles(items);
+      })
       .catch((error: unknown) =>
         setListError(error instanceof Error ? error.message : String(error)),
       );
+
+    void client.api.articles["sync-state"]
+      .$get()
+      .then(async (res) => {
+        if (res.ok) {
+          lastSyncStateRef.current = (await res.json()).data;
+        }
+      })
+      .catch(() => {});
 
     void listUnsyncedArticleIds()
       .then((ids) => setUnsyncedIds(new Set(ids)))
       .catch(() => {});
 
-    const id = readArticleIdFromUrl();
-    if (!id) {
+    if (!activeArticleId) {
+      knownRevisionRef.current = null;
+      setOpenArticle({ status: "none" });
       return;
     }
 
     setOpenArticle({ status: "loading" });
-    const articleUnavailable = () =>
-      setOpenArticle({ status: "error", message: "記事を取得できません。" });
+    void fetchArticleDocument(client, activeArticleId).catch(() => {
+      if (activeArticleIdRef.current === activeArticleId) {
+        setOpenArticle({ status: "error", message: "記事を取得できません。" });
+      }
+    });
 
-    void (async () => {
-      const res = await client.api.articles.item.$get({ query: { id } });
-      if (!res.ok) {
-        const err = (await res.json().catch(() => null)) as { error?: { message?: string } } | null;
-        setOpenArticle({
-          status: "error",
-          message: err?.error?.message ?? "記事を取得できません。",
+    // Separate from the article itself so a failed lookup never blocks editing.
+    void fetchBacklinks(client, activeArticleId);
+  }, [activeArticleId, client, fetchArticleDocument, fetchBacklinks, updatePollNotice]);
+
+  useEffect(() => {
+    if (!client) {
+      return;
+    }
+    let disposed = false;
+
+    const clearPollTimer = () => {
+      clearTimeout(pollTimerRef.current);
+      pollTimerRef.current = undefined;
+    };
+
+    const schedulePoll = (delayMs: number) => {
+      clearPollTimer();
+      if (disposed || pollStoppedRef.current || document.visibilityState === "hidden") {
+        return;
+      }
+      pollTimerRef.current = setTimeout(() => {
+        void runPoll();
+      }, delayMs);
+    };
+
+    const handlePollFailure = (
+      status: number,
+      code: string | undefined,
+      message: string | undefined,
+      retryAfterSeconds?: number,
+    ) => {
+      if (status === 401 || code === "UNAUTHORIZED") {
+        pollStoppedRef.current = true;
+        updatePollNotice({
+          kind: "auth",
+          message: "認証が切れています。再ログイン後に再読み込みしてください。",
         });
         return;
       }
-      const doc = (await res.json()).data;
-      setOpenArticle({
-        status: "ready",
-        id: doc.id,
-        type: doc.type,
-        title: doc.title,
-        remote: { body: doc.body, frontmatterRaw: doc.frontmatterRaw, revision: doc.revision },
-      });
-    })().catch(articleUnavailable);
-
-    // Separate from the article itself so a failed lookup never blocks editing.
-    void (async () => {
-      const res = await client.api.articles.backlinks.$get({ query: { id } });
-      if (!res.ok) {
-        throw new Error(`Backlinks request failed with ${res.status}`);
+      if (code === "UPSTREAM_MISCONFIGURED" || code === "INCOMPATIBLE_API_VERSION") {
+        pollStoppedRef.current = true;
+        updatePollNotice({ kind: "fatal", message: message ?? "同期を停止しました。" });
+        return;
       }
-      setBacklinks({ articles: (await res.json()).data, failed: false });
-    })().catch(() => setBacklinks({ articles: null, failed: true }));
-  }, [client]);
+
+      pollFailuresRef.current += 1;
+      updatePollNotice({
+        kind: "unavailable",
+        message: "同期状態を確認できません。しばらくして自動再試行します。",
+      });
+      schedulePoll(
+        computeRetryDelayMs(
+          pollFailuresRef.current,
+          retryAfterSeconds,
+          backoffInitialMs,
+          backoffMaxMs,
+        ),
+      );
+    };
+
+    const runPoll = async () => {
+      if (
+        disposed ||
+        pollInFlightRef.current ||
+        pollStoppedRef.current ||
+        document.visibilityState === "hidden"
+      ) {
+        return;
+      }
+      clearPollTimer();
+      pollInFlightRef.current = true;
+
+      try {
+        const res = await client.api.articles["sync-state"].$get();
+        if (disposed || pollStoppedRef.current) {
+          return;
+        }
+        if (!res.ok) {
+          const parsed = await parseApiErrorResponse(res);
+          handlePollFailure(parsed.status, parsed.code, parsed.message, parsed.retryAfterSeconds);
+          return;
+        }
+
+        const nextState = (await res.json()).data;
+        pollFailuresRef.current = 0;
+        if (pollNoticeRef.current?.kind === "unavailable") {
+          updatePollNotice(null);
+        }
+
+        const prevState = lastSyncStateRef.current;
+        lastSyncStateRef.current = nextState;
+        const openId = activeArticleIdRef.current;
+        if (!prevState) {
+          schedulePoll(pollIntervalMs);
+          return;
+        }
+
+        const diff = diffSyncState(prevState, nextState, openId);
+        if (diff.changed) {
+          const nextArticles = await listAllArticles(client);
+          if (disposed) {
+            return;
+          }
+          setListError(null);
+          setArticles(nextArticles);
+
+          if (openId !== null) {
+            const nextDraftRev = nextState.drafts[openId];
+            if (diff.openDraftChanged) {
+              if (nextDraftRev === undefined || nextDraftRev !== knownRevisionRef.current) {
+                await fetchArticleDocument(client, openId);
+              }
+            } else if (diff.mainChanged) {
+              const summary = nextArticles.find((item) => item.id === openId);
+              if (!summary) {
+                if (openArticleRef.current.status === "ready") {
+                  setOpenArticle({ ...openArticleRef.current, remoteMissing: true });
+                }
+              } else if (summary.revision !== knownRevisionRef.current) {
+                await fetchArticleDocument(client, openId);
+              }
+            }
+          }
+        }
+
+        schedulePoll(pollIntervalMs);
+      } catch {
+        if (!disposed && !pollStoppedRef.current) {
+          handlePollFailure(503, "UPSTREAM_UNAVAILABLE", undefined, undefined);
+        }
+      } finally {
+        pollInFlightRef.current = false;
+      }
+    };
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "hidden") {
+        clearPollTimer();
+      } else if (!pollStoppedRef.current) {
+        pollFailuresRef.current = 0;
+        void runPoll();
+      }
+    };
+
+    const onOnline = () => {
+      if (!pollStoppedRef.current && pollNoticeRef.current?.kind === "unavailable") {
+        pollFailuresRef.current = 0;
+        void runPoll();
+      }
+    };
+
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    window.addEventListener("online", onOnline);
+    schedulePoll(pollIntervalMs);
+
+    return () => {
+      disposed = true;
+      clearPollTimer();
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      window.removeEventListener("online", onOnline);
+    };
+  }, [
+    backoffInitialMs,
+    backoffMaxMs,
+    client,
+    fetchArticleDocument,
+    pollIntervalMs,
+    updatePollNotice,
+  ]);
 
   const handleUnsyncedChange = useCallback((articleId: string, hasUnsyncedChange: boolean) => {
     setUnsyncedIds((previous) => {
@@ -112,6 +412,74 @@ export default function EditPage() {
       return next;
     });
   }, []);
+
+  const handleRemoteSynced = useCallback((doc: ArticleDocument) => {
+    knownRevisionRef.current = doc.revision;
+    if (lastSyncStateRef.current && doc.hasDraft) {
+      lastSyncStateRef.current = {
+        ...lastSyncStateRef.current,
+        drafts: { ...lastSyncStateRef.current.drafts, [doc.id]: doc.revision },
+      };
+    }
+    setArticles((previous) => upsertArticleSummary(previous, toSummary(doc)));
+    setOpenArticle((previous) => {
+      if (previous.status !== "ready" || previous.id !== doc.id) {
+        return previous;
+      }
+      return {
+        ...previous,
+        title: doc.title,
+        remote: { body: doc.body, frontmatterRaw: doc.frontmatterRaw, revision: doc.revision },
+        remoteMissing: false,
+      };
+    });
+  }, []);
+
+  const handleArticleRecreated = useCallback(
+    (doc: ArticleDocument) => {
+      knownRevisionRef.current = doc.revision;
+      if (lastSyncStateRef.current && doc.hasDraft) {
+        lastSyncStateRef.current = {
+          ...lastSyncStateRef.current,
+          drafts: { ...lastSyncStateRef.current.drafts, [doc.id]: doc.revision },
+        };
+      }
+      setArticles((previous) => upsertArticleSummary(previous, toSummary(doc)));
+      setOpenArticle({
+        status: "ready",
+        id: doc.id,
+        type: doc.type,
+        title: doc.title,
+        remote: { body: doc.body, frontmatterRaw: doc.frontmatterRaw, revision: doc.revision },
+        remoteMissing: false,
+      });
+      if (doc.id !== activeArticleIdRef.current) {
+        skipNextLoadIdRef.current = doc.id;
+        setActiveArticleId(doc.id);
+        const params = new URLSearchParams(window.location.search);
+        params.set("id", doc.id);
+        window.history.replaceState(
+          window.history.state,
+          "",
+          `${window.location.pathname}?${params}`,
+        );
+        if (client) {
+          void fetchBacklinks(client, doc.id);
+        }
+      }
+    },
+    [client, fetchBacklinks],
+  );
+
+  const handleStopPolling = useCallback(
+    (notice: PollNotice) => {
+      pollStoppedRef.current = true;
+      clearTimeout(pollTimerRef.current);
+      pollTimerRef.current = undefined;
+      updatePollNotice(notice);
+    },
+    [updatePollNotice],
+  );
 
   const currentId = openArticle.status === "ready" ? openArticle.id : null;
 
@@ -176,6 +544,15 @@ export default function EditPage() {
           <ThemeToggle />
         </header>
 
+        {pollNotice && (
+          <div
+            role="alert"
+            className="border-b border-border bg-muted px-4 py-1.5 text-xs text-destructive"
+          >
+            {pollNotice.message}
+          </div>
+        )}
+
         <div className="min-h-0 flex-1">
           {openArticle.status === "none" && (
             <div className="flex flex-col items-start gap-2 p-4 text-sm text-muted-foreground">
@@ -205,9 +582,26 @@ export default function EditPage() {
               articleId={openArticle.id}
               articleType={openArticle.type}
               remote={openArticle.remote}
+              remoteMissing={openArticle.remoteMissing}
               articles={articles}
               backlinks={backlinks}
+              client={client ?? undefined}
+              syncTimings={syncTimings}
               onUnsyncedChange={handleUnsyncedChange}
+              onRemoteSynced={handleRemoteSynced}
+              onArticleRecreated={handleArticleRecreated}
+              onAuthExpired={() =>
+                handleStopPolling({
+                  kind: "auth",
+                  message: "認証が切れています。再ログインしてください。",
+                })
+              }
+              onFatalSyncError={(_code, message) => handleStopPolling({ kind: "fatal", message })}
+              onRefreshBacklinks={() => {
+                if (client) {
+                  void fetchBacklinks(client, openArticle.id);
+                }
+              }}
             />
           )}
         </div>

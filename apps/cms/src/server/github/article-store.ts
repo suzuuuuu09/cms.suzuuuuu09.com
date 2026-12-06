@@ -3,6 +3,7 @@
 import {
   type ArticleDocument,
   type ArticleSummary,
+  type ArticleSyncState,
   buildNewArticle,
   CmsApiHttpError,
   type CmsActorType,
@@ -291,6 +292,23 @@ export function createGitHubArticleHandlers(
       return translateErrors(async () => {
         const { articles } = await loadAll();
         return listPage(currentDocuments(articles), query);
+      });
+    },
+
+    getSyncState(): Promise<ArticleSyncState> {
+      return translateErrors(async () => {
+        const { mainOid, draftRefs } = await gateway.readSyncState();
+        const drafts: Record<string, string> = {};
+        for (const ref of draftRefs) {
+          if (!ref.name.startsWith(DRAFT_REF_PREFIX)) {
+            continue;
+          }
+          const id = decodeArticleIdFromRef(ref.name.slice(DRAFT_REF_PREFIX.length));
+          if (validateArticleId(id).ok) {
+            drafts[id] = draftRevision(ref.oid);
+          }
+        }
+        return { mainVersion: mainOid, drafts };
       });
     },
 

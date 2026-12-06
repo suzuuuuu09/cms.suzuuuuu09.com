@@ -6,9 +6,11 @@ export interface UnsyncedChange {
   // Optional because records saved before frontmatter editing existed lack it;
   // those never changed the frontmatter, so the remote one applies.
   frontmatterRaw?: string;
-  // Kept although nothing reads it until Phase 3: the 3-way merge needs the
-  // revision the edit started from, and adding it later would orphan records.
   baseRevision: string;
+  // Optional because Phase 2 records lacked the base text; those fall back to
+  // manual conflict resolution when the remote moved on (ADR-060).
+  baseBody?: string;
+  baseFrontmatterRaw?: string;
   updatedAt: string;
 }
 
@@ -23,6 +25,8 @@ export interface RemoteArticle extends ArticleContent {
 
 export interface ResumedArticle extends ArticleContent {
   baseRevision: string;
+  baseBody?: string;
+  baseFrontmatterRaw?: string;
   hasUnsyncedChange: boolean;
   remoteChangedSinceEdit: boolean;
 }
@@ -38,6 +42,10 @@ export function loadUnsyncedChange(articleId: string): Promise<UnsyncedChange | 
   return get<UnsyncedChange>(articleId, unsyncedStore());
 }
 
+export function clearUnsyncedChange(articleId: string): Promise<void> {
+  return del(articleId, unsyncedStore());
+}
+
 export async function listUnsyncedArticleIds(): Promise<string[]> {
   const ids = await keys<string>(unsyncedStore());
   return ids.map(String);
@@ -50,34 +58,58 @@ export async function recordEdit(
   content: ArticleContent,
   remote: RemoteArticle,
   baseRevision: string,
+  baseContent?: ArticleContent,
 ): Promise<void> {
   if (!differsFromRemote(content, remote)) {
     await del(articleId, unsyncedStore());
     return;
   }
 
+  const base =
+    baseContent ??
+    (baseRevision === remote.revision
+      ? { body: remote.body, frontmatterRaw: remote.frontmatterRaw }
+      : undefined);
+
   const change: UnsyncedChange = {
     articleId,
     body: content.body,
     frontmatterRaw: content.frontmatterRaw,
     baseRevision,
+    ...(base ? { baseBody: base.body, baseFrontmatterRaw: base.frontmatterRaw } : {}),
     updatedAt: new Date().toISOString(),
   };
   await set(articleId, change, unsyncedStore());
 }
 
-export function differsFromRemote(content: ArticleContent, remote: RemoteArticle): boolean {
+export function differsFromRemote(content: ArticleContent, remote: ArticleContent): boolean {
   return content.body !== remote.body || content.frontmatterRaw !== remote.frontmatterRaw;
 }
 
-// The device copy always wins until Phase 3 can merge: preferring the remote
-// here would silently drop edits that never reached GitHub (ADR-039).
+// The device copy wins whenever it differs from the remote, so edits that
+// never reached GitHub are never dropped (ADR-039, ADR-060). When both halves
+// match the remote, an earlier save whose response was lost counts as synced.
 export function resumeArticle(remote: RemoteArticle, local?: UnsyncedChange): ResumedArticle {
   if (!local) {
     return {
       body: remote.body,
       frontmatterRaw: remote.frontmatterRaw,
       baseRevision: remote.revision,
+      baseBody: remote.body,
+      baseFrontmatterRaw: remote.frontmatterRaw,
+      hasUnsyncedChange: false,
+      remoteChangedSinceEdit: false,
+    };
+  }
+
+  const frontmatterRaw = local.frontmatterRaw ?? remote.frontmatterRaw;
+  if (!differsFromRemote({ body: local.body, frontmatterRaw }, remote)) {
+    return {
+      body: remote.body,
+      frontmatterRaw: remote.frontmatterRaw,
+      baseRevision: remote.revision,
+      baseBody: remote.body,
+      baseFrontmatterRaw: remote.frontmatterRaw,
       hasUnsyncedChange: false,
       remoteChangedSinceEdit: false,
     };
@@ -85,8 +117,12 @@ export function resumeArticle(remote: RemoteArticle, local?: UnsyncedChange): Re
 
   return {
     body: local.body,
-    frontmatterRaw: local.frontmatterRaw ?? remote.frontmatterRaw,
+    frontmatterRaw,
     baseRevision: local.baseRevision,
+    ...(local.baseBody !== undefined ? { baseBody: local.baseBody } : {}),
+    ...(local.baseFrontmatterRaw !== undefined
+      ? { baseFrontmatterRaw: local.baseFrontmatterRaw }
+      : {}),
     hasUnsyncedChange: true,
     remoteChangedSinceEdit: local.baseRevision !== remote.revision,
   };

@@ -30,6 +30,7 @@ export class FakeGitHub implements GitHubGateway {
   readonly commits = new Map<string, FakeCommit>();
   readonly faults: UpdateRefsFault[] = [];
   createdCommits = 0;
+  bodyReads = 0;
   private nextOid = 1;
   private readonly blobOids = new Map<string, string>();
   private readonly commitOids = new Map<string, string>();
@@ -102,7 +103,19 @@ export class FakeGitHub implements GitHubGateway {
       .map(([name, oid]) => ({ name, oid }));
   }
 
+  async readSyncState() {
+    const mainOid = this.refs.get("refs/heads/main");
+    if (!mainOid) {
+      throw new GitHubError("misconfigured", "The content repository has no main branch.");
+    }
+    return {
+      mainOid,
+      draftRefs: await this.listRefs("refs/heads/draft/"),
+    };
+  }
+
   async readMainArticles() {
+    this.bodyReads += 1;
     const main = this.commit(this.refs.get("refs/heads/main") ?? "");
     return {
       commitOid: main.oid,
@@ -114,6 +127,7 @@ export class FakeGitHub implements GitHubGateway {
   }
 
   async readFiles(requests: Array<{ commitOid: string; path: string }>): Promise<FileAtCommit[]> {
+    this.bodyReads += 1;
     return requests.map(({ commitOid, path }) => {
       const commit = this.commit(commitOid);
       const text = commit.files.get(path);
