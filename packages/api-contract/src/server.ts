@@ -15,6 +15,9 @@ import {
   type ArticleSyncState,
   type CreateArticleInput,
   createArticleInputSchema,
+  type DiscardDraftInput,
+  type DiscardDraftResult,
+  discardDraftInputSchema,
   createHealthResponse,
   type GetArticleQuery,
   getArticleQuerySchema,
@@ -62,6 +65,8 @@ export interface CmsApiHandlers {
   createArticle(principal: CmsApiPrincipal, input: CreateArticleInput): Promise<ArticleDocument>;
   updateArticle(principal: CmsApiPrincipal, input: UpdateArticleInput): Promise<ArticleDocument>;
   publishArticle(principal: CmsApiPrincipal, input: PublishArticleInput): Promise<PublishResult>;
+  /** Closes the draft lifecycle into its history ref (ADR-061). */
+  discardDraft(principal: CmsApiPrincipal, input: DiscardDraftInput): Promise<DiscardDraftResult>;
 }
 
 export interface CreateCmsApiAppOptions {
@@ -252,6 +257,20 @@ export function createCmsApiApp({ hooks, handlers }: CreateCmsApiAppOptions) {
         const principal = c.get("principal");
         const input = c.req.valid("json");
         const result = await handlers.publishArticle(principal, input);
+        return c.json({ data: result }, 200);
+      },
+    )
+    // Web only: closing a lifecycle is beyond the CLI's draft editing (ADR-061).
+    .post(
+      "/articles/discard",
+      authenticate,
+      enforceOrigin,
+      requireActor(["web"]),
+      zValidator("json", discardDraftInputSchema, validationHook),
+      async (c) => {
+        const principal = c.get("principal");
+        const input = c.req.valid("json");
+        const result = await handlers.discardDraft(principal, input);
         return c.json({ data: result }, 200);
       },
     )

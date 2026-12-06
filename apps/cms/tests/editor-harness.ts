@@ -59,9 +59,11 @@ export function createFakeClient(
   patchImpl: (body: Record<string, unknown>) => Promise<Response> | Response,
   postImpl?: (body: Record<string, unknown>) => Promise<Response> | Response,
   getItemImpl?: (id: string) => Promise<Response> | Response,
+  discardImpl?: (body: Record<string, unknown>) => Promise<Response> | Response,
 ) {
   const patchCalls: Array<Record<string, unknown>> = [];
   const postCalls: Array<Record<string, unknown>> = [];
+  const discardCalls: Array<Record<string, unknown>> = [];
 
   const client = createCmsRpcClient("http://cms.local", {
     fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -82,11 +84,16 @@ export function createFakeClient(
           return postImpl(body);
         }
       }
+      if (url.pathname === "/api/articles/discard" && method === "POST" && discardImpl) {
+        const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+        discardCalls.push(body);
+        return discardImpl(body);
+      }
       throw new Error(`Unexpected request: ${method} ${url.pathname}`);
     },
   });
 
-  return { client, patchCalls, postCalls };
+  return { client, patchCalls, postCalls, discardCalls };
 }
 
 export async function mountEditor(

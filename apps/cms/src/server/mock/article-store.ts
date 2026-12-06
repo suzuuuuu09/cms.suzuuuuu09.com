@@ -5,6 +5,8 @@ import {
   buildNewArticle,
   CmsApiHttpError,
   type CreateArticleInput,
+  type DiscardDraftInput,
+  type DiscardDraftResult,
   editFrontmatterField,
   type GetArticleQuery,
   type ListArticlesMeta,
@@ -22,10 +24,12 @@ import {
   cloneDocument,
   findBacklinks,
   listPage,
+  noDraft,
   notFound,
   revisionConflict,
   summaryFields,
 } from "../articles";
+import { createLifecycleId } from "../github/ref-names";
 
 interface StoredMockArticle {
   draft?: ArticleDocument;
@@ -247,6 +251,34 @@ export function createMockArticleHandlers(): CmsApiHandlers {
       entry.version = nextVersion;
       entry.draft = updated;
       return cloneDocument(updated);
+    },
+
+    async discardDraft(
+      _principal: CmsApiPrincipal,
+      input: DiscardDraftInput,
+    ): Promise<DiscardDraftResult> {
+      const entry = records.get(input.id);
+      const current = entry?.draft ?? entry?.main;
+      if (!entry || !current) {
+        throw notFound(input.id);
+      }
+      if (!entry.draft) {
+        throw noDraft(input.id);
+      }
+      if (current.revision !== input.revision) {
+        throw revisionConflict(input.id);
+      }
+
+      // shortcut: the mock keeps no history refs; add them when the history screen (ADR-061 PR 2) needs a mock.
+      delete entry.draft;
+      if (!entry.main) {
+        records.delete(input.id);
+      }
+      return {
+        id: input.id,
+        lifecycleId: createLifecycleId(),
+        article: entry.main ? cloneDocument(entry.main) : null,
+      };
     },
 
     async publishArticle(

@@ -286,6 +286,23 @@ describe("Access JWT authentication, actor separation, and origin boundary", () 
       "FORBIDDEN_FOR_CLI",
     );
 
+    // CLI cannot discard a draft either (ADR-061)
+    const discardRes = await app.request(`https://${TEST_CLI_HOST}/api/articles/discard`, {
+      method: "POST",
+      headers: {
+        "cf-access-jwt-assertion": cliToken,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        id: created.data.id,
+        revision: updated.data.revision,
+      }),
+    });
+    expect(discardRes.status).toBe(403);
+    expect(((await discardRes.json()) as { error: { code: string } }).error.code).toBe(
+      "FORBIDDEN_FOR_CLI",
+    );
+
     // CLI token sent as cookie-only is rejected
     const cookieOnly = await app.request(`https://${TEST_CLI_HOST}/api/session`, {
       headers: { cookie: `CF_Authorization=${cliToken}` },
