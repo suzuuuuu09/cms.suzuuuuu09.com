@@ -23,6 +23,7 @@ mainへのpushはデプロイを要求する。複数端末で下書きを編集
 - 新規ブログ・作品は作成時slugを必須とし、ファイル名を原則固定する詳細を[ADR-047](047-cli-design.md)で決定した。
 
 - 記事IDの ref 名への変換、下書きライフサイクルの識別、`updateRefs` のエラー時の判定は [ADR-055](055-draft-and-history-refs.md) で決定した。
+- リビジョンの形式、下書きブランチを作る時点、コミットの作り方、GitHub の障害時の応答は [ADR-059](059-github-article-store.md) で決定した。
 
 ## Alternatives Considered
 

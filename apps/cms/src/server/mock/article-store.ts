@@ -2,25 +2,29 @@ import {
   type ArticleDocument,
   type ArticleSummary,
   buildNewArticle,
-  checkDraftFrontmatter,
   CmsApiHttpError,
-  compareByRecentUpdate,
   type CreateArticleInput,
   editFrontmatterField,
-  findCreateConflict,
   type GetArticleQuery,
   type ListArticlesMeta,
   type ListArticlesQuery,
   type ListBacklinksQuery,
-  findReferencedPaths,
-  publicPathOf,
-  matchesArticleFilter,
   type PublishArticleInput,
   type PublishResult,
   readFrontmatter,
   type UpdateArticleInput,
 } from "@cms/api-contract/schemas";
 import type { CmsApiHandlers, CmsApiPrincipal } from "@cms/api-contract/server";
+import {
+  applyUpdate,
+  assertCreatable,
+  cloneDocument,
+  findBacklinks,
+  listPage,
+  notFound,
+  revisionConflict,
+  summaryFields,
+} from "../articles";
 
 interface StoredMockArticle {
   draft?: ArticleDocument;
@@ -30,39 +34,6 @@ interface StoredMockArticle {
 
 function makeRevision(id: string, version: number, hasDraft: boolean): string {
   return `mockrev:${id}:v${version}:${hasDraft ? "draft" : "main"}`;
-}
-
-function cloneDocument(doc: ArticleDocument): ArticleDocument {
-  return {
-    ...doc,
-    tags: [...doc.tags],
-  };
-}
-
-// The list shows what the YAML says, so a YAML-only edit is reflected there too.
-function summaryFields(frontmatterRaw: string, fallbackSlug: string) {
-  const read = readFrontmatter(frontmatterRaw);
-  const fields = read.ok ? read.fields : {};
-  return {
-    title: typeof fields.title === "string" ? fields.title : "",
-    slug: typeof fields.slug === "string" ? fields.slug : fallbackSlug,
-    tags: Array.isArray(fields.tags) ? fields.tags.filter((t) => typeof t === "string") : [],
-  };
-}
-
-function toSummary(doc: ArticleDocument): ArticleSummary {
-  return {
-    id: doc.id,
-    type: doc.type,
-    slug: doc.slug,
-    title: doc.title,
-    tags: [...doc.tags],
-    status: doc.status,
-    hasDraft: doc.hasDraft,
-    revision: doc.revision,
-    updatedAt: doc.updatedAt,
-    updatedBy: doc.updatedBy,
-  };
 }
 
 function buildSeedRecords(): Map<string, StoredMockArticle> {
@@ -146,31 +117,18 @@ function buildSeedRecords(): Map<string, StoredMockArticle> {
 export function createMockArticleHandlers(): CmsApiHandlers {
   const records = buildSeedRecords();
 
+  function currentDocuments(): ArticleDocument[] {
+    return Array.from(records.values())
+      .map((entry) => entry.draft ?? entry.main)
+      .filter((doc): doc is ArticleDocument => doc !== undefined);
+  }
+
   return {
     async listArticles(
       _principal: CmsApiPrincipal,
       query: ListArticlesQuery,
-    ): Promise<{
-      items: ArticleSummary[];
-      meta: ListArticlesMeta;
-    }> {
-      const all = Array.from(records.values())
-        .map((entry) => entry.draft ?? entry.main)
-        .filter((doc): doc is ArticleDocument => doc !== undefined)
-        .filter((doc) => matchesArticleFilter(doc, query))
-        .sort(compareByRecentUpdate);
-
-      const offset = query.cursor ? Math.max(0, Number.parseInt(query.cursor, 10) || 0) : 0;
-      const sliced = all.slice(offset, offset + query.limit).map(toSummary);
-      const nextOffset = offset + sliced.length;
-
-      return {
-        items: sliced,
-        meta: {
-          total: all.length,
-          nextCursor: nextOffset < all.length ? String(nextOffset) : null,
-        },
-      };
+    ): Promise<{ items: ArticleSummary[]; meta: ListArticlesMeta }> {
+      return listPage(currentDocuments(), query);
     },
 
     async getArticle(
@@ -179,7 +137,7 @@ export function createMockArticleHandlers(): CmsApiHandlers {
     ): Promise<ArticleDocument> {
       const entry = records.get(query.id);
       if (!entry) {
-        throw new CmsApiHttpError(404, "NOT_FOUND", `Article '${query.id}' was not found.`);
+        throw notFound(query.id);
       }
 
       if (query.ref === "main") {
@@ -195,7 +153,7 @@ export function createMockArticleHandlers(): CmsApiHandlers {
 
       const active = entry.draft ?? entry.main;
       if (!active) {
-        throw new CmsApiHttpError(404, "NOT_FOUND", `Article '${query.id}' was not found.`);
+        throw notFound(query.id);
       }
       return cloneDocument(active);
     },
@@ -207,51 +165,21 @@ export function createMockArticleHandlers(): CmsApiHandlers {
       const entry = records.get(query.id);
       const target = entry?.draft ?? entry?.main;
       if (!target) {
-        throw new CmsApiHttpError(404, "NOT_FOUND", `Article '${query.id}' was not found.`);
+        throw notFound(query.id);
       }
 
-      const targetPath = publicPathOf(target);
-      if (!targetPath) {
-        return [];
-      }
-
-      // ponytail: scans every body per request; Phase 3 needs an index or cache against GitHub.
-      return Array.from(records.values())
-        .map((other) => other.draft ?? other.main)
-        .filter((doc): doc is ArticleDocument => doc !== undefined && doc.id !== target.id)
-        .filter((doc) => findReferencedPaths(doc.body).has(targetPath))
-        .sort(compareByRecentUpdate)
-        .map(toSummary);
+      return findBacklinks(currentDocuments(), target);
     },
 
     async createArticle(
       principal: CmsApiPrincipal,
       input: CreateArticleInput,
     ): Promise<ArticleDocument> {
-      const id = `${input.type}/${input.slug}.md`;
       const existing = Array.from(records.values())
         .flatMap((entry) => [entry.draft, entry.main])
         .filter((doc): doc is ArticleDocument => doc !== undefined);
+      const id = assertCreatable(existing, input);
 
-      const conflict = findCreateConflict(existing, input.type, input.slug);
-      if (conflict === "slug-in-use") {
-        throw new CmsApiHttpError(
-          409,
-          "SLUG_ALREADY_USED",
-          `Slug '${input.slug}' is already used in ${input.type}.`,
-          { hint: "Choose a different slug." },
-        );
-      }
-      if (conflict === "file-exists") {
-        throw new CmsApiHttpError(
-          409,
-          "ARTICLE_ALREADY_EXISTS",
-          `Article '${id}' already exists.`,
-          { hint: "Choose a different slug or open the existing article." },
-        );
-      }
-
-      const now = new Date().toISOString();
       const { frontmatterRaw, body } = buildNewArticle(input);
       const doc: ArticleDocument = {
         id,
@@ -261,7 +189,7 @@ export function createMockArticleHandlers(): CmsApiHandlers {
         status: "draft",
         hasDraft: true,
         revision: makeRevision(id, 1, true),
-        updatedAt: now,
+        updatedAt: new Date().toISOString(),
         updatedBy: principal.actor,
         body,
         frontmatterRaw,
@@ -277,58 +205,27 @@ export function createMockArticleHandlers(): CmsApiHandlers {
       input: UpdateArticleInput,
     ): Promise<ArticleDocument> {
       const entry = records.get(input.id);
-      if (!entry) {
-        throw new CmsApiHttpError(404, "NOT_FOUND", `Article '${input.id}' was not found.`);
-      }
-
-      const current = entry.draft ?? entry.main;
-      if (!current) {
-        throw new CmsApiHttpError(404, "NOT_FOUND", `Article '${input.id}' was not found.`);
+      const current = entry?.draft ?? entry?.main;
+      if (!entry || !current) {
+        throw notFound(input.id);
       }
 
       if (current.revision !== input.revision) {
-        throw new CmsApiHttpError(
-          409,
-          "REVISION_CONFLICT",
-          `Revision mismatch for '${input.id}'.`,
-          { hint: "Fetch the latest article revision and merge changes before saving." },
-        );
+        throw revisionConflict(input.id);
       }
 
-      let nextRaw = input.frontmatterRaw ?? current.frontmatterRaw;
-      if (input.title !== undefined) {
-        nextRaw = editFrontmatterField(nextRaw, "title", input.title);
-      }
-      if (input.slug !== undefined) {
-        nextRaw = editFrontmatterField(nextRaw, "slug", input.slug);
-      }
-      if (input.tags !== undefined || input.clearTags) {
-        nextRaw = editFrontmatterField(nextRaw, "tags", input.clearTags ? null : input.tags);
-      }
-
-      const issues = checkDraftFrontmatter(current.type, nextRaw, current.frontmatterRaw);
-      if (issues.length > 0) {
-        throw new CmsApiHttpError(422, "INVALID_FRONTMATTER", "Frontmatter cannot be saved.", {
-          hint: "Fix the listed fields and save again.",
-          details: { issues },
-        });
-      }
-
+      const next = applyUpdate(current, input);
       const nextVersion = entry.version + 1;
-      const nextBody = input.body !== undefined ? input.body : current.body;
-      const nextRevision = makeRevision(input.id, nextVersion, true);
-      const now = new Date().toISOString();
 
       const updated: ArticleDocument = {
         ...current,
-        ...summaryFields(nextRaw, current.slug),
-        body: nextBody,
+        ...summaryFields(next.frontmatterRaw, current.slug),
+        ...next,
         hasDraft: true,
-        revision: nextRevision,
-        updatedAt: now,
+        revision: makeRevision(input.id, nextVersion, true),
+        updatedAt: new Date().toISOString(),
         updatedBy: principal.actor,
         ref: "draft",
-        frontmatterRaw: nextRaw,
       };
 
       entry.version = nextVersion;
