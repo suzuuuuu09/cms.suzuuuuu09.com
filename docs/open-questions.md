@@ -1,6 +1,6 @@
 # 未決定事項・検証項目
 
-現行ADR-037〜045・047〜057は合意済みで、Phase 0（基盤・Void×Hono RPC・ローカルJWT境界）および Phase 1（共通パッケージ `@suzuuuuu09/portfolio-core` のローカル切り出し・回帰試験・`pnpm pack`/Vite+検証）はローカル検証済み。Workers 向けは `workerd` 条件でのバンドルとローカル `workerd`（Miniflare）上の `fetch()` スモークまで検証済みで、Cloudflare 上へのデプロイ環境では未検証。Phase 2はエディターPoCでAtomic Editor採用を決定（ADR-050）、Phase 3〜6は未着手。既存Obsidianの設定確認は完了（Auto Link Titleは同梱コードの初期値）。以下は未決定・未検証事項の整理。採用済み仕様は [ADR一覧](decisions/README.md)、正準ドメイン語彙は [GLOSSARY.md](../GLOSSARY.md) を参照。
+現行ADR-037〜045・047〜058は合意済みで、Phase 0（基盤・Void×Hono RPC・ローカルJWT境界）および Phase 1（共通パッケージ `@suzuuuuu09/portfolio-core` のローカル切り出し・回帰試験・`pnpm pack`/Vite+検証）はローカル検証済み。Workers 向けは `workerd` 条件でのバンドルとローカル `workerd`（Miniflare）上の `fetch()` スモークまで検証済みで、Cloudflare 上へのデプロイ環境では未検証。Phase 2はエディターPoCでAtomic Editor採用を決定（ADR-050）、Phase 3〜6は未着手。既存Obsidianの設定確認は完了（Auto Link Titleは同梱コードの初期値）。以下は未決定・未検証事項の整理。採用済み仕様は [ADR一覧](decisions/README.md)、正準ドメイン語彙は [GLOSSARY.md](../GLOSSARY.md) を参照。
 
 | ID | 領域 | 残る確認・設計 | 旧ID |
 | --- | --- | --- | --- |
@@ -14,6 +14,6 @@
 | V-08 | エディター・UI | （Phase 2 PoC解決済み：Atomic Editor採用、原文保持は自作サンプルと実記事38件で合格、Android Chrome + Gboardで致命的問題なし。CRLF原文はLFへ正規化される（ADR-050で非対応として記録）。FrontmatterはYAML原文を正本とし、フォーム編集・下書き検証を実装（ADR-053）。エディター配色とCMSテーマの連動はPhase 2で実装済み）。残る確認（Android実機、手順と結果は[チェックリスト](research/phase2-device-checklist.md)）：IME変換中のShift+Enter、キーボード直上ツールバーの位置（`interactive-widget=resizes-content`）とボタン操作でキーボードが閉じないこと、Frontmatterシート・記事一覧ドロワーの操作（Esc・背景タップ・フォーカス・高さ・スクロール）、タブ・アウトラインからの移動、テーマ切り替え時の表示、原文保持・画面遷移・アクセシビリティ、計数・テンプレート条件 | O-02,12,17,18,19 |
 | V-09 | 校正・整形・リンク | 最新安定版互換性・重複ルール・allowlist・辞書・バンドル・負荷、設定変更範囲、保存時整形・差分・Undo、URL取得安全性・失敗 | O-10,16,19 |
 | V-10 | 履歴・設定 | （履歴用Git refの命名・ライフサイクル識別・改名時の扱い・一覧取得は[ADR-055](decisions/055-draft-and-history-refs.md)で決定。2回目のPoCで、閉じる操作の原子性・履歴refの上書き拒否・記事ファイル単位の復元・105件の履歴の一覧取得を確認。GraphQLでは`refs/history/`を読めないため、読み取りは[ADR-057](decisions/057-history-refs-over-rest.md)でRESTに決定）。残る確認：`matching-refs`の件数上限とページングの有無、削除/再作成・容量監視・復元とSquash/ブランチ削除の整合（Phase 3前）、設定保存先・競合処理・検証 | O-06,19 |
-| V-11 | CLI | （Phase 0解決済み：Void→Hono RPC統合、クエリ/ボディによる相対パス記事ID受け渡しとパストラバーサル検証、APIバージョンヘッダー検査、Web/CLI権限分離とモックAPIでの検証）。残る確認：実環境での認証PoC（実Access `aud`分離・`cloudflared`非対話動作・接続先分離）、実GitHubバックエンド上のリビジョン原子的確認、記事CRUD/画像APIの残余契約、Bun.Image/textlintと共有設定の互換性、種別別の下書き・公開スキーマと更新後全体検証、同一スナップショット取得・main明示取得・変更なし保存、保存時整形、プロンプトインジェクション耐性、非公開配布・Skill配置と同一バージョン更新、一時領域の権限・未保存変更復旧、実行内トークン再利用、macOS/WSL・起動速度・AI操作性の検証 | ADR-047 |
+| V-11 | CLI | （Phase 0解決済み：Void→Hono RPC統合、クエリ/ボディによる相対パス記事ID受け渡しとパストラバーサル検証、APIバージョンヘッダー検査、Web/CLI権限分離とモックAPIでの検証）。残る確認：実環境での認証PoC（実Access `aud`分離・`cloudflared`非対話動作・接続先分離。実環境への接続前に行う：[ADR-058](decisions/058-auth-poc-timing.md)）、実GitHubバックエンド上のリビジョン原子的確認、記事CRUD/画像APIの残余契約、Bun.Image/textlintと共有設定の互換性、種別別の下書き・公開スキーマと更新後全体検証、同一スナップショット取得・main明示取得・変更なし保存、保存時整形、プロンプトインジェクション耐性、非公開配布・Skill配置と同一バージョン更新、一時領域の権限・未保存変更復旧、実行内トークン再利用、macOS/WSL・起動速度・AI操作性の検証 | ADR-047 |
 
 実装は [実装計画](implementation-plan.md) に従う。費用・公開範囲・認証・不可逆な変更は該当機能の実施前に確認する。PWAは初期実装後、完全オフライン・画像切り抜きは未決定。重要な設計変更は新ADRに記録する。
