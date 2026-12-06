@@ -73,7 +73,14 @@ export function toggleLinePrefix(view: EditorView, prefix: string, family: RegEx
     };
   });
 
-  view.dispatch({ changes, userEvent: "input" });
+  // Mapped forward so a cursor at the line start ends up after the new marker,
+  // ready to type the item, instead of staying in front of it.
+  const changeSet = state.changes(changes);
+  view.dispatch({
+    changes: changeSet,
+    selection: state.selection.map(changeSet, 1),
+    userEvent: "input",
+  });
   return true;
 }
 

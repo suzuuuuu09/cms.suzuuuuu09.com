@@ -106,6 +106,17 @@ describe("toolbar commands", () => {
     expect(sub.state.doc.toString()).toBe("## 詳細");
   });
 
+  it("leaves the cursor after the new marker, ready to type the item", () => {
+    const view = openEditor("|");
+
+    toggleLinePrefix(view, "- [ ] ", LIST_MARKER);
+    expect(textWithCursor(view)).toBe("- [ ] |");
+
+    const heading = openEditor("|概要");
+    toggleLinePrefix(heading, "## ", HEADING_MARKER);
+    expect(textWithCursor(heading)).toBe("## |概要");
+  });
+
   it("makes every selected line a list item, and a list item a task", () => {
     const view = openEditor("|一つ目\n二つ目|");
 
