@@ -123,9 +123,13 @@ interface ArticleEditorProps {
   client?: CmsRpcClient;
   syncTimings?: Partial<SyncTimings>;
   remoteMissing?: boolean;
+  /** Whether the remote is a draft, which is what a discard can close. */
+  hasDraft?: boolean;
   syncPausedReason?: "auth" | "fatal" | null;
   onRemoteSynced?: (doc: ArticleDocument) => void;
   onArticleRecreated?: (doc: ArticleDocument) => void;
+  /** `article` is what remains on main, or `null` when the draft never reached it. */
+  onDraftDiscarded?: (article: ArticleDocument | null) => void;
   onAuthExpired?: () => void;
   onFatalSyncError?: (
     code: "UPSTREAM_MISCONFIGURED" | "INCOMPATIBLE_API_VERSION",
@@ -219,9 +223,11 @@ export function ArticleEditor({
   client,
   syncTimings,
   remoteMissing = false,
+  hasDraft = false,
   syncPausedReason = null,
   onRemoteSynced,
   onArticleRecreated,
+  onDraftDiscarded,
   onAuthExpired,
   onFatalSyncError,
   onRefreshBacklinks,
@@ -306,6 +312,8 @@ export function ArticleEditor({
   );
   const [recreateError, setRecreateError] = useState<string | null>(null);
   const [recreating, setRecreating] = useState(false);
+  const [discarding, setDiscarding] = useState(false);
+  const [discardError, setDiscardError] = useState<string | null>(null);
 
   const { count, extension: countExtension } = useDocumentCount(resumed?.body ?? "");
   const ownEditorHandleRef = useRef<AtomicCodeMirrorEditorHandle | null>(null);
@@ -1307,6 +1315,68 @@ export function ArticleEditor({
     }
   };
 
+  const handleDiscardDraft = async () => {
+    const activeClient = clientRef.current;
+    if (!activeClient) {
+      return;
+    }
+    if (
+      !window.confirm(
+        "下書きを破棄します。公開中・非公開の記事は main の内容に戻り、未公開の新規記事は一覧から外れます。編集内容は履歴に残ります。よろしいですか？",
+      )
+    ) {
+      return;
+    }
+
+    setDiscarding(true);
+    setDiscardError(null);
+    try {
+      // Edits that never reached GitHub would not be in the history ref, so they go first (ADR-061).
+      if (differsFromRemote(latestContent.current, remoteRef.current)) {
+        await saveToRemoteRef.current(true);
+        if (differsFromRemote(latestContent.current, remoteRef.current)) {
+          setDiscardError("未同期の変更を GitHub へ保存できなかったため、破棄を中止しました。");
+          return;
+        }
+      }
+
+      const res = await activeClient.api.articles.discard.$post({
+        json: { id: articleId, revision: remoteRef.current.revision },
+      });
+      if (!res.ok) {
+        const parsed = await parseApiErrorResponse(res);
+        if (parsed.code === "REVISION_CONFLICT") {
+          const latest = await fetchRemote(activeClient, articleId);
+          if (latest) {
+            runWhenNotComposing(() => reconcileRef.current(latest));
+          }
+          setDiscardError(
+            "別の端末で更新されています。最新の内容を確認してから、もう一度破棄してください。",
+          );
+          return;
+        }
+        setDiscardError(parsed.message ?? "下書きを破棄できませんでした。");
+        return;
+      }
+
+      const { article } = (await res.json()).data;
+      pendingEdit.current = null;
+      clearLocalTimers();
+      clearRemoteTimers();
+      updateConflict(null);
+      void clearPendingConflict(articleId).catch(() => {});
+      await clearUnsyncedChange(articleId).catch(() => {});
+      updateHasUnsynced(false);
+      tabSyncRef.current?.postCleared(articleId);
+      onUnsyncedChange?.(articleId, false);
+      onDraftDiscarded?.(article);
+    } catch {
+      setDiscardError("CMS API に接続できませんでした。");
+    } finally {
+      setDiscarding(false);
+    }
+  };
+
   if (!resumed) {
     return <div className="p-4 text-sm text-muted-foreground">読み込み中…</div>;
   }
@@ -1341,6 +1411,22 @@ export function ArticleEditor({
           >
             保存
           </Button>
+        )}
+        {client && hasDraft && !effectiveMissing && (
+          <Button
+            size="sm"
+            variant="outline"
+            className="h-6"
+            disabled={discarding || saveDisabled}
+            onClick={() => void handleDiscardDraft()}
+          >
+            下書きを破棄
+          </Button>
+        )}
+        {discardError && (
+          <span role="alert" className="text-destructive">
+            {discardError}
+          </span>
         )}
         {/* Phone keeps the bottom edge for the keyboard toolbar (ADR-043), so the count sits here. */}
         <span className="text-muted-foreground lg:hidden">

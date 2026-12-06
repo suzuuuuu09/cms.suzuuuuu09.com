@@ -45,6 +45,7 @@ type OpenArticle =
       title: string;
       remote: RemoteArticle;
       remoteMissing: boolean;
+      hasDraft: boolean;
     };
 
 type PollNotice =
@@ -183,6 +184,7 @@ export default function EditPage({
                 revision: local.baseRevision,
               },
               remoteMissing: true,
+              hasDraft: false,
             });
             return;
           }
@@ -216,6 +218,7 @@ export default function EditPage({
         title: doc.title,
         remote: { body: doc.body, frontmatterRaw: doc.frontmatterRaw, revision: doc.revision },
         remoteMissing: false,
+        hasDraft: doc.hasDraft,
       });
     },
     [],
@@ -494,6 +497,7 @@ export default function EditPage({
         title: doc.title,
         remote: { body: doc.body, frontmatterRaw: doc.frontmatterRaw, revision: doc.revision },
         remoteMissing: false,
+        hasDraft: doc.hasDraft,
       };
     });
   }, []);
@@ -659,6 +663,7 @@ export default function EditPage({
               articleType={openArticle.type}
               remote={openArticle.remote}
               remoteMissing={openArticle.remoteMissing}
+              hasDraft={openArticle.hasDraft}
               syncPausedReason={syncPausedReason}
               articles={articles}
               backlinks={backlinks}
@@ -667,6 +672,15 @@ export default function EditPage({
               onUnsyncedChange={handleUnsyncedChange}
               onRemoteSynced={handleRemoteSynced}
               onArticleRecreated={handleArticleRecreated}
+              onDraftDiscarded={(article) => {
+                // A fresh load is the one path that starts the editor from main;
+                // it keeps the discarded text in refs and is keyed by article ID.
+                if (article) {
+                  openArticlePage(article.id);
+                } else {
+                  window.location.href = "/edit";
+                }
+              }}
               onAuthExpired={() =>
                 handleStopPolling({
                   kind: "auth",

@@ -154,6 +154,21 @@ export const publishResultSchema = z.object({
 });
 export type PublishResult = z.infer<typeof publishResultSchema>;
 
+export const discardDraftInputSchema = z.object({
+  id: articleIdSchema,
+  revision: z.string().min(1, "Revision is required."),
+});
+export type DiscardDraftInput = z.infer<typeof discardDraftInputSchema>;
+
+export const discardDraftResultSchema = z.object({
+  id: articleIdSchema,
+  /** The lifecycle that was closed into its history ref (ADR-055). */
+  lifecycleId: z.string(),
+  /** What the article is after the discard: its main version, or `null` for a draft that never reached main. */
+  article: articleDocumentSchema.nullable(),
+});
+export type DiscardDraftResult = z.infer<typeof discardDraftResultSchema>;
+
 export function createHealthResponse(): HealthData {
   return {
     status: "ok",

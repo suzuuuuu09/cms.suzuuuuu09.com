@@ -107,6 +107,9 @@ function createTestApiApp() {
         commitSha: "abc123",
       };
     },
+    async discardDraft(_principal, input) {
+      return { id: input.id, lifecycleId: "20261206T000000Z-abc123", article: null };
+    },
   };
 
   return createCmsApiApp({

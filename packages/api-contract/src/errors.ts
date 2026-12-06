@@ -15,6 +15,8 @@ export const CMS_ERROR_CODES = [
   "ARTICLE_ALREADY_EXISTS",
   "SLUG_ALREADY_USED",
   "REVISION_CONFLICT",
+  // Discarding needs a draft; the article only exists on main.
+  "NO_DRAFT",
   "INVALID_FRONTMATTER",
   "NOT_IMPLEMENTED",
   // Retrying later can succeed: GitHub was down, rate-limited, or kept refusing an unchanged ref.

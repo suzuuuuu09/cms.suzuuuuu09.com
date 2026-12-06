@@ -5,7 +5,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { splitArticleFile, joinArticleFile } from "@/server/articles";
 import { createGitHubArticleHandlers } from "@/server/github/article-store";
 import { createHttpGitHubGateway, loadGitHubAppConfigFromEnv } from "@/server/github/http-gateway";
-import { draftRefName } from "@/server/github/ref-names";
+import { draftRefName, historyRefPrefix } from "@/server/github/ref-names";
 import { FakeGitHub } from "./fake-github";
 
 const web: CmsApiPrincipal = { actor: "web", email: "owner@example.com", aud: "web-aud" };
@@ -319,6 +319,120 @@ describe("articles on GitHub", () => {
 
     expect(error.status).toBe(500);
     expect(error.code).toBe("UPSTREAM_MISCONFIGURED");
+  });
+});
+
+describe("discarding a draft on GitHub", () => {
+  async function editPublished(handlers: ReturnType<typeof setup>["handlers"], body: string) {
+    const main = await handlers.getArticle(web, { id: PUBLISHED_ID, ref: "draft" });
+    return handlers.updateArticle(web, { id: PUBLISHED_ID, revision: main.revision, body });
+  }
+
+  it("keeps the edits in a history ref named after the lifecycle and reopens the published text", async () => {
+    const { github, handlers } = setup();
+    const draft = await editPublished(handlers, "Unwanted edit.");
+    const headOid = github.refs.get(draftRefName(PUBLISHED_ID)) ?? "";
+
+    const result = await handlers.discardDraft(web, { id: PUBLISHED_ID, revision: draft.revision });
+
+    expect(github.refs.has(draftRefName(PUBLISHED_ID))).toBe(false);
+    const lifecycleOid = github.parentOf(headOid) ?? "";
+    expect(github.messageAt(lifecycleOid)).toContain(`CMS-Lifecycle: ${result.lifecycleId}`);
+    expect(github.refs.get(`${historyRefPrefix(PUBLISHED_ID)}${result.lifecycleId}`)).toBe(headOid);
+    expect(result.article).toMatchObject({ hasDraft: false, body: "Hello body.\n", ref: "main" });
+
+    const reopened = await handlers.getArticle(web, { id: PUBLISHED_ID, ref: "draft" });
+    expect(reopened.revision).toBe(result.article?.revision);
+  });
+
+  it("removes a draft that never reached main from the list", async () => {
+    const { handlers } = setup();
+    const created = await handlers.createArticle(web, { type: "blog", slug: "fresh" });
+
+    const result = await handlers.discardDraft(web, { id: created.id, revision: created.revision });
+
+    expect(result.article).toBeNull();
+    const { items } = await handlers.listArticles(web, { limit: 20 });
+    expect(items.map((item) => item.id)).toEqual([PUBLISHED_ID]);
+    const error = await rejectionOf(handlers.getArticle(web, { id: created.id, ref: "draft" }));
+    expect(error.status).toBe(404);
+  });
+
+  it("refuses a discard based on a revision another device has moved past", async () => {
+    const { github, handlers } = setup();
+    const draft = await editPublished(handlers, "First.");
+    await handlers.updateArticle(cli, {
+      id: PUBLISHED_ID,
+      revision: draft.revision,
+      body: "Newer.",
+    });
+
+    const error = await rejectionOf(
+      handlers.discardDraft(web, { id: PUBLISHED_ID, revision: draft.revision }),
+    );
+
+    expect(error.code).toBe("REVISION_CONFLICT");
+    expect(github.refs.has(draftRefName(PUBLISHED_ID))).toBe(true);
+    expect(await github.listRefs("refs/history/")).toEqual([]);
+  });
+
+  it("answers NO_DRAFT for an article that only exists on main", async () => {
+    const { handlers } = setup();
+    const main = await handlers.getArticle(web, { id: PUBLISHED_ID, ref: "draft" });
+
+    const error = await rejectionOf(
+      handlers.discardDraft(web, { id: PUBLISHED_ID, revision: main.revision }),
+    );
+
+    expect(error.status).toBe(409);
+    expect(error.code).toBe("NO_DRAFT");
+  });
+
+  it("closes both refs or neither when the draft moves during the discard", async () => {
+    const { github, handlers } = setup();
+    const draft = await editPublished(handlers, "First.");
+    github.faults.push((fake) => {
+      fake.refs.set(draftRefName(PUBLISHED_ID), "f".repeat(40));
+    });
+
+    const error = await rejectionOf(
+      handlers.discardDraft(web, { id: PUBLISHED_ID, revision: draft.revision }),
+    );
+
+    expect(error.code).toBe("REVISION_CONFLICT");
+    expect(await github.listRefs("refs/history/")).toEqual([]);
+  });
+
+  it("treats a discard whose answer was lost as done", async () => {
+    const { github, handlers } = setup();
+    const draft = await editPublished(handlers, "First.");
+    github.faults.push("lose-response");
+
+    const result = await handlers.discardDraft(web, { id: PUBLISHED_ID, revision: draft.revision });
+
+    expect(github.refs.has(draftRefName(PUBLISHED_ID))).toBe(false);
+    expect(await github.listRefs(historyRefPrefix(PUBLISHED_ID))).toHaveLength(1);
+    expect(result.article?.hasDraft).toBe(false);
+  });
+
+  it("names the history of a draft made outside the CMS with a fresh lifecycle", async () => {
+    const { github, handlers } = setup();
+    const mainOid = github.refs.get("refs/heads/main") ?? "";
+    const handMade = await github.createCommit({
+      parentOid: mainOid,
+      message: "Edited by hand",
+      files: [{ path: PUBLISHED_ID, text: "---\ntitle: Hello\nslug: hello\n---\nBy hand.\n" }],
+    });
+    github.refs.set(draftRefName(PUBLISHED_ID), handMade);
+
+    const result = await handlers.discardDraft(web, {
+      id: PUBLISHED_ID,
+      revision: `v1:d:${handMade}`,
+    });
+
+    expect(github.refs.get(`${historyRefPrefix(PUBLISHED_ID)}${result.lifecycleId}`)).toBe(
+      handMade,
+    );
   });
 });
 

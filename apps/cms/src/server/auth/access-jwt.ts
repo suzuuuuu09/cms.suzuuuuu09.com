@@ -389,7 +389,9 @@ export function createAccessAuthHooks(resolveConfig: AccessAuthConfigResolver): 
             403,
             "FORBIDDEN_FOR_CLI",
             "CLI credentials are not permitted to perform this operation.",
-            { hint: "Use the Web UI to publish, unpublish, delete, or rename articles." },
+            {
+              hint: "Use the Web UI to publish, unpublish, delete, rename, discard or restore articles.",
+            },
           );
         }
         throw new CmsApiHttpError(403, "FORBIDDEN", "Actor is not permitted for this operation.");

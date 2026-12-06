@@ -101,6 +101,12 @@ export function createLifecycleId(now: Date = new Date()): string {
   return `${timestamp}-${random}`;
 }
 
+/** The lifecycle ID a lifecycle commit carries, or `null` for any other commit. */
+export function lifecycleIdOf(commitMessage: string): string | null {
+  const match = new RegExp(`^${LIFECYCLE_TRAILER}: (\\S+)$`, "m").exec(commitMessage);
+  return match?.[1] !== undefined && isLifecycleId(match[1]) ? match[1] : null;
+}
+
 /** Message of the empty commit that opens a lifecycle, so that its OID differs from every other lifecycle's. */
 export function lifecycleCommitMessage(
   articleId: string,

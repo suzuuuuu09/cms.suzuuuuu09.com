@@ -118,6 +118,12 @@ export function assertCreatable(existing: Iterable<ArticleDocument>, input: Crea
   return id;
 }
 
+export function noDraft(id: string): CmsApiHttpError {
+  return new CmsApiHttpError(409, "NO_DRAFT", `Article '${id}' has no draft to discard.`, {
+    hint: "Only an article with unpublished edits can be discarded.",
+  });
+}
+
 export function revisionConflict(id: string): CmsApiHttpError {
   return new CmsApiHttpError(409, "REVISION_CONFLICT", `Revision mismatch for '${id}'.`, {
     hint: "Fetch the latest article revision and merge changes before saving.",

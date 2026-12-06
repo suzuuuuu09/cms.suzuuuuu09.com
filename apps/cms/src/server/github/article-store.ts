@@ -8,6 +8,8 @@ import {
   CmsApiHttpError,
   type CmsActorType,
   type CreateArticleInput,
+  type DiscardDraftInput,
+  type DiscardDraftResult,
   type GetArticleQuery,
   type ListArticlesMeta,
   type ListArticlesQuery,
@@ -24,6 +26,7 @@ import {
   findBacklinks,
   joinArticleFile,
   listPage,
+  noDraft,
   notFound,
   revisionConflict,
   splitArticleFile,
@@ -35,7 +38,9 @@ import {
   createLifecycleId,
   decodeArticleIdFromRef,
   draftRefName,
+  historyRefName,
   lifecycleCommitMessage,
+  lifecycleIdOf,
   ZERO_OID,
 } from "./ref-names";
 
@@ -433,6 +438,39 @@ export function createGitHubArticleHandlers(
           updatedBy: principal.actor,
           ref: "draft",
         };
+      });
+    },
+
+    discardDraft(
+      _principal: CmsApiPrincipal,
+      input: DiscardDraftInput,
+    ): Promise<DiscardDraftResult> {
+      return translateErrors(async () => {
+        const { article } = await loadOne(input.id);
+        const current = article.draft?.doc ?? article.main?.doc;
+        if (!current) {
+          throw notFound(input.id);
+        }
+        if (current.revision !== input.revision) {
+          throw revisionConflict(input.id);
+        }
+        if (!article.draft) {
+          throw noDraft(input.id);
+        }
+
+        const { headOid } = article.draft;
+        const commits = await gateway.listLifecycleCommits(headOid);
+        const opening = commits?.at(-1);
+        // A draft made outside the CMS has no lifecycle commit; its history still needs a name.
+        const lifecycleId = (opening && lifecycleIdOf(opening.message)) ?? createLifecycleId(now());
+
+        // One atomic update: the history ref never exists without the draft gone, or the reverse (ADR-061).
+        await applyRefUpdates(input.id, [
+          { name: historyRefName(input.id, lifecycleId), beforeOid: ZERO_OID, afterOid: headOid },
+          { name: draftRefName(input.id), beforeOid: headOid, afterOid: ZERO_OID },
+        ]);
+
+        return { id: input.id, lifecycleId, article: article.main?.doc ?? null };
       });
     },
 
