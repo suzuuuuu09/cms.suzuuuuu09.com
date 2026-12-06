@@ -1,4 +1,13 @@
-import type { ArticleSummary, ArticleType } from "@cms/api-contract/schemas";
+import {
+  type ArticleFilter,
+  type ArticleStatus,
+  type ArticleSummary,
+  type ArticleType,
+  articleStatusSchema,
+  articleTypeSchema,
+  compareByRecentUpdate,
+  matchesArticleFilter,
+} from "@cms/api-contract/schemas";
 import { useEffect, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -10,6 +19,89 @@ const TYPE_TABS: ReadonlyArray<{ type: ArticleType; label: string }> = [
   { type: "page", label: "固定ページ" },
 ];
 
+const STATUS_OPTIONS: ReadonlyArray<{ status: ArticleStatus; label: string }> = [
+  { status: "draft", label: "下書き" },
+  { status: "published", label: "公開済み" },
+  { status: "unpublished", label: "非公開" },
+];
+
+const SORT_ORDERS = {
+  "updated-desc": {
+    label: "更新が新しい順",
+    compare: compareByRecentUpdate,
+  },
+  "updated-asc": {
+    label: "更新が古い順",
+    compare: (a: ArticleSummary, b: ArticleSummary) => compareByRecentUpdate(b, a),
+  },
+  title: {
+    label: "タイトル順",
+    compare: (a: ArticleSummary, b: ArticleSummary) => a.title.localeCompare(b.title, "ja"),
+  },
+} as const;
+type SortOrder = keyof typeof SORT_ORDERS;
+
+function isSortOrder(value: string | null): value is SortOrder {
+  // Not `in`: that would also accept inherited names such as "toString".
+  return value !== null && Object.keys(SORT_ORDERS).includes(value);
+}
+
+interface ListView extends ArticleFilter {
+  type: ArticleType;
+  query: string;
+  sort: SortOrder;
+}
+
+const DEFAULT_VIEW: ListView = {
+  type: "blog",
+  query: "",
+  sort: "updated-desc",
+};
+
+// The list's conditions live in the URL because opening an article is a full
+// page load; anywhere else they would be gone by the time the article opens.
+const VIEW_PARAMS = ["type", "q", "status", "tag", "sort"] as const;
+
+function readView(search: string): ListView {
+  const params = new URLSearchParams(search);
+  const sort = params.get("sort");
+
+  return {
+    type: articleTypeSchema.safeParse(params.get("type")).data ?? DEFAULT_VIEW.type,
+    query: params.get("q") ?? "",
+    status: articleStatusSchema.safeParse(params.get("status")).data,
+    tag: params.get("tag") || undefined,
+    sort: isSortOrder(sort) ? sort : DEFAULT_VIEW.sort,
+  };
+}
+
+function writeView(params: URLSearchParams, view: ListView): URLSearchParams {
+  const next = new URLSearchParams(params);
+  for (const key of VIEW_PARAMS) {
+    next.delete(key);
+  }
+
+  if (view.type !== DEFAULT_VIEW.type) next.set("type", view.type);
+  if (view.query) next.set("q", view.query);
+  if (view.status) next.set("status", view.status);
+  if (view.tag) next.set("tag", view.tag);
+  if (view.sort !== DEFAULT_VIEW.sort) next.set("sort", view.sort);
+
+  return next;
+}
+
+function articleHref(view: ListView, articleId: string): string {
+  const params = writeView(new URLSearchParams({ id: articleId }), view);
+  return `/edit?${params}`;
+}
+
+// Fixed pages are never unpublished (only collection articles are, see GLOSSARY.md).
+function statusOptionsFor(type: ArticleType) {
+  return type === "page"
+    ? STATUS_OPTIONS.filter((option) => option.status !== "unpublished")
+    : STATUS_OPTIONS;
+}
+
 interface ArticleListProps {
   articles: ArticleSummary[];
   currentId: string | null;
@@ -18,15 +110,61 @@ interface ArticleListProps {
 }
 
 export function ArticleList({ articles, currentId, currentType, unsyncedIds }: ArticleListProps) {
-  const [selectedType, setSelectedType] = useState<ArticleType>("blog");
+  // null until the URL is read after mount: the page is server-rendered, and
+  // reading the URL during render would not match the server HTML.
+  const [loadedView, setLoadedView] = useState<ListView | null>(null);
+
+  useEffect(() => {
+    setLoadedView(readView(window.location.search));
+  }, []);
 
   // The open article arrives after the list, so follow it once known to keep
   // it visible and highlighted.
   useEffect(() => {
     if (currentType) {
-      setSelectedType(currentType);
+      setLoadedView((previous) => ({ ...(previous ?? DEFAULT_VIEW), type: currentType }));
     }
   }, [currentType]);
+
+  useEffect(() => {
+    if (!loadedView) {
+      return;
+    }
+
+    const params = writeView(new URLSearchParams(window.location.search), loadedView);
+    const query = params.toString();
+    window.history.replaceState(
+      window.history.state,
+      "",
+      `${window.location.pathname}${query ? `?${query}` : ""}`,
+    );
+  }, [loadedView]);
+
+  const storedView = loadedView ?? DEFAULT_VIEW;
+  const articlesOfType = articles.filter((article) => article.type === storedView.type);
+  const tagOptions = [...new Set(articlesOfType.flatMap((article) => article.tags))].sort();
+
+  // A tag or status from the address or from another kind of article may not
+  // exist in this tab; applied anyway, it would empty the list while the
+  // selects showed "all", with nothing on screen saying why.
+  const statusFits = statusOptionsFor(storedView.type).some(
+    (option) => option.status === storedView.status,
+  );
+  const tagFits = storedView.tag !== undefined && tagOptions.includes(storedView.tag);
+  const view: ListView = {
+    ...storedView,
+    status: statusFits ? storedView.status : undefined,
+    tag: tagFits ? storedView.tag : undefined,
+  };
+
+  const update = (change: Partial<ListView>) => setLoadedView({ ...view, ...change });
+
+  const visibleArticles = articles
+    .filter((article) => matchesArticleFilter(article, view))
+    .sort(SORT_ORDERS[view.sort].compare);
+
+  const selectClass =
+    "h-8 min-w-0 flex-1 rounded-md border border-border bg-background px-1 text-xs";
 
   return (
     <>
@@ -35,33 +173,97 @@ export function ArticleList({ articles, currentId, currentType, unsyncedIds }: A
           <Button
             key={type}
             size="sm"
-            variant={selectedType === type ? "secondary" : "ghost"}
-            aria-pressed={selectedType === type}
-            onClick={() => setSelectedType(type)}
+            variant={view.type === type ? "secondary" : "ghost"}
+            aria-pressed={view.type === type}
+            onClick={() => update({ type })}
           >
             {label}
           </Button>
         ))}
       </div>
 
+      <div className="flex flex-col gap-2 border-b border-border px-2 py-2">
+        <input
+          type="search"
+          aria-label="記事を検索"
+          placeholder="タイトル・スラッグ・IDで検索"
+          value={view.query}
+          onChange={(event) => update({ query: event.target.value })}
+          className="h-8 rounded-md border border-border bg-background px-2 text-sm"
+        />
+        <div className="flex gap-1">
+          <select
+            aria-label="公開状態"
+            value={view.status ?? ""}
+            onChange={(event) =>
+              update({ status: articleStatusSchema.safeParse(event.target.value).data })
+            }
+            className={selectClass}
+          >
+            <option value="">すべての状態</option>
+            {statusOptionsFor(view.type).map(({ status, label }) => (
+              <option key={status} value={status}>
+                {label}
+              </option>
+            ))}
+          </select>
+          <select
+            aria-label="タグ"
+            value={view.tag ?? ""}
+            onChange={(event) => update({ tag: event.target.value || undefined })}
+            className={selectClass}
+          >
+            <option value="">すべてのタグ</option>
+            {tagOptions.map((tag) => (
+              <option key={tag} value={tag}>
+                {tag}
+              </option>
+            ))}
+          </select>
+          <select
+            aria-label="並び替え"
+            value={view.sort}
+            onChange={(event) => {
+              const sort = event.target.value;
+              if (isSortOrder(sort)) {
+                update({ sort });
+              }
+            }}
+            className={selectClass}
+          >
+            {Object.entries(SORT_ORDERS).map(([order, { label }]) => (
+              <option key={order} value={order}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+
+      {articlesOfType.length > 0 && visibleArticles.length === 0 && (
+        <p className="px-4 py-2 text-sm text-muted-foreground">条件に合う記事はありません。</p>
+      )}
+
       <ul className="flex flex-col">
-        {articles
-          .filter((article) => article.type === selectedType)
-          .map((article) => (
-            <li key={article.id}>
-              <a
-                href={`/edit?id=${encodeURIComponent(article.id)}`}
-                aria-current={article.id === currentId ? "page" : undefined}
-                className="flex flex-col gap-1 px-4 py-2 text-sm hover:bg-muted aria-[current=page]:bg-muted"
-              >
-                <span className="font-medium">{article.title || "（無題）"}</span>
-                <span className="flex items-center gap-1 text-xs text-muted-foreground">
-                  <code>{article.id}</code>
-                  {unsyncedIds.has(article.id) && <Badge variant="secondary">未同期</Badge>}
-                </span>
-              </a>
-            </li>
-          ))}
+        {visibleArticles.map((article) => (
+          <li key={article.id}>
+            <a
+              href={articleHref(view, article.id)}
+              aria-current={article.id === currentId ? "page" : undefined}
+              className="flex flex-col gap-1 px-4 py-2 text-sm hover:bg-muted aria-[current=page]:bg-muted"
+            >
+              <span className="font-medium">{article.title || "（無題）"}</span>
+              <span className="flex items-center gap-1 text-xs text-muted-foreground">
+                <code>{article.id}</code>
+                {/* A draft is always being edited, so only an edit to a released article is worth flagging. */}
+                {article.status !== "draft" && article.hasDraft && (
+                  <Badge variant="outline">編集中</Badge>
+                )}
+                {unsyncedIds.has(article.id) && <Badge variant="secondary">未同期</Badge>}
+              </span>
+            </a>
+          </li>
+        ))}
       </ul>
     </>
   );

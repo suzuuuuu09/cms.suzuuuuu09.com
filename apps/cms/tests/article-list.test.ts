@@ -13,9 +13,15 @@ afterEach(() => {
   for (const cleanup of cleanups.splice(0)) {
     cleanup();
   }
+  window.history.replaceState(null, "", "/edit");
 });
 
-function article(id: string, type: ArticleType, title: string): ArticleSummary {
+function article(
+  id: string,
+  type: ArticleType,
+  title: string,
+  extra: Partial<ArticleSummary> = {},
+): ArticleSummary {
   return {
     id,
     type,
@@ -27,16 +33,20 @@ function article(id: string, type: ArticleType, title: string): ArticleSummary {
     revision: "r1",
     updatedAt: "2026-12-06T00:00:00Z",
     updatedBy: "web",
+    ...extra,
   };
 }
 
-const articles = [
+const defaultArticles = [
   article("blog/a.md", "blog", "ブログ記事"),
   article("product/b.md", "product", "作品記事"),
   article("about.md", "page", "自己紹介"),
 ];
 
-function renderList(currentType: ArticleType | null = null) {
+function renderList(
+  currentType: ArticleType | null = null,
+  articles: ArticleSummary[] = defaultArticles,
+) {
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
@@ -56,14 +66,39 @@ function renderList(currentType: ArticleType | null = null) {
   });
 
   return {
-    titles: () => Array.from(host.querySelectorAll("li .font-medium"), (el) => el.textContent),
+    titles: () =>
+      Array.from(host.querySelectorAll("li a > span:first-child"), (el) => el.textContent),
     choose: (label: string) =>
       act(() =>
         Array.from(host.querySelectorAll("button"))
           .find((button) => button.textContent === label)
           ?.click(),
       ),
+    search: (text: string) => change('input[type="search"]', text),
+    select: (label: string, value: string) => change(`select[aria-label="${label}"]`, value),
+    options: (label: string) =>
+      Array.from(
+        host.querySelectorAll(`select[aria-label="${label}"] option`),
+        (el) => el.textContent,
+      ),
+    firstHref: () => host.querySelector("li a")?.getAttribute("href"),
+    text: () => host.textContent ?? "",
   };
+
+  function change(selector: string, value: string) {
+    const field = host.querySelector<HTMLInputElement | HTMLSelectElement>(selector);
+    if (!field) {
+      throw new Error(`${selector} not found`);
+    }
+    // React tracks the value itself, so the native setter is needed for onChange to fire.
+    const prototype = Object.getPrototypeOf(field) as object;
+    Object.getOwnPropertyDescriptor(prototype, "value")?.set?.call(field, value);
+    act(() =>
+      field.dispatchEvent(
+        new Event(field.tagName === "SELECT" ? "change" : "input", { bubbles: true }),
+      ),
+    );
+  }
 }
 
 describe("article list categories", () => {
@@ -83,5 +118,147 @@ describe("article list categories", () => {
 
   it("opens on the category of the article being edited", () => {
     expect(renderList("page").titles()).toEqual(["自己紹介"]);
+  });
+});
+
+const blogPosts = [
+  article("blog/old.md", "blog", "いろは", {
+    slug: "old-post",
+    tags: ["astro"],
+    status: "published",
+    hasDraft: false,
+    updatedAt: "2026-01-01T00:00:00Z",
+  }),
+  article("blog/new.md", "blog", "あいう", {
+    slug: "new-post",
+    tags: ["cms"],
+    status: "draft",
+    updatedAt: "2026-06-01T00:00:00Z",
+  }),
+  article("blog/hidden.md", "blog", "かきく", {
+    slug: "hidden-post",
+    tags: ["astro", "cms"],
+    status: "unpublished",
+    hasDraft: true,
+    updatedAt: "2026-03-01T00:00:00Z",
+  }),
+];
+
+describe("finding articles in the list", () => {
+  it("lists the most recently updated first", () => {
+    expect(renderList(null, blogPosts).titles()).toEqual(["あいう", "かきく", "いろは"]);
+  });
+
+  it("finds articles by title, slug or ID", () => {
+    const list = renderList(null, blogPosts);
+
+    list.search("いろ");
+    expect(list.titles()).toEqual(["いろは"]);
+
+    list.search("NEW-POST");
+    expect(list.titles()).toEqual(["あいう"]);
+
+    list.search("blog/hidden");
+    expect(list.titles()).toEqual(["かきく"]);
+  });
+
+  it("narrows by publication status and tag", () => {
+    const list = renderList(null, blogPosts);
+
+    list.select("公開状態", "unpublished");
+    expect(list.titles()).toEqual(["かきく"]);
+
+    list.select("公開状態", "");
+    list.select("タグ", "astro");
+    expect(list.titles()).toEqual(["かきく", "いろは"]);
+  });
+
+  it("offers only the tags used by the chosen kind of article", () => {
+    expect(renderList(null, blogPosts).options("タグ")).toEqual(["すべてのタグ", "astro", "cms"]);
+  });
+
+  it("sorts oldest first or by title", () => {
+    const list = renderList(null, blogPosts);
+
+    list.select("並び替え", "updated-asc");
+    expect(list.titles()).toEqual(["いろは", "かきく", "あいう"]);
+
+    list.select("並び替え", "title");
+    expect(list.titles()).toEqual(["あいう", "いろは", "かきく"]);
+  });
+
+  it("says so when nothing matches", () => {
+    const list = renderList(null, blogPosts);
+
+    list.search("存在しない");
+    expect(list.text()).toContain("条件に合う記事はありません。");
+  });
+
+  it("does not offer unpublished for fixed pages", () => {
+    const list = renderList();
+
+    list.choose("固定ページ");
+    expect(list.options("公開状態")).toEqual(["すべての状態", "下書き", "公開済み"]);
+  });
+
+  it("marks released articles that have unreleased edits", () => {
+    const text = renderList(null, blogPosts).text();
+
+    expect(text.match(/編集中/g)).toHaveLength(1);
+  });
+});
+
+describe("keeping the list conditions across page loads", () => {
+  it("carries the conditions into the link that opens an article", () => {
+    const list = renderList(null, blogPosts);
+
+    list.search("いろ");
+    list.select("並び替え", "title");
+
+    const href = new URL(list.firstHref() ?? "", "http://localhost");
+    expect(href.pathname).toBe("/edit");
+    expect(href.searchParams.get("id")).toBe("blog/old.md");
+    expect(href.searchParams.get("q")).toBe("いろ");
+    expect(href.searchParams.get("sort")).toBe("title");
+  });
+
+  it("restores the conditions from the address", () => {
+    window.history.replaceState(null, "", "/edit?id=blog/new.md&q=%E3%81%84&tag=astro");
+
+    const list = renderList(null, blogPosts);
+
+    expect(list.titles()).toEqual(["いろは"]);
+  });
+
+  it("ignores conditions from the address that the chosen kind of article cannot meet", () => {
+    window.history.replaceState(null, "", "/edit?type=page&status=unpublished&tag=astro");
+
+    expect(renderList().titles()).toEqual(["自己紹介"]);
+  });
+
+  it("falls back to the newest first for an unknown order in the address", () => {
+    window.history.replaceState(null, "", "/edit?sort=toString");
+
+    expect(renderList(null, blogPosts).titles()).toEqual(["あいう", "かきく", "いろは"]);
+  });
+
+  it("does not let a tag from another kind of article empty the list", () => {
+    const list = renderList(null, [...blogPosts, ...defaultArticles]);
+
+    list.select("タグ", "astro");
+    list.choose("作品");
+
+    expect(list.titles()).toEqual(["作品記事"]);
+  });
+
+  it("keeps the open article in the address while the conditions change", () => {
+    window.history.replaceState(null, "", "/edit?id=blog/new.md");
+    const list = renderList(null, blogPosts);
+
+    list.select("公開状態", "draft");
+
+    const params = new URLSearchParams(window.location.search);
+    expect(params.get("id")).toBe("blog/new.md");
+    expect(params.get("status")).toBe("draft");
   });
 });
