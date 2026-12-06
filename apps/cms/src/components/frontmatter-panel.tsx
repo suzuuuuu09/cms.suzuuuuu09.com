@@ -84,43 +84,64 @@ const MAX_SUGGESTIONS = 8;
 // line a new item starts with.
 function ListField({ id, value, onCommit, suggestions = [] }: ListFieldProps) {
   const [typing, setTyping] = useState<string | null>(null);
+  // The line holding the caret: suggestions complete that item, wherever it is.
+  const [activeLine, setActiveLine] = useState<number | null>(null);
   const text = typing ?? listToText(value);
-
-  // Only while typing is the last line a value in progress; otherwise it is a
-  // finished item that picking a suggestion must not overwrite.
   const lines = text.split("\n");
-  const finished = typing === null ? lines : lines.slice(0, -1);
-  const partial = typing === null ? "" : (lines.at(-1) ?? "").trim().toLowerCase();
-  const chosen = new Set(lines.map((line) => line.trim()));
+
+  // Without a caret in the box every line is a finished item, so a pick is
+  // added after them instead of overwriting one.
+  const active = typing === null ? null : activeLine;
+  const partial = active === null ? "" : (lines[active] ?? "").trim().toLowerCase();
+  const chosen = new Set(lines.filter((_, index) => index !== active).map((line) => line.trim()));
   const offered = suggestions
     .filter((item) => !chosen.has(item) && item.toLowerCase().includes(partial))
     .slice(0, MAX_SUGGESTIONS);
 
-  const change = (next: string) => {
+  const change = (next: string, caret: number) => {
     setTyping(next);
+    setActiveLine(next.slice(0, caret).split("\n").length - 1);
     onCommit(textToList(next));
   };
 
   const pick = (item: string) => {
-    const next = [...finished.filter((line) => line.trim() !== ""), item].join("\n");
-    if (typing === null) {
+    if (active === null) {
       // Picked without typing in the box: there is no blur to hand the
       // display back to the YAML, so only the value is saved.
-      onCommit(textToList(next));
-    } else {
-      change(`${next}\n`);
+      onCommit(textToList([...lines.filter((line) => line.trim() !== ""), item].join("\n")));
+      return;
     }
+
+    const next = lines.map((line, index) => (index === active ? item : line));
+    const isLast = active === lines.length - 1;
+    // Completing the last line opens a fresh one, ready for the next tag.
+    const joined = isLast ? `${next.join("\n")}\n` : next.join("\n");
+    change(joined, isLast ? joined.length : next.slice(0, active + 1).join("\n").length);
   };
 
   return (
-    <>
+    <div
+      className="flex flex-col gap-1"
+      // Focus moving to a suggestion button is still inside the field, and
+      // dropping the typed text then would lose the half-written item.
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) {
+          setTyping(null);
+        }
+      }}
+    >
       <textarea
         id={id}
         rows={3}
         className={inputClass}
         value={text}
-        onChange={(event) => change(event.target.value)}
-        onBlur={() => setTyping(null)}
+        onChange={(event) => change(event.target.value, event.target.selectionStart)}
+        onSelect={(event) => {
+          if (typing !== null) {
+            const caret = event.currentTarget.selectionStart;
+            setActiveLine(text.slice(0, caret).split("\n").length - 1);
+          }
+        }}
       />
       {offered.length > 0 && (
         <div role="group" aria-label="候補" className="flex flex-wrap gap-1">
@@ -139,7 +160,7 @@ function ListField({ id, value, onCommit, suggestions = [] }: ListFieldProps) {
           ))}
         </div>
       )}
-    </>
+    </div>
   );
 }
 

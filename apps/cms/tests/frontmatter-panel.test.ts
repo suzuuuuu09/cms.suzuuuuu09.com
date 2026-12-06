@@ -176,4 +176,19 @@ describe("tag suggestions", () => {
 
     expect(state.raw).toBe("title: a\ntags:\n  - astro-db\n");
   });
+  it("completes the item under the caret, not the last one", () => {
+    const { host, state } = renderPanel("title: a\ntags:\n", "title: a\ntags:\n", used);
+    const box = input(host, "タグ") as HTMLTextAreaElement;
+
+    typeInto(box, "as\ncms");
+    // Moving the caret up a line, as an arrow key would.
+    act(() => {
+      box.focus();
+      box.setSelectionRange(1, 1);
+      box.dispatchEvent(new KeyboardEvent("keyup", { key: "ArrowUp", bubbles: true }));
+    });
+    click(host, "astro");
+
+    expect(state.raw).toBe("title: a\ntags:\n  - astro\n  - cms\n");
+  });
 });
