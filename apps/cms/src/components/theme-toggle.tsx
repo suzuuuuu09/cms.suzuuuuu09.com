@@ -56,6 +56,8 @@ export function ThemeToggle() {
       size="icon"
       aria-label={`テーマ：${LABEL[shown]}（押すと${LABEL[NEXT[shown]]}）`}
       title={`テーマ：${LABEL[shown]}`}
+      // Until the stored choice is read, cycling from a guess would overwrite it.
+      disabled={preference === null}
       onClick={() => {
         const next = NEXT[shown];
         saveThemePreference(next);
