@@ -27,3 +27,6 @@ test-results/
 # OS & editor files
 .DS_Store
 Thumbs.db
+
+# GitHub App private keys (PoC)
+*.pem
