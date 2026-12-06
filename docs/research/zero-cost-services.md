@@ -47,7 +47,7 @@ R2 だけが、Cloudflare 側で課金を止める手段を持たない。
 - 無料枠（Standard ストレージのみ）：保存 10 GB-month、Class A 100万/月、Class B 1,000万/月、外部への転送は無料（[R2 pricing](https://developers.cloudflare.com/r2/pricing/)）。
 - Standard の単価：保存 0.015ドル/GB-month、Class A 4.50ドル/100万回、Class B 0.36ドル/100万回（同ページ）。Worker の R2 バインディングでの `get` が Class B として数えられるかは、同ページに明記がない（Workers 経由でも転送料がかからないことだけが書かれている）。Workers のプランに関係なく、アカウント全体で共有する。
 - Infrequent Access には無料枠がない。最低保存期間30日、取り出し料金がかかる（同ページ）。
-- 超過分は課金される。予算アラートは「通知だけで、利用を止めない」（[Budget alerts](https://developers.cloudflare.com/billing/manage/budget-alerts/)）。支出の上限も R2 を対象にしていない。
+- 超過分は課金される。予算アラートは「通知だけで、利用を止めない」（[Budget alerts](https://developers.cloudflare.com/billing/manage/budget-alerts/)）。予算アラートは当月の従量課金の累計がしきい値を超えるとメールを1通送る。使えるのは Pay-as-you-go のアカウントだけで、しきい値の下限と、超えてから通知までの時間は同ページに記載がない。支出の上限も R2 を対象にしていない。
 - 操作の区分（R2 pricing）
   - Class A：`ListObjects`、`PutObject`、`CopyObject`、マルチパート関連など
   - Class B：`GetObject`、`HeadObject` など
