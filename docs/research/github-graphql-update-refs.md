@@ -3,7 +3,7 @@
 - 調査日：2026-12-06
 - 目的：Phase 3 前の PoC（[ADR-039](../decisions/039-draft-sync-and-conflicts.md)）の設計材料。関連：[ADR-040](../decisions/040-publication-and-references.md)、[ADR-045](../decisions/045-history-and-settings.md)、[ADR-047](../decisions/047-cli-design.md)、[未決事項](../open-questions.md) V-03・V-04・V-10。
 - 位置づけ：調査メモ。設計判断ではない。ここに書いた方式案は PoC で成立を確認するまで確定扱いにしない。
-- 実 API への書き込み・GitHub App 作成・トークン発行は行っていない。以下の「確認済み」は公式資料の記述の確認であり、実動作の確認ではない。
+- 「確認済み（出典あり）」は公式資料の記述の確認である。実動作は 2026-12-06 に PoC で確かめ、末尾の「PoC 結果」に記録した。
 
 ## 出典
 
@@ -265,3 +265,37 @@ ref 名
 9. 【要承認：書き込み】workflow ファイルを含む差分での ref 更新と、main 更新による Actions 起動を確認する（項目 2・13）。
 10. 結果を記録し、方式が成立するかを判断する。成立する場合は ADR-039・040・045 に関わる新 ADR を起案し、成立しない場合は安全性を弱めずに代替方式を検討する（ADR-039）。
 11. 【要承認】PoC 後、テスト用 App のアンインストールと鍵の失効、テストリポジトリの削除またはアーカイブを行う。
+
+## PoC 結果（2026-12-06）
+
+### 実施条件
+
+- PoC 専用の非公開テストリポジトリと PoC 専用の GitHub App を使った。`portfolio-content` には触れていない。
+- App の権限は Repository permissions の Contents: Read and write だけ（Metadata: Read-only は自動付与）。installation token の発行時にも `permissions: { contents: "write", metadata: "read" }` に絞った。
+- スクリプトは `scripts/poc/update-refs.mjs`。秘密鍵は 1Password から `op run` で環境変数として渡した。ref の値は `updateRefs` の応答ではなく REST `GET /git/ref/...` で読み直して判定した。
+- 同じスクリプトを 2 回実行し、2 回とも 11 件すべて期待どおりだった。作成した ref は実行の最後に削除した（テストリポジトリの main だけは進んだまま）。
+
+### 合格基準の判定
+
+| 基準 | 結果 | 確かめた操作 |
+| --- | --- | --- |
+| 1. 原子性 | 成立 | 2 件のうち 1 件の `beforeOid` 不一致で、もう 1 件も変わらない。main 更新・履歴 ref 作成・下書き削除の 3 件を 1 回で送り、直前に下書きを進めておくと 3 件とも変わらない |
+| 2. 同じ呼び出しでの作成と削除 | 成立 | zero OID 条件で `refs/heads/draft/...` を作成できる。公開の 3 件の中で、`force` なしで下書きを削除できる（項目6） |
+| 3. 最小権限 | 成立 | Contents write ＋ Metadata read のトークンで上記すべてが通る（項目1） |
+| 4. `refs/heads/` の外 | 成立 | `refs/history/poc/<run>/<n>` を作成・削除でき、REST で読める（項目10の一部） |
+
+ADR-039 が競合制御の第一候補とした「`updateRefs` と `beforeOid` による条件付き・複数 ref の原子的更新」は、合格基準の範囲で成立した。
+
+### ほかに分かったこと
+
+- **条件不一致の拒否は、エラーの種類で区別できない（項目4）。** `beforeOid` 不一致と、zero OID 条件での既存 ref への作成（項目5）は、どちらも HTTP 200 で `errors[0]` に `type` がなく、`message` が「Something went wrong while executing your query ...」という汎用文言だった。GitHub 側の内部エラーと同じ形なので、応答だけでは「競合」と「障害」を見分けられない。どの ref が拒否されたかも分からない。non fast-forward だけは `type: "UNPROCESSABLE"`、`message: "rejecting non-fast forward update"` が返った。
+  - 設計への影響：`updateRefs` がエラーを返したら、対象の ref を読み直して、期待した値かどうかで成否を判定する必要がある。エラー文言で分岐しない。
+- **同時更新は compare-and-swap として働く（項目17）。** 同じ `beforeOid` で 2 件を同時に送ると、1 件だけが成功し、もう 1 件は上と同じ汎用エラーになった。
+- **OID の一致では下書きの世代を区別できない（項目19）。** 下書きを削除し、同じ名前・同じ OID で作り直すと、旧世代向けの「履歴 ref 作成＋下書き削除」がそのまま通り、新しい下書きが消えた。調査時に挙げた制約が実際に起こることを確かめた。世代識別の方式は V-03・V-10 の ref 命名と併せて決める。
+- **レート消費（項目15の一部）。** 1 回目の実行で `x-ratelimit-used` は最初のクエリ後に 1、12 回の GraphQL 呼び出し（うち `updateRefs` 11 回）の後に 13 だった。`updateRefs` は 1 回あたりおおむね 1 ポイントと見られる。
+- REST `POST /git/commits` で、main と同じ tree・単一親のコミットを作り、それを `afterOid` に使えた。
+
+### まだ確かめていない項目
+
+項目2（workflow を含む差分と Workflows 権限）、項目7・8（不正なオブジェクト、ref 数の上限）、項目10 の残り（名前の長さ・使用可能文字）、項目11・12（ルールセット）、項目13・14（main 更新による Actions 起動、Squash 相当の tree）、項目16（コンテンツ生成の二次制限）、項目18（公開と自動保存の競合）、項目20（参照されないコミットの残留）。このうち項目13・11・12 は、公開（Phase 5）の実装前に確かめる。
+
