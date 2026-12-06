@@ -191,13 +191,11 @@ export function createCmsApiApp({ hooks, handlers }: CreateCmsApiAppOptions) {
       enforceOrigin,
       requireActor(["web", "cli"]),
       zValidator("query", listArticlesQuerySchema, validationHook),
+      // Removed articles are history, which the CLI does not read (ADR-061).
+      (c, next) => (c.req.valid("query").removed ? requireActor(["web"])(c, next) : next()),
       async (c) => {
         const principal = c.get("principal");
         const query = c.req.valid("query");
-        // Removed articles are history, which the CLI does not read (ADR-061).
-        if (query.removed) {
-          await requireActor(["web"])(c, async () => {});
-        }
         const result = await handlers.listArticles(principal, query);
         return c.json({ data: result.items, meta: result.meta }, 200);
       },

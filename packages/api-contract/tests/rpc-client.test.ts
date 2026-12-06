@@ -9,9 +9,18 @@ import {
   CMS_CLIENT_API_VERSION_HEADER,
   CmsApiHttpError,
 } from "../src/schemas";
-import { createCmsApiApp, type CmsApiHandlers } from "../src/server";
+import { type CmsApiAuthHooks, createCmsApiApp, type CmsApiHandlers } from "../src/server";
 
-function createTestApiApp() {
+const LIFECYCLE_ID = "20261206T000000Z-abc123";
+const VERSION = {
+  commit: "a".repeat(40),
+  committedDate: "2026-12-06T00:05:00.000Z",
+  actor: "web" as const,
+  restoredFrom: null,
+};
+
+function createTestApiApp(hookOverrides: Partial<CmsApiAuthHooks> = {}) {
+  const discarded = new Map<string, ArticleDocument>();
   const articles = new Map<string, ArticleDocument>([
     [
       "blog/sample.md",
@@ -108,23 +117,39 @@ function createTestApiApp() {
       };
     },
     async discardDraft(_principal, input) {
+      const found = articles.get(input.id);
+      if (!found) {
+        throw new CmsApiHttpError(404, "NOT_FOUND", "Not found");
+      }
+      discarded.set(input.id, found);
       articles.delete(input.id);
-      return { id: input.id, lifecycleId: "20261206T000000Z-abc123", article: null };
+      return { id: input.id, lifecycleId: LIFECYCLE_ID, article: null };
     },
-    async listHistory() {
-      return [
-        {
-          lifecycleId: "20261206T000000Z-abc123",
-          state: "discarded" as const,
-          startedAt: "2026-12-06T00:00:00.000Z",
-        },
-      ];
+    async listHistory(_principal, query) {
+      return discarded.has(query.id)
+        ? [
+            {
+              lifecycleId: LIFECYCLE_ID,
+              state: "discarded" as const,
+              startedAt: "2026-12-06T00:00:00.000Z",
+            },
+          ]
+        : [];
     },
-    async listVersions() {
-      return [];
+    async listVersions(_principal, query) {
+      return discarded.has(query.id) && query.lifecycle === LIFECYCLE_ID ? [VERSION] : [];
     },
     async getVersion(_principal, query) {
-      throw new CmsApiHttpError(404, "NOT_FOUND", `No such version of '${query.id}'.`);
+      const found = discarded.get(query.id);
+      if (!found || query.commit !== VERSION.commit) {
+        throw new CmsApiHttpError(404, "NOT_FOUND", `No such version of '${query.id}'.`);
+      }
+      return {
+        id: query.id,
+        ...VERSION,
+        frontmatterRaw: found.frontmatterRaw,
+        body: found.body,
+      };
     },
   };
 
@@ -144,6 +169,7 @@ function createTestApiApp() {
       requireActor: () => async (_c, next) => {
         await next();
       },
+      ...hookOverrides,
     },
     handlers,
   });
@@ -211,15 +237,44 @@ describe("@cms/api-contract Hono RPC client and contract", () => {
     });
     expect(publishRes.status).toBe(200);
 
+    const discardRes = await client.api.articles.discard.$post({
+      json: { id: "blog/sample.md", revision: "rev-2" },
+    });
+    expect(discardRes.status).toBe(200);
+
     const historyRes = await client.api.articles.history.$get({
       query: { id: "blog/sample.md" },
     });
     expect((await historyRes.json()).data[0]?.state).toBe("discarded");
 
+    const versionsRes = await client.api.articles.history.versions.$get({
+      query: { id: "blog/sample.md", lifecycle: LIFECYCLE_ID },
+    });
+    expect((await versionsRes.json()).data).toEqual([VERSION]);
+
     const versionRes = await client.api.articles.version.$get({
+      query: { id: "blog/sample.md", commit: VERSION.commit },
+    });
+    expect((await versionRes.json()).data).toMatchObject({ ...VERSION, body: "Hello" });
+
+    const invalidCommitRes = await client.api.articles.version.$get({
       query: { id: "blog/sample.md", commit: "not-an-oid" },
     });
-    expect(versionRes.status).toBe(400);
+    expect(invalidCommitRes.status).toBe(400);
+  });
+
+  it("refuses removed articles when the actor check answers instead of throwing", async () => {
+    const app = createTestApiApp({
+      requireActor: (allowed) => async (c, next) => {
+        if (!allowed.includes("cli")) {
+          return c.text("forbidden", 403);
+        }
+        await next();
+      },
+    });
+
+    expect((await app.request("http://cms.local/api/articles?removed=true")).status).toBe(403);
+    expect((await app.request("http://cms.local/api/articles")).status).toBe(200);
   });
 
   it("rejects incompatible client API version header with 426 INCOMPATIBLE_API_VERSION", async () => {
