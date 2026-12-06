@@ -129,19 +129,25 @@ export function applyUpdate(
   current: ArticleDocument,
   input: UpdateArticleInput,
 ): { frontmatterRaw: string; body: string } {
-  let frontmatterRaw = input.frontmatterRaw ?? current.frontmatterRaw;
-  if (input.title !== undefined) {
-    frontmatterRaw = editFrontmatterField(frontmatterRaw, "title", input.title);
-  }
-  if (input.slug !== undefined) {
-    frontmatterRaw = editFrontmatterField(frontmatterRaw, "slug", input.slug);
-  }
-  if (input.tags !== undefined || input.clearTags) {
-    frontmatterRaw = editFrontmatterField(
-      frontmatterRaw,
-      "tags",
-      input.clearTags ? null : input.tags,
-    );
+  const baseRaw = input.frontmatterRaw ?? current.frontmatterRaw;
+  let frontmatterRaw = baseRaw;
+  try {
+    if (input.title !== undefined) {
+      frontmatterRaw = editFrontmatterField(frontmatterRaw, "title", input.title);
+    }
+    if (input.slug !== undefined) {
+      frontmatterRaw = editFrontmatterField(frontmatterRaw, "slug", input.slug);
+    }
+    if (input.tags !== undefined || input.clearTags) {
+      frontmatterRaw = editFrontmatterField(
+        frontmatterRaw,
+        "tags",
+        input.clearTags ? null : input.tags,
+      );
+    }
+  } catch {
+    // yaml throws when the root is not a map; the check below reports that as 422, not 500.
+    frontmatterRaw = baseRaw;
   }
 
   const issues = checkDraftFrontmatter(current.type, frontmatterRaw, current.frontmatterRaw);
@@ -159,9 +165,12 @@ const FENCE = "---\n";
 
 /**
  * Splits a Markdown file at its `---` fences. A file without a frontmatter block
- * yields an empty `frontmatterRaw` and joins back unchanged.
+ * yields an empty `frontmatterRaw` and joins back unchanged. CRLF comes back as LF.
  */
-export function splitArticleFile(text: string): { frontmatterRaw: string; body: string } {
+export function splitArticleFile(original: string): { frontmatterRaw: string; body: string } {
+  // ADR-050 normalizes CRLF to LF; without it a CRLF file's YAML would be read as body
+  // and a metadata edit would add a second frontmatter block.
+  const text = original.replace(/\r\n/g, "\n");
   if (!text.startsWith(FENCE)) {
     return { frontmatterRaw: "", body: text };
   }

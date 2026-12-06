@@ -36,11 +36,11 @@ ref の操作規則は決まっている。下書きライフサイクルの空�
 - コミットは REST の Git Data API で作る。tree は `base_tree` と内容を直接指定して作り（blob の作成を省く）、続けて commit を作る。ref は GraphQL の `updateRefs` だけで更新する。
 - 保存した本文・Frontmatter が現在の内容と同じなら、リビジョンを検証したうえで現在のスナップショットを返し、コミットしない（ADR-047）。
 - 内容のコミットのメッセージにトレーラー `CMS-Actor: web|cli` を付ける。値は API が認証した `principal.actor` から入れる（ADR-045）。author は GitHub App の既定のままとする。
-- 記事ファイルは `---` の行で Frontmatter と本文に分け、保存時は同じ形で結合する。Frontmatter がないファイルは本文だけとして扱い、そのまま書き戻す。
+- 記事ファイルは `---` の行で Frontmatter と本文に分け、保存時は同じ形で結合する。Frontmatter がないファイルは本文だけとして扱い、そのまま書き戻す。CRLF のファイルは分割の前に LF へ正規化する（ADR-050 と同じ扱い。正規化しないと YAML を本文と取り違え、Frontmatter の編集で2つ目のブロックができる）。
 
 ### 一覧と取得
 
-- 一覧は、main の `blog/`・`product/`・管理対象の固定ページを GraphQL の1クエリで本文ごと取得し、下書き ref を REST の `matching-refs/heads/draft/` で取得し、下書きの本文を GraphQL の1クエリでまとめて取得する。キャッシュは持たない。
+- 一覧は、main の先頭コミットを GraphQL で取得し、そのコミット OID を指定して `blog/`・`product/`・管理対象の固定ページを GraphQL の1クエリで本文ごと取得し（`main` という名前で読むと、取得中に main が進んだとき別々のコミットのファイルが混ざるため2クエリに分ける）、下書き ref を REST の `matching-refs/heads/draft/` で取得し、下書きの本文を GraphQL の1クエリでまとめて取得する。キャッシュは持たない。
 - 公開状態は main の Frontmatter から決める。main にない記事は `draft`、`isPublish: true` なら `published`、`publishedOnce: true` なら `unpublished`、それ以外は `draft`。下書きは公開状態を変えない。
 - 更新日時は、下書きがあれば先頭コミットの日時、main にしかなければ Frontmatter の `updateDate`・`publishDate`、どちらもなければ main の先頭コミットの日時とする。ファイルごとのコミット履歴は読まない。
 - `Commit.file(path:)` は、パスがない場合に NOT_FOUND のエラーを返す（2026-12-06 にテストリポジトリで確認）。この場合はファイルがないものとして扱う。下書きにファイルがない場合（削除の途中）は、main の記事を表示する。
@@ -51,8 +51,8 @@ ref の操作規則は決まっている。下書きライフサイクルの空�
 | --- | --- |
 | ADR-055 の表で「競合」 | 409 `REVISION_CONFLICT`。再送しない |
 | ADR-055 の表で「すべて `beforeOid` のまま」 | API 内で1秒・2秒空けて最大2回再送し、それでも失敗したら 503 `UPSTREAM_UNAVAILABLE` |
-| GitHub の 5xx・タイムアウト・レート制限 | 503 `UPSTREAM_UNAVAILABLE`。`Retry-After` などから待ち時間が分かれば `details.retryAfterSeconds` に入れる |
-| 鍵・権限・リポジトリの誤り（4xx、GraphQL のエラー） | 500 `UPSTREAM_MISCONFIGURED` |
+| GitHub の 5xx、429、`x-ratelimit-remaining: 0` か `Retry-After` を伴う 403、GraphQL の `RATE_LIMITED`、通信エラー、10秒の応答期限切れ | 503 `UPSTREAM_UNAVAILABLE`。`Retry-After`・`x-ratelimit-reset` から待ち時間が分かれば `details.retryAfterSeconds` に入れる |
+| 上の行に当たらない 4xx（鍵・権限・リポジトリの誤り）と、それ以外の GraphQL のエラー | 500 `UPSTREAM_MISCONFIGURED` |
 | GitHub への公開 | 501 `NOT_IMPLEMENTED`（Phase 5 で実装する） |
 
 API 内の再送を少なくするのは、Workers のリクエストを長く占有しないため。それ以上は 30 秒ごとの自動保存とクライアントの再試行に任せる。

@@ -3,6 +3,7 @@ import type { CmsApiPrincipal } from "@cms/api-contract/server";
 import { describe, expect, it } from "vite-plus/test";
 import { splitArticleFile, joinArticleFile } from "@/server/articles";
 import { createGitHubArticleHandlers } from "@/server/github/article-store";
+import { loadGitHubAppConfigFromEnv } from "@/server/github/http-gateway";
 import { draftRefName } from "@/server/github/ref-names";
 import { FakeGitHub } from "./fake-github";
 
@@ -64,9 +65,13 @@ describe("articles on GitHub", () => {
 
     const created = await handlers.createArticle(cli, { type: "blog", slug: "fresh" });
 
-    const headOid = github.refs.get(draftRefName("blog/fresh.md"));
+    const headOid = github.refs.get(draftRefName("blog/fresh.md")) ?? "";
     expect(created.revision).toBe(`v1:d:${headOid}`);
-    expect(github.messageAt(headOid ?? "")).toContain("CMS-Actor: cli");
+    expect(github.messageAt(headOid)).toContain("CMS-Actor: cli");
+
+    const lifecycleOid = github.parentOf(headOid) ?? "";
+    expect(github.messageAt(lifecycleOid)).toMatch(/^CMS-Lifecycle: \S+$/m);
+    expect(github.parentOf(lifecycleOid)).toBe(github.refs.get("refs/heads/main"));
     expect(github.fileAt("refs/heads/main", "blog/fresh.md")).toBeUndefined();
 
     const listed = await handlers.getArticle(web, { id: "blog/fresh.md", ref: "draft" });
@@ -251,6 +256,19 @@ describe("articles on GitHub", () => {
     expect(saved.hasDraft).toBe(true);
   });
 
+  it("answers a field edit on frontmatter that is not key: value pairs with 422", async () => {
+    const github = new FakeGitHub({ "blog/odd.md": "---\njust a string\n---\nBody\n" });
+    const handlers = createGitHubArticleHandlers(github);
+    const odd = await handlers.getArticle(web, { id: "blog/odd.md", ref: "draft" });
+
+    const error = await rejectionOf(
+      handlers.updateArticle(web, { id: "blog/odd.md", revision: odd.revision, title: "New" }),
+    );
+
+    expect(error.status).toBe(422);
+    expect(error.code).toBe("INVALID_FRONTMATTER");
+  });
+
   it("does not publish to GitHub before Phase 5", async () => {
     const { handlers } = setup();
 
@@ -270,10 +288,47 @@ describe("article files", () => {
     expect(joinArticleFile(parts.frontmatterRaw, parts.body)).toBe(PUBLISHED_FILE);
   });
 
+  it("read the frontmatter of a CRLF file instead of treating it as body", () => {
+    const parts = splitArticleFile(PUBLISHED_FILE.replace(/\n/g, "\r\n"));
+
+    expect(parts.body).toBe("Hello body.\n");
+    expect(parts.frontmatterRaw).toContain("title: Hello\n");
+  });
+
   it("keep a file without frontmatter as body only", () => {
     const text = "# No fences\n\n---\nnot frontmatter\n";
 
     expect(splitArticleFile(text)).toEqual({ frontmatterRaw: "", body: text });
     expect(joinArticleFile("", text)).toBe(text);
+  });
+});
+
+describe("choosing the article store from the environment", () => {
+  const full = {
+    GITHUB_APP_ID: "1",
+    GITHUB_APP_PRIVATE_KEY: "key",
+    GITHUB_CONTENT_OWNER: "owner",
+    GITHUB_CONTENT_REPO: "repo",
+  };
+
+  it("uses the mock when no GitHub variable is set", () => {
+    expect(loadGitHubAppConfigFromEnv({})).toBeNull();
+  });
+
+  it("uses GitHub when every variable is set", () => {
+    expect(loadGitHubAppConfigFromEnv(full)).toEqual({
+      appId: "1",
+      privateKey: "key",
+      owner: "owner",
+      repo: "repo",
+    });
+  });
+
+  it("refuses a partial setup instead of silently saving to the mock", () => {
+    const { GITHUB_CONTENT_REPO: _missing, ...partial } = full;
+
+    expect(() => loadGitHubAppConfigFromEnv(partial)).toThrow(
+      expect.objectContaining({ status: 500, code: "UPSTREAM_MISCONFIGURED" }),
+    );
   });
 });

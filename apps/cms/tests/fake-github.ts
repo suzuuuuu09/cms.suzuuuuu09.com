@@ -13,6 +13,7 @@ import { ZERO_OID } from "@/server/github/ref-names";
 
 interface FakeCommit {
   oid: string;
+  parentOid: string | null;
   message: string;
   files: Map<string, string>;
   committedDate: string;
@@ -59,7 +60,13 @@ export class FakeGitHub implements GitHubGateway {
     if (!oid) {
       oid = this.oid();
       this.commitOids.set(key, oid);
-      this.commits.set(oid, { oid, message, files, committedDate: new Date().toISOString() });
+      this.commits.set(oid, {
+        oid,
+        parentOid,
+        message,
+        files,
+        committedDate: new Date().toISOString(),
+      });
     }
     return oid;
   }
@@ -79,6 +86,10 @@ export class FakeGitHub implements GitHubGateway {
 
   messageAt(oid: string): string {
     return this.commit(oid).message;
+  }
+
+  parentOf(oid: string): string | null {
+    return this.commit(oid).parentOid;
   }
 
   async readRef(name: string) {

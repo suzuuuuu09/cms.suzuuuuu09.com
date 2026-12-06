@@ -16,6 +16,10 @@ const API = "https://api.github.com";
 // GitHub asks for at least one second between writes (secondary rate limit).
 const WRITE_INTERVAL_MS = 1100;
 
+// Without a deadline a stalled GitHub request would hold the Worker until the platform kills it;
+// failing earlier lets the client retry and keeps the 503 contract of ADR-059.
+const REQUEST_TIMEOUT_MS = 10_000;
+
 // Refresh before expiry so a token never lapses in the middle of a save.
 const TOKEN_REFRESH_MARGIN_MS = 5 * 60 * 1000;
 
@@ -93,18 +97,20 @@ function refPath(name: string): string {
 
 const BLOB_FIELDS = "... on Blob { oid text isTruncated }";
 
+// Optional because a non-blob object at the path matches no fragment and arrives as `{}`.
 interface GraphQLBlob {
-  oid: string;
-  text: string | null;
-  isTruncated: boolean;
+  oid?: string;
+  text?: string | null;
+  isTruncated?: boolean;
 }
 
 function articleFile(path: string, blob: GraphQLBlob | null | undefined): ArticleFile | null {
-  if (!blob) {
+  // A tree at the path matches no fragment and arrives as `{}`; it is not an article file.
+  if (!blob?.oid) {
     return null;
   }
   // Text is null for binary blobs and cut short for large ones; saving either would corrupt the article.
-  if (blob.text === null || blob.isTruncated) {
+  if (typeof blob.text !== "string" || blob.isTruncated) {
     throw new Error(`'${path}' is not a readable Markdown file.`);
   }
   return { path, blobOid: blob.oid, text: blob.text };
@@ -124,7 +130,7 @@ export function createHttpGitHubGateway(
 
   async function send(url: string, init: RequestInit, what: string): Promise<Response> {
     try {
-      return await fetchImpl(url, init);
+      return await fetchImpl(url, { ...init, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
     } catch (error) {
       throw new GitHubError("unavailable", `${what}: ${(error as Error).message}`);
     }
