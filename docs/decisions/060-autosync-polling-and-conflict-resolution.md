@@ -83,7 +83,7 @@ Accepted
 ## Consequences
 
 - 基点の本文・Frontmatter を IndexedDB に保持するため、未同期記事 1 件あたりの端末保存容量はおおよそ 2 倍になる（同期完了時にレコードは削除される）。
-- `node-diff3` は PR 2 の導入時点で実パッケージのライセンス・型・Vite+ ブラウザバンドル互換を検証する。
+- `node-diff3` 4.0.0 は導入時に MIT ライセンス・型同梱を確認した。`exports` で `import` 条件が `browser`（IIFE）より前にあるため、Vite+ のブラウザビルドでも ESM が選ばれる。
 - 実環境でのポーリングによる GitHub API 消費量（GraphQL レート制限との兼ね合い）、および IME 変換遅延後にカーソル・スクロール位置を保つ挙動は実装・結合時に検証する。
 - `BroadcastChannel` が使えない環境や別端末・CLI との同時編集では、API のリビジョン検証（`409 REVISION_CONFLICT`）と 3-way merge が最終防衛線となる。
-- 本 ADR のうち PR 1（`GET /api/articles/sync-state`、自動同期・手動保存、10 秒共通ポーリング、IME 変換中保護、401/503/404 保護、`BroadcastChannel` 複数タブ警告）は実装・単体/DOM テスト済みである。PR 2（`node-diff3` 導入・3-way merge・専用競合解決ビュー）の実装はこれから着手する。
+- 本 ADR のうち PR 1（`GET /api/articles/sync-state`、自動同期・手動保存、10 秒共通ポーリング、IME 変換中保護、401/503/404 保護、`BroadcastChannel` 複数タブ警告）は実装・単体/DOM テスト済みである。PR 2（`node-diff3` 導入・3-way merge・専用競合解決ビュー・途中状態の IndexedDB 保持・解決後 `409` 時の再マージ）も実装・単体/DOM テスト済みである。隣接する行を両側で変更した場合も diff3 の規則どおり競合として扱う。
