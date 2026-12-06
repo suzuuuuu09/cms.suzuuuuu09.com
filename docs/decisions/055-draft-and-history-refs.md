@@ -59,6 +59,5 @@ Accepted
 ## Consequences
 
 - 下書きの作成ごとに書き込みが1回増える（空のコミットの作成）。
-- 履歴一覧と下書き一覧は、ref の接頭辞で検索し、全ページを取得する。
 - 変換規則は可逆性と `git check-ref-format` への適合を、既存の記事IDすべてと規則の境界例で単体テストする。
 - 残る検証：ref 名の長さの上限と、`refs/heads/` の外の ref 名に使える文字（PoC 項目10の残り）、Unicode の正規化形が異なる同名ファイルの扱い、破棄の操作の定義（[ADR-040](040-publication-and-references.md)）、ref 数とリポジトリ容量の監視（ADR-045）。
