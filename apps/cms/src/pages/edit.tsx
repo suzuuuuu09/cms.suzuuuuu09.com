@@ -6,6 +6,7 @@ import { ArticleEditor } from "@/components/article-editor";
 import { ArticleList } from "@/components/article-list";
 import { NewArticleDialog } from "@/components/new-article-dialog";
 import { ResponsivePane, usePane } from "@/components/responsive-pane";
+import { ThemeToggle } from "@/components/theme-toggle";
 import { Button } from "@/components/ui/button";
 import { listAllArticles } from "@/lib/list-all-articles";
 import { listUnsyncedArticleIds, type RemoteArticle } from "@/lib/unsynced-changes";
@@ -29,6 +30,10 @@ export default function EditPage() {
   const [listError, setListError] = useState<string | null>(null);
   const [unsyncedIds, setUnsyncedIds] = useState<Set<string>>(new Set());
   const [openArticle, setOpenArticle] = useState<OpenArticle>({ status: "none" });
+  const [backlinks, setBacklinks] = useState<{
+    articles: ArticleSummary[] | null;
+    failed: boolean;
+  }>({ articles: null, failed: false });
   const navPane = usePane("cms.pane.nav");
 
   // Created after mount, not during render: the page is server-rendered, and a
@@ -85,6 +90,15 @@ export default function EditPage() {
         remote: { body: doc.body, frontmatterRaw: doc.frontmatterRaw, revision: doc.revision },
       });
     })().catch(articleUnavailable);
+
+    // Separate from the article itself so a failed lookup never blocks editing.
+    void (async () => {
+      const res = await client.api.articles.backlinks.$get({ query: { id } });
+      if (!res.ok) {
+        throw new Error(`Backlinks request failed with ${res.status}`);
+      }
+      setBacklinks({ articles: (await res.json()).data, failed: false });
+    })().catch(() => setBacklinks({ articles: null, failed: true }));
   }, [client]);
 
   const handleUnsyncedChange = useCallback((articleId: string, hasUnsyncedChange: boolean) => {
@@ -112,8 +126,8 @@ export default function EditPage() {
       >
         {/* The pane is an aside or a dialog, so the navigation landmark is kept inside it. */}
         <nav aria-label="記事一覧" className="flex flex-col">
-          <div className="flex items-center justify-between border-b border-border px-4 py-2">
-            <span className="text-sm font-semibold">記事</span>
+          <div className="flex items-center gap-1 border-b border-border px-4 py-2">
+            <span className="mr-auto text-sm font-semibold">記事</span>
             {client && <NewArticleDialog client={client} onCreated={openArticlePage} />}
             <Button
               variant="ghost"
@@ -156,14 +170,26 @@ export default function EditPage() {
           >
             <Menu className="h-4 w-4" />
           </Button>
-          <span className="truncate text-sm font-medium">
+          <span className="min-w-0 flex-1 truncate text-sm font-medium">
             {openArticle.status === "ready" ? openArticle.title || "（無題）" : "記事を選択"}
           </span>
+          <ThemeToggle />
         </header>
 
         <div className="min-h-0 flex-1">
           {openArticle.status === "none" && (
-            <p className="p-4 text-sm text-muted-foreground">記事一覧から記事を選んでください。</p>
+            <div className="flex flex-col items-start gap-2 p-4 text-sm text-muted-foreground">
+              <p>記事一覧から記事を選んでください。</p>
+              {/* On a phone the list is a closed drawer, so the hint alone leads nowhere. */}
+              <Button
+                variant="outline"
+                size="sm"
+                className="lg:hidden"
+                onClick={() => navPane.setOpen(true)}
+              >
+                記事一覧を開く
+              </Button>
+            </div>
           )}
           {openArticle.status === "loading" && (
             <p className="p-4 text-sm text-muted-foreground">読み込み中…</p>
@@ -179,6 +205,8 @@ export default function EditPage() {
               articleId={openArticle.id}
               articleType={openArticle.type}
               remote={openArticle.remote}
+              articles={articles}
+              backlinks={backlinks}
               onUnsyncedChange={handleUnsyncedChange}
             />
           )}

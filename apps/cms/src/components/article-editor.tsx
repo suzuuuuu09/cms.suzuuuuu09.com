@@ -1,8 +1,12 @@
 import { AtomicCodeMirrorEditor, type AtomicCodeMirrorEditorHandle } from "@atomic-editor/editor";
 import "@atomic-editor/editor/styles.css";
-import type { ArticleType } from "@cms/api-contract/schemas";
+import type { ArticleSummary, ArticleType } from "@cms/api-contract/schemas";
+import { X } from "lucide-react";
 import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
+import { BacklinksPanel } from "@/components/backlinks-panel";
 import { FrontmatterPanel } from "@/components/frontmatter-panel";
+import { MarkdownToolbar } from "@/components/markdown-toolbar";
+import { OutlinePanel, useOutline } from "@/components/outline-panel";
 import { ResponsivePane, usePane } from "@/components/responsive-pane";
 import {
   DocumentCountLong,
@@ -20,14 +24,27 @@ import {
   recordEdit,
   resumeArticle,
 } from "@/lib/unsynced-changes";
+import { articleReferenceCompletion } from "@/lib/article-reference-completion";
+import { hardBreakMarks } from "@/lib/hard-break-marks";
+import { hardBreakKeymap } from "@/lib/markdown-commands";
 
 // ADR-039: save to the device 500 ms after typing stops.
 export const LOCAL_SAVE_DELAY_MS = 500;
+
+const SIDE_TABS = [
+  { tab: "frontmatter", label: "Frontmatter" },
+  { tab: "outline", label: "アウトライン" },
+  { tab: "backlinks", label: "バックリンク" },
+] as const;
+type SideTab = (typeof SIDE_TABS)[number]["tab"];
 
 interface ArticleEditorProps {
   articleId: string;
   articleType: ArticleType;
   remote: RemoteArticle;
+  /** Other articles, for `[[` completion and tag suggestions. */
+  articles?: ArticleSummary[];
+  backlinks?: { articles: ArticleSummary[] | null; failed: boolean };
   onUnsyncedChange?: (articleId: string, hasUnsyncedChange: boolean) => void;
   editorHandleRef?: RefObject<AtomicCodeMirrorEditorHandle | null>;
 }
@@ -36,19 +53,49 @@ export function ArticleEditor({
   articleId,
   articleType,
   remote,
+  articles = [],
+  backlinks = { articles: null, failed: false },
   onUnsyncedChange,
   editorHandleRef,
 }: ArticleEditorProps) {
   const [resumed, setResumed] = useState<ResumedArticle | null>(null);
   const [frontmatterRaw, setFrontmatterRaw] = useState("");
-  const frontmatterPane = usePane("cms.pane.frontmatter");
+  const sidePane = usePane("cms.pane.frontmatter");
   // The editor owns the body text, so the latest of both halves is kept here
   // for whichever half changes next to save them together.
   const latestContent = useRef<ArticleContent>({ body: "", frontmatterRaw: "" });
   const [hasUnsyncedChange, setHasUnsyncedChange] = useState(false);
   const [storageProblem, setStorageProblem] = useState<"load" | "save" | null>(null);
   const { count, extension: countExtension } = useDocumentCount(resumed?.body ?? "");
-  const editorExtensions = useMemo(() => [countExtension], [countExtension]);
+
+  const ownEditorHandleRef = useRef<AtomicCodeMirrorEditorHandle | null>(null);
+  const handleRef = editorHandleRef ?? ownEditorHandleRef;
+  const outline = useOutline();
+  const [sideTab, setSideTab] = useState<SideTab>("frontmatter");
+
+  // Read through a ref: the editor keeps its extensions from mount, while the
+  // list arrives later and changes when other articles are created.
+  const otherArticles = useRef<ArticleSummary[]>([]);
+  otherArticles.current = articles.filter((article) => article.id !== articleId);
+  const referenceCompletion = useMemo(
+    () => articleReferenceCompletion(() => otherArticles.current),
+    [],
+  );
+
+  const tagSuggestions = useMemo(
+    () =>
+      [
+        ...new Set(
+          articles.filter((article) => article.type === articleType).flatMap((a) => a.tags),
+        ),
+      ].sort(),
+    [articles, articleType],
+  );
+
+  const editorExtensions = useMemo(
+    () => [countExtension, outline.extension, hardBreakKeymap, hardBreakMarks, referenceCompletion],
+    [countExtension, outline.extension, referenceCompletion],
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -164,10 +211,10 @@ export function ArticleEditor({
           size="sm"
           variant="outline"
           className="ml-auto h-6"
-          aria-expanded={frontmatterPane.open}
-          onClick={frontmatterPane.toggle}
+          aria-expanded={sidePane.open}
+          onClick={sidePane.toggle}
         >
-          Frontmatter
+          記事情報
         </Button>
         {storageProblem === "load" && (
           <span role="alert" className="text-destructive">
@@ -192,29 +239,81 @@ export function ArticleEditor({
             key={articleId}
             markdownSource={resumed.body}
             onMarkdownChange={(body) => handleContentChange({ body })}
-            editorHandleRef={editorHandleRef}
+            editorHandleRef={handleRef}
             extensions={editorExtensions}
           />
         </div>
 
         {/* A sheet on narrower screens so the body keeps the full width while typing (ADR-043). */}
         <ResponsivePane
-          pane={frontmatterPane}
+          pane={sidePane}
           side="bottom"
-          label="Frontmatter"
+          label="記事情報"
           className="w-80 overflow-y-auto border-l border-border"
         >
-          <FrontmatterPanel
-            articleType={articleType}
-            frontmatterRaw={frontmatterRaw}
-            remoteFrontmatterRaw={remote.frontmatterRaw}
-            onChange={(raw) => {
-              setFrontmatterRaw(raw);
-              handleContentChange({ frontmatterRaw: raw });
-            }}
-          />
+          <div
+            role="group"
+            aria-label="表示する情報"
+            // Stays reachable while a long outline or Frontmatter scrolls beneath it.
+            className="sticky top-0 z-10 flex gap-1 border-b border-border bg-background px-2 py-1"
+          >
+            {SIDE_TABS.map(({ tab, label }) => (
+              <Button
+                key={tab}
+                size="sm"
+                variant={sideTab === tab ? "secondary" : "ghost"}
+                aria-pressed={sideTab === tab}
+                onClick={() => setSideTab(tab)}
+              >
+                {label}
+              </Button>
+            ))}
+            {/* Tapping above the sheet closes it too, but nothing on screen says so. */}
+            {sidePane.isOverlay && (
+              <Button
+                variant="ghost"
+                size="icon"
+                className="ml-auto"
+                onClick={() => sidePane.setOpen(false)}
+                aria-label="記事情報を閉じる"
+              >
+                <X className="h-4 w-4" />
+              </Button>
+            )}
+          </div>
+
+          {/* Hidden rather than unmounted, so a half-typed YAML edit survives a look at the outline. */}
+          <div hidden={sideTab !== "frontmatter"}>
+            <FrontmatterPanel
+              articleType={articleType}
+              frontmatterRaw={frontmatterRaw}
+              remoteFrontmatterRaw={remote.frontmatterRaw}
+              tagSuggestions={tagSuggestions}
+              onChange={(raw) => {
+                setFrontmatterRaw(raw);
+                handleContentChange({ frontmatterRaw: raw });
+              }}
+            />
+          </div>
+          <div hidden={sideTab !== "outline"}>
+            <OutlinePanel
+              headings={outline.headings}
+              onSelect={(heading) => {
+                // On a phone the sheet covers the body, so it gets out of the way of the jump.
+                if (sidePane.isOverlay) {
+                  sidePane.setOpen(false);
+                }
+                outline.jumpTo(heading);
+              }}
+            />
+          </div>
+          <div hidden={sideTab !== "backlinks"}>
+            <BacklinksPanel backlinks={backlinks.articles} failed={backlinks.failed} />
+          </div>
         </ResponsivePane>
       </div>
+
+      <MarkdownToolbar editorHandleRef={handleRef} />
 
       <div className="hidden justify-end border-t border-border px-4 py-1 text-xs text-muted-foreground lg:flex">
         <DocumentCountLong count={count} />

@@ -47,6 +47,13 @@ function createTestApiApp() {
       }
       return found;
     },
+    async listBacklinks(_principal, query) {
+      const target = articles.get(query.id);
+      if (!target) {
+        throw new CmsApiHttpError(404, "NOT_FOUND", "Not found");
+      }
+      return [];
+    },
     async createArticle(principal, input) {
       const id = `${input.type}/${input.slug}.md`;
       const created = {
@@ -140,6 +147,17 @@ describe("@cms/api-contract Hono RPC client and contract", () => {
     expect(getRes.status).toBe(200);
     const getBody = await getRes.json();
     expect(getBody.data.id).toBe("blog/sample.md");
+
+    const backlinksRes = await client.api.articles.backlinks.$get({
+      query: { id: "blog/sample.md" },
+    });
+    expect(backlinksRes.status).toBe(200);
+    expect(await backlinksRes.json()).toEqual({ data: [] });
+
+    const missingBacklinksRes = await client.api.articles.backlinks.$get({
+      query: { id: "blog/missing.md" },
+    });
+    expect(missingBacklinksRes.status).toBe(404);
 
     const createRes = await client.api.articles.$post({
       json: { type: "blog", slug: "new-post", title: "New Post", tags: ["rpc"] },
