@@ -87,3 +87,10 @@
       "Hiragino Sans", "Noto Sans JP", sans-serif;
   }
 }
+
+/* Hard line breaks (R-19) shown as ↵, as Obsidian's enter2.css did. A mid-tone
+   sky blue reads on both the light and the dark theme. */
+.cm-hard-break::before {
+  content: "↵";
+  color: oklch(0.68 0.12 230);
+}
