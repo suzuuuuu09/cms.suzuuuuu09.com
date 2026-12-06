@@ -2,7 +2,7 @@
 
 - 調査日：2026-12-06
 - 目的：利用者1人で使う CMS を、費用が発生しない構成にするための事実を集める（[未決定事項](../open-questions.md) V-02、[ADR-037](../decisions/037-platform-and-scope.md)）。判断は [ADR-056](../decisions/056-zero-cost-configuration.md) に記録した。
-- 対象：Cloudflare Zero Trust（Access）、Workers、Workers Builds、Workers KV、R2、WAF のレート制限、GitHub Actions。
+- 対象：Cloudflare Zero Trust（Access）、Workers、Workers Builds、Workers KV、Durable Objects、R2、WAF のレート制限、GitHub Actions。
 - 根拠の種類：公式ドキュメント、Cloudflare 社員の回答、コミュニティ MVP の回答、利用者の報告を区別して書く。
 - アカウントの実際の契約状態（支払い方法の有無、Workers のプラン、GitHub の予算設定）は、ダッシュボードにログインしていないため確かめていない。
 
@@ -14,6 +14,7 @@
 | Workers Free | 1日10万リクエストを超えると Error 1027、CPU 10ms を超えると Error 1102。課金の記述はない | 公式 |
 | Workers Builds（Free） | 月3,000分を使い切ると「Builds paused」で止まる。Free に超過料金はない | 公式（枠）、利用者の報告（停止の挙動） |
 | Workers KV（Free） | 日次上限を超えた種類の操作はエラーで失敗する | 公式 |
+| Durable Objects（Free、SQLite 版） | 日次上限を超えた種類の操作はエラーで失敗する | 公式 |
 | R2 | 超過分は課金される。止める上限は存在しない | 公式 |
 | WAF レート制限（Free） | 1ルール。2022年から使用量で課金されない | 公式ブログ、公式ドキュメント |
 | GitHub Actions（private リポジトリ） | 支払い方法がなければ止まる。あれば課金され、予算で「Stop usage」を選んだ場合だけ止まる | 公式 |
