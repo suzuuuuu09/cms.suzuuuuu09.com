@@ -823,7 +823,8 @@ describe("ArticleEditor autosync and protections", () => {
     await act(async () => {
       otherTab.postMessage({
         type: "presence",
-        tabId: "tab-editing",
+        // Sorts before any generated tab id, so this tab yields the article.
+        tabId: "\u0000-tab-editing",
         articleId: id,
         hasUnsynced: true,
       });
@@ -1072,6 +1073,70 @@ describe("ArticleEditor autosync and protections", () => {
 
     expect(confirm).toHaveBeenCalled();
     expect((await loadUnsyncedChange(id))?.body).toBe(`${remote.body}まだ要る`);
+  });
+
+  it("keeps the edits when recreating under the same id fails to save into the new draft", async () => {
+    const id = "blog/recreate-same-id.md";
+    await clearUnsyncedChange(id);
+    const remote = makeDoc({ id });
+    await recordEdit(
+      id,
+      { body: `${remote.body}同じIDで残す`, frontmatterRaw: remote.frontmatterRaw },
+      remote,
+      remote.revision,
+    );
+    const onArticleRecreated = vi.fn();
+    const { client } = createFakeClient(
+      async () => jsonErr(503, "UPSTREAM_UNAVAILABLE", "Down"),
+      async () => jsonOk(makeDoc({ id, body: "## 概要\n", revision: "rev-new-1" }), 201),
+    );
+    const { host } = await mountEditor({
+      articleId: id,
+      articleType: "blog",
+      remote,
+      remoteMissing: true,
+      client,
+      syncTimings: FAST_TIMINGS,
+      onArticleRecreated,
+    });
+
+    const recreateBtn = [...host.querySelectorAll("button")].find((b) =>
+      b.textContent?.includes("新しい記事として再作成"),
+    );
+    await act(async () => {
+      recreateBtn?.click();
+      await wait(40);
+    });
+
+    expect(onArticleRecreated).toHaveBeenCalled();
+    expect((await loadUnsyncedChange(id))?.body).toBe(`${remote.body}同じIDで残す`);
+  });
+
+  it("keeps the article when another tab with a higher id claims it after both typed", async () => {
+    const id = "blog/mutual-lock.md";
+    await clearUnsyncedChange(id);
+    const remote = makeDoc({ id });
+    const { client, patchCalls } = createFakeClient(async (input) =>
+      jsonOk(makeDoc({ id, body: String(input.body), revision: "rev-2" })),
+    );
+    const { view } = await mountEditor({
+      articleId: id,
+      articleType: "blog",
+      remote,
+      client,
+      syncTimings: FAST_TIMINGS,
+    });
+    const otherTab = new BroadcastChannel("cms-article-sync");
+    cleanups.push(() => otherTab.close());
+
+    await typeAtEnd(view, "先に入力");
+    // "\uffff" sorts after any generated tab id, so this tab wins the tie.
+    await act(async () => {
+      otherTab.postMessage({ type: "local-edit", tabId: "\uffff-other", articleId: id });
+      await wait(FAST_TIMINGS.remoteSaveDelayMs + 40);
+    });
+
+    expect(patchCalls.at(-1)?.body).toBe(`${remote.body}先に入力`);
   });
 });
 

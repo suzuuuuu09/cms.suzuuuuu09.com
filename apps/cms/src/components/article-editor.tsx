@@ -68,7 +68,9 @@ export interface SyncTimings {
   otherTabTimeoutMs: number;
 }
 
-export const OTHER_TAB_TIMEOUT_MS = 15_000;
+// Well above the once-a-minute timers browsers allow hidden tabs, so a live
+// tab in the background is never mistaken for a crashed one.
+export const OTHER_TAB_TIMEOUT_MS = 90_000;
 
 const DEFAULT_SYNC_TIMINGS: SyncTimings = {
   localSaveDelayMs: LOCAL_SAVE_DELAY_MS,
@@ -687,6 +689,14 @@ export function ArticleEditor({
 
   useEffect(() => {
     const holdEditLock = (tabId: string) => {
+      // Two tabs that both typed before hearing of each other would hold each
+      // other forever; the lower tab id keeps the article and says so.
+      const ownsArticle = hasUnsyncedRef.current && editingTabIdsRef.current.size === 0;
+      if (ownsArticle && channel.tabId < tabId) {
+        channel.postPresence(articleId, true);
+        return;
+      }
+
       editingTabIdsRef.current.set(tabId, Date.now());
       pendingEdit.current = null;
       clearLocalTimers();
@@ -766,7 +776,8 @@ export function ArticleEditor({
     // tell a live lock from one left behind by a crashed tab.
     const timeoutMs = timingsRef.current.otherTabTimeoutMs;
     const heartbeat = setInterval(() => {
-      if (hasUnsyncedRef.current && otherTabIdsRef.current.size > 0) {
+      const ownsArticle = hasUnsyncedRef.current && editingTabIdsRef.current.size === 0;
+      if (ownsArticle && otherTabIdsRef.current.size > 0) {
         channel.postPresence(articleId, true);
       }
 
@@ -984,6 +995,7 @@ export function ArticleEditor({
       }
 
       let finalDoc = created;
+      let editsLeftUnsynced = false;
       if (
         latestContent.current.body !== created.body ||
         nextFrontmatter !== created.frontmatterRaw
@@ -1012,13 +1024,18 @@ export function ArticleEditor({
             },
             created.revision,
           );
+          editsLeftUnsynced = true;
         }
       }
 
       pendingEdit.current = null;
       clearLocalTimers();
       clearRemoteTimers();
-      await clearUnsyncedChange(articleId).catch(() => {});
+      // Recreating under the same id shares the record that may now hold the
+      // edits a failed save could not deliver.
+      if (!editsLeftUnsynced || created.id !== articleId) {
+        await clearUnsyncedChange(articleId).catch(() => {});
+      }
       remoteRef.current = {
         body: finalDoc.body,
         frontmatterRaw: finalDoc.frontmatterRaw,

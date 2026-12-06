@@ -369,6 +369,12 @@ export default function EditPage({
         const nextState = (await res.json()).data;
         const prevState = lastSyncStateRef.current;
         const openId = activeArticleIdRef.current;
+        // Its own request may still answer with older text than a refetch
+        // here, so a missing baseline waits until the article has loaded.
+        if (!prevState && openArticleRef.current.status === "loading") {
+          schedulePoll(pollIntervalMs);
+          return;
+        }
         // Without a baseline (the request on opening failed) anything may have
         // changed since the article was loaded, so it is checked like a change.
         const diff = prevState

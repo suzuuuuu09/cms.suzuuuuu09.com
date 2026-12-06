@@ -348,8 +348,8 @@ export function createHttpGitHubGateway(
         );
 
         const repository = data.repository;
-        // A missing repository answers null rather than an error, and would
-        // otherwise surface as a TypeError instead of a configuration problem.
+        // query() already rejects GraphQL errors; this covers a null
+        // repository answered without one.
         if (!repository?.main) {
           throw new GitHubError(
             "misconfigured",

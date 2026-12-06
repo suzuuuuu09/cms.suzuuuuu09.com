@@ -228,17 +228,17 @@ describe("EditPage common polling and selective refetch", () => {
   it("checks the open article on the first poll when the sync state could not be read on opening", async () => {
     await clearUnsyncedChange("blog/open.md");
     const backend = new FakeBackend();
-    backend.syncStateOverride = () => {
-      backend.syncStateOverride = null;
-      return jsonErr(503, "UPSTREAM_UNAVAILABLE", "Down");
-    };
+    // Every sync-state read fails until the change below is in place, so the
+    // first successful poll is the one without a baseline.
+    backend.syncStateOverride = () => jsonErr(503, "UPSTREAM_UNAVAILABLE", "Down");
     const { host } = await mountEditPage(backend, { pollIntervalMs: 50 });
 
     backend.docs.set(
       "blog/open.md",
       makeDoc("blog/open.md", "開いた後の別端末の変更\n", "rev-open-2"),
     );
-    await act(() => wait(120));
+    backend.syncStateOverride = null;
+    await act(() => wait(250));
 
     expect(host.querySelector(".cm-content")?.textContent).toContain("開いた後の別端末の変更");
   });
@@ -490,13 +490,17 @@ describe("EditPage common polling and selective refetch", () => {
       return jsonErr(401, "UNAUTHORIZED", "List expired");
     };
 
-    // Wait for first failing poll (503) -> list fails, baseline kept.
-    await act(() => wait(60));
-    expect(listFailures).toBe(1);
+    // The first failing poll (503) keeps the baseline, so a later poll retries the list.
+    // Waiting on the counts rather than fixed sleeps keeps the 40ms backoff from racing them.
+    for (let i = 0; i < 40 && listFailures < 1; i += 1) {
+      await act(() => wait(5));
+    }
     expect(listFailPage.host.textContent).toContain("再試行");
 
-    // Next retry hits 401 on listAllArticles -> stops polling instead of staying in backoff.
-    await act(() => wait(60));
+    // The retry hits 401 on the list and stops polling instead of staying in backoff.
+    for (let i = 0; i < 60 && listFailures < 2; i += 1) {
+      await act(() => wait(5));
+    }
     expect(listFailures).toBe(2);
     const stoppedSyncCount = backendListFail.counts.syncState;
     await act(() => wait(120));
