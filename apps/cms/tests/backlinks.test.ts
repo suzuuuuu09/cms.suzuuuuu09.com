@@ -26,9 +26,18 @@ describe("backlinks", () => {
     const self = await handlers.createArticle(web, {
       type: "blog",
       slug: "self",
+      title: "自己参照",
       body: "[この記事](/blog/self)",
     });
+    await handlers.createArticle(web, {
+      type: "blog",
+      slug: "other",
+      title: "他の記事",
+      body: "https://suzuuuuu09.com/blog/self",
+    });
 
-    expect(await handlers.listBacklinks(web, { id: self.id })).toEqual([]);
+    const backlinks = await handlers.listBacklinks(web, { id: self.id });
+
+    expect(backlinks.map((article) => article.title)).toEqual(["他の記事"]);
   });
 });
