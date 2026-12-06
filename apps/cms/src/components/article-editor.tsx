@@ -253,7 +253,8 @@ export function ArticleEditor({
           <div
             role="group"
             aria-label="表示する情報"
-            className="flex gap-1 border-b border-border px-2 py-1"
+            // Stays reachable while a long outline or Frontmatter scrolls beneath it.
+            className="sticky top-0 z-10 flex gap-1 border-b border-border bg-background px-2 py-1"
           >
             {SIDE_TABS.map(({ tab, label }) => (
               <Button
