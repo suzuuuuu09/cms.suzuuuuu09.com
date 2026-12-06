@@ -166,6 +166,7 @@ export function ArticleList({
       return;
     }
     let cancelled = false;
+    setRemovedError(null);
     loadRemovedArticles()
       .then((items) => !cancelled && setRemovedArticles(items))
       .catch((error: unknown) => {

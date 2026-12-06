@@ -307,6 +307,27 @@ describe("removed articles in the list", () => {
     );
   });
 
+  it("drops the earlier error when choosing them again succeeds", async () => {
+    let loads = 0;
+    const list = renderList(null, defaultArticles, async () => {
+      loads += 1;
+      if (loads === 1) {
+        throw new Error("offline");
+      }
+      return removed;
+    });
+    list.select("公開状態", "removed");
+    await act(async () => {});
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain("offline");
+
+    list.select("公開状態", "");
+    list.select("公開状態", "removed");
+    await act(async () => {});
+
+    expect(list.titles()).toEqual(["破棄した記事"]);
+    expect(document.querySelector('[role="alert"]')).toBeNull();
+  });
+
   it("is not offered without a way to fetch them", () => {
     expect(renderList().options("公開状態")).not.toContain("破棄・削除済み");
   });
