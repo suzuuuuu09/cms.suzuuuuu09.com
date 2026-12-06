@@ -16,6 +16,11 @@ export const CMS_ERROR_CODES = [
   "SLUG_ALREADY_USED",
   "REVISION_CONFLICT",
   "INVALID_FRONTMATTER",
+  "NOT_IMPLEMENTED",
+  // Retrying later can succeed: GitHub was down, rate-limited, or kept refusing an unchanged ref.
+  "UPSTREAM_UNAVAILABLE",
+  // Retrying cannot succeed until the deployment is fixed: bad key, missing permission, wrong repository.
+  "UPSTREAM_MISCONFIGURED",
   "INTERNAL_ERROR",
 ] as const;
 
