@@ -664,6 +664,8 @@ export function ArticleEditor({
       clearRemoteTimers();
       updateConflict(pending);
       setConflictError(null);
+      // An open history compares with the text from before the conflict, so it must not come back.
+      setHistoryText(null);
       updateSyncBlock({ kind: "conflict" });
       // Losing the stored progress only costs re-choosing; the unsynced
       // change itself is kept in its own record.
