@@ -24,6 +24,7 @@ import {
   resumeArticle,
 } from "@/lib/unsynced-changes";
 import { articleReferenceCompletion } from "@/lib/article-reference-completion";
+import { hardBreakMarks } from "@/lib/hard-break-marks";
 import { hardBreakKeymap } from "@/lib/markdown-commands";
 
 // ADR-039: save to the device 500 ms after typing stops.
@@ -91,7 +92,7 @@ export function ArticleEditor({
   );
 
   const editorExtensions = useMemo(
-    () => [countExtension, outline.extension, hardBreakKeymap, referenceCompletion],
+    () => [countExtension, outline.extension, hardBreakKeymap, hardBreakMarks, referenceCompletion],
     [countExtension, outline.extension, referenceCompletion],
   );
 
