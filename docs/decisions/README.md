@@ -1,6 +1,6 @@
 # Architecture Decision Records
 
-現行の設計判断は17件。旧ADR-001〜036・046は判断履歴として保持する。文書整理は機能変更・実装完了を意味しない。
+現行の設計判断は18件。旧ADR-001〜036・046は判断履歴として保持する。文書整理は機能変更・実装完了を意味しない。
 
 ## 現行ADR
 
@@ -23,6 +23,7 @@
 | [052](052-article-template-and-word-count.md) | 記事テンプレートによる新規作成と文字数・単語数の表示 | Accepted |
 | [053](053-frontmatter-raw-and-form.md) | Frontmatter の原文正本とフォーム編集 | Accepted |
 | [054](054-article-references.md) | 記事参照の補完とバックリンク | Accepted |
+| [055](055-draft-and-history-refs.md) | 下書き ref・履歴 ref の命名と下書きライフサイクルの識別 | Accepted |
 
 ## 過去のADR（統合済み）
 
