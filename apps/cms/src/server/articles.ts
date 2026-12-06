@@ -179,6 +179,10 @@ export function splitArticleFile(original: string): { frontmatterRaw: string; bo
   let close = 0;
   if (!rest.startsWith(FENCE)) {
     const newlineBeforeFence = rest.indexOf(`\n${FENCE}`);
+    // A frontmatter-only file may end at the closing `---` without a newline.
+    if (newlineBeforeFence === -1 && rest.endsWith("\n---")) {
+      return { frontmatterRaw: rest.slice(0, -"---".length), body: "" };
+    }
     if (newlineBeforeFence === -1) {
       return { frontmatterRaw: "", body: text };
     }

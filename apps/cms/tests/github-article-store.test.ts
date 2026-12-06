@@ -295,6 +295,13 @@ describe("article files", () => {
     expect(parts.frontmatterRaw).toContain("title: Hello\n");
   });
 
+  it("read a frontmatter-only file that ends at the closing fence", () => {
+    expect(splitArticleFile("---\ntitle: a\n---")).toEqual({
+      frontmatterRaw: "title: a\n",
+      body: "",
+    });
+  });
+
   it("keep a file without frontmatter as body only", () => {
     const text = "# No fences\n\n---\nnot frontmatter\n";
 
