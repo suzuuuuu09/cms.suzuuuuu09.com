@@ -1,6 +1,6 @@
 # 未決定事項・検証項目
 
-現行ADR-037〜045・047〜060は合意済みで、Phase 0（基盤・Void×Hono RPC・ローカルJWT境界）および Phase 1（共通パッケージ `@suzuuuuu09/portfolio-core` のローカル切り出し・回帰試験・`pnpm pack`/Vite+検証）はローカル検証済み。Workers 向けは `workerd` 条件でのバンドルとローカル `workerd`（Miniflare）上の `fetch()` スモークまで検証済みで、Cloudflare 上へのデプロイ環境では未検証。Phase 2はエディターPoCでAtomic Editor採用を決定（ADR-050）、Phase 3はGitHub上の記事ストア（ADR-059）および自動同期・軽量ポーリング（ADR-060 PR 1）と3-way merge・専用競合解決ビュー（同PR 2）を実装・単体/DOMテスト済み、変更履歴・復元以降は未着手、Phase 4〜6は未着手。既存Obsidianの設定確認は完了（Auto Link Titleは同梱コードの初期値）。以下は未決定・未検証事項の整理。採用済み仕様は [ADR一覧](decisions/README.md)、正準ドメイン語彙は [GLOSSARY.md](../GLOSSARY.md) を参照。
+現行ADR-037〜045・047〜061は合意済みで、Phase 0（基盤・Void×Hono RPC・ローカルJWT境界）および Phase 1（共通パッケージ `@suzuuuuu09/portfolio-core` のローカル切り出し・回帰試験・`pnpm pack`/Vite+検証）はローカル検証済み。Workers 向けは `workerd` 条件でのバンドルとローカル `workerd`（Miniflare）上の `fetch()` スモークまで検証済みで、Cloudflare 上へのデプロイ環境では未検証。Phase 2はエディターPoCでAtomic Editor採用を決定（ADR-050）、Phase 3はGitHub上の記事ストア（ADR-059）および自動同期・軽量ポーリング（ADR-060 PR 1）と3-way merge・専用競合解決ビュー（同PR 2）、下書きの破棄と変更履歴の一覧・版の表示・差分（ADR-061 PR 1・2）を実装・単体/DOMテスト済み、復元以降は未着手、Phase 4〜6は未着手。既存Obsidianの設定確認は完了（Auto Link Titleは同梱コードの初期値）。以下は未決定・未検証事項の整理。採用済み仕様は [ADR一覧](decisions/README.md)、正準ドメイン語彙は [GLOSSARY.md](../GLOSSARY.md) を参照。
 
 | ID | 領域 | 残る確認・設計 | 旧ID |
 | --- | --- | --- | --- |
