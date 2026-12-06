@@ -42,6 +42,13 @@ R2 だけが、Cloudflare 側で課金を止める手段を持たない。
 - Workers Builds（Free）：月3,000分、同時1件、タイムアウト20分（[Limits and pricing](https://developers.cloudflare.com/workers/ci-cd/builds/limits-and-pricing/)）。使い切ったときの挙動は公式ページにない。利用者の報告では「Builds paused」と表示され、翌月のリセットまで止まる（[コミュニティ](https://community.cloudflare.com/t/worker-build-minutes-didnt-reset-at-end-of-month/916229)）。超過料金は有料プランにだけある。
 - Workers KV（Free）：読み取り10万/日、書き込み・削除・一覧は各1,000/日、保存1GB。「上限を超えると、その種類の操作はエラーで失敗する」（[KV pricing](https://developers.cloudflare.com/kv/platform/pricing/)）。既存サイト（`suzuuuuu09.com`）は KV を使っている。
 
+## Durable Objects（Free）
+
+- Workers Free でも使える。使えるのは SQLite 版だけ（[Pricing](https://developers.cloudflare.com/durable-objects/platform/pricing/)、[Limits](https://developers.cloudflare.com/durable-objects/platform/limits/)）。
+- 無料の範囲（1日）：リクエスト10万、実行時間 13,000 GB-s、行の読み取り500万、行の書き込み10万。保存はアカウント全体で 5 GB。UTC の0時にリセット。「無料枠のどれかを超えると、その種類の操作はエラーで失敗する」（Pricing）。
+- 1つのオブジェクトは単一スレッドで、協調的にマルチタスクする（[What are Durable Objects](https://developers.cloudflare.com/durable-objects/concepts/what-are-durable-objects/)）。`await` の箇所でほかのリクエストが割り込み得るので、判定と記録は `await` を挟まずに行う必要がある。
+- 保存領域はリクエストをまたいで永続する。メモリ上の状態は、しばらく使われないと消える（同ページ）。
+
 ## R2
 
 - 無料枠（Standard ストレージのみ）：保存 10 GB-month、Class A 100万/月、Class B 1,000万/月、外部への転送は無料（[R2 pricing](https://developers.cloudflare.com/r2/pricing/)）。
