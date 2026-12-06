@@ -13,6 +13,7 @@ import {
 import { X } from "lucide-react";
 import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BacklinksPanel } from "@/components/backlinks-panel";
+import { ConflictResolutionView } from "@/components/conflict-resolution-view";
 import { FrontmatterPanel } from "@/components/frontmatter-panel";
 import { MarkdownToolbar } from "@/components/markdown-toolbar";
 import { MissingArticleBanner } from "@/components/missing-article-banner";
@@ -26,6 +27,19 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { describeCreateError, SLUG_FORMAT_MESSAGE } from "@/lib/article-creation";
+import {
+  type ConflictField,
+  chooseHunk,
+  clearPendingConflict,
+  type HunkChoice,
+  loadPendingConflict,
+  type MergeConflict,
+  mergeArticle,
+  type PendingConflict,
+  resolveConflict,
+  savePendingConflict,
+  startConflict,
+} from "@/lib/article-merge";
 import { articleReferenceCompletion } from "@/lib/article-reference-completion";
 import { hardBreakMarks } from "@/lib/hard-break-marks";
 import { hardBreakKeymap } from "@/lib/markdown-commands";
@@ -142,6 +156,58 @@ function formatFrontmatterIssue(
   return `${first.field ? first.field : "YAML"}：${first.message}`;
 }
 
+// Records saved before Phase 3 lack the base text (ADR-060).
+function knownBase(body?: string, frontmatterRaw?: string): ArticleContent | undefined {
+  return body !== undefined && frontmatterRaw !== undefined ? { body, frontmatterRaw } : undefined;
+}
+
+// The editor is not mounted yet, so a clean merge only changes the text it
+// starts from. The caller stores it, unless another tab owns the record.
+function mergeOnResume(
+  articleType: ArticleType,
+  remote: RemoteArticle,
+  resumed: ResumedArticle,
+): { resumed: ResumedArticle; merged: boolean; conflict?: MergeConflict } {
+  if (!resumed.remoteChangedSinceEdit) {
+    return { resumed, merged: false };
+  }
+
+  const outcome = mergeArticle({
+    articleType,
+    base: knownBase(resumed.baseBody, resumed.baseFrontmatterRaw),
+    local: resumed,
+    remote,
+  });
+  if (outcome.kind === "conflict") {
+    return { resumed, merged: false, conflict: outcome };
+  }
+
+  return {
+    merged: true,
+    resumed: {
+      ...outcome.content,
+      baseRevision: remote.revision,
+      baseBody: remote.body,
+      baseFrontmatterRaw: remote.frontmatterRaw,
+      hasUnsyncedChange: differsFromRemote(outcome.content, remote),
+      remoteChangedSinceEdit: false,
+    },
+  };
+}
+
+async function fetchRemote(client: CmsRpcClient, id: string): Promise<RemoteArticle | null> {
+  try {
+    const res = await client.api.articles.item.$get({ query: { id } });
+    if (!res.ok) {
+      return null;
+    }
+    const doc = (await res.json()).data;
+    return { body: doc.body, frontmatterRaw: doc.frontmatterRaw, revision: doc.revision };
+  } catch {
+    return null;
+  }
+}
+
 export function ArticleEditor({
   articleId,
   articleType,
@@ -210,6 +276,18 @@ export function ArticleEditor({
     setSyncBlockState(next);
   }, []);
 
+  const [conflict, setConflictState] = useState<PendingConflict | null>(null);
+  const conflictRef = useRef<PendingConflict | null>(null);
+  const [conflictError, setConflictError] = useState<string | null>(null);
+  const remoteSeenDuringConflictRef = useRef<RemoteArticle | null>(null);
+  const updateConflict = useCallback((next: PendingConflict | null) => {
+    conflictRef.current = next;
+    setConflictState(next);
+    if (next === null) {
+      remoteSeenDuringConflictRef.current = null;
+    }
+  }, []);
+
   const otherTabIdsRef = useRef<Set<string>>(new Set());
   // Tab id -> when it last said it holds unsynced edits.
   const editingTabIdsRef = useRef<Map<string, number>>(new Map());
@@ -234,7 +312,8 @@ export function ArticleEditor({
   const handleRef = editorHandleRef ?? ownEditorHandleRef;
   const outline = useOutline();
   const [sideTab, setSideTab] = useState<SideTab>("frontmatter");
-  const { remoteSyncExtension, applyRemoteBody, applyingRemoteRef } = useRemoteEditorSync();
+  const { remoteSyncExtension, applyRemoteBody, applyingRemoteRef, runWhenNotComposing } =
+    useRemoteEditorSync();
 
   const otherArticles = useRef<ArticleSummary[]>([]);
   otherArticles.current = articles.filter((article) => article.id !== articleId);
@@ -427,7 +506,13 @@ export function ArticleEditor({
           return;
         }
         if (action.kind === "conflict") {
+          // Stays shown if the newer remote cannot be fetched now; polling
+          // delivers it later and merges through applyRemoteUpdate.
           updateSyncBlock({ kind: "conflict" });
+          const latest = await fetchRemote(activeClient, articleId);
+          if (latest) {
+            runWhenNotComposing(() => reconcileRef.current(latest));
+          }
           return;
         }
         if (action.kind === "invalid-frontmatter") {
@@ -519,8 +604,87 @@ export function ArticleEditor({
     }
   };
 
+  // Takes content as the device text on top of remote, as if it had been
+  // typed there, so it is stored and sent like any other unsynced change.
+  const adoptContentOnRemote = (content: ArticleContent, nextRemote: RemoteArticle): boolean => {
+    remoteRef.current = nextRemote;
+    setRemoteFrontmatterRaw(nextRemote.frontmatterRaw);
+    baseRef.current = {
+      revision: nextRemote.revision,
+      body: nextRemote.body,
+      frontmatterRaw: nextRemote.frontmatterRaw,
+    };
+    latestContent.current = content;
+    setFrontmatterRaw(content.frontmatterRaw);
+    applyRemoteBody(content.body);
+
+    pendingEdit.current = {
+      articleId,
+      content,
+      remote: nextRemote,
+      baseRevision: nextRemote.revision,
+      baseContent: { body: nextRemote.body, frontmatterRaw: nextRemote.frontmatterRaw },
+    };
+    flushRef.current();
+
+    const unsynced = differsFromRemote(content, nextRemote);
+    updateHasUnsynced(unsynced);
+    onUnsyncedChange?.(articleId, unsynced);
+    return unsynced;
+  };
+
+  const enterConflict = useCallback(
+    (hunkRemote: RemoteArticle, outcome: MergeConflict) => {
+      // The stored record must hold the text the hunks came from, or the
+      // resolution is dropped as stale when the article is reopened.
+      flushRef.current();
+      const pending = startConflict(latestContent.current, hunkRemote, outcome);
+
+      clearRemoteTimers();
+      updateConflict(pending);
+      setConflictError(null);
+      updateSyncBlock({ kind: "conflict" });
+      // Losing the stored progress only costs re-choosing; the unsynced
+      // change itself is kept in its own record.
+      void savePendingConflict(articleId, pending).catch(() => {});
+    },
+    [articleId, clearRemoteTimers, updateConflict, updateSyncBlock],
+  );
+
+  // Merges the device text into a remote that moved on since the base
+  // (ADR-060). Callers run it outside IME composition.
+  const reconcileRef = useRef<(nextRemote: RemoteArticle) => void>(() => {});
+  reconcileRef.current = (nextRemote) => {
+    const base = baseRef.current;
+    const outcome = mergeArticle({
+      articleType,
+      base: knownBase(base.body, base.frontmatterRaw),
+      local: latestContent.current,
+      remote: nextRemote,
+    });
+
+    if (outcome.kind === "conflict") {
+      remoteRef.current = nextRemote;
+      setRemoteFrontmatterRaw(nextRemote.frontmatterRaw);
+      enterConflict(nextRemote, outcome);
+      return;
+    }
+
+    updateSyncBlock(null);
+    if (adoptContentOnRemote(outcome.content, nextRemote)) {
+      scheduleRemoteSave();
+    }
+  };
+
   const applyRemoteUpdate = useCallback(
     (nextRemote: RemoteArticle) => {
+      // The hunks on screen stay tied to the remote they came from; a newer
+      // remote is kept and merged into the resolution once it is made.
+      if (conflictRef.current) {
+        remoteSeenDuringConflictRef.current = nextRemote;
+        return;
+      }
+
       const prevRemote = remoteRef.current;
       if (
         nextRemote.revision === prevRemote.revision &&
@@ -554,8 +718,7 @@ export function ArticleEditor({
       setRemoteFrontmatterRaw(nextRemote.frontmatterRaw);
 
       if (hadLocalDiff) {
-        clearRemoteTimers();
-        updateSyncBlock({ kind: "conflict" });
+        reconcileRef.current(nextRemote);
         return;
       }
 
@@ -589,6 +752,7 @@ export function ArticleEditor({
     let cancelled = false;
     setResumed(null);
     updateSyncBlock(null);
+    updateConflict(null);
     otherTabIdsRef.current.clear();
     editingTabIdsRef.current.clear();
     syncTabFlags();
@@ -603,12 +767,32 @@ export function ArticleEditor({
       return undefined;
     });
 
-    void loadLocal.then((local) => {
+    const loadConflict = loadPendingConflict(articleId).catch(() => undefined);
+
+    void Promise.all([loadLocal, loadConflict]).then(([local, storedConflict]) => {
       if (cancelled) {
         return;
       }
       const initialRemote = remoteRef.current;
-      const next = resumeArticle(initialRemote, local);
+      const asStored = resumeArticle(initialRemote, local);
+      const conflictInProgress =
+        storedConflict && local && !differsFromRemote(storedConflict.local, asStored)
+          ? storedConflict
+          : undefined;
+      if (storedConflict && !conflictInProgress) {
+        void clearPendingConflict(articleId).catch(() => {});
+      }
+
+      const {
+        resumed: next,
+        merged,
+        conflict: resumeConflict,
+      } = conflictInProgress
+        ? { resumed: asStored, merged: false }
+        : mergeOnResume(articleType, initialRemote, asStored);
+      if (merged && !otherTabEditingRef.current) {
+        void recordEdit(articleId, next, initialRemote, initialRemote.revision).catch(() => {});
+      }
       if (local && !next.hasUnsyncedChange) {
         void clearUnsyncedChange(articleId).catch(() => {});
         onUnsyncedChange?.(articleId, false);
@@ -629,8 +813,14 @@ export function ArticleEditor({
         tabSyncRef.current?.postPresence(articleId, next.hasUnsyncedChange);
       }
 
-      if (next.remoteChangedSinceEdit) {
+      if (conflictInProgress) {
+        // The hunks belong to the remote they were computed against, which
+        // may be older than the one just loaded; saving then merges again.
+        remoteRef.current = conflictInProgress.remote;
+        updateConflict(conflictInProgress);
         updateSyncBlock({ kind: "conflict" });
+      } else if (resumeConflict) {
+        enterConflict(initialRemote, resumeConflict);
       } else if (next.hasUnsyncedChange) {
         const issue = formatFrontmatterIssue(
           articleType,
@@ -651,9 +841,11 @@ export function ArticleEditor({
   }, [
     articleId,
     articleType,
+    enterConflict,
     onUnsyncedChange,
     scheduleRemoteSave,
     syncTabFlags,
+    updateConflict,
     updateHasUnsynced,
     updateSyncBlock,
   ]);
@@ -684,8 +876,8 @@ export function ArticleEditor({
     if (!resumed) {
       return;
     }
-    applyRemoteUpdate(remote);
-  }, [applyRemoteUpdate, remote, resumed]);
+    runWhenNotComposing(() => applyRemoteUpdate(remote));
+  }, [applyRemoteUpdate, remote, resumed, runWhenNotComposing]);
 
   useEffect(() => {
     const holdEditLock = (tabId: string) => {
@@ -749,15 +941,20 @@ export function ArticleEditor({
       if (message.type === "synced") {
         const wasHeld = editingTabIdsRef.current.delete(message.tabId);
         syncTabFlags();
-        applyRemoteUpdate({
+        const syncedRemote = {
           body: message.doc.body,
           frontmatterRaw: message.doc.frontmatterRaw,
           revision: message.doc.revision,
-        });
+        };
         onRemoteSynced?.(message.doc);
-        if (wasHeld) {
-          resumeOwnEditsIfFree();
-        }
+        // Held-back typing is stored only after the synced remote is adopted,
+        // or it would be saved against the older remote and answer 409.
+        runWhenNotComposing(() => {
+          applyRemoteUpdate(syncedRemote);
+          if (wasHeld) {
+            resumeOwnEditsIfFree();
+          }
+        });
         return;
       }
       if (message.type === "cleared") {
@@ -806,6 +1003,7 @@ export function ArticleEditor({
     clearLocalTimers,
     clearRemoteTimers,
     onRemoteSynced,
+    runWhenNotComposing,
     syncTabFlags,
   ]);
 
@@ -930,8 +1128,59 @@ export function ArticleEditor({
 
   handleContentChangeRef.current = handleContentChange;
 
+  const handleChooseHunk = (field: ConflictField, hunkIndex: number, choice: HunkChoice) => {
+    const current = conflictRef.current;
+    if (!current) {
+      return;
+    }
+
+    const next = chooseHunk(current, field, hunkIndex, choice);
+    updateConflict(next);
+    setConflictError(null);
+
+    // Losing the stored progress only costs re-choosing after reopening.
+    void savePendingConflict(articleId, next).catch(() => {});
+  };
+
+  // The resolution becomes an ordinary unsynced edit on top of the remote the
+  // hunks came from, so a 409 on this save merges again instead of losing it.
+  const handleResolveConflict = () => {
+    const pending = conflictRef.current;
+    const resolved = pending ? resolveConflict(pending) : null;
+    // The resolution could not be stored while another tab owns the record.
+    if (!pending || !resolved || otherTabEditingRef.current) {
+      return;
+    }
+
+    const issue = formatFrontmatterIssue(
+      articleType,
+      resolved.frontmatterRaw,
+      pending.remote.frontmatterRaw,
+    );
+    if (issue) {
+      setConflictError(`Frontmatter に不備があります（${issue}）。`);
+      return;
+    }
+
+    const newerRemote = remoteSeenDuringConflictRef.current;
+    void clearPendingConflict(articleId).catch(() => {});
+    updateConflict(null);
+    updateSyncBlock(null);
+    const unsynced = adoptContentOnRemote(resolved, pending.remote);
+
+    // Saving against the hunks' remote would only answer 409, and with
+    // nothing to save the editor would stay on the older remote.
+    if (newerRemote && newerRemote.revision !== pending.remote.revision) {
+      reconcileRef.current(newerRemote);
+    } else if (unsynced) {
+      void saveToRemoteRef.current(true);
+    }
+  };
+
   const handleDiscardLocal = async () => {
     const wasMissing = remoteMissingRef.current || syncBlockRef.current?.kind === "missing";
+    updateConflict(null);
+    void clearPendingConflict(articleId).catch(() => {});
     pendingEdit.current = null;
     clearLocalTimers();
     clearRemoteTimers();
@@ -1126,9 +1375,9 @@ export function ArticleEditor({
             別タブで同じ記事を編集中です。IndexedDB への保存と自動保存を一時停止しています。
           </span>
         )}
-        {syncBlock?.kind === "conflict" && (
+        {syncBlock?.kind === "conflict" && !conflict && (
           <span role="alert" className="text-destructive">
-            編集を始めた後にリモートが更新されています。端末内の内容を表示しています（自動保存を停止中）。
+            リモートが更新されています。最新の内容を取得でき次第、端末内の内容と統合します（自動保存を停止中）。
           </span>
         )}
         {(syncBlock?.kind === "auth" || syncPausedReason === "auth") && (
@@ -1175,7 +1424,19 @@ export function ArticleEditor({
         )}
       </div>
 
-      <div className="flex min-h-0 flex-1">
+      {conflict && (
+        <ConflictResolutionView
+          conflict={conflict}
+          error={conflictError}
+          saving={saving}
+          canResolve={resolveConflict(conflict) !== null && !otherTabEditing}
+          onChoose={handleChooseHunk}
+          onResolve={handleResolveConflict}
+        />
+      )}
+
+      {/* Hidden rather than unmounted so the editor keeps its state and receives the resolution. */}
+      <div className="flex min-h-0 flex-1" hidden={conflict !== null}>
         <div className="min-h-0 min-w-0 flex-1">
           <AtomicCodeMirrorEditor
             key={articleId}
@@ -1261,7 +1522,9 @@ export function ArticleEditor({
         </ResponsivePane>
       </div>
 
-      <MarkdownToolbar editorHandleRef={handleRef} />
+      <div hidden={conflict !== null}>
+        <MarkdownToolbar editorHandleRef={handleRef} />
+      </div>
 
       <div className="hidden justify-end border-t border-border px-4 py-1 text-xs text-muted-foreground lg:flex">
         <DocumentCountLong count={count} />

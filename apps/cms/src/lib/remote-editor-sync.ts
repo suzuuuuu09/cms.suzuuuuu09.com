@@ -53,47 +53,53 @@ export function applyMinimalBodyPatch(view: EditorView, nextBody: string) {
 }
 
 /**
- * Keeps the CodeMirror view mounted during remote refreshes, defers patches
- * while an IME composition is active, and suppresses onMarkdownChange echoes.
+ * Keeps the CodeMirror view mounted during remote refreshes, defers remote
+ * work while an IME composition is active, and suppresses onMarkdownChange
+ * echoes of remote patches.
  */
 export function useRemoteEditorSync() {
   const editorViewRef = useRef<EditorView | null>(null);
-  const pendingRemoteBodyRef = useRef<string | null>(null);
+  // Every deferred task runs, in order: each one reads the latest state when
+  // it runs, but a discard's body patch and a later merge are not the same work.
+  const deferredTasksRef = useRef<Array<() => void>>([]);
   const applyingRemoteRef = useRef(false);
 
-  const dispatchRemoteBody = useCallback((view: EditorView, nextBody: string) => {
-    applyingRemoteRef.current = true;
-    try {
-      applyMinimalBodyPatch(view, nextBody);
-    } finally {
-      applyingRemoteRef.current = false;
+  const flushDeferredTasks = useCallback(() => {
+    const view = editorViewRef.current;
+    while (view && !view.composing && deferredTasksRef.current.length > 0) {
+      deferredTasksRef.current.shift()?.();
     }
   }, []);
 
-  const flushPendingRemote = useCallback(() => {
-    const view = editorViewRef.current;
-    const nextBody = pendingRemoteBodyRef.current;
-    if (!view || nextBody === null || view.composing) {
-      return;
-    }
-    pendingRemoteBodyRef.current = null;
-    dispatchRemoteBody(view, nextBody);
-  }, [dispatchRemoteBody]);
+  const flushRef = useRef(flushDeferredTasks);
+  flushRef.current = flushDeferredTasks;
 
-  const flushRef = useRef(flushPendingRemote);
-  flushRef.current = flushPendingRemote;
+  /**
+   * Runs remote work that reads and rewrites the editor text once no
+   * composition is active. Running it mid-composition would compute from
+   * text the IME is about to replace and drop what the user is converting.
+   */
+  const runWhenNotComposing = useCallback((task: () => void) => {
+    deferredTasksRef.current.push(task);
+    flushRef.current();
+  }, []);
 
   const applyRemoteBody = useCallback(
     (nextBody: string) => {
-      const view = editorViewRef.current;
-      if (!view || view.composing) {
-        pendingRemoteBodyRef.current = nextBody;
-        return;
-      }
-      pendingRemoteBodyRef.current = null;
-      dispatchRemoteBody(view, nextBody);
+      runWhenNotComposing(() => {
+        const view = editorViewRef.current;
+        if (!view) {
+          return;
+        }
+        applyingRemoteRef.current = true;
+        try {
+          applyMinimalBodyPatch(view, nextBody);
+        } finally {
+          applyingRemoteRef.current = false;
+        }
+      });
     },
-    [dispatchRemoteBody],
+    [runWhenNotComposing],
   );
 
   const remoteSyncExtension = useMemo(
@@ -104,12 +110,12 @@ export function useRemoteEditorSync() {
           queueMicrotask(() => flushRef.current());
         };
         view.contentDOM.addEventListener("compositionend", onCompositionEnd);
-        if (pendingRemoteBodyRef.current !== null && !view.composing) {
+        if (deferredTasksRef.current.length > 0 && !view.composing) {
           queueMicrotask(() => flushRef.current());
         }
         return {
           update() {
-            if (!view.composing && pendingRemoteBodyRef.current !== null) {
+            if (!view.composing && deferredTasksRef.current.length > 0) {
               queueMicrotask(() => flushRef.current());
             }
           },
@@ -124,5 +130,5 @@ export function useRemoteEditorSync() {
     [],
   );
 
-  return { remoteSyncExtension, applyRemoteBody, applyingRemoteRef };
+  return { remoteSyncExtension, applyRemoteBody, applyingRemoteRef, runWhenNotComposing };
 }
