@@ -36,7 +36,7 @@ R2 だけが、Cloudflare 側で課金を止める手段を持たない。
 
 ## Workers、Workers Builds、Workers KV
 
-- Workers Free：「Workers Free のアカウントは1日10万リクエストまで」とアカウント単位で定めている（UTC の0時にリセット）。超えると Error 1027。CPU は1リクエスト10ms で、超えると Error 1102（[Limits](https://developers.cloudflare.com/workers/platform/limits/)）。課金の記述は Workers Paid（月額最低5ドル）にだけある（[Pricing](https://developers.cloudflare.com/workers/platform/pricing/)）。
+- Workers Free：「Workers Free のアカウントは1日10万リクエストまで」とアカウント単位で定めている（UTC の0時にリセット）。超えると Error 1027。ルートの設定が fail open なら Worker を迂回して元のサーバーへ流れ、fail closed なら 1027 のエラーページを返す（同ページ）。CPU は1リクエスト10ms で、超えると Error 1102（[Limits](https://developers.cloudflare.com/workers/platform/limits/)）。課金の記述は Workers Paid（月額最低5ドル）にだけある（[Pricing](https://developers.cloudflare.com/workers/platform/pricing/)）。
 - 静的アセットへのリクエストは無料・無制限（Pricing）。
 - 支出の上限（Spending limit）で止められるのは Workers と Durable Objects だけで、R2 や KV は対象外（[Spend management](https://developers.cloudflare.com/billing/manage/spend-management/)）。
 - Workers Builds（Free）：月3,000分、同時1件、タイムアウト20分（[Limits and pricing](https://developers.cloudflare.com/workers/ci-cd/builds/limits-and-pricing/)）。使い切ったときの挙動は公式ページにない。利用者の報告では「Builds paused」と表示され、翌月のリセットまで止まる（[コミュニティ](https://community.cloudflare.com/t/worker-build-minutes-didnt-reset-at-end-of-month/916229)）。超過料金は有料プランにだけある。
@@ -67,4 +67,4 @@ R2 だけが、Cloudflare 側で課金を止める手段を持たない。
 - GitHub Free は private リポジトリで月12ドル相当の実行時間（Linux 2コアで約2,000分）と、アーティファクト保存 500 MB を含む。public リポジトリの標準ランナーは無料（[Actions billing](https://docs.github.com/en/billing/concepts/product-billing/github-actions)）。
 - 支払い方法が登録されていなければ、含まれる分を使い切った時点で止まる。登録されていれば超過分を課金し、予算で止められる（同ページ）。
 - 予算で「Stop usage when budget limit is reached」を選んだ場合だけ利用が止まる。選ばなければ通知だけ（[Preventing overspending](https://docs.github.com/en/billing/managing-your-billing/preventing-overspending)）。個人アカウントの既定の予算は、公式ドキュメントに記載がない。
-- 公開のたびに `portfolio-content`（private）の `rebuild-portfolio.yml` が動く。Workers Builds のデプロイフックを呼ぶだけで、タイムアウトは2分。1回1分と数えても、月2,000回の公開まで含まれる範囲に収まる。
+- 公開のたびに `portfolio-content`（private）の `rebuild-portfolio.yml` が動く。Workers Builds のデプロイフックを呼ぶだけで、タイムアウトは2分。毎回タイムアウトまで動いたとしても、含まれる約2,000分で月1,000回の公開まで収まる。ただし含まれる時間はアカウントのすべての private リポジトリで共有するので、ほかの private リポジトリの Actions の利用分はここから差し引かれる（`portfolio-content` のワークフローはこの1つだけ）。
