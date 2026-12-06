@@ -1,6 +1,6 @@
 # アーキテクチャ
 
-Phase 0（モノレポ基盤・Void×Hono RPC・ローカルJWT認証境界）実装済み、Phase 1（共通パッケージ `@suzuuuuu09/portfolio-core` 設計・ローカル検証）完了。Phase 2はモックストア上で実装済み・実機確認待ち（[実装計画](implementation-plan.md)）。Phase 3〜6は未着手。現行ADRは [一覧](decisions/README.md)、機能の範囲は [要件](requirements.md)、正準ドメイン語彙は [GLOSSARY.md](../GLOSSARY.md)、残る検証は [未決定事項](open-questions.md) を参照する。
+Phase 0（モノレポ基盤・Void×Hono RPC・ローカルJWT認証境界）実装済み、Phase 1（共通パッケージ `@suzuuuuu09/portfolio-core` 設計・ローカル検証）完了。Phase 2はモックストア上で実装済み・実機確認待ち。Phase 3はGitHub上の記事ストア（[ADR-059](decisions/059-github-article-store.md)）と自動同期・軽量ポーリングのPR 1（[ADR-060](decisions/060-autosync-polling-and-conflict-resolution.md)）を実装・単体テスト済みで、3-way merge・専用競合解決ビュー（PR 2）以降とPhase 4〜6は未着手（[実装計画](implementation-plan.md)）。現行ADRは [一覧](decisions/README.md)、機能の範囲は [要件](requirements.md)、正準ドメイン語彙は [GLOSSARY.md](../GLOSSARY.md)、残る検証は [未決定事項](open-questions.md) を参照する。
 
 ```mermaid
 flowchart TD
@@ -42,6 +42,6 @@ CLIはTypeScript / Bun / Citty / Hono RPCで実装予定とし、Web UIと共通
 2. IndexedDB・GitHubへ自動保存し、競合は3-way mergeまたは手動解決する。
 3. 明示的な公開操作で検証し、参照アセットを公開R2へコピーしてからmainに反映する。
 4. GitHub ActionsがDeploy Hookを呼び、Workers Buildsが公開サイトを更新する。main反映と配信成功は別の状態。
-5. 未反映変更がなく安全な場合だけ下書きブランチを削除する。履歴保持方式は別途設計する。
+5. 未反映変更がなく安全な場合だけ下書きブランチを削除する。履歴保持方式は [ADR-045](decisions/045-history-and-settings.md)・[ADR-055](decisions/055-draft-and-history-refs.md)・[ADR-057](decisions/057-history-refs-over-rest.md) に従う。
 
 正確な保存間隔・公開日・削除条件・メディア設定等は各ADRを正本とする。R2コピーとmain反映は非原子的であり、公開操作後にアセットが先に見える可能性がある。非公開化・削除により既存公開アセットを自動削除しない。

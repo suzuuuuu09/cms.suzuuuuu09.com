@@ -456,4 +456,66 @@ describe("Access JWT authentication, actor separation, and origin boundary", () 
     );
     expect(outsideTree.status).toBe(400);
   });
+
+  it("returns sync-state to authenticated web and cli actors and reflects draft and publish changes", async () => {
+    const app = createCmsServerApi({ resolveConfig: () => authConfig });
+    const webToken = await signAccessJwt({ aud: TEST_WEB_AUD, email: TEST_EMAIL });
+    const cliToken = await signAccessJwt({ aud: TEST_CLI_AUD, email: TEST_EMAIL });
+
+    const anonymous = await app.request(`https://${TEST_WEB_HOST}/api/articles/sync-state`);
+    expect(anonymous.status).toBe(401);
+
+    const initialCli = await app.request(`https://${TEST_CLI_HOST}/api/articles/sync-state`, {
+      headers: { "cf-access-jwt-assertion": cliToken },
+    });
+    expect(initialCli.status).toBe(200);
+    const initialBody = (await initialCli.json()) as {
+      data: { mainVersion: string; drafts: Record<string, string> };
+    };
+    expect(initialBody.data.mainVersion).toBeTruthy();
+    expect(initialBody.data.drafts["blog/phase0-hello-world.md"]).toBeTruthy();
+    expect(initialBody.data.drafts["product/sample-project.md"]).toBeUndefined();
+
+    const createRes = await app.request(`https://${TEST_WEB_HOST}/api/articles`, {
+      method: "POST",
+      headers: {
+        cookie: `CF_Authorization=${webToken}`,
+        origin: TEST_WEB_ORIGIN,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ type: "blog", slug: "sync-check", title: "Sync Check" }),
+    });
+    expect(createRes.status).toBe(201);
+    const created = (await createRes.json()) as { data: { id: string; revision: string } };
+
+    const afterCreate = await app.request(`https://${TEST_WEB_HOST}/api/articles/sync-state`, {
+      headers: { cookie: `CF_Authorization=${webToken}` },
+    });
+    expect(afterCreate.status).toBe(200);
+    const afterCreateBody = (await afterCreate.json()) as {
+      data: { mainVersion: string; drafts: Record<string, string> };
+    };
+    expect(afterCreateBody.data.mainVersion).toBe(initialBody.data.mainVersion);
+    expect(afterCreateBody.data.drafts[created.data.id]).toBe(created.data.revision);
+
+    const publishRes = await app.request(`https://${TEST_WEB_HOST}/api/articles/publish`, {
+      method: "POST",
+      headers: {
+        cookie: `CF_Authorization=${webToken}`,
+        origin: TEST_WEB_ORIGIN,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ id: created.data.id, revision: created.data.revision }),
+    });
+    expect(publishRes.status).toBe(200);
+
+    const afterPublish = await app.request(`https://${TEST_CLI_HOST}/api/articles/sync-state`, {
+      headers: { "cf-access-jwt-assertion": cliToken },
+    });
+    const afterPublishBody = (await afterPublish.json()) as {
+      data: { mainVersion: string; drafts: Record<string, string> };
+    };
+    expect(afterPublishBody.data.mainVersion).not.toBe(initialBody.data.mainVersion);
+    expect(afterPublishBody.data.drafts[created.data.id]).toBeUndefined();
+  });
 });

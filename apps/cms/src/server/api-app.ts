@@ -35,6 +35,7 @@ function createHandlersFromEnv(env: Record<string, unknown>): CmsApiHandlers {
     };
     return {
       listArticles: fail,
+      getSyncState: fail,
       getArticle: fail,
       listBacklinks: fail,
       createArticle: fail,

@@ -1,9 +1,10 @@
+import { generateKeyPairSync } from "node:crypto";
 import type { CmsApiHttpError } from "@cms/api-contract/schemas";
 import type { CmsApiPrincipal } from "@cms/api-contract/server";
 import { describe, expect, it } from "vite-plus/test";
 import { splitArticleFile, joinArticleFile } from "@/server/articles";
 import { createGitHubArticleHandlers } from "@/server/github/article-store";
-import { loadGitHubAppConfigFromEnv } from "@/server/github/http-gateway";
+import { createHttpGitHubGateway, loadGitHubAppConfigFromEnv } from "@/server/github/http-gateway";
 import { draftRefName } from "@/server/github/ref-names";
 import { FakeGitHub } from "./fake-github";
 
@@ -278,6 +279,47 @@ describe("articles on GitHub", () => {
 
     expect(error.status).toBe(501);
   });
+
+  it("reads sync state from main and managed draft refs without reading article bodies", async () => {
+    const { github, handlers } = setup();
+    const initial = await handlers.getSyncState(web);
+    expect(initial).toEqual({
+      mainVersion: github.refs.get("refs/heads/main"),
+      drafts: {},
+    });
+
+    const created = await handlers.createArticle(web, { type: "blog", slug: "fresh" });
+    // Unmanaged draft ref (outside blog/, product/, managed pages) must be ignored.
+    github.refs.set("refs/heads/draft/notes/ignore.md", github.refs.get("refs/heads/main") ?? "");
+
+    const afterCreate = await handlers.getSyncState(web);
+    expect(afterCreate).toEqual({
+      mainVersion: github.refs.get("refs/heads/main"),
+      drafts: { "blog/fresh.md": created.revision },
+    });
+
+    const beforeReads = github.bodyReads;
+    const updated = await handlers.updateArticle(web, {
+      id: "blog/fresh.md",
+      revision: created.revision,
+      body: "Updated body.\n",
+    });
+    expect(github.bodyReads).toBe(beforeReads + 1); // only updateArticle's loadOne readFiles
+
+    const afterUpdate = await handlers.getSyncState(web);
+    expect(github.bodyReads).toBe(beforeReads + 1);
+    expect(afterUpdate.drafts["blog/fresh.md"]).toBe(updated.revision);
+  });
+
+  it("reports UPSTREAM_MISCONFIGURED from getSyncState when main branch is missing", async () => {
+    const { github, handlers } = setup();
+    github.refs.delete("refs/heads/main");
+
+    const error = await rejectionOf(handlers.getSyncState(web));
+
+    expect(error.status).toBe(500);
+    expect(error.code).toBe("UPSTREAM_MISCONFIGURED");
+  });
 });
 
 describe("article files", () => {
@@ -337,5 +379,96 @@ describe("choosing the article store from the environment", () => {
     expect(() => loadGitHubAppConfigFromEnv(partial)).toThrow(
       expect.objectContaining({ status: 500, code: "UPSTREAM_MISCONFIGURED" }),
     );
+  });
+});
+
+describe("http gateway sync state", () => {
+  it("paginates draft refs via GraphQL and joins prefix and name", async () => {
+    const { privateKey } = generateKeyPairSync("rsa", {
+      modulusLength: 2048,
+      privateKeyEncoding: { type: "pkcs8", format: "pem" },
+      publicKeyEncoding: { type: "spki", format: "pem" },
+    });
+
+    const cursors: Array<string | null> = [];
+    const fetchMock: typeof fetch = async (input, init) => {
+      const url = String(input);
+      if (url.endsWith("/installation")) {
+        return new Response(JSON.stringify({ id: 42 }), { status: 200 });
+      }
+      if (url.endsWith("/access_tokens")) {
+        return new Response(
+          JSON.stringify({ token: "inst-token", expires_at: "2099-01-01T00:00:00Z" }),
+          { status: 200 },
+        );
+      }
+      if (url.endsWith("/graphql")) {
+        const body = JSON.parse(String(init?.body)) as {
+          query: string;
+          variables: { after?: string | null };
+        };
+        const after = body.variables.after ?? null;
+        cursors.push(after);
+        expect(body.query).not.toContain("qualifiedName\n");
+        if (after === null) {
+          return new Response(
+            JSON.stringify({
+              data: {
+                repository: {
+                  main: { target: { oid: "main-1" } },
+                  drafts: {
+                    pageInfo: { hasNextPage: true, endCursor: "c1" },
+                    nodes: [
+                      {
+                        prefix: "refs/heads/draft/",
+                        name: "blog/a.md",
+                        target: { oid: "draft-a" },
+                      },
+                    ],
+                  },
+                },
+              },
+            }),
+            { status: 200 },
+          );
+        }
+        return new Response(
+          JSON.stringify({
+            data: {
+              repository: {
+                main: { target: { oid: "main-1" } },
+                drafts: {
+                  pageInfo: { hasNextPage: false, endCursor: null },
+                  nodes: [
+                    {
+                      prefix: "refs/heads/draft/",
+                      name: "blog/b.md",
+                      target: { oid: "draft-b" },
+                    },
+                  ],
+                },
+              },
+            },
+          }),
+          { status: 200 },
+        );
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    };
+
+    const gateway = createHttpGitHubGateway(
+      { appId: "1", privateKey, owner: "owner", repo: "repo" },
+      fetchMock,
+    );
+
+    const state = await gateway.readSyncState();
+    expect(cursors).toEqual([null, "c1"]);
+    expect(state).toEqual({
+      mainOid: "main-1",
+      draftRefs: [
+        { name: "refs/heads/draft/blog/a.md", oid: "draft-a" },
+        { name: "refs/heads/draft/blog/b.md", oid: "draft-b" },
+      ],
+    });
   });
 });

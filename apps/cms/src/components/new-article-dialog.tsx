@@ -7,6 +7,7 @@ import {
 } from "@cms/api-contract/schemas";
 import { Plus } from "lucide-react";
 import { type FormEvent, useRef, useState } from "react";
+import { SLUG_FORMAT_MESSAGE, describeCreateError } from "@/lib/article-creation";
 import { Button } from "@/components/ui/button";
 
 interface NewArticleDialogProps {
@@ -16,31 +17,6 @@ interface NewArticleDialogProps {
 
 // Same limit as createArticleInputSchema.title.
 const TITLE_MAX_LENGTH = 300;
-
-const SLUG_FORMAT_MESSAGE =
-  "slug は半角英小文字・数字と、間に挟む1つのハイフンだけで指定してください。";
-
-/**
- * Separates the rejection reasons because each needs a different fix:
- * a used slug needs another slug, an existing file may be the article to open instead.
- */
-function describeCreateError(
-  code: CmsErrorCode | undefined,
-  type: CreatableArticleType,
-  slug: string,
-) {
-  switch (code) {
-    case "SLUG_ALREADY_USED":
-      return `この slug は ${type} の別の記事で使われています。`;
-    case "ARTICLE_ALREADY_EXISTS":
-      return `${type}/${slug}.md が既にあります。`;
-    // The title field is capped at the API limit, so only the slug can fail validation.
-    case "VALIDATION_ERROR":
-      return SLUG_FORMAT_MESSAGE;
-    default:
-      return "記事を作成できませんでした。";
-  }
-}
 
 export function NewArticleDialog({ client, onCreated }: NewArticleDialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);

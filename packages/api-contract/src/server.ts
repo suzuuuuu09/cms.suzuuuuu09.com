@@ -12,6 +12,7 @@ import { CmsApiHttpError, createApiErrorBody } from "./errors";
 import {
   type ArticleDocument,
   type ArticleSummary,
+  type ArticleSyncState,
   type CreateArticleInput,
   createArticleInputSchema,
   createHealthResponse,
@@ -54,6 +55,7 @@ export interface CmsApiHandlers {
     principal: CmsApiPrincipal,
     query: ListArticlesQuery,
   ): Promise<{ items: ArticleSummary[]; meta: ListArticlesMeta }>;
+  getSyncState(principal: CmsApiPrincipal): Promise<ArticleSyncState>;
   getArticle(principal: CmsApiPrincipal, query: GetArticleQuery): Promise<ArticleDocument>;
   /** Articles whose body refers to the given one, in their current draft or published text. */
   listBacklinks(principal: CmsApiPrincipal, query: ListBacklinksQuery): Promise<ArticleSummary[]>;
@@ -175,6 +177,17 @@ export function createCmsApiApp({ hooks, handlers }: CreateCmsApiAppOptions) {
         const query = c.req.valid("query");
         const result = await handlers.listArticles(principal, query);
         return c.json({ data: result.items, meta: result.meta }, 200);
+      },
+    )
+    .get(
+      "/articles/sync-state",
+      authenticate,
+      enforceOrigin,
+      requireActor(["web", "cli"]),
+      async (c) => {
+        const principal = c.get("principal");
+        const state = await handlers.getSyncState(principal);
+        return c.json({ data: state }, 200);
       },
     )
     .get(

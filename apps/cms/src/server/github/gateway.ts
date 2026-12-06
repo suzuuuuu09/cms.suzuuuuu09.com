@@ -36,10 +36,16 @@ export interface NewCommit {
   files: Array<{ path: string; text: string }>;
 }
 
+export interface SyncStateRefs {
+  mainOid: string;
+  draftRefs: Array<{ name: string; oid: string }>;
+}
+
 export interface GitHubGateway {
   /** Reads over REST, which also sees `refs/history/` (ADR-057). `null` when the ref is absent. */
   readRef(name: string): Promise<string | null>;
   listRefs(prefix: string): Promise<Array<{ name: string; oid: string }>>;
+  readSyncState(): Promise<SyncStateRefs>;
   readMainArticles(): Promise<MainArticles>;
   /** One result per request, in the same order. */
   readFiles(requests: Array<{ commitOid: string; path: string }>): Promise<FileAtCommit[]>;

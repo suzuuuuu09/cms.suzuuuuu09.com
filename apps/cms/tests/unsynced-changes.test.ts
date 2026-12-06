@@ -7,6 +7,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 import { ArticleEditor, LOCAL_SAVE_DELAY_MS } from "@/components/article-editor";
 import {
+  clearUnsyncedChange,
   listUnsyncedArticleIds,
   loadUnsyncedChange,
   type RemoteArticle,
@@ -210,5 +211,91 @@ describe("frontmatter edits on the device", () => {
       body: "古い端末の本文",
       frontmatterRaw: remote.frontmatterRaw,
     });
+  });
+
+  it("stores baseBody and baseFrontmatterRaw when recording an edit and exposes them on resume", async () => {
+    const edited = { body: `${remote.body}ローカル追記`, frontmatterRaw: remote.frontmatterRaw };
+
+    await recordEdit("blog/with-base.md", edited, remote, remote.revision);
+    const saved = await loadUnsyncedChange("blog/with-base.md");
+    expect(saved).toMatchObject({
+      baseRevision: remote.revision,
+      baseBody: remote.body,
+      baseFrontmatterRaw: remote.frontmatterRaw,
+    });
+
+    const resumed = resumeArticle(
+      { body: "別の変更\n", frontmatterRaw: remote.frontmatterRaw, revision: "rev-2" },
+      saved,
+    );
+    expect(resumed).toMatchObject({
+      baseRevision: remote.revision,
+      baseBody: remote.body,
+      baseFrontmatterRaw: remote.frontmatterRaw,
+      hasUnsyncedChange: true,
+      remoteChangedSinceEdit: true,
+    });
+  });
+
+  it("keeps explicit baseContent even after the remote has moved on", async () => {
+    const initialBase = { body: "元の本文\n", frontmatterRaw: "title: 元\n" };
+    const newerRemote: RemoteArticle = {
+      body: "リモートの本文\n",
+      frontmatterRaw: "title: リモート\n",
+      revision: "rev-2",
+    };
+
+    await recordEdit(
+      "blog/explicit-base.md",
+      { body: "自分の本文\n", frontmatterRaw: "title: 自分\n" },
+      newerRemote,
+      "rev-1",
+      initialBase,
+    );
+
+    const saved = await loadUnsyncedChange("blog/explicit-base.md");
+    expect(saved).toMatchObject({
+      baseRevision: "rev-1",
+      baseBody: initialBase.body,
+      baseFrontmatterRaw: initialBase.frontmatterRaw,
+    });
+  });
+
+  it("treats matching local and remote content as already synced even when revisions differ", () => {
+    const resumed = resumeArticle(
+      { body: "同期済み本文\n", frontmatterRaw: "title: 同期\n", revision: "rev-2" },
+      {
+        articleId: "blog/lost-response.md",
+        body: "同期済み本文\n",
+        frontmatterRaw: "title: 同期\n",
+        baseRevision: "rev-1",
+        baseBody: "古い本文\n",
+        baseFrontmatterRaw: "title: 古い\n",
+        updatedAt: "",
+      },
+    );
+
+    expect(resumed).toEqual({
+      body: "同期済み本文\n",
+      frontmatterRaw: "title: 同期\n",
+      baseRevision: "rev-2",
+      baseBody: "同期済み本文\n",
+      baseFrontmatterRaw: "title: 同期\n",
+      hasUnsyncedChange: false,
+      remoteChangedSinceEdit: false,
+    });
+  });
+
+  it("clears a stored unsynced change explicitly", async () => {
+    await recordEdit(
+      "blog/clear-me.md",
+      { body: "下書き\n", frontmatterRaw: remote.frontmatterRaw },
+      remote,
+      remote.revision,
+    );
+    expect(await loadUnsyncedChange("blog/clear-me.md")).toBeDefined();
+
+    await clearUnsyncedChange("blog/clear-me.md");
+    expect(await loadUnsyncedChange("blog/clear-me.md")).toBeUndefined();
   });
 });

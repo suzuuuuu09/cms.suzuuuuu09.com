@@ -40,6 +40,15 @@ function createTestApiApp() {
       );
       return { items, meta: { total: items.length, nextCursor: null } };
     },
+    async getSyncState() {
+      const drafts: Record<string, string> = {};
+      for (const [id, doc] of articles.entries()) {
+        if (doc.hasDraft) {
+          drafts[id] = doc.revision;
+        }
+      }
+      return { mainVersion: "main-v1", drafts };
+    },
     async getArticle(_principal, query) {
       const found = articles.get(query.id);
       if (!found) {
@@ -147,6 +156,15 @@ describe("@cms/api-contract Hono RPC client and contract", () => {
     expect(getRes.status).toBe(200);
     const getBody = await getRes.json();
     expect(getBody.data.id).toBe("blog/sample.md");
+
+    const syncStateRes = await client.api.articles["sync-state"].$get();
+    expect(syncStateRes.status).toBe(200);
+    expect(await syncStateRes.json()).toEqual({
+      data: {
+        mainVersion: "main-v1",
+        drafts: { "blog/sample.md": "rev-1" },
+      },
+    });
 
     const backlinksRes = await client.api.articles.backlinks.$get({
       query: { id: "blog/sample.md" },

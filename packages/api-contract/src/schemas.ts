@@ -53,6 +53,12 @@ export const articleSummarySchema = z.object({
 });
 export type ArticleSummary = z.infer<typeof articleSummarySchema>;
 
+export const articleSyncStateSchema = z.object({
+  mainVersion: z.string().min(1),
+  drafts: z.record(z.string(), z.string().min(1)),
+});
+export type ArticleSyncState = z.infer<typeof articleSyncStateSchema>;
+
 export const articleRefSchema = z.enum(["draft", "main"]);
 export type ArticleRef = z.infer<typeof articleRefSchema>;
 

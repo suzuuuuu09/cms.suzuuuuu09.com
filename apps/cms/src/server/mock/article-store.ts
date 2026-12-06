@@ -1,6 +1,7 @@
 import {
   type ArticleDocument,
   type ArticleSummary,
+  type ArticleSyncState,
   buildNewArticle,
   CmsApiHttpError,
   type CreateArticleInput,
@@ -116,6 +117,7 @@ function buildSeedRecords(): Map<string, StoredMockArticle> {
 
 export function createMockArticleHandlers(): CmsApiHandlers {
   const records = buildSeedRecords();
+  let mainVersion = 1;
 
   function currentDocuments(): ArticleDocument[] {
     return Array.from(records.values())
@@ -129,6 +131,16 @@ export function createMockArticleHandlers(): CmsApiHandlers {
       query: ListArticlesQuery,
     ): Promise<{ items: ArticleSummary[]; meta: ListArticlesMeta }> {
       return listPage(currentDocuments(), query);
+    },
+
+    async getSyncState(): Promise<ArticleSyncState> {
+      const drafts: Record<string, string> = {};
+      for (const [id, entry] of records.entries()) {
+        if (entry.draft) {
+          drafts[id] = entry.draft.revision;
+        }
+      }
+      return { mainVersion: `mockmain:v${mainVersion}`, drafts };
     },
 
     async getArticle(
@@ -215,6 +227,10 @@ export function createMockArticleHandlers(): CmsApiHandlers {
       }
 
       const next = applyUpdate(current, input);
+      if (next.frontmatterRaw === current.frontmatterRaw && next.body === current.body) {
+        return cloneDocument(current);
+      }
+
       const nextVersion = entry.version + 1;
 
       const updated: ArticleDocument = {
@@ -278,6 +294,7 @@ export function createMockArticleHandlers(): CmsApiHandlers {
         frontmatterRaw: publishedRaw,
       };
 
+      mainVersion += 1;
       entry.version = nextVersion;
       entry.main = publishedDoc;
       delete entry.draft;
