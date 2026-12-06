@@ -225,9 +225,11 @@ async function main() {
     await runScenarios();
   } finally {
     // 途中で失敗しても、この実行で作った main 以外の ref を消す。main はテストリポジトリなので進めたままにする。
+    // 1 件の失敗で残りを諦めたり、シナリオ側の元の例外を上書きしたりしないよう、ref ごとに失敗を報告して続ける。
     for (const name of [draft, other, history, historyPublish, historyStale]) {
-      const oid = await github.readRef(name);
-      if (oid) await updateRefs([{ name, beforeOid: oid, afterOid: ZERO_OID }]);
+      await deleteRefIfPresent(name).catch((error) => {
+        console.error(`後片付けに失敗: ${name}: ${redact(error.message ?? error)}`);
+      });
     }
   }
 
@@ -235,6 +237,14 @@ async function main() {
   console.log(`\n${results.length - failed}/${results.length} passed`);
   console.log(JSON.stringify({ runId, results }, null, 2));
   process.exitCode = failed > 0 ? 1 : 0;
+
+  async function deleteRefIfPresent(name) {
+    const oid = await github.readRef(name);
+    if (!oid) return;
+
+    const result = await updateRefs([{ name, beforeOid: oid, afterOid: ZERO_OID }]);
+    if (result.errors) throw new Error(JSON.stringify(result.errors));
+  }
 
   async function runScenarios() {
     // 基準3：Contents write + Metadata read のトークンで作成できるか。基準2：作成。
