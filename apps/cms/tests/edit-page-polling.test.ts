@@ -225,6 +225,24 @@ describe("EditPage common polling and selective refetch", () => {
     expect(backend.counts.backlinks).toBe(afterLoad.backlinks);
   });
 
+  it("checks the open article on the first poll when the sync state could not be read on opening", async () => {
+    await clearUnsyncedChange("blog/open.md");
+    const backend = new FakeBackend();
+    backend.syncStateOverride = () => {
+      backend.syncStateOverride = null;
+      return jsonErr(503, "UPSTREAM_UNAVAILABLE", "Down");
+    };
+    const { host } = await mountEditPage(backend, { pollIntervalMs: 50 });
+
+    backend.docs.set(
+      "blog/open.md",
+      makeDoc("blog/open.md", "開いた後の別端末の変更\n", "rev-open-2"),
+    );
+    await act(() => wait(120));
+
+    expect(host.querySelector(".cm-content")?.textContent).toContain("開いた後の別端末の変更");
+  });
+
   it("refetches only the list when another article draft changes", async () => {
     await clearUnsyncedChange("blog/open.md");
     const backend = new FakeBackend();
@@ -456,6 +474,8 @@ describe("EditPage common polling and selective refetch", () => {
 
     // When listAllArticles fails with 503 during poll, baseline must NOT advance so next poll retries.
     const backendListFail = new FakeBackend();
+    // The first scenario left an unsynced edit of the same article behind.
+    await clearUnsyncedChange("blog/open.md");
     const listFailPage = await mountEditPage(backendListFail, { pollIntervalMs: 40 });
     backendListFail.docs.set(
       "blog/other.md",

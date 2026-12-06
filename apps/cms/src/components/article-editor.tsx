@@ -63,7 +63,12 @@ export interface SyncTimings {
   remoteSaveMaxWaitMs: number;
   backoffInitialMs: number;
   backoffMaxMs: number;
+  // How long another tab's edit lock lasts without hearing from it; a
+  // crashed tab never says goodbye.
+  otherTabTimeoutMs: number;
 }
+
+export const OTHER_TAB_TIMEOUT_MS = 15_000;
 
 const DEFAULT_SYNC_TIMINGS: SyncTimings = {
   localSaveDelayMs: LOCAL_SAVE_DELAY_MS,
@@ -72,6 +77,7 @@ const DEFAULT_SYNC_TIMINGS: SyncTimings = {
   remoteSaveMaxWaitMs: REMOTE_SAVE_MAX_WAIT_MS,
   backoffInitialMs: BACKOFF_INITIAL_MS,
   backoffMaxMs: BACKOFF_MAX_MS,
+  otherTabTimeoutMs: OTHER_TAB_TIMEOUT_MS,
 };
 
 type SyncBlock =
@@ -203,7 +209,8 @@ export function ArticleEditor({
   }, []);
 
   const otherTabIdsRef = useRef<Set<string>>(new Set());
-  const editingTabIdsRef = useRef<Set<string>>(new Set());
+  // Tab id -> when it last said it holds unsynced edits.
+  const editingTabIdsRef = useRef<Map<string, number>>(new Map());
   const [otherTabOpen, setOtherTabOpen] = useState(false);
   const [otherTabEditing, setOtherTabEditingState] = useState(false);
   const otherTabEditingRef = useRef(false);
@@ -309,6 +316,8 @@ export function ArticleEditor({
   };
 
   const tabSyncRef = useRef<TabSyncClient | null>(null);
+  // Lets the tab channel re-run the edit handling with the current render's state.
+  const handleContentChangeRef = useRef<(change: Partial<ArticleContent>) => void>(() => {});
 
   const scheduleRemoteSave = useCallback(() => {
     if (!clientRef.current || remoteMissingRef.current || syncPausedReasonRef.current !== null) {
@@ -318,7 +327,10 @@ export function ArticleEditor({
       clearRemoteTimers();
       return;
     }
-    if (otherTabEditingRef.current || syncBlockRef.current !== null) {
+    // "unavailable" is left out: an edit back to the remote text cancels the
+    // backoff retry, and the next edit must be able to schedule a save again.
+    const block = syncBlockRef.current;
+    if (otherTabEditingRef.current || (block !== null && block.kind !== "unavailable")) {
       return;
     }
 
@@ -674,6 +686,30 @@ export function ArticleEditor({
   }, [applyRemoteUpdate, remote, resumed]);
 
   useEffect(() => {
+    const holdEditLock = (tabId: string) => {
+      editingTabIdsRef.current.set(tabId, Date.now());
+      pendingEdit.current = null;
+      clearLocalTimers();
+      clearRemoteTimers();
+    };
+
+    // Typing while another tab held the article only reached memory, so it
+    // is stored and scheduled once no tab holds the article any more.
+    const resumeOwnEditsIfFree = () => {
+      syncTabFlags();
+      if (editingTabIdsRef.current.size === 0) {
+        handleContentChangeRef.current({});
+      }
+    };
+
+    const releaseEditLock = (tabId: string) => {
+      if (editingTabIdsRef.current.delete(tabId)) {
+        resumeOwnEditsIfFree();
+      } else {
+        syncTabFlags();
+      }
+    };
+
     const channel = createTabSync((message) => {
       if (message.articleId !== articleId) {
         return;
@@ -687,27 +723,21 @@ export function ArticleEditor({
       if (message.type === "presence") {
         otherTabIdsRef.current.add(message.tabId);
         if (message.hasUnsynced) {
-          editingTabIdsRef.current.add(message.tabId);
-          pendingEdit.current = null;
-          clearLocalTimers();
-          clearRemoteTimers();
+          holdEditLock(message.tabId);
+          syncTabFlags();
         } else {
-          editingTabIdsRef.current.delete(message.tabId);
+          releaseEditLock(message.tabId);
         }
-        syncTabFlags();
         return;
       }
       if (message.type === "local-edit") {
         otherTabIdsRef.current.add(message.tabId);
-        editingTabIdsRef.current.add(message.tabId);
-        pendingEdit.current = null;
-        clearLocalTimers();
-        clearRemoteTimers();
+        holdEditLock(message.tabId);
         syncTabFlags();
         return;
       }
       if (message.type === "synced") {
-        editingTabIdsRef.current.delete(message.tabId);
+        const wasHeld = editingTabIdsRef.current.delete(message.tabId);
         syncTabFlags();
         applyRemoteUpdate({
           body: message.doc.body,
@@ -715,23 +745,46 @@ export function ArticleEditor({
           revision: message.doc.revision,
         });
         onRemoteSynced?.(message.doc);
+        if (wasHeld) {
+          resumeOwnEditsIfFree();
+        }
         return;
       }
       if (message.type === "cleared") {
-        editingTabIdsRef.current.delete(message.tabId);
-        syncTabFlags();
+        releaseEditLock(message.tabId);
         return;
       }
       if (message.type === "closed") {
         otherTabIdsRef.current.delete(message.tabId);
-        editingTabIdsRef.current.delete(message.tabId);
-        syncTabFlags();
+        releaseEditLock(message.tabId);
       }
     });
     tabSyncRef.current = channel;
     channel.postOpened(articleId);
 
+    // The tab holding unsynced edits repeats its presence so the others can
+    // tell a live lock from one left behind by a crashed tab.
+    const timeoutMs = timingsRef.current.otherTabTimeoutMs;
+    const heartbeat = setInterval(() => {
+      if (hasUnsyncedRef.current && otherTabIdsRef.current.size > 0) {
+        channel.postPresence(articleId, true);
+      }
+
+      const staleBefore = Date.now() - timeoutMs;
+      let expired = false;
+      for (const [tabId, lastHeard] of editingTabIdsRef.current) {
+        if (lastHeard < staleBefore) {
+          editingTabIdsRef.current.delete(tabId);
+          expired = true;
+        }
+      }
+      if (expired) {
+        resumeOwnEditsIfFree();
+      }
+    }, timeoutMs / 3);
+
     return () => {
+      clearInterval(heartbeat);
       channel.postClosed(articleId);
       channel.close();
       tabSyncRef.current = null;
@@ -864,6 +917,8 @@ export function ArticleEditor({
     }
   };
 
+  handleContentChangeRef.current = handleContentChange;
+
   const handleDiscardLocal = async () => {
     const wasMissing = remoteMissingRef.current || syncBlockRef.current?.kind === "missing";
     pendingEdit.current = null;
@@ -941,12 +996,23 @@ export function ArticleEditor({
             frontmatterRaw: nextFrontmatter,
           },
         });
-        if (!patchRes.ok) {
-          const parsed = await parseApiErrorResponse(patchRes);
-          setRecreateError(parsed.message ?? "再作成した下書きへ内容を保存できませんでした。");
-          return;
+        if (patchRes.ok) {
+          finalDoc = (await patchRes.json()).data;
+        } else {
+          // The new draft already holds the slug, so recreating again would
+          // fail. The edits move to it as unsynced changes that auto-save
+          // retries there.
+          await recordEdit(
+            created.id,
+            { body: latestContent.current.body, frontmatterRaw: nextFrontmatter },
+            {
+              body: created.body,
+              frontmatterRaw: created.frontmatterRaw,
+              revision: created.revision,
+            },
+            created.revision,
+          );
         }
-        finalDoc = (await patchRes.json()).data;
       }
 
       pendingEdit.current = null;

@@ -7,11 +7,13 @@ import {
   CMS_API_VERSION,
   createApiErrorBody,
 } from "@cms/api-contract/schemas";
+import { undo } from "@codemirror/commands";
 import { EditorView } from "@codemirror/view";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { ArticleEditor } from "@/components/article-editor";
+import { classifySyncError } from "@/lib/sync-polling";
 import { clearUnsyncedChange, loadUnsyncedChange, recordEdit } from "@/lib/unsynced-changes";
 import { typeText } from "./type-text";
 
@@ -769,6 +771,7 @@ describe("ArticleEditor autosync and protections", () => {
       client,
       syncTimings: FAST_TIMINGS,
     });
+    Object.assign(window, { confirm: vi.fn(() => true) });
     const discardBtn = [...dirty.host.querySelectorAll("button")].find((b) =>
       b.textContent?.includes("未同期の変更を破棄"),
     );
@@ -875,5 +878,205 @@ describe("ArticleEditor autosync and protections", () => {
     expect(patchCalls).toHaveLength(0);
     expect(alertText(host)).toContain("再ログイン");
     expect((await loadUnsyncedChange(id))?.body).toBe(`${remote.body}保持される編集`);
+  });
+
+  it("saves what was typed while another tab held the article once that tab lets go", async () => {
+    const id = "blog/other-tab-released.md";
+    await clearUnsyncedChange(id);
+    const remote = makeDoc({ id });
+    const { client, patchCalls } = createFakeClient(async (input) =>
+      jsonOk(makeDoc({ id, body: String(input.body), revision: "rev-2" })),
+    );
+    const { view } = await mountEditor({
+      articleId: id,
+      articleType: "blog",
+      remote,
+      client,
+      syncTimings: FAST_TIMINGS,
+    });
+    const otherTab = new BroadcastChannel("cms-article-sync");
+    cleanups.push(() => otherTab.close());
+
+    await act(async () => {
+      otherTab.postMessage({ type: "local-edit", tabId: "other-tab", articleId: id });
+      await wait(20);
+    });
+    await typeAtEnd(view, "自タブ");
+    await act(async () => {
+      otherTab.postMessage({ type: "cleared", tabId: "other-tab", articleId: id });
+      await wait(FAST_TIMINGS.localSaveDelayMs + 20);
+    });
+
+    expect((await loadUnsyncedChange(id))?.body).toBe(`${remote.body}自タブ`);
+    await act(() => wait(FAST_TIMINGS.remoteSaveDelayMs + 40));
+    expect(patchCalls.at(-1)?.body).toBe(`${remote.body}自タブ`);
+  });
+
+  it("stops waiting for another tab that went silent without saying goodbye", async () => {
+    const id = "blog/other-tab-crashed.md";
+    await clearUnsyncedChange(id);
+    const remote = makeDoc({ id });
+    const { client, patchCalls } = createFakeClient(async (input) =>
+      jsonOk(makeDoc({ id, body: String(input.body), revision: "rev-2" })),
+    );
+    const { view, host } = await mountEditor({
+      articleId: id,
+      articleType: "blog",
+      remote,
+      client,
+      syncTimings: { ...FAST_TIMINGS, otherTabTimeoutMs: 150 },
+    });
+    const otherTab = new BroadcastChannel("cms-article-sync");
+    cleanups.push(() => otherTab.close());
+
+    await act(async () => {
+      otherTab.postMessage({ type: "local-edit", tabId: "crashed-tab", articleId: id });
+      await wait(20);
+    });
+    await typeAtEnd(view, "取り残さない");
+    expect(alertText(host)).toContain("別タブ");
+
+    await act(() => wait(300));
+
+    expect(alertText(host)).not.toContain("別タブ");
+    expect(patchCalls.at(-1)?.body).toBe(`${remote.body}取り残さない`);
+  });
+
+  it("does not let undo revert a change that arrived from another device", async () => {
+    const id = "blog/undo-remote.md";
+    await clearUnsyncedChange(id);
+    const { client } = createFakeClient(async (input) =>
+      jsonOk(makeDoc({ id, body: String(input.body), revision: "rev-3" })),
+    );
+    const props = {
+      articleId: id,
+      articleType: "blog" as const,
+      client,
+      syncTimings: FAST_TIMINGS,
+    };
+    const editor = await mountEditor({ ...props, remote: makeDoc({ id, body: "元\n" }) });
+
+    await editor.rerender({
+      ...props,
+      remote: makeDoc({ id, body: "別端末\n", revision: "rev-2" }),
+    });
+    await act(() => wait(20));
+    await act(async () => {
+      undo(editor.view);
+    });
+
+    expect(editor.handle.getMarkdown()).toBe("別端末\n");
+  });
+
+  it("resumes auto-save after an outage even when an edit returned to the remote text", async () => {
+    const id = "blog/unavailable-then-revert.md";
+    await clearUnsyncedChange(id);
+    const remote = makeDoc({ id });
+    let calls = 0;
+    const { client, patchCalls } = createFakeClient(async (input) => {
+      calls += 1;
+      return calls === 1
+        ? jsonErr(503, "UPSTREAM_UNAVAILABLE", "Down", { retryAfterSeconds: 60 })
+        : jsonOk(makeDoc({ id, body: String(input.body), revision: "rev-2" }));
+    });
+    const { view } = await mountEditor({
+      articleId: id,
+      articleType: "blog",
+      remote,
+      client,
+      syncTimings: FAST_TIMINGS,
+    });
+
+    await typeAtEnd(view, "あ");
+    await act(() => wait(FAST_TIMINGS.remoteSaveDelayMs + 40));
+    expect(patchCalls).toHaveLength(1);
+
+    await act(async () => {
+      const end = view.state.doc.length;
+      view.dispatch({ changes: { from: end - 1, to: end, insert: "" } });
+    });
+    await typeAtEnd(view, "い");
+    await act(() => wait(FAST_TIMINGS.remoteSaveDelayMs + 40));
+
+    expect(patchCalls.at(-1)?.body).toBe(`${remote.body}い`);
+  });
+
+  it("keeps the edits under the recreated article when saving into it fails", async () => {
+    const id = "blog/recreate-patch-fails.md";
+    await clearUnsyncedChange(id);
+    const remote = makeDoc({ id });
+    await recordEdit(
+      id,
+      { body: `${remote.body}失いたくない`, frontmatterRaw: remote.frontmatterRaw },
+      remote,
+      remote.revision,
+    );
+    const recreatedId = "blog/recreate-patch-fails-2.md";
+    const onArticleRecreated = vi.fn();
+    const { client } = createFakeClient(
+      async () => jsonErr(503, "UPSTREAM_UNAVAILABLE", "Down"),
+      async () =>
+        jsonOk(makeDoc({ id: recreatedId, body: "## 概要\n", revision: "rev-new-1" }), 201),
+    );
+    const { host } = await mountEditor({
+      articleId: id,
+      articleType: "blog",
+      remote,
+      remoteMissing: true,
+      client,
+      syncTimings: FAST_TIMINGS,
+      onArticleRecreated,
+    });
+
+    const recreateBtn = [...host.querySelectorAll("button")].find((b) =>
+      b.textContent?.includes("新しい記事として再作成"),
+    );
+    await act(async () => {
+      recreateBtn?.click();
+      await wait(40);
+    });
+
+    expect(onArticleRecreated).toHaveBeenCalledWith(expect.objectContaining({ id: recreatedId }));
+    expect((await loadUnsyncedChange(recreatedId))?.body).toBe(`${remote.body}失いたくない`);
+    expect(await loadUnsyncedChange(id)).toBeUndefined();
+  });
+
+  it("asks before discarding unsynced edits of an article missing on the remote", async () => {
+    const id = "blog/discard-confirm.md";
+    await clearUnsyncedChange(id);
+    const remote = makeDoc({ id });
+    await recordEdit(
+      id,
+      { body: `${remote.body}まだ要る`, frontmatterRaw: remote.frontmatterRaw },
+      remote,
+      remote.revision,
+    );
+    const confirm = vi.fn(() => false);
+    Object.assign(window, { confirm });
+    const { client } = createFakeClient(async () => jsonErr(404, "NOT_FOUND", "Missing"));
+    const { host } = await mountEditor({
+      articleId: id,
+      articleType: "blog",
+      remote,
+      remoteMissing: true,
+      client,
+    });
+
+    const discardBtn = [...host.querySelectorAll("button")].find((b) =>
+      b.textContent?.includes("未同期の変更を破棄"),
+    );
+    await act(async () => {
+      discardBtn?.click();
+      await wait(20);
+    });
+
+    expect(confirm).toHaveBeenCalled();
+    expect((await loadUnsyncedChange(id))?.body).toBe(`${remote.body}まだ要る`);
+  });
+});
+
+describe("classifySyncError", () => {
+  it("stops syncing on 403 instead of retrying, as access will not come back by itself", () => {
+    expect(classifySyncError({ status: 403, code: "FORBIDDEN" })).toEqual({ kind: "auth" });
   });
 });

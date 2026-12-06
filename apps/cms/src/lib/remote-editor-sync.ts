@@ -1,5 +1,14 @@
+import { Transaction } from "@codemirror/state";
 import { EditorView, ViewPlugin } from "@codemirror/view";
 import { useCallback, useMemo, useRef } from "react";
+
+function isHighSurrogate(code: number): boolean {
+  return code >= 0xd800 && code <= 0xdbff;
+}
+
+function isLowSurrogate(code: number): boolean {
+  return code >= 0xdc00 && code <= 0xdfff;
+}
 
 export function applyMinimalBodyPatch(view: EditorView, nextBody: string) {
   const current = view.state.doc.toString();
@@ -21,6 +30,15 @@ export function applyMinimalBodyPatch(view: EditorView, nextBody: string) {
     suffix += 1;
   }
 
+  // Never cut between the halves of a surrogate pair (emoji sharing a high
+  // surrogate), or the patch would leave a lone surrogate in the document.
+  if (prefix > 0 && isHighSurrogate(current.charCodeAt(prefix - 1))) {
+    prefix -= 1;
+  }
+  if (suffix > 0 && isLowSurrogate(current.charCodeAt(current.length - suffix))) {
+    suffix -= 1;
+  }
+
   const scrollTop = view.scrollDOM.scrollTop;
   view.dispatch({
     changes: {
@@ -28,6 +46,8 @@ export function applyMinimalBodyPatch(view: EditorView, nextBody: string) {
       to: current.length - suffix,
       insert: nextBody.slice(prefix, nextBody.length - suffix),
     },
+    // Undo must not revert another device's change and save that as a local edit.
+    annotations: Transaction.addToHistory.of(false),
   });
   view.scrollDOM.scrollTop = scrollTop;
 }

@@ -119,7 +119,6 @@ export default function EditPage({
   const skipNextLoadIdRef = useRef<string | null>(null);
 
   const pollTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const pollInFlightRef = useRef(false);
   const pollStoppedRef = useRef(false);
   const pollFailuresRef = useRef(0);
   const pollNoticeRef = useRef<PollNotice | null>(null);
@@ -295,6 +294,9 @@ export default function EditPage({
       return;
     }
     let disposed = false;
+    // Owned by this effect run: a request left over from a previous run
+    // must not block the polls of this one.
+    let pollInFlight = false;
 
     const clearPollTimer = () => {
       clearTimeout(pollTimerRef.current);
@@ -345,14 +347,14 @@ export default function EditPage({
     const runPoll = async () => {
       if (
         disposed ||
-        pollInFlightRef.current ||
+        pollInFlight ||
         pollStoppedRef.current ||
         document.visibilityState === "hidden"
       ) {
         return;
       }
       clearPollTimer();
-      pollInFlightRef.current = true;
+      pollInFlight = true;
 
       try {
         const res = await client.api.articles["sync-state"].$get();
@@ -367,17 +369,11 @@ export default function EditPage({
         const nextState = (await res.json()).data;
         const prevState = lastSyncStateRef.current;
         const openId = activeArticleIdRef.current;
-        if (!prevState) {
-          lastSyncStateRef.current = nextState;
-          pollFailuresRef.current = 0;
-          if (pollNoticeRef.current?.kind === "unavailable") {
-            updatePollNotice(null);
-          }
-          schedulePoll(pollIntervalMs);
-          return;
-        }
-
-        const diff = diffSyncState(prevState, nextState, openId);
+        // Without a baseline (the request on opening failed) anything may have
+        // changed since the article was loaded, so it is checked like a change.
+        const diff = prevState
+          ? diffSyncState(prevState, nextState, openId)
+          : { changed: true, mainChanged: false, openDraftChanged: true, anyDraftChanged: true };
         if (diff.changed) {
           const nextArticles = await listAllArticles(client);
           if (disposed) {
@@ -421,7 +417,7 @@ export default function EditPage({
           handlePollFailure(parsed);
         }
       } finally {
-        pollInFlightRef.current = false;
+        pollInFlight = false;
       }
     };
 

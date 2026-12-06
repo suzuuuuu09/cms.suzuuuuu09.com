@@ -335,7 +335,7 @@ export function createHttpGitHubGateway(
                 target: { oid: string } | null;
               } | null>;
             };
-          };
+          } | null;
         } = await query(
           `query ($owner: String!, $name: String!, $after: String) { repository(owner: $owner, name: $name) {
             main: ref(qualifiedName: "refs/heads/main") { target { oid } }
@@ -347,18 +347,24 @@ export function createHttpGitHubGateway(
           { after },
         );
 
-        if (!data.repository.main) {
-          throw new GitHubError("misconfigured", "The content repository has no main branch.");
+        const repository = data.repository;
+        // A missing repository answers null rather than an error, and would
+        // otherwise surface as a TypeError instead of a configuration problem.
+        if (!repository?.main) {
+          throw new GitHubError(
+            "misconfigured",
+            "The content repository or its main branch is missing.",
+          );
         }
-        mainOid = data.repository.main.target.oid;
+        mainOid = repository.main.target.oid;
 
-        for (const node of data.repository.drafts.nodes) {
+        for (const node of repository.drafts.nodes) {
           if (node?.target?.oid) {
             draftRefs.push({ name: `${node.prefix}${node.name}`, oid: node.target.oid });
           }
         }
-        after = data.repository.drafts.pageInfo.hasNextPage
-          ? data.repository.drafts.pageInfo.endCursor
+        after = repository.drafts.pageInfo.hasNextPage
+          ? repository.drafts.pageInfo.endCursor
           : null;
       } while (after);
 

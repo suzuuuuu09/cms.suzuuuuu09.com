@@ -30,7 +30,9 @@ export type SyncFailureAction =
   | { kind: "unavailable"; retryAfterSeconds?: number };
 
 export function classifySyncError(parsed: ParsedApiError): SyncFailureAction {
-  if (parsed.status === 401 || parsed.code === "UNAUTHORIZED") {
+  // 403 (account not allowed, origin or audience mismatch) will not clear up
+  // by retrying, so it stops syncing like an expired login.
+  if (parsed.status === 401 || parsed.status === 403 || parsed.code === "UNAUTHORIZED") {
     return { kind: "auth" };
   }
   if (parsed.status === 409 || parsed.code === "REVISION_CONFLICT") {

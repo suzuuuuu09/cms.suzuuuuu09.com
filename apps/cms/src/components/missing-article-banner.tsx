@@ -66,7 +66,21 @@ export function MissingArticleBanner({
       ) : (
         <span>固定ページは新規作成できないため、必要な内容を控えてから破棄してください。</span>
       )}
-      <Button size="sm" variant="outline" className="h-6 text-foreground" onClick={onDiscardLocal}>
+      <Button
+        size="sm"
+        variant="outline"
+        className="h-6 text-foreground"
+        // A recreation in flight would still save these edits after a discard.
+        disabled={recreating}
+        onClick={() => {
+          // The edits exist nowhere else once discarded.
+          if (
+            window.confirm("端末内の未同期の変更を破棄します。元に戻せません。よろしいですか？")
+          ) {
+            onDiscardLocal();
+          }
+        }}
+      >
         端末内の未同期の変更を破棄
       </Button>
       {recreateError && <span>{recreateError}</span>}
