@@ -163,8 +163,7 @@ export function ArticleList({ articles, currentId, currentType, unsyncedIds }: A
     .filter((article) => matchesArticleFilter(article, view))
     .sort(SORT_ORDERS[view.sort].compare);
 
-  const selectClass =
-    "h-8 min-w-0 flex-1 rounded-md border border-border bg-background px-1 text-xs";
+  const selectClass = "h-8 min-w-0 rounded-md border border-border bg-background px-2 text-xs";
 
   return (
     <>
@@ -191,7 +190,8 @@ export function ArticleList({ articles, currentId, currentType, unsyncedIds }: A
           onChange={(event) => update({ query: event.target.value })}
           className="h-8 rounded-md border border-border bg-background px-2 text-sm"
         />
-        <div className="flex gap-1">
+        {/* Two per row: three side by side in the 288px pane cut every label short. */}
+        <div className="grid grid-cols-2 gap-1">
           <select
             aria-label="公開状態"
             value={view.status ?? ""}
@@ -229,7 +229,7 @@ export function ArticleList({ articles, currentId, currentType, unsyncedIds }: A
                 update({ sort });
               }
             }}
-            className={selectClass}
+            className={`${selectClass} col-span-2`}
           >
             {Object.entries(SORT_ORDERS).map(([order, { label }]) => (
               <option key={order} value={order}>
