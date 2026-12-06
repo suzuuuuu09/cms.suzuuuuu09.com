@@ -5,9 +5,11 @@ import { type EditorView, keymap } from "@codemirror/view";
 
 const CODE_NODES = new Set(["FencedCode", "CodeBlock", "InlineCode"]);
 
+// Strictly inside: a cursor right after the closing backtick of inline code
+// touches the node but types outside it.
 export function isInCode(state: EditorState, pos: number): boolean {
   for (let node = syntaxTree(state).resolveInner(pos, -1); node.parent; node = node.parent) {
-    if (CODE_NODES.has(node.name)) {
+    if (CODE_NODES.has(node.name) && node.from < pos && pos < node.to) {
       return true;
     }
   }
@@ -21,11 +23,12 @@ export function isInCode(state: EditorState, pos: number): boolean {
 export function insertHardBreak(view: EditorView): boolean {
   // Trailing spaces in code are literal text, not a line break, so the
   // ordinary newline handling takes over there.
-  if (view.composing || isInCode(view.state, view.state.selection.main.head)) {
+  const { state } = view;
+  if (view.composing || state.selection.ranges.some((range) => isInCode(state, range.head))) {
     return false;
   }
 
-  view.dispatch(view.state.replaceSelection("  \n"), {
+  view.dispatch(state.replaceSelection("  \n"), {
     scrollIntoView: true,
     userEvent: "input",
   });
@@ -37,8 +40,9 @@ export const hardBreakKeymap = Prec.highest(
   keymap.of([{ key: "Shift-Enter", run: insertHardBreak }]),
 );
 
-export const HEADING_MARKER = /^#{1,6} /;
-export const LIST_MARKER = /^(?:[-*+] |\d+\. )(?:\[[ xX]\] )?/;
+// Group 1 is the indentation, which stays put so nested items keep their level.
+export const HEADING_MARKER = /^( {0,3})#{1,6} /;
+export const LIST_MARKER = /^(\s*)(?:[-*+] |\d+\. )(?:\[[ xX]\] )?/;
 
 /**
  * Puts `prefix` at the start of every selected line, replacing whatever marker
@@ -57,10 +61,14 @@ export function toggleLinePrefix(view: EditorView, prefix: string, family: RegEx
 
   const changes = [...lineNumbers].map((number) => {
     const line = state.doc.line(number);
-    const existing = family.exec(line.text)?.[0] ?? "";
+    const match = family.exec(line.text);
+    const indent = match?.[1] ?? /^\s*/.exec(line.text)?.[0] ?? "";
+    const existing = match ? match[0].slice(indent.length) : "";
+    const start = line.from + indent.length;
+
     return {
-      from: line.from,
-      to: line.from + existing.length,
+      from: start,
+      to: start + existing.length,
       insert: existing === prefix ? "" : prefix,
     };
   });
