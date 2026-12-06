@@ -313,6 +313,8 @@ export function ArticleEditor({
   const [recreateError, setRecreateError] = useState<string | null>(null);
   const [recreating, setRecreating] = useState(false);
   const [discarding, setDiscarding] = useState(false);
+  // Set once GitHub has closed the draft: the text on screen is history now and must not be edited.
+  const [discarded, setDiscarded] = useState(false);
   const [discardError, setDiscardError] = useState<string | null>(null);
 
   const { count, extension: countExtension } = useDocumentCount(resumed?.body ?? "");
@@ -383,6 +385,8 @@ export function ArticleEditor({
     backoffTimer.current = undefined;
   }, []);
 
+  // Settles when the last IndexedDB write does, so a discard can clear the record after it.
+  const localWriteRef = useRef<Promise<void>>(Promise.resolve());
   const flushRef = useRef<() => void>(() => {});
   flushRef.current = () => {
     clearLocalTimers();
@@ -393,7 +397,13 @@ export function ArticleEditor({
     }
     pendingEdit.current = null;
 
-    recordEdit(edit.articleId, edit.content, edit.remote, edit.baseRevision, edit.baseContent).then(
+    localWriteRef.current = recordEdit(
+      edit.articleId,
+      edit.content,
+      edit.remote,
+      edit.baseRevision,
+      edit.baseContent,
+    ).then(
       () => setStorageProblem((problem) => (problem === "save" ? null : problem)),
       () => {
         // Put the edit back unless newer text replaced it, so the next flush
@@ -1345,6 +1355,11 @@ export function ArticleEditor({
       });
       if (!res.ok) {
         const parsed = await parseApiErrorResponse(res);
+        if (parsed.code === "NO_DRAFT" || parsed.code === "NOT_FOUND") {
+          // Polling brings the main text or the missing-article notice.
+          setDiscardError("この下書きは別の端末ですでに破棄されています。");
+          return;
+        }
         if (parsed.code === "REVISION_CONFLICT") {
           const latest = await fetchRemote(activeClient, articleId);
           if (latest) {
@@ -1360,12 +1375,22 @@ export function ArticleEditor({
       }
 
       const { article } = (await res.json()).data;
+      setDiscarded(true);
       pendingEdit.current = null;
       clearLocalTimers();
       clearRemoteTimers();
       updateConflict(null);
       void clearPendingConflict(articleId).catch(() => {});
-      await clearUnsyncedChange(articleId).catch(() => {});
+      // A write still in flight would otherwise land after the clear and bring the text back on reopen.
+      await localWriteRef.current;
+      try {
+        await clearUnsyncedChange(articleId);
+      } catch {
+        setDiscardError(
+          "下書きは破棄しましたが、この端末の未同期の変更を消せませんでした。再読み込みすると、破棄した内容が未同期の変更として戻ります。",
+        );
+        return;
+      }
       updateHasUnsynced(false);
       tabSyncRef.current?.postCleared(articleId);
       onUnsyncedChange?.(articleId, false);
@@ -1417,7 +1442,7 @@ export function ArticleEditor({
             size="sm"
             variant="outline"
             className="h-6"
-            disabled={discarding || saveDisabled}
+            disabled={discarding || discarded || saveDisabled}
             onClick={() => void handleDiscardDraft()}
           >
             下書きを破棄
@@ -1436,6 +1461,8 @@ export function ArticleEditor({
           size="sm"
           variant="outline"
           className="ml-auto h-6"
+          // On a phone the sheet is a modal dialog in the top layer, out of reach of inert.
+          disabled={discarding || discarded}
           aria-expanded={sidePane.open}
           onClick={sidePane.toggle}
         >
@@ -1522,7 +1549,12 @@ export function ArticleEditor({
       )}
 
       {/* Hidden rather than unmounted so the editor keeps its state and receives the resolution. */}
-      <div className="flex min-h-0 flex-1" hidden={conflict !== null}>
+      {/* inert while discarding: text typed now would be cleared without reaching the history ref. */}
+      <div
+        className="flex min-h-0 flex-1"
+        hidden={conflict !== null}
+        inert={discarding || discarded}
+      >
         <div className="min-h-0 min-w-0 flex-1">
           <AtomicCodeMirrorEditor
             key={articleId}
@@ -1608,7 +1640,7 @@ export function ArticleEditor({
         </ResponsivePane>
       </div>
 
-      <div hidden={conflict !== null}>
+      <div hidden={conflict !== null} inert={discarding || discarded}>
         <MarkdownToolbar editorHandleRef={handleRef} />
       </div>
 

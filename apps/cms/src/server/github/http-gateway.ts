@@ -4,14 +4,12 @@ import { CmsApiHttpError, MANAGED_FIXED_PAGES } from "@cms/api-contract/schemas"
 import { importPKCS8, SignJWT } from "jose";
 import {
   type ArticleFile,
-  type CommitSummary,
   type FileAtCommit,
   GitHubError,
   type GitHubGateway,
   type NewCommit,
   type RefUpdate,
 } from "./gateway";
-import { lifecycleIdOf } from "./ref-names";
 
 const API = "https://api.github.com";
 
@@ -21,10 +19,6 @@ const WRITE_INTERVAL_MS = 1100;
 // Without a deadline a stalled GitHub request would hold the Worker until the platform kills it;
 // failing earlier lets the client retry and keeps the 503 contract of ADR-059.
 const REQUEST_TIMEOUT_MS = 10_000;
-
-// A CMS draft holds one commit per save. The cap only stops a draft made
-// outside the CMS from walking all of main's history.
-const MAX_LIFECYCLE_COMMIT_PAGES = 10;
 
 // Refresh before expiry so a token never lapses in the middle of a save.
 const TOKEN_REFRESH_MARGIN_MS = 5 * 60 * 1000;
@@ -322,35 +316,6 @@ export function createHttpGitHubGateway(
         url = /<([^>]+)>;\s*rel="next"/.exec(response.headers.get("link") ?? "")?.[1];
       }
       return refs;
-    },
-
-    async listLifecycleCommits(headOid) {
-      const commits: CommitSummary[] = [];
-      let url: string | undefined =
-        `${API}${repoPath}/commits?sha=${encodeURIComponent(headOid)}&per_page=100`;
-
-      for (let page = 0; url && page < MAX_LIFECYCLE_COMMIT_PAGES; page += 1) {
-        const response = await send(url, { headers: await headers() }, "GET commits");
-        if (!response.ok) {
-          throw await errorFor(response, "GET commits");
-        }
-        const items = (await response.json()) as Array<{
-          sha: string;
-          commit: { message: string; committer: { date: string } | null };
-        }>;
-        for (const item of items) {
-          commits.push({
-            oid: item.sha,
-            message: item.commit.message,
-            committedDate: item.commit.committer?.date ?? "",
-          });
-          if (lifecycleIdOf(item.commit.message) !== null) {
-            return commits;
-          }
-        }
-        url = /<([^>]+)>;\s*rel="next"/.exec(response.headers.get("link") ?? "")?.[1];
-      }
-      return null;
     },
 
     async readSyncState() {

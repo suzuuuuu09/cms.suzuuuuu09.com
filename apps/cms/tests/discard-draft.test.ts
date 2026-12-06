@@ -118,6 +118,100 @@ describe("discarding a draft from the editor", () => {
     expect(alertText(host)).toContain("もう一度破棄してください");
   });
 
+  it("locks the editor while the discard is in flight and keeps the text if it fails", async () => {
+    const id = "blog/discard-locked.md";
+    await clearUnsyncedChange(id);
+    Object.assign(window, { confirm: vi.fn(() => true) });
+    let answer!: (res: Response) => void;
+    const { client } = createFakeClient(
+      async () => expect.unreachable("nothing to save"),
+      undefined,
+      undefined,
+      () =>
+        new Promise<Response>((resolve) => {
+          answer = resolve;
+        }),
+    );
+    const { view, host } = await mountEditor({
+      articleId: id,
+      articleType: "blog",
+      remote: makeDoc({ id }),
+      hasDraft: true,
+      client,
+      syncTimings: SLOW_REMOTE,
+    });
+
+    await clickDiscard(host);
+    expect(host.querySelector(".cm-editor")?.closest("[inert]")).not.toBeNull();
+
+    await act(async () => {
+      answer(jsonErr(503, "UPSTREAM_UNAVAILABLE", "down"));
+      await wait(20);
+    });
+    expect(host.querySelector(".cm-editor")?.closest("[inert]")).toBeNull();
+    expect(view.state.doc.toString()).toBe(makeDoc({ id }).body);
+  });
+
+  it("does not reopen the article while the device still holds the discarded text", async () => {
+    const id = "blog/discard-clear-fails.md";
+    await clearUnsyncedChange(id);
+    Object.assign(window, { confirm: vi.fn(() => true) });
+    const onDraftDiscarded = vi.fn();
+    const { client } = createFakeClient(
+      async () => expect.unreachable("nothing to save"),
+      undefined,
+      undefined,
+      async (input) =>
+        jsonOk({ id: input.id, lifecycleId: "20261206T000000Z-abc123", article: null }),
+    );
+    const { host } = await mountEditor({
+      articleId: id,
+      articleType: "blog",
+      remote: makeDoc({ id }),
+      hasDraft: true,
+      client,
+      syncTimings: SLOW_REMOTE,
+      onDraftDiscarded,
+    });
+    const deleteSpy = vi.spyOn(IDBObjectStore.prototype, "delete").mockImplementation(() => {
+      throw new DOMException("broken", "UnknownError");
+    });
+
+    try {
+      await clickDiscard(host);
+    } finally {
+      deleteSpy.mockRestore();
+    }
+
+    expect(onDraftDiscarded).not.toHaveBeenCalled();
+    expect(alertText(host)).toContain("未同期の変更を消せませんでした");
+    expect(host.querySelector(".cm-editor")?.closest("[inert]")).not.toBeNull();
+  });
+
+  it("says so when another device already discarded the draft", async () => {
+    const id = "blog/discard-gone.md";
+    await clearUnsyncedChange(id);
+    Object.assign(window, { confirm: vi.fn(() => true) });
+    const { client } = createFakeClient(
+      async () => expect.unreachable("nothing to save"),
+      undefined,
+      undefined,
+      async () => jsonErr(409, "NO_DRAFT", "gone"),
+    );
+    const { host } = await mountEditor({
+      articleId: id,
+      articleType: "blog",
+      remote: makeDoc({ id }),
+      hasDraft: true,
+      client,
+      syncTimings: SLOW_REMOTE,
+    });
+
+    await clickDiscard(host);
+
+    expect(alertText(host)).toContain("すでに破棄されています");
+  });
+
   it("offers no discard for an article without a draft", async () => {
     const id = "blog/discard-none.md";
     const { client } = createFakeClient(async () => expect.unreachable("nothing to save"));

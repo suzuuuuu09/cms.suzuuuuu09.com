@@ -11,6 +11,7 @@ import {
   historyRefPrefix,
   isLifecycleId,
   lifecycleCommitMessage,
+  lifecycleIdOf,
 } from "../src/server/github/ref-names";
 
 // Judge names with git itself rather than a re-implementation of its rules.
@@ -141,5 +142,28 @@ describe("the commit that opens a lifecycle", () => {
     expect(parseTrailers(message)).toBe(
       "CMS-Lifecycle: 20261206T043738Z-k3f9q2\nCMS-Renamed-From: blog/旧 名前.md\n",
     );
+  });
+});
+
+describe("reading the lifecycle from a commit message", () => {
+  it("finds it in the trailer block", () => {
+    expect(
+      lifecycleIdOf("Update blog/a.md\n\nCMS-Actor: web\nCMS-Lifecycle: 20261206T043738Z-k3f9q2\n"),
+    ).toBe("20261206T043738Z-k3f9q2");
+    expect(lifecycleIdOf(lifecycleCommitMessage("blog/a.md", "20261206T043738Z-k3f9q2"))).toBe(
+      "20261206T043738Z-k3f9q2",
+    );
+  });
+
+  it("ignores the same line in the body above the trailers", () => {
+    const message =
+      "Edited by hand\n\nCMS-Lifecycle: 20261206T043738Z-k3f9q2\n\nSigned-off-by: someone\n";
+
+    expect(lifecycleIdOf(message)).toBeNull();
+  });
+
+  it("ignores a subject-only message and a malformed ID", () => {
+    expect(lifecycleIdOf("CMS-Lifecycle: 20261206T043738Z-k3f9q2")).toBeNull();
+    expect(lifecycleIdOf("Update\n\nCMS-Lifecycle: not-an-id\n")).toBeNull();
   });
 });

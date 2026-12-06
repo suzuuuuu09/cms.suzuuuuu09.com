@@ -36,12 +36,6 @@ export interface NewCommit {
   files: Array<{ path: string; text: string }>;
 }
 
-export interface CommitSummary {
-  oid: string;
-  message: string;
-  committedDate: string;
-}
-
 export interface SyncStateRefs {
   mainOid: string;
   draftRefs: Array<{ name: string; oid: string }>;
@@ -55,12 +49,6 @@ export interface GitHubGateway {
   readMainArticles(): Promise<MainArticles>;
   /** One result per request, in the same order. */
   readFiles(requests: Array<{ commitOid: string; path: string }>): Promise<FileAtCommit[]>;
-  /**
-   * Commits from `headOid` back to and including the first one that carries a
-   * `CMS-Lifecycle` trailer, newest first. `null` when none turns up within a
-   * bounded walk: a draft made outside the CMS reaches into main's history.
-   */
-  listLifecycleCommits(headOid: string): Promise<CommitSummary[] | null>;
   createCommit(commit: NewCommit): Promise<string>;
   /** All updates apply or none do; each is conditional on its `beforeOid`. */
   updateRefs(updates: RefUpdate[]): Promise<void>;

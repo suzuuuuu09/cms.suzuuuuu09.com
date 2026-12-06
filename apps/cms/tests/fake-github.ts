@@ -9,7 +9,7 @@ import {
   type NewCommit,
   type RefUpdate,
 } from "@/server/github/gateway";
-import { lifecycleIdOf, ZERO_OID } from "@/server/github/ref-names";
+import { ZERO_OID } from "@/server/github/ref-names";
 
 interface FakeCommit {
   oid: string;
@@ -138,18 +138,6 @@ export class FakeGitHub implements GitHubGateway {
         file: text === undefined ? null : { path, blobOid: this.blobOid(text), text },
       };
     });
-  }
-
-  async listLifecycleCommits(headOid: string) {
-    const commits = [];
-    for (let oid: string | null = headOid; oid !== null; oid = this.commit(oid).parentOid) {
-      const { message, committedDate } = this.commit(oid);
-      commits.push({ oid, message, committedDate });
-      if (lifecycleIdOf(message) !== null) {
-        return commits;
-      }
-    }
-    return null;
   }
 
   async createCommit({ parentOid, message, files }: NewCommit) {

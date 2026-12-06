@@ -415,7 +415,7 @@ describe("discarding a draft on GitHub", () => {
     expect(result.article?.hasDraft).toBe(false);
   });
 
-  it("names the history of a draft made outside the CMS with a fresh lifecycle", async () => {
+  it("gives a draft made outside the CMS a lifecycle marker on top of its head", async () => {
     const { github, handlers } = setup();
     const mainOid = github.refs.get("refs/heads/main") ?? "";
     const handMade = await github.createCommit({
@@ -430,8 +430,39 @@ describe("discarding a draft on GitHub", () => {
       revision: `v1:d:${handMade}`,
     });
 
-    expect(github.refs.get(`${historyRefPrefix(PUBLISHED_ID)}${result.lifecycleId}`)).toBe(
-      handMade,
+    const historyOid = github.refs.get(`${historyRefPrefix(PUBLISHED_ID)}${result.lifecycleId}`);
+    expect(github.parentOf(historyOid ?? "")).toBe(handMade);
+    expect(github.messageAt(historyOid ?? "")).toContain(`CMS-Lifecycle: ${result.lifecycleId}`);
+  });
+
+  it("answers NO_DRAFT rather than a conflict when a main-only article is sent a stale revision", async () => {
+    const { handlers } = setup();
+
+    const error = await rejectionOf(
+      handlers.discardDraft(web, { id: PUBLISHED_ID, revision: "v1:d:stale" }),
+    );
+
+    expect(error.code).toBe("NO_DRAFT");
+  });
+
+  it("names the history after the lifecycle every save of the draft carries", async () => {
+    const { github, handlers } = setup();
+    const first = await editPublished(handlers, "First.");
+    const second = await handlers.updateArticle(web, {
+      id: PUBLISHED_ID,
+      revision: first.revision,
+      body: "Second.",
+    });
+    const headOid = github.refs.get(draftRefName(PUBLISHED_ID)) ?? "";
+
+    const result = await handlers.discardDraft(web, {
+      id: PUBLISHED_ID,
+      revision: second.revision,
+    });
+
+    expect(github.messageAt(headOid)).toContain(`CMS-Lifecycle: ${result.lifecycleId}`);
+    expect(github.messageAt(github.parentOf(headOid) ?? "")).toContain(
+      `CMS-Lifecycle: ${result.lifecycleId}`,
     );
   });
 });

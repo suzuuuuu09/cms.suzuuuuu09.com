@@ -39,6 +39,7 @@ import {
   decodeArticleIdFromRef,
   draftRefName,
   historyRefName,
+  LIFECYCLE_TRAILER,
   lifecycleCommitMessage,
   lifecycleIdOf,
   ZERO_OID,
@@ -55,7 +56,8 @@ const RETRY_DELAYS_MS = [1000, 2000];
 
 interface StoredArticle {
   main?: { doc: ArticleDocument; commitOid: string };
-  draft?: { doc: ArticleDocument; headOid: string };
+  /** `lifecycleId` is `null` when the head was not written by the CMS. */
+  draft?: { doc: ArticleDocument; headOid: string; lifecycleId: string | null };
 }
 
 export interface GitHubArticleStoreOptions {
@@ -76,8 +78,14 @@ function actorOf(commitMessage: string): CmsActorType {
   return match?.[1] === "cli" ? "cli" : "web";
 }
 
-function contentCommitMessage(subject: string, actor: CmsActorType) {
-  return `${subject}\n\n${ACTOR_TRAILER}: ${actor}\n`;
+// Every content commit repeats the lifecycle trailer, so a discard reads the
+// lifecycle from the head instead of walking back to the empty commit (ADR-061).
+function contentCommitMessage(subject: string, actor: CmsActorType, lifecycleId: string | null) {
+  const trailers = [`${ACTOR_TRAILER}: ${actor}`];
+  if (lifecycleId !== null) {
+    trailers.push(`${LIFECYCLE_TRAILER}: ${lifecycleId}`);
+  }
+  return `${subject}\n\n${trailers.join("\n")}\n`;
 }
 
 // ponytail: main articles are dated by their frontmatter, not their last commit;
@@ -178,7 +186,7 @@ export function createGitHubArticleHandlers(
       updatedBy: actorOf(read.message),
       ref: "draft",
     }));
-    return { doc, headOid: read.commitOid };
+    return { doc, headOid: read.commitOid, lifecycleId: lifecycleIdOf(read.message) };
   }
 
   async function loadAll(): Promise<{ articles: Map<string, StoredArticle>; mainOid: string }> {
@@ -250,13 +258,24 @@ export function createGitHubArticleHandlers(
   }
 
   /** The lifecycle commit (ADR-055) then the content commit; returns the content commit. */
-  async function startDraft(id: string, mainOid: string, message: string, text: string) {
+  async function startDraft(
+    id: string,
+    mainOid: string,
+    subject: string,
+    actor: CmsActorType,
+    text: string,
+  ) {
+    const lifecycleId = createLifecycleId(now());
     const lifecycleOid = await gateway.createCommit({
       parentOid: mainOid,
-      message: lifecycleCommitMessage(id, createLifecycleId(now())),
+      message: lifecycleCommitMessage(id, lifecycleId),
       files: [],
     });
-    return gateway.createCommit({ parentOid: lifecycleOid, message, files: [{ path: id, text }] });
+    return gateway.createCommit({
+      parentOid: lifecycleOid,
+      message: contentCommitMessage(subject, actor, lifecycleId),
+      files: [{ path: id, text }],
+    });
   }
 
   /** ADR-055: after any failure, re-read the refs instead of trusting the error. */
@@ -367,7 +386,8 @@ export function createGitHubArticleHandlers(
         const headOid = await startDraft(
           id,
           mainOid,
-          contentCommitMessage(`Create ${id}`, principal.actor),
+          `Create ${id}`,
+          principal.actor,
           joinArticleFile(frontmatterRaw, body),
         );
         // A zero beforeOid also refuses a draft another device created meanwhile.
@@ -408,7 +428,7 @@ export function createGitHubArticleHandlers(
           return current;
         }
 
-        const message = contentCommitMessage(`Update ${input.id}`, principal.actor);
+        const subject = `Update ${input.id}`;
         const text = joinArticleFile(next.frontmatterRaw, next.body);
         const name = draftRefName(input.id);
 
@@ -416,7 +436,7 @@ export function createGitHubArticleHandlers(
         if (article.draft) {
           headOid = await gateway.createCommit({
             parentOid: article.draft.headOid,
-            message,
+            message: contentCommitMessage(subject, principal.actor, article.draft.lifecycleId),
             files: [{ path: input.id, text }],
           });
           await applyRefUpdates(input.id, [
@@ -424,7 +444,7 @@ export function createGitHubArticleHandlers(
           ]);
         } else {
           // Based on the main commit the revision's blob was read from, so the draft starts from what the editor saw.
-          headOid = await startDraft(input.id, mainOid, message, text);
+          headOid = await startDraft(input.id, mainOid, subject, principal.actor, text);
           await applyRefUpdates(input.id, [{ name, beforeOid: ZERO_OID, afterOid: headOid }]);
         }
 
@@ -451,22 +471,35 @@ export function createGitHubArticleHandlers(
         if (!current) {
           throw notFound(input.id);
         }
-        if (current.revision !== input.revision) {
-          throw revisionConflict(input.id);
-        }
+        // Before the revision: a main-only article has nothing to discard, whatever revision was sent.
         if (!article.draft) {
           throw noDraft(input.id);
         }
+        if (current.revision !== input.revision) {
+          throw revisionConflict(input.id);
+        }
 
         const { headOid } = article.draft;
-        const commits = await gateway.listLifecycleCommits(headOid);
-        const opening = commits?.at(-1);
-        // A draft made outside the CMS has no lifecycle commit; its history still needs a name.
-        const lifecycleId = (opening && lifecycleIdOf(opening.message)) ?? createLifecycleId(now());
+        let { lifecycleId } = article.draft;
+        let historyOid = headOid;
+        // A head the CMS did not write has no lifecycle. A marker commit on top
+        // gives it one, so the history keeps a boundary for its versions (ADR-061).
+        if (lifecycleId === null) {
+          lifecycleId = createLifecycleId(now());
+          historyOid = await gateway.createCommit({
+            parentOid: headOid,
+            message: lifecycleCommitMessage(input.id, lifecycleId),
+            files: [],
+          });
+        }
 
         // One atomic update: the history ref never exists without the draft gone, or the reverse (ADR-061).
         await applyRefUpdates(input.id, [
-          { name: historyRefName(input.id, lifecycleId), beforeOid: ZERO_OID, afterOid: headOid },
+          {
+            name: historyRefName(input.id, lifecycleId),
+            beforeOid: ZERO_OID,
+            afterOid: historyOid,
+          },
           { name: draftRefName(input.id), beforeOid: headOid, afterOid: ZERO_OID },
         ]);
 

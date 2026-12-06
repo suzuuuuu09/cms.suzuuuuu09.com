@@ -262,11 +262,11 @@ export function createMockArticleHandlers(): CmsApiHandlers {
       if (!entry || !current) {
         throw notFound(input.id);
       }
-      if (current.revision !== input.revision) {
-        throw revisionConflict(input.id);
-      }
       if (!entry.draft) {
         throw noDraft(input.id);
+      }
+      if (current.revision !== input.revision) {
+        throw revisionConflict(input.id);
       }
 
       // shortcut: the mock keeps no history refs; add them when the history screen (ADR-061 PR 2) needs a mock.

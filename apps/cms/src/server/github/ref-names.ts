@@ -101,10 +101,23 @@ export function createLifecycleId(now: Date = new Date()): string {
   return `${timestamp}-${random}`;
 }
 
-/** The lifecycle ID a lifecycle commit carries, or `null` for any other commit. */
+/**
+ * The lifecycle ID in a commit message's trailer block (its last paragraph),
+ * or `null`. A matching line elsewhere in the body is prose, not a trailer.
+ */
 export function lifecycleIdOf(commitMessage: string): string | null {
-  const match = new RegExp(`^${LIFECYCLE_TRAILER}: (\\S+)$`, "m").exec(commitMessage);
-  return match?.[1] !== undefined && isLifecycleId(match[1]) ? match[1] : null;
+  const paragraphs = commitMessage.trimEnd().split(/\n\s*\n/);
+  if (paragraphs.length < 2) {
+    return null;
+  }
+
+  const prefix = `${LIFECYCLE_TRAILER}: `;
+  const line = paragraphs
+    .at(-1)
+    ?.split("\n")
+    .find((candidate) => candidate.startsWith(prefix));
+  const id = line?.slice(prefix.length);
+  return id !== undefined && isLifecycleId(id) ? id : null;
 }
 
 /** Message of the empty commit that opens a lifecycle, so that its OID differs from every other lifecycle's. */
