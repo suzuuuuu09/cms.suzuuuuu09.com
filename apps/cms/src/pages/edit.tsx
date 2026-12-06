@@ -126,8 +126,8 @@ export default function EditPage() {
       >
         {/* The pane is an aside or a dialog, so the navigation landmark is kept inside it. */}
         <nav aria-label="記事一覧" className="flex flex-col">
-          <div className="flex items-center justify-between border-b border-border px-4 py-2">
-            <span className="text-sm font-semibold">記事</span>
+          <div className="flex items-center gap-1 border-b border-border px-4 py-2">
+            <span className="mr-auto text-sm font-semibold">記事</span>
             {client && <NewArticleDialog client={client} onCreated={openArticlePage} />}
             <Button
               variant="ghost"
@@ -178,7 +178,18 @@ export default function EditPage() {
 
         <div className="min-h-0 flex-1">
           {openArticle.status === "none" && (
-            <p className="p-4 text-sm text-muted-foreground">記事一覧から記事を選んでください。</p>
+            <div className="flex flex-col items-start gap-2 p-4 text-sm text-muted-foreground">
+              <p>記事一覧から記事を選んでください。</p>
+              {/* On a phone the list is a closed drawer, so the hint alone leads nowhere. */}
+              <Button
+                variant="outline"
+                size="sm"
+                className="lg:hidden"
+                onClick={() => navPane.setOpen(true)}
+              >
+                記事一覧を開く
+              </Button>
+            </div>
           )}
           {openArticle.status === "loading" && (
             <p className="p-4 text-sm text-muted-foreground">読み込み中…</p>

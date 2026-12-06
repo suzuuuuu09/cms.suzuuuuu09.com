@@ -1,6 +1,7 @@
 import { AtomicCodeMirrorEditor, type AtomicCodeMirrorEditorHandle } from "@atomic-editor/editor";
 import "@atomic-editor/editor/styles.css";
 import type { ArticleSummary, ArticleType } from "@cms/api-contract/schemas";
+import { X } from "lucide-react";
 import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
 import { BacklinksPanel } from "@/components/backlinks-panel";
 import { FrontmatterPanel } from "@/components/frontmatter-panel";
@@ -267,6 +268,18 @@ export function ArticleEditor({
                 {label}
               </Button>
             ))}
+            {/* Tapping above the sheet closes it too, but nothing on screen says so. */}
+            {sidePane.isOverlay && (
+              <Button
+                variant="ghost"
+                size="icon"
+                className="ml-auto"
+                onClick={() => sidePane.setOpen(false)}
+                aria-label="記事情報を閉じる"
+              >
+                <X className="h-4 w-4" />
+              </Button>
+            )}
           </div>
 
           {/* Hidden rather than unmounted, so a half-typed YAML edit survives a look at the outline. */}
