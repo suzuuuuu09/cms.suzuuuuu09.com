@@ -94,3 +94,12 @@
   content: "↵";
   color: oklch(0.68 0.12 230);
 }
+
+/* Phone fonts draw ↵ from a symbol font with small metrics, so it is enlarged
+   there; line-height 1 keeps the line from growing taller. */
+@media (pointer: coarse) {
+  .cm-hard-break::before {
+    font-size: 1.4em;
+    line-height: 1;
+  }
+}
