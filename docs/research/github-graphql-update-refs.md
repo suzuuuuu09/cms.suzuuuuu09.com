@@ -306,7 +306,7 @@ ADR-039 が競合制御の第一候補とした「`updateRefs` と `beforeOid` �
 
 - 1 回目と同じテストリポジトリ・GitHub App・権限で、`scripts/poc/lifecycle-and-history-refs.mjs` を実行した。main は動かしていない。
 - ref 名とライフサイクルIDは、API が使う `apps/cms/src/server/github/ref-names.ts` をそのまま読み込んで作った。
-- 3 回実行した。1 回目と 2 回目は、後述の GraphQL の制約でスクリプトの読み取りが失敗した。読み取りを REST に替えた 3 回目で、判定を置いた 11 件すべてが期待どおりだった。作成した ref は 3 回目の最後に、前の 2 回の残りも含めてすべて削除した。
+- 4 回実行した。1 回目と 2 回目は、後述の GraphQL の制約でスクリプトの読み取りが失敗した。読み取りを REST に替えた 3 回目で、判定を置いた 11 件すべてが期待どおりだった。作成した ref は 3 回目の最後に、前の 2 回の残りも含めてすべて削除した。レビューを受けて、後片付けをその実行で作成を送った ref だけに絞り、後片付けの失敗を終了コードに反映し、GraphQL での下書き ref の読み取りを削除前に確かめるよう直した 4 回目も、11 件すべてが期待どおりで、作成した ref はすべて削除できた。
 
 ### 結果
 
@@ -315,11 +315,11 @@ ADR-039 が競合制御の第一候補とした「`updateRefs` と `beforeOid` �
 | 項目19 の対策（ADR-055） | 成立。同じ main から続けて下書きを作り直しても、ライフサイクルを開く空のコミットの OID は前と異なった。旧ライフサイクル向けの自動保存と、旧ライフサイクル向けの閉じる操作（履歴 ref の作成＋下書きの削除）は、どちらも拒否され、新しい下書きは残った |
 | ライフサイクルを閉じる操作 | 成立。履歴 ref の作成と下書きの削除を 1 回の `updateRefs` で行えた。既存の履歴 ref と同じ名前で作成を送ると、同じ呼び出しの下書きの削除ごと拒否され、履歴 ref は上書きされなかった |
 | 復元 | 成立。履歴 ref のコミットから記事ファイルの blob を取り、今の下書きの木のその 1 ファイルだけを差し替えたコミットで下書きを進められた。ほかのファイルは今の下書きのまま残った |
-| 履歴の一覧（項目3） | REST `GET /git/matching-refs/history/<変換した記事ID>/` が 105 件を 1 回の応答で返した。`Link` ヘッダーはなく、名前の順に並んでいた。ライフサイクルIDの順なので、開始順になる。接頭辞を延ばした別の記事（`…many.md2`）の ref は含まれなかった |
+| 履歴の一覧（ADR-055 の一覧取得。上の項目3 とは別） | REST `GET /git/matching-refs/history/<変換した記事ID>/` が 105 件を 1 回の応答で返した。`Link` ヘッダーはなく、名前の順に並んでいた。名前はライフサイクルIDなので、秒単位で開始順になる（同じ秒に始まったものどうしの順序は保証されない）。件数の上限とページングの有無は確かめていない。接頭辞を延ばした別の記事（`…many.md2`）の ref は含まれなかった |
 | 使用可能文字（項目10） | 日本語と空白（`%20`）、`%XX` に置き換えた記号、先頭のドットと `@{` を含む記事IDの ref を作成し、同じ名前で読み直せた。NFC と NFD で見た目が同じ記事IDは、別々の ref になった |
 | 1 回で更新できる ref 数（項目8） | 106 件の作成を 1 回の `updateRefs` で送り、通った。上限は確かめていない |
 
 ### ほかに分かったこと
 
-- **GraphQL では `refs/history/` の ref が見えない。** `repository.ref(qualifiedName:)` は `refs/history/...` に対して null を返し、`repository.refs(refPrefix: "refs/history/...")` は 0 件を返した。同じ ref は REST の `GET /git/ref/...` と `GET /git/matching-refs/...` で読めた。`refs/heads/` の ref は GraphQL でも読めた。ADR-055 は、履歴一覧を GraphQL の `refs` で全ページ取得する前提だったので、REST で取得する方式に改める（[ADR-057](../decisions/057-history-refs-over-rest.md)）。
+- **GraphQL では `refs/history/` の ref が見えない。** `repository.ref(qualifiedName:)` は `refs/history/...` に対して null を返し、`repository.refs(refPrefix: "refs/history/...")` は 0 件を返した。同じ ref は REST の `GET /git/ref/...` と `GET /git/matching-refs/...` で読めた。`refs/heads/` の ref は、削除前の下書きで確かめたところ GraphQL でも読めた。ADR-055 は、履歴一覧を GraphQL の `refs` で全ページ取得する前提だったので、REST で取得する方式に改める（[ADR-057](../decisions/057-history-refs-over-rest.md)）。
 - **ref 名の長さには、git より厳しい上限がある。** ASCII だけの下書き ref は、名前全体が 242 バイトなら通り、262 バイト以上は `type: "UNPROCESSABLE"`（"Can not update references"）で拒否された。一方、日本語を含む下書き ref は名前全体が 271 バイト（ファイル名の要素は 249 バイト）でも通り、ファイル名の要素が 252 バイトのものは汎用エラーで拒否された。文字数とバイト数の両方に別々の上限があるように見えるが、正確な値は確かめていない。既存の記事IDで最長の履歴 ref 名は 131 バイト、新規の slug の上限（120 文字）でも 168 バイトで、通ることを確かめた 242 バイトに収まる。この範囲を単体テストで確かめる。

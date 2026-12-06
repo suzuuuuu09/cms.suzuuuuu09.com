@@ -23,17 +23,17 @@ const API = "https://api.github.com";
 // GitHub は書き込み系リクエストを 1 秒以上空けるよう求めている（二次レート制限）。
 const WRITE_INTERVAL_MS = 1100;
 
-// 項目3：GraphQL の refs は 1 ページ最大 100 件。それを超える件数で全ページの取得を確かめる。
+// 履歴一覧：GraphQL の refs は 1 ページ最大 100 件。それを超える件数で全件の取得を確かめる。
 const MANY_HISTORY_COUNT = 105;
 const DELETE_BATCH = 25;
 
 const env = readEnv();
 const runId = new Date().toISOString().replace(/[-:.TZ]/g, "");
-// この実行で作る ref を見分ける印。記事IDに含め、後片付けではこれを含む ref だけを消す。
+// この実行で作る記事IDの印。ほかの実行や実在の記事の ref と名前が重ならないようにする。
 const marker = `poc-${runId}`;
 const results = [];
-// 後片付けでは、途中で止まった過去の実行の ref もまとめて消す。update-refs.mjs の ref（poc/<run>）は形が違うので対象外。
-const POC_REF_RE = /poc-\d{17}/;
+// この実行で作成を送った ref の名前。後片付けではこれだけを消し、名前の形が似たほかの ref には触れない。
+const createdRefNames = new Set();
 
 function readEnv() {
   const names = ["POC_GITHUB_APP_ID", "POC_GITHUB_APP_KEY", "POC_GITHUB_OWNER", "POC_GITHUB_REPO"];
@@ -177,6 +177,10 @@ async function main() {
   console.log(`run=${runId} main=${mainOid.slice(0, 7)}`);
 
   async function updateRefs(refUpdates) {
+    for (const update of refUpdates) {
+      if (update.beforeOid === ZERO_OID) createdRefNames.add(update.name);
+    }
+
     const result = await github.graphql(
       `mutation ($repositoryId: ID!, $refUpdates: [RefUpdate!]!) {
         updateRefs(input: { repositoryId: $repositoryId, refUpdates: $refUpdates }) { clientMutationId }
@@ -319,8 +323,11 @@ async function main() {
     await manyHistoryScenario();
     await refNameScenarios();
   } finally {
+    // 後片付けの失敗は終了コードに反映する。検証が通っていても、テスト用の ref が残った実行は失敗とする。
+    // シナリオ側の例外を上書きしないよう、ここでは投げずに記録する。
     await cleanUp().catch((error) => {
       console.error(`後片付けに失敗: ${redact(error.message ?? error)}`);
+      process.exitCode = 1;
     });
   }
 
@@ -328,7 +335,7 @@ async function main() {
   const failed = checked.filter((r) => !r.passed).length;
   console.log(`\n${checked.length - failed}/${checked.length} passed`);
   console.log(JSON.stringify({ runId, results }, null, 2));
-  process.exitCode = failed > 0 ? 1 : 0;
+  if (failed > 0) process.exitCode = 1;
 
   // 項目19 の対策（下書きライフサイクルの識別）と、ライフサイクルを閉じる操作の原子性。
   async function lifecycleScenarios() {
@@ -341,6 +348,8 @@ async function main() {
     record("ライフサイクル", "空のコミットを先頭に下書きを作成できる", l1, await readRef(draft), {
       errors: res.errors,
     });
+    // 下書きを閉じる前に読む。閉じた後では REST も GraphQL も null を返し、比べても意味がない。
+    const draftReadableByGraphql = (await readRefByGraphql(draft)) === l1;
 
     // 公開・破棄に当たる「履歴 ref の作成＋下書きの削除」を 1 回で送る。
     const history1 = historyRefName(article, id1);
@@ -360,9 +369,7 @@ async function main() {
       "GraphQL の ref(qualifiedName:) で refs/history/ と refs/heads/ の ref を読めるか",
       {
         history: (await readRefByGraphql(history1)) === l1,
-        draft:
-          (await readRefByGraphql(draftRefName(article))) ===
-          (await readRef(draftRefName(article))),
+        draft: draftReadableByGraphql,
       },
     );
 
@@ -484,7 +491,7 @@ async function main() {
     );
   }
 
-  // 項目3：1 記事の履歴が 100 件を超えても、接頭辞の検索で全件を時刻順に取得できるか。
+  // 履歴一覧：1 記事の履歴が 100 件を超えても、接頭辞の検索で全件を時刻順に取得できるか。
   async function manyHistoryScenario() {
     const article = `blog/${marker}-many.md`;
     const start = Date.now();
@@ -523,12 +530,12 @@ async function main() {
     const listed = await listRefs(historyRefPrefix(article));
     const names = listed.refs.map((ref) => ref.name);
     record(
-      "項目3",
+      "履歴一覧",
       `${MANY_HISTORY_COUNT} 件の履歴を 1 回の REST で全件取得でき、名前で並べるとライフサイクルの開始順になる`,
       lifecycleIds,
       names.toSorted(),
     );
-    observe("項目3", "REST matching-refs の応答の形", {
+    observe("履歴一覧", "REST matching-refs の応答の形", {
       count: names.length,
       alreadySorted: JSON.stringify(names) === JSON.stringify(names.toSorted()),
       hasLinkHeader: listed.hasLinkHeader,
@@ -612,29 +619,34 @@ async function main() {
     }
   }
 
-  // この実行と過去の実行で作った ref（名前に poc-<実行時刻> を含むもの）を探して消す。main は触らない。
+  // この実行で作成を送った ref のうち、残っているものを消す。main は触らない。
   async function cleanUp() {
     const targets = [];
     for (const prefix of ["refs/heads/draft/", "refs/history/"]) {
       const { refs } = await listRefs(prefix);
       targets.push(
         ...refs
-          .filter((ref) => POC_REF_RE.test(ref.name))
-          .map((ref) => ({ name: `${prefix}${ref.name}`, beforeOid: ref.oid, afterOid: ZERO_OID })),
+          .map((ref) => ({ name: `${prefix}${ref.name}`, beforeOid: ref.oid, afterOid: ZERO_OID }))
+          .filter((ref) => createdRefNames.has(ref.name)),
       );
     }
 
+    const failures = [];
     for (let i = 0; i < targets.length; i += DELETE_BATCH) {
       const res = await updateRefs(targets.slice(i, i + DELETE_BATCH));
-      if (res.errors) console.error(`後片付けの削除に失敗: ${JSON.stringify(res.errors)}`);
+      if (res.errors) failures.push(...res.errors);
     }
 
-    const left = [];
+    let left = 0;
     for (const prefix of ["refs/heads/draft/", "refs/history/"]) {
       const { refs } = await listRefs(prefix);
-      left.push(...refs.filter((ref) => POC_REF_RE.test(ref.name)));
+      left += refs.filter((ref) => createdRefNames.has(`${prefix}${ref.name}`)).length;
     }
-    console.log(`後片付け：${targets.length} 件を削除、残り ${left.length} 件`);
+    console.log(`後片付け：${targets.length} 件を削除、残り ${left} 件`);
+
+    if (failures.length > 0 || left > 0) {
+      throw new Error(`テスト用の ref が ${left} 件残った: ${JSON.stringify(failures)}`);
+    }
   }
 }
 
