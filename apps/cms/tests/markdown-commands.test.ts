@@ -31,7 +31,7 @@ function openEditor(textWithCursor: string) {
       doc,
       selection:
         head === -1 ? EditorSelection.cursor(anchor) : EditorSelection.range(anchor, head - 1),
-      extensions: [markdown(), hardBreakKeymap],
+      extensions: [markdown(), hardBreakKeymap, EditorState.allowMultipleSelections.of(true)],
     }),
     parent: document.body,
   });
@@ -64,6 +64,23 @@ describe("Shift+Enter", () => {
 
     pressShiftEnter(view);
     expect(view.state.doc.toString()).toBe("- 項目  \n");
+  });
+
+  it("works right after inline code, which the cursor has already left", () => {
+    const view = openEditor("`code`|続き");
+
+    expect(pressShiftEnter(view)).toBe(true);
+    expect(view.state.doc.toString()).toBe("`code`  \n続き");
+  });
+
+  it("does nothing when any of several cursors is in code", () => {
+    const view = openEditor("|本文\n```\nconst a = 1;\n```");
+    view.dispatch({
+      selection: EditorSelection.create([EditorSelection.cursor(2), EditorSelection.cursor(10)]),
+    });
+
+    expect(pressShiftEnter(view)).toBe(false);
+    expect(view.state.doc.toString()).toBe("本文\n```\nconst a = 1;\n```");
   });
 
   it("leaves code blocks alone, where trailing spaces are literal", () => {
@@ -114,5 +131,11 @@ describe("toolbar commands", () => {
 
     insertLink(view);
     expect(textWithCursor(view)).toBe("[公式サイト](|)");
+  });
+  it("keeps list items at their nesting level", () => {
+    const view = openEditor("- 親\n  - |子|");
+
+    toggleLinePrefix(view, "- [ ] ", LIST_MARKER);
+    expect(view.state.doc.toString()).toBe("- 親\n  - [ ] 子");
   });
 });
