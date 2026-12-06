@@ -106,6 +106,12 @@ function createClient(token) {
       headers,
       body: JSON.stringify({ query, variables }),
     });
+
+    // 拒否は HTTP 200 の errors で返ることを確かめた。それ以外の HTTP エラーを拒否と取り違えないよう止める。
+    if (!response.ok) {
+      throw new Error(`POST /graphql -> ${response.status} ${redact(await response.text())}`);
+    }
+
     const body = await response.json();
 
     return {
@@ -138,6 +144,11 @@ function createClient(token) {
       },
     );
     if (response.status === 404) return null;
+
+    // 404 以外の失敗を「ref がない」と扱うと、削除を期待する検証が誤って通るため止める。
+    if (!response.ok) {
+      throw new Error(`GET ref ${name} -> ${response.status} ${redact(await response.text())}`);
+    }
 
     const body = await response.json();
     // 前方一致で別の ref が返ることがあるため、名前が一致するときだけ採用する。
@@ -207,168 +218,200 @@ async function main() {
   const draft = `refs/heads/draft/poc/${runId}`;
   const other = `refs/heads/draft/poc/${runId}-other`;
   const history = `refs/history/poc/${runId}/1`;
-
-  // 基準3：Contents write + Metadata read のトークンで作成できるか。基準2：作成。
-  let res = await updateRefs([{ name: draft, beforeOid: ZERO_OID, afterOid: mainOid }]);
-  record(
-    "基準2,3",
-    "zero OID 条件で下書きブランチを作成できる",
-    mainOid,
-    await github.readRef(draft),
-    {
-      errors: res.errors,
-      rateLimitUsed: res.rateLimitUsed,
-    },
-  );
-
-  // 項目5：既存 ref に zero OID 条件で作成を送ると拒否される。
-  const c1 = await createCommit(mainOid, "save 1");
-  res = await updateRefs([{ name: draft, beforeOid: ZERO_OID, afterOid: c1 }]);
-  record(
-    "項目5",
-    "既存 ref への zero OID 条件の作成は拒否される",
-    mainOid,
-    await github.readRef(draft),
-    {
-      errors: res.errors,
-    },
-  );
-
-  // 条件付き更新（自動保存）。
-  res = await updateRefs([{ name: draft, beforeOid: mainOid, afterOid: c1 }]);
-  record("項目3", "beforeOid 一致なら更新できる", c1, await github.readRef(draft), {
-    errors: res.errors,
-  });
-
-  // 古い beforeOid では拒否される。
-  const c2 = await createCommit(c1, "save 2");
-  res = await updateRefs([{ name: draft, beforeOid: mainOid, afterOid: c2 }]);
-  record("項目3", "beforeOid 不一致なら拒否される", c1, await github.readRef(draft), {
-    errors: res.errors,
-  });
-
-  // 基準1：1 件でも条件が合わなければ、ほかの ref も変わらない。
-  await updateRefs([{ name: other, beforeOid: ZERO_OID, afterOid: mainOid }]);
-  res = await updateRefs([
-    { name: draft, beforeOid: c1, afterOid: c2 },
-    { name: other, beforeOid: c1, afterOid: c2 },
-  ]);
-  record(
-    "基準1",
-    "複数 ref の更新で 1 件が不一致なら全体が拒否される",
-    { draft: c1, other: mainOid },
-    { draft: await github.readRef(draft), other: await github.readRef(other) },
-    { errors: res.errors },
-  );
-
-  // non fast-forward（force 省略）。
-  res = await updateRefs([{ name: draft, beforeOid: c1, afterOid: mainOid }]);
-  record("項目3", "force なしの non fast-forward は拒否される", c1, await github.readRef(draft), {
-    errors: res.errors,
-  });
-
-  // 基準4：refs/heads/ の外に履歴用 ref を作成できるか。
-  res = await updateRefs([{ name: history, beforeOid: ZERO_OID, afterOid: c1 }]);
-  record(
-    "基準4",
-    "refs/heads/ の外（refs/history/...）に ref を作成できる",
-    c1,
-    await github.readRef(history),
-    {
-      errors: res.errors,
-    },
-  );
-
-  // 項目17：同じ beforeOid の更新を同時に送ると、片方だけ成功する。
-  const c3a = await createCommit(c1, "device A");
-  const c3b = await createCommit(c1, "device B");
-  const [resA, resB] = await Promise.all([
-    github.graphql(UPDATE_REFS, {
-      repositoryId,
-      refUpdates: [{ name: draft, beforeOid: c1, afterOid: c3a }],
-    }),
-    github.graphql(UPDATE_REFS, {
-      repositoryId,
-      refUpdates: [{ name: draft, beforeOid: c1, afterOid: c3b }],
-    }),
-  ]);
-  await sleep(WRITE_INTERVAL_MS);
-  const afterRace = await github.readRef(draft);
-  const succeeded = [resA, resB].filter((r) => !r.errors).length;
-  record("項目17", "同時更新は 1 件だけ成功し、成功した側の値が残る", 1, succeeded, {
-    errors: [...(resA.errors ?? []), ...(resB.errors ?? [])],
-    winner: afterRace === c3a ? "A" : afterRace === c3b ? "B" : afterRace,
-  });
-  const draftHead = afterRace;
-
-  // 公開：main を進め、履歴 ref を作り、下書きを消す 3 件を 1 回で送る（ADR-040, ADR-045）。
-  // 失敗ケースを先に試す。直前に下書きが進んでいたら、3 件とも変わらない。
-  const publishCommit = await createCommit(mainOid, "publish");
   const historyPublish = `refs/history/poc/${runId}/2`;
-  const draftAdvanced = await createCommit(draftHead, "save after publish prepared");
-  await updateRefs([{ name: draft, beforeOid: draftHead, afterOid: draftAdvanced }]);
-
-  res = await updateRefs([
-    { name: "refs/heads/main", beforeOid: mainOid, afterOid: publishCommit },
-    { name: historyPublish, beforeOid: ZERO_OID, afterOid: draftHead },
-    { name: draft, beforeOid: draftHead, afterOid: ZERO_OID },
-  ]);
-  record(
-    "基準1",
-    "公開準備後に下書きが進んでいたら、main・履歴・下書きのどれも変わらない",
-    { main: mainOid, history: null, draft: draftAdvanced },
-    {
-      main: await github.readRef("refs/heads/main"),
-      history: await github.readRef(historyPublish),
-      draft: await github.readRef(draft),
-    },
-    { errors: res.errors },
-  );
-
-  // 成功ケース。基準2：同じ呼び出しで下書きを削除できる（項目6：force なし）。
-  res = await updateRefs([
-    { name: "refs/heads/main", beforeOid: mainOid, afterOid: publishCommit },
-    { name: historyPublish, beforeOid: ZERO_OID, afterOid: draftAdvanced },
-    { name: draft, beforeOid: draftAdvanced, afterOid: ZERO_OID },
-  ]);
-  record(
-    "基準1,2",
-    "main 更新・履歴 ref 作成・下書き削除を 1 回でまとめて行える",
-    { main: publishCommit, history: draftAdvanced, draft: null },
-    {
-      main: await github.readRef("refs/heads/main"),
-      history: await github.readRef(historyPublish),
-      draft: await github.readRef(draft),
-    },
-    { errors: res.errors, rateLimitUsed: res.rateLimitUsed },
-  );
-
-  // 項目19：削除後に同じ名前・同じ OID で作り直すと、古い公開準備の条件が一致してしまう。
-  // main は動かさず、旧世代向けの「履歴確保＋下書き削除」が新世代の下書きに通ってしまうかを見る。
-  await updateRefs([{ name: draft, beforeOid: ZERO_OID, afterOid: draftAdvanced }]);
   const historyStale = `refs/history/poc/${runId}/3`;
-  res = await updateRefs([
-    { name: historyStale, beforeOid: ZERO_OID, afterOid: draftAdvanced },
-    { name: draft, beforeOid: draftAdvanced, afterOid: ZERO_OID },
-  ]);
-  record(
-    "項目19",
-    "作り直した下書きにも旧世代の条件が一致し、削除されてしまう（OID では世代を区別できない）",
-    null,
-    await github.readRef(draft),
-    { errors: res.errors },
-  );
 
-  // 後片付け：この実行で作った main 以外の ref を消す。main はテストリポジトリなので進めたままにする。
-  for (const name of [draft, other, history, historyPublish, historyStale]) {
-    const oid = await github.readRef(name);
-    if (oid) await updateRefs([{ name, beforeOid: oid, afterOid: ZERO_OID }]);
+  try {
+    await runScenarios();
+  } finally {
+    // 途中で失敗しても、この実行で作った main 以外の ref を消す。main はテストリポジトリなので進めたままにする。
+    for (const name of [draft, other, history, historyPublish, historyStale]) {
+      const oid = await github.readRef(name);
+      if (oid) await updateRefs([{ name, beforeOid: oid, afterOid: ZERO_OID }]);
+    }
   }
 
   const failed = results.filter((r) => !r.passed).length;
   console.log(`\n${results.length - failed}/${results.length} passed`);
   console.log(JSON.stringify({ runId, results }, null, 2));
   process.exitCode = failed > 0 ? 1 : 0;
+
+  async function runScenarios() {
+    // 基準3：Contents write + Metadata read のトークンで作成できるか。基準2：作成。
+    let res = await updateRefs([{ name: draft, beforeOid: ZERO_OID, afterOid: mainOid }]);
+    record(
+      "基準2,3",
+      "zero OID 条件で下書きブランチを作成できる",
+      mainOid,
+      await github.readRef(draft),
+      {
+        errors: res.errors,
+        rateLimitUsed: res.rateLimitUsed,
+      },
+    );
+
+    // 項目5：既存 ref に zero OID 条件で作成を送ると拒否される。
+    const c1 = await createCommit(mainOid, "save 1");
+    res = await updateRefs([{ name: draft, beforeOid: ZERO_OID, afterOid: c1 }]);
+    record(
+      "項目5",
+      "既存 ref への zero OID 条件の作成は拒否される",
+      { ref: mainOid, rejected: true },
+      { ref: await github.readRef(draft), rejected: Boolean(res.errors) },
+      {
+        errors: res.errors,
+      },
+    );
+
+    // 条件付き更新（自動保存）。
+    res = await updateRefs([{ name: draft, beforeOid: mainOid, afterOid: c1 }]);
+    record("項目3", "beforeOid 一致なら更新できる", c1, await github.readRef(draft), {
+      errors: res.errors,
+    });
+
+    // 古い beforeOid では拒否される。
+    const c2 = await createCommit(c1, "save 2");
+    res = await updateRefs([{ name: draft, beforeOid: mainOid, afterOid: c2 }]);
+    record(
+      "項目3",
+      "beforeOid 不一致なら拒否される",
+      { ref: c1, rejected: true },
+      { ref: await github.readRef(draft), rejected: Boolean(res.errors) },
+      { errors: res.errors },
+    );
+
+    // 基準1：1 件でも条件が合わなければ、ほかの ref も変わらない。
+    await updateRefs([{ name: other, beforeOid: ZERO_OID, afterOid: mainOid }]);
+    res = await updateRefs([
+      { name: draft, beforeOid: c1, afterOid: c2 },
+      { name: other, beforeOid: c1, afterOid: c2 },
+    ]);
+    record(
+      "基準1",
+      "複数 ref の更新で 1 件が不一致なら全体が拒否される",
+      { draft: c1, other: mainOid, rejected: true },
+      {
+        draft: await github.readRef(draft),
+        other: await github.readRef(other),
+        rejected: Boolean(res.errors),
+      },
+      { errors: res.errors },
+    );
+
+    // non fast-forward（force 省略）。
+    res = await updateRefs([{ name: draft, beforeOid: c1, afterOid: mainOid }]);
+    record(
+      "項目3",
+      "force なしの non fast-forward は拒否される",
+      { ref: c1, rejected: true },
+      { ref: await github.readRef(draft), rejected: Boolean(res.errors) },
+      { errors: res.errors },
+    );
+
+    // 基準4：refs/heads/ の外に履歴用 ref を作成できるか。
+    res = await updateRefs([{ name: history, beforeOid: ZERO_OID, afterOid: c1 }]);
+    record(
+      "基準4",
+      "refs/heads/ の外（refs/history/...）に ref を作成できる",
+      c1,
+      await github.readRef(history),
+      {
+        errors: res.errors,
+      },
+    );
+
+    // 項目17：同じ beforeOid の更新を同時に送ると、片方だけ成功する。
+    const c3a = await createCommit(c1, "device A");
+    const c3b = await createCommit(c1, "device B");
+    const [resA, resB] = await Promise.all([
+      github.graphql(UPDATE_REFS, {
+        repositoryId,
+        refUpdates: [{ name: draft, beforeOid: c1, afterOid: c3a }],
+      }),
+      github.graphql(UPDATE_REFS, {
+        repositoryId,
+        refUpdates: [{ name: draft, beforeOid: c1, afterOid: c3b }],
+      }),
+    ]);
+    await sleep(WRITE_INTERVAL_MS);
+    const afterRace = await github.readRef(draft);
+    const winners = [
+      { result: resA, oid: c3a },
+      { result: resB, oid: c3b },
+    ].filter(({ result }) => !result.errors);
+    record(
+      "項目17",
+      "同時更新は 1 件だけ成功し、成功した側の値が残る",
+      { successes: 1, refIsWinner: true },
+      { successes: winners.length, refIsWinner: winners[0]?.oid === afterRace },
+      { errors: [...(resA.errors ?? []), ...(resB.errors ?? [])] },
+    );
+    const draftHead = afterRace;
+
+    // 公開：main を進め、履歴 ref を作り、下書きを消す 3 件を 1 回で送る（ADR-040, ADR-045）。
+    // 失敗ケースを先に試す。直前に下書きが進んでいたら、3 件とも変わらない。
+    const publishCommit = await createCommit(mainOid, "publish");
+    const draftAdvanced = await createCommit(draftHead, "save after publish prepared");
+    await updateRefs([{ name: draft, beforeOid: draftHead, afterOid: draftAdvanced }]);
+
+    res = await updateRefs([
+      { name: "refs/heads/main", beforeOid: mainOid, afterOid: publishCommit },
+      { name: historyPublish, beforeOid: ZERO_OID, afterOid: draftHead },
+      { name: draft, beforeOid: draftHead, afterOid: ZERO_OID },
+    ]);
+    record(
+      "基準1",
+      "公開準備後に下書きが進んでいたら、main・履歴・下書きのどれも変わらない",
+      { main: mainOid, history: null, draft: draftAdvanced, rejected: true },
+      {
+        main: await github.readRef("refs/heads/main"),
+        history: await github.readRef(historyPublish),
+        draft: await github.readRef(draft),
+        rejected: Boolean(res.errors),
+      },
+      { errors: res.errors },
+    );
+
+    // 成功ケース。基準2：同じ呼び出しで下書きを削除できる（項目6：force なし）。
+    res = await updateRefs([
+      { name: "refs/heads/main", beforeOid: mainOid, afterOid: publishCommit },
+      { name: historyPublish, beforeOid: ZERO_OID, afterOid: draftAdvanced },
+      { name: draft, beforeOid: draftAdvanced, afterOid: ZERO_OID },
+    ]);
+    record(
+      "基準1,2",
+      "main 更新・履歴 ref 作成・下書き削除を 1 回でまとめて行える",
+      { main: publishCommit, history: draftAdvanced, draft: null },
+      {
+        main: await github.readRef("refs/heads/main"),
+        history: await github.readRef(historyPublish),
+        draft: await github.readRef(draft),
+      },
+      { errors: res.errors, rateLimitUsed: res.rateLimitUsed },
+    );
+
+    // 項目19：削除後に同じ名前・同じ OID で作り直すと、古い公開準備の条件が一致してしまう。
+    // main は動かさず、旧世代向けの「履歴確保＋下書き削除」が新世代の下書きに通ってしまうかを見る。
+    res = await updateRefs([{ name: draft, beforeOid: ZERO_OID, afterOid: draftAdvanced }]);
+    record(
+      "項目19",
+      "前提：削除した下書きを同じ名前・同じ OID で作り直せる",
+      draftAdvanced,
+      await github.readRef(draft),
+      { errors: res.errors },
+    );
+    res = await updateRefs([
+      { name: historyStale, beforeOid: ZERO_OID, afterOid: draftAdvanced },
+      { name: draft, beforeOid: draftAdvanced, afterOid: ZERO_OID },
+    ]);
+    record(
+      "項目19",
+      "作り直した下書きにも旧世代の条件が一致し、削除されてしまう（OID では世代を区別できない）",
+      null,
+      await github.readRef(draft),
+      { errors: res.errors },
+    );
+  }
 }
 
 main().catch((error) => {
