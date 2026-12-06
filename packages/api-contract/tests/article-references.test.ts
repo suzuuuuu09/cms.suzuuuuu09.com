@@ -28,6 +28,10 @@ describe("findReferencedPaths", () => {
       "- `/blog/example` → 通常の HTML として表示",
       "https://suzuuuuu09.com/blog/category/tech",
       "https://suzuuuuu09.com/aboutme",
+      "設定例：`https://suzuuuuu09.com/blog/inline-example`",
+      "```md",
+      "https://suzuuuuu09.com/blog/fenced-example",
+      "```",
     ].join("\n");
 
     expect(findReferencedPaths(body)).toEqual(new Set());
@@ -63,6 +67,9 @@ describe("publicPathOf", () => {
 
   it("has no page for the profile, which the top page shows", () => {
     expect(publicPathOf({ id: "about.md", type: "page", slug: "about" })).toBe("/about");
+    expect(publicPathOf({ id: "privacy-policy.md", type: "page", slug: "privacy-policy" })).toBe(
+      "/privacy-policy",
+    );
     expect(publicPathOf({ id: "profile.md", type: "page", slug: "profile" })).toBeNull();
   });
 });

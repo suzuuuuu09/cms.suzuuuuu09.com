@@ -39,7 +39,9 @@ export function completeArticleReference(context: CompletionContext, articles: A
     .slice(0, MAX_OPTIONS)
     .map(({ article, path }) => ({
       label: article.title || article.id,
-      detail: path,
+      // Still offered, since a post and the work it covers are often written
+      // together, but marked: the URL stays dead until the article is published.
+      detail: article.status === "published" ? path : `${path}（未公開）`,
       type: "text",
       apply: (view: EditorView, _completion: Completion, from: number, to: number) =>
         insertReferenceLine(view, from - 2, to, `${PUBLIC_SITE_ORIGIN}${path}`),

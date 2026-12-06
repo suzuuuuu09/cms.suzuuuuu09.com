@@ -45,10 +45,18 @@ const REFERENCE_PATTERN = new RegExp(
   "gm",
 );
 
+const FENCED_CODE = /^ {0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?^ {0,3}\1[^\n]*$/gm;
+const INLINE_CODE = /`[^`\n]+`/g;
+
+// A URL quoted in code is shown, not linked, so it is no reference.
+function withoutCode(body: string): string {
+  return body.replace(FENCED_CODE, "").replace(INLINE_CODE, "");
+}
+
 export function findReferencedPaths(body: string): Set<string> {
   const paths = new Set<string>();
 
-  for (const match of body.matchAll(REFERENCE_PATTERN)) {
+  for (const match of withoutCode(body).matchAll(REFERENCE_PATTERN)) {
     const [, collection, slug, fixedPage] = match;
     paths.add(collection && slug ? `/${collection}/${normalizeSlug(slug)}` : `/${fixedPage}`);
   }
