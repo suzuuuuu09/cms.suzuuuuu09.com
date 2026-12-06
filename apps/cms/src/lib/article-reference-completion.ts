@@ -1,11 +1,18 @@
-import { autocompletion, type Completion, type CompletionContext } from "@codemirror/autocomplete";
+import {
+  acceptCompletion,
+  autocompletion,
+  type Completion,
+  type CompletionContext,
+  completionStatus,
+} from "@codemirror/autocomplete";
 import {
   type ArticleSummary,
   matchesArticleFilter,
   PUBLIC_SITE_ORIGIN,
   publicPathOf,
 } from "@cms/api-contract/schemas";
-import type { EditorView } from "@codemirror/view";
+import { Prec } from "@codemirror/state";
+import { EditorView } from "@codemirror/view";
 import { isInCode } from "@/lib/markdown-commands";
 
 const MAX_OPTIONS = 20;
@@ -17,9 +24,13 @@ const MAX_OPTIONS = 20;
  * link card), while `[[name]]` would become a broken relative link there.
  */
 export function articleReferenceCompletion(source: () => ArticleSummary[]) {
-  return autocompletion({
-    override: [(context) => completeArticleReference(context, source())],
-  });
+  return [
+    autocompletion({
+      override: [(context) => completeArticleReference(context, source())],
+    }),
+    acceptBeforeListEnter,
+    pickerTheme,
+  ];
 }
 
 export function completeArticleReference(context: CompletionContext, articles: ArticleSummary[]) {
@@ -72,3 +83,48 @@ function insertReferenceLine(view: EditorView, from: number, to: number, url: st
     selection: { anchor: from + before.length + url.length },
   });
 }
+
+/*
+ * Atomic Editor's list continuation also binds Enter at the highest keymap
+ * precedence and comes first, so inside a list item Enter started a new item
+ * instead of picking the article. Keymaps run from one default-precedence
+ * keydown handler, so a highest-precedence handler gets the key before them.
+ */
+const acceptBeforeListEnter = Prec.highest(
+  EditorView.domEventHandlers({
+    keydown(event, view) {
+      if (
+        event.key !== "Enter" ||
+        event.isComposing ||
+        event.shiftKey ||
+        completionStatus(view.state) !== "active"
+      ) {
+        return false;
+      }
+
+      const accepted = acceptCompletion(view);
+      if (accepted) {
+        event.preventDefault();
+      }
+      return accepted;
+    },
+  }),
+);
+
+// CodeMirror's defaults are monospace with an italic detail and a fixed dark
+// highlight, which cut paths short on a phone and ignore the light theme.
+const pickerTheme = EditorView.theme({
+  ".cm-tooltip.cm-tooltip-autocomplete > ul": {
+    fontFamily: "inherit",
+    maxWidth: "min(28rem, calc(100vw - 2rem))",
+  },
+  ".cm-tooltip.cm-tooltip-autocomplete > ul > li[aria-selected]": {
+    background: "var(--accent)",
+    color: "var(--accent-foreground)",
+  },
+  ".cm-completionDetail": {
+    fontStyle: "normal",
+    fontSize: "0.85em",
+    opacity: "0.7",
+  },
+});
