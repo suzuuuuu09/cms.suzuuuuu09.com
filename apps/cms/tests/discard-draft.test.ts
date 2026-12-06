@@ -145,9 +145,10 @@ describe("discarding a draft from the editor", () => {
     expect(host.querySelector(".cm-editor")?.closest("[inert]")).not.toBeNull();
 
     await act(async () => {
-      answer(jsonErr(503, "UPSTREAM_UNAVAILABLE", "down"));
+      answer(jsonErr(503, "UPSTREAM_UNAVAILABLE", "GitHub is not available right now."));
       await wait(20);
     });
+    expect(alertText(host)).toContain("GitHub is not available right now.");
     expect(host.querySelector(".cm-editor")?.closest("[inert]")).toBeNull();
     expect(view.state.doc.toString()).toBe(makeDoc({ id }).body);
   });

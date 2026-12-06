@@ -467,6 +467,193 @@ describe("discarding a draft on GitHub", () => {
   });
 });
 
+describe("article history on GitHub", () => {
+  // Lifecycle IDs order by the second they start, so each step gets its own minute.
+  function setupWithClock() {
+    const github = new FakeGitHub({ [PUBLISHED_ID]: PUBLISHED_FILE });
+    let minutes = 0;
+    const handlers = createGitHubArticleHandlers(github, {
+      now: () => new Date(Date.UTC(2026, 11, 7, 9, minutes++)),
+    });
+    return { github, handlers };
+  }
+
+  async function saveBodies(
+    handlers: ReturnType<typeof setupWithClock>["handlers"],
+    id: string,
+    bodies: string[],
+  ) {
+    let current = await handlers.getArticle(web, { id, ref: "draft" });
+    for (const body of bodies) {
+      current = await handlers.updateArticle(web, { id, revision: current.revision, body });
+    }
+    return current;
+  }
+
+  it("lists the editing lifecycle first, then discarded ones newest first", async () => {
+    const { handlers } = setupWithClock();
+    const first = await saveBodies(handlers, PUBLISHED_ID, ["One."]);
+    const firstClosed = await handlers.discardDraft(web, {
+      id: PUBLISHED_ID,
+      revision: first.revision,
+    });
+    const second = await saveBodies(handlers, PUBLISHED_ID, ["Two."]);
+    const secondClosed = await handlers.discardDraft(web, {
+      id: PUBLISHED_ID,
+      revision: second.revision,
+    });
+    await saveBodies(handlers, PUBLISHED_ID, ["Three."]);
+
+    const lifecycles = await handlers.listHistory(web, { id: PUBLISHED_ID });
+
+    expect(lifecycles.map(({ state, lifecycleId }) => [state, lifecycleId])).toEqual([
+      ["editing", expect.any(String)],
+      ["discarded", secondClosed.lifecycleId],
+      ["discarded", firstClosed.lifecycleId],
+    ]);
+    expect(lifecycles[2]?.startedAt).toBe("2026-12-07T09:00:00.000Z");
+  });
+
+  it("lists every save of a lifecycle newest first, back to the text it started from", async () => {
+    const { github, handlers } = setupWithClock();
+    await saveBodies(handlers, PUBLISHED_ID, ["One.", "Two.", "Three.", "Four."]);
+
+    const versions = await handlers.listVersions(web, { id: PUBLISHED_ID });
+    const bodies = await Promise.all(
+      versions.map(async ({ commit }) => {
+        const version = await handlers.getVersion(web, { id: PUBLISHED_ID, commit });
+        return version.body;
+      }),
+    );
+
+    // Five commits on pages of three, served oldest first: parentage, not page order, decides.
+    expect(github.commitPageReads).toBeGreaterThan(1);
+    expect(bodies).toEqual(["Four.", "Three.", "Two.", "One.", "Hello body.\n"]);
+    expect(versions[0]).toMatchObject({ actor: "web", restoredFrom: null });
+  });
+
+  it("leaves out the empty start of a new article and keeps a discarded lifecycle readable", async () => {
+    const { handlers } = setupWithClock();
+    const created = await handlers.createArticle(web, { type: "blog", slug: "fresh" });
+    const saved = await saveBodies(handlers, created.id, ["Draft text."]);
+    const closed = await handlers.discardDraft(web, { id: created.id, revision: saved.revision });
+
+    const versions = await handlers.listVersions(web, {
+      id: created.id,
+      lifecycle: closed.lifecycleId,
+    });
+
+    expect(versions).toHaveLength(2);
+    const latest = await handlers.getVersion(web, {
+      id: created.id,
+      commit: versions[0]?.commit ?? "",
+    });
+    expect(latest).toMatchObject({ body: "Draft text.", frontmatterRaw: created.frontmatterRaw });
+  });
+
+  it("shows a draft made outside the CMS as a single version once discarded", async () => {
+    const { github, handlers } = setupWithClock();
+    const handMade = await github.createCommit({
+      parentOid: github.refs.get("refs/heads/main") ?? "",
+      message: "Edited by hand",
+      files: [{ path: PUBLISHED_ID, text: "---\ntitle: Hello\n---\nBy hand.\n" }],
+    });
+    github.refs.set(draftRefName(PUBLISHED_ID), handMade);
+
+    const editing = await handlers.listVersions(web, { id: PUBLISHED_ID });
+    const closed = await handlers.discardDraft(web, {
+      id: PUBLISHED_ID,
+      revision: `v1:d:${handMade}`,
+    });
+    const discarded = await handlers.listVersions(web, {
+      id: PUBLISHED_ID,
+      lifecycle: closed.lifecycleId,
+    });
+
+    expect(editing.map((version) => version.commit)).toEqual([handMade]);
+    expect(discarded).toHaveLength(1);
+    const version = await handlers.getVersion(web, {
+      id: PUBLISHED_ID,
+      commit: discarded[0]?.commit ?? "",
+    });
+    expect(version.body).toBe("By hand.\n");
+  });
+
+  it("reads the actor and the restored version from each commit's trailers", async () => {
+    const { github, handlers } = setupWithClock();
+    const draft = await saveBodies(handlers, PUBLISHED_ID, ["One."]);
+    const headOid = draft.revision.slice("v1:d:".length);
+    const lifecycleId = github.messageAt(headOid).match(/CMS-Lifecycle: (\S+)/)?.[1];
+    const restored = await github.createCommit({
+      parentOid: headOid,
+      message: `Restore\n\nCMS-Actor: cli\nCMS-Lifecycle: ${lifecycleId}\nCMS-Restored-From: ${headOid}\n`,
+      files: [{ path: PUBLISHED_ID, text: PUBLISHED_FILE }],
+    });
+    github.refs.set(draftRefName(PUBLISHED_ID), restored);
+
+    const [latest] = await handlers.listVersions(web, { id: PUBLISHED_ID });
+
+    expect(latest).toMatchObject({ commit: restored, actor: "cli", restoredFrom: headOid });
+  });
+
+  it("answers NOT_FOUND for a lifecycle or a version that does not exist", async () => {
+    const { github, handlers } = setupWithClock();
+    const mainOid = github.refs.get("refs/heads/main") ?? "";
+
+    const lifecycle = await rejectionOf(
+      handlers.listVersions(web, { id: PUBLISHED_ID, lifecycle: "20261207T000000Z-nopeee" }),
+    );
+    const noDraft = await rejectionOf(handlers.listVersions(web, { id: PUBLISHED_ID }));
+    const absentFile = await rejectionOf(
+      handlers.getVersion(web, { id: "blog/absent.md", commit: mainOid }),
+    );
+
+    expect([lifecycle.code, noDraft.code, absentFile.code]).toEqual([
+      "NOT_FOUND",
+      "NOT_FOUND",
+      "NOT_FOUND",
+    ]);
+    expect(await handlers.listHistory(web, { id: PUBLISHED_ID })).toEqual([]);
+  });
+
+  it("lists removed articles by their latest title, filtered by keyword and type only", async () => {
+    const { handlers } = setupWithClock();
+    for (const slug of ["gone", "back"]) {
+      const created = await handlers.createArticle(web, {
+        type: "blog",
+        slug,
+        title: `Old ${slug}`,
+      });
+      const renamed = await handlers.updateArticle(web, {
+        id: created.id,
+        revision: created.revision,
+        title: `Last ${slug}`,
+      });
+      await handlers.discardDraft(web, { id: created.id, revision: renamed.revision });
+    }
+    // Recreated under the same ID: it exists again, so it is not removed.
+    await handlers.createArticle(web, { type: "blog", slug: "back" });
+    const edited = await saveBodies(handlers, PUBLISHED_ID, ["Edit."]);
+    await handlers.discardDraft(web, { id: PUBLISHED_ID, revision: edited.revision });
+
+    const removed = await handlers.listArticles(web, { removed: true, limit: 20 });
+    const byKeyword = await handlers.listArticles(web, {
+      removed: true,
+      query: "last",
+      status: "published",
+      tag: "unused",
+      limit: 20,
+    });
+    const byType = await handlers.listArticles(web, { removed: true, type: "product", limit: 20 });
+
+    expect(removed.items.map(({ id, title, hasDraft }) => ({ id, title, hasDraft }))).toEqual([
+      { id: "blog/gone.md", title: "Last gone", hasDraft: false },
+    ]);
+    expect(byKeyword.items.map((item) => item.id)).toEqual(["blog/gone.md"]);
+    expect(byType.items).toEqual([]);
+  });
+});
+
 describe("article files", () => {
   it("split at the frontmatter fences and join back byte for byte", () => {
     const parts = splitArticleFile(PUBLISHED_FILE);

@@ -7,9 +7,10 @@ export const ZERO_OID = "0".repeat(40);
 
 export const LIFECYCLE_TRAILER = "CMS-Lifecycle";
 export const RENAMED_FROM_TRAILER = "CMS-Renamed-From";
+export const RESTORED_FROM_TRAILER = "CMS-Restored-From";
 
 const DRAFT_REF_PREFIX = "refs/heads/draft/";
-const HISTORY_REF_PREFIX = "refs/history/";
+export const HISTORY_REF_PREFIX = "refs/history/";
 
 // Characters git never accepts in a ref name, plus `%` so that decoding is unambiguous.
 const ALWAYS_ESCAPED = new Set([" ", "~", "^", ":", "?", "*", "[", "\\", "%"]);
@@ -102,22 +103,50 @@ export function createLifecycleId(now: Date = new Date()): string {
 }
 
 /**
- * The lifecycle ID in a commit message's trailer block (its last paragraph),
+ * The value of `key` in a commit message's trailer block (its last paragraph),
  * or `null`. A matching line elsewhere in the body is prose, not a trailer.
  */
-export function lifecycleIdOf(commitMessage: string): string | null {
+export function trailerOf(commitMessage: string, key: string): string | null {
   const paragraphs = commitMessage.trimEnd().split(/\n\s*\n/);
   if (paragraphs.length < 2) {
     return null;
   }
 
-  const prefix = `${LIFECYCLE_TRAILER}: `;
+  const prefix = `${key}: `;
   const line = paragraphs
     .at(-1)
     ?.split("\n")
     .find((candidate) => candidate.startsWith(prefix));
-  const id = line?.slice(prefix.length);
-  return id !== undefined && isLifecycleId(id) ? id : null;
+  return line?.slice(prefix.length) ?? null;
+}
+
+export function lifecycleIdOf(commitMessage: string): string | null {
+  const id = trailerOf(commitMessage, LIFECYCLE_TRAILER);
+  return id !== null && isLifecycleId(id) ? id : null;
+}
+
+/** `20261206T093000Z-abc123` → `2026-12-06T09:30:00.000Z`. */
+export function lifecycleStartedAt(lifecycleId: string): string {
+  const [, y, mo, d, h, mi, sec] =
+    /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z/.exec(lifecycleId) ?? [];
+  return `${y}-${mo}-${d}T${h}:${mi}:${sec}.000Z`;
+}
+
+/** Splits `refs/history/<encoded ID>/<lifecycle ID>`; `null` for anything else. */
+export function parseHistoryRefName(
+  name: string,
+): { articleId: string; lifecycleId: string } | null {
+  if (!name.startsWith(HISTORY_REF_PREFIX)) {
+    return null;
+  }
+
+  const rest = name.slice(HISTORY_REF_PREFIX.length);
+  const slash = rest.lastIndexOf("/");
+  const lifecycleId = rest.slice(slash + 1);
+  if (slash === -1 || !isLifecycleId(lifecycleId)) {
+    return null;
+  }
+  return { articleId: decodeArticleIdFromRef(rest.slice(0, slash)), lifecycleId };
 }
 
 /** Message of the empty commit that opens a lifecycle, so that its OID differs from every other lifecycle's. */

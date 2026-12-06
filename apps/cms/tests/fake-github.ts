@@ -3,6 +3,7 @@
 // and a refusal that does not say why (ADR-055).
 import { validateArticleId } from "@cms/api-contract/schemas";
 import {
+  type CommitInfo,
   type FileAtCommit,
   GitHubError,
   type GitHubGateway,
@@ -30,6 +31,9 @@ export class FakeGitHub implements GitHubGateway {
   readonly commits = new Map<string, FakeCommit>();
   readonly faults: UpdateRefsFault[] = [];
   createdCommits = 0;
+  commitPageReads = 0;
+  /** Small so that tests cross page boundaries. */
+  commitPageSize = 3;
   bodyReads = 0;
   private nextOid = 1;
   private readonly blobOids = new Map<string, string>();
@@ -138,6 +142,27 @@ export class FakeGitHub implements GitHubGateway {
         file: text === undefined ? null : { path, blobOid: this.blobOid(text), text },
       };
     });
+  }
+
+  // Oldest first: the opposite of what the store needs, so it cannot rely on
+  // REST's date order matching parentage (ADR-061).
+  async listCommits(headOid: string, page: number): Promise<CommitInfo[]> {
+    this.commitPageReads += 1;
+    const ancestors: FakeCommit[] = [];
+    for (let oid: string | null = headOid; oid !== null; oid = this.commit(oid).parentOid) {
+      ancestors.push(this.commit(oid));
+    }
+
+    const start = (page - 1) * this.commitPageSize;
+    return ancestors
+      .reverse()
+      .slice(start, start + this.commitPageSize)
+      .map((commit) => ({
+        oid: commit.oid,
+        parentOids: commit.parentOid === null ? [] : [commit.parentOid],
+        committedDate: commit.committedDate,
+        message: commit.message,
+      }));
   }
 
   async createCommit({ parentOid, message, files }: NewCommit) {

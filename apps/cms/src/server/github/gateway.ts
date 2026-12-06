@@ -29,6 +29,13 @@ export interface FileAtCommit {
   file: ArticleFile | null;
 }
 
+export interface CommitInfo {
+  oid: string;
+  parentOids: string[];
+  committedDate: string;
+  message: string;
+}
+
 export interface NewCommit {
   parentOid: string;
   message: string;
@@ -49,6 +56,11 @@ export interface GitHubGateway {
   readMainArticles(): Promise<MainArticles>;
   /** One result per request, in the same order. */
   readFiles(requests: Array<{ commitOid: string; path: string }>): Promise<FileAtCommit[]>;
+  /**
+   * One page (from 1) of the commits reachable from `headOid`; empty past the last.
+   * Over REST, which orders them by date, not by parentage (ADR-061).
+   */
+  listCommits(headOid: string, page: number): Promise<CommitInfo[]>;
   createCommit(commit: NewCommit): Promise<string>;
   /** All updates apply or none do; each is conditional on its `beforeOid`. */
   updateRefs(updates: RefUpdate[]): Promise<void>;

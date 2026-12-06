@@ -2,20 +2,28 @@ import {
   type ArticleDocument,
   type ArticleSummary,
   type ArticleSyncState,
+  type ArticleVersion,
   buildNewArticle,
+  type CmsActorType,
   CmsApiHttpError,
   type CreateArticleInput,
   type DiscardDraftInput,
   type DiscardDraftResult,
   editFrontmatterField,
   type GetArticleQuery,
+  type GetHistoryQuery,
+  type GetVersionQuery,
+  type LifecycleSummary,
   type ListArticlesMeta,
   type ListArticlesQuery,
   type ListBacklinksQuery,
+  type ListVersionsQuery,
   type PublishArticleInput,
   type PublishResult,
   readFrontmatter,
   type UpdateArticleInput,
+  validateArticleId,
+  type VersionSummary,
 } from "@cms/api-contract/schemas";
 import type { CmsApiHandlers, CmsApiPrincipal } from "@cms/api-contract/server";
 import {
@@ -29,12 +37,61 @@ import {
   revisionConflict,
   summaryFields,
 } from "../articles";
-import { createLifecycleId } from "../github/ref-names";
+import { createLifecycleId, lifecycleStartedAt } from "../github/ref-names";
+
+interface MockLifecycle {
+  lifecycleId: string;
+  /** Oldest first. */
+  versions: ArticleVersion[];
+}
 
 interface StoredMockArticle {
   draft?: ArticleDocument;
   main?: ArticleDocument;
   version: number;
+  /** The editing lifecycle; present exactly when `draft` is. */
+  lifecycle?: MockLifecycle;
+}
+
+let lastCommit = 0;
+
+function nextCommitOid(): string {
+  lastCommit += 1;
+  return lastCommit.toString(16).padStart(40, "0");
+}
+
+function versionFrom(doc: ArticleDocument, actor: CmsActorType): ArticleVersion {
+  return {
+    id: doc.id,
+    commit: nextCommitOid(),
+    committedDate: doc.updatedAt,
+    actor,
+    restoredFrom: null,
+    frontmatterRaw: doc.frontmatterRaw,
+    body: doc.body,
+  };
+}
+
+function toVersionSummary({ commit, committedDate, actor, restoredFrom }: ArticleVersion) {
+  return { commit, committedDate, actor, restoredFrom };
+}
+
+/** Records a saved draft as a version, opening a lifecycle the way GitHub does (ADR-055). */
+function recordVersion(entry: StoredMockArticle, doc: ArticleDocument, actor: CmsActorType) {
+  if (!entry.lifecycle) {
+    // GitHub's lifecycle commit sits on main, so an edited main article starts with main's text.
+    entry.lifecycle = {
+      lifecycleId: createLifecycleId(),
+      versions: entry.main ? [versionFrom(entry.main, "web")] : [],
+    };
+  }
+  entry.lifecycle.versions.push(versionFrom(doc, actor));
+}
+
+function versionNotFound(id: string): CmsApiHttpError {
+  return new CmsApiHttpError(404, "NOT_FOUND", `No such version of '${id}'.`, {
+    hint: "Reload the history; the lifecycle or version may be gone.",
+  });
 }
 
 function makeRevision(id: string, version: number, hasDraft: boolean): string {
@@ -113,15 +170,83 @@ function buildSeedRecords(): Map<string, StoredMockArticle> {
   };
 
   return new Map<string, StoredMockArticle>([
-    [blogDraftId, { draft: blogDraft, version: 1 }],
+    [
+      blogDraftId,
+      {
+        draft: blogDraft,
+        version: 1,
+        lifecycle: {
+          lifecycleId: "20261202T000000Z-seed01",
+          versions: [versionFrom(blogDraft, "web")],
+        },
+      },
+    ],
     [productId, { main: productMain, version: 1 }],
     [aboutId, { main: aboutMain, version: 1 }],
   ]);
 }
 
+/** A discarded new draft, so the removed-article list has something to show. */
+function buildSeedHistory(): Map<string, MockLifecycle[]> {
+  const id = "blog/discarded-idea.md";
+  const doc: ArticleDocument = {
+    id,
+    type: "blog",
+    slug: "discarded-idea",
+    title: "Discarded Idea",
+    tags: [],
+    status: "draft",
+    hasDraft: false,
+    revision: "mockrev:discarded",
+    updatedAt: "2026-11-28T10:00:00.000Z",
+    updatedBy: "web",
+    body: "An idea that was discarded and can be read from its history.\n",
+    frontmatterRaw: "title: Discarded Idea\nslug: discarded-idea\nisPublish: false\n",
+    ref: "draft",
+  };
+  return new Map([
+    [id, [{ lifecycleId: "20261128T100000Z-seed02", versions: [versionFrom(doc, "web")] }]],
+  ]);
+}
+
 export function createMockArticleHandlers(): CmsApiHandlers {
   const records = buildSeedRecords();
+  /** Discarded lifecycles per article ID, oldest first. Kept after the record is gone. */
+  const history = buildSeedHistory();
   let mainVersion = 1;
+
+  function removedDocuments(): ArticleDocument[] {
+    return [...history]
+      .filter(([id]) => !records.has(id))
+      .flatMap(([id, lifecycles]) => {
+        const latest = lifecycles.at(-1)?.versions.at(-1);
+        const validated = validateArticleId(id);
+        if (!latest || !validated.ok) {
+          return [];
+        }
+        const fileName = id.split("/").at(-1) ?? id;
+        return [
+          {
+            id,
+            type: validated.type,
+            ...summaryFields(latest.frontmatterRaw, fileName.replace(/\.md$/, "")),
+            status: "draft" as const,
+            hasDraft: false,
+            revision: `mockrev:${id}:history`,
+            updatedAt: latest.committedDate,
+            updatedBy: latest.actor,
+            body: latest.body,
+            frontmatterRaw: latest.frontmatterRaw,
+            ref: "draft" as const,
+          },
+        ];
+      });
+  }
+
+  function lifecyclesOf(id: string): MockLifecycle[] {
+    const editing = records.get(id)?.lifecycle;
+    return [...(history.get(id) ?? []), ...(editing ? [editing] : [])];
+  }
 
   function currentDocuments(): ArticleDocument[] {
     return Array.from(records.values())
@@ -134,6 +259,9 @@ export function createMockArticleHandlers(): CmsApiHandlers {
       _principal: CmsApiPrincipal,
       query: ListArticlesQuery,
     ): Promise<{ items: ArticleSummary[]; meta: ListArticlesMeta }> {
+      if (query.removed) {
+        return listPage(removedDocuments(), { ...query, status: undefined, tag: undefined });
+      }
       return listPage(currentDocuments(), query);
     },
 
@@ -212,7 +340,9 @@ export function createMockArticleHandlers(): CmsApiHandlers {
         ref: "draft",
       };
 
-      records.set(id, { draft: doc, version: 1 });
+      const entry: StoredMockArticle = { draft: doc, version: 1 };
+      recordVersion(entry, doc, principal.actor);
+      records.set(id, entry);
       return cloneDocument(doc);
     },
 
@@ -250,6 +380,7 @@ export function createMockArticleHandlers(): CmsApiHandlers {
 
       entry.version = nextVersion;
       entry.draft = updated;
+      recordVersion(entry, updated, principal.actor);
       return cloneDocument(updated);
     },
 
@@ -269,16 +400,70 @@ export function createMockArticleHandlers(): CmsApiHandlers {
         throw revisionConflict(input.id);
       }
 
-      // shortcut: the mock keeps no history refs; add them when the history screen (ADR-061 PR 2) needs a mock.
+      const lifecycle = entry.lifecycle ?? {
+        lifecycleId: createLifecycleId(),
+        versions: [versionFrom(entry.draft, entry.draft.updatedBy)],
+      };
+      history.set(input.id, [...(history.get(input.id) ?? []), lifecycle]);
+      delete entry.lifecycle;
       delete entry.draft;
       if (!entry.main) {
         records.delete(input.id);
       }
       return {
         id: input.id,
-        lifecycleId: createLifecycleId(),
+        lifecycleId: lifecycle.lifecycleId,
         article: entry.main ? cloneDocument(entry.main) : null,
       };
+    },
+
+    async listHistory(
+      _principal: CmsApiPrincipal,
+      query: GetHistoryQuery,
+    ): Promise<LifecycleSummary[]> {
+      const editing = records.get(query.id)?.lifecycle;
+      const discarded = (history.get(query.id) ?? [])
+        .map(({ lifecycleId }): LifecycleSummary => ({
+          lifecycleId,
+          state: "discarded",
+          startedAt: lifecycleStartedAt(lifecycleId),
+        }))
+        .reverse();
+      if (!editing) {
+        return discarded;
+      }
+      return [
+        {
+          lifecycleId: editing.lifecycleId,
+          state: "editing",
+          startedAt: lifecycleStartedAt(editing.lifecycleId),
+        },
+        ...discarded,
+      ];
+    },
+
+    async listVersions(
+      _principal: CmsApiPrincipal,
+      query: ListVersionsQuery,
+    ): Promise<VersionSummary[]> {
+      const lifecycle =
+        query.lifecycle === undefined
+          ? records.get(query.id)?.lifecycle
+          : history.get(query.id)?.find((item) => item.lifecycleId === query.lifecycle);
+      if (!lifecycle) {
+        throw versionNotFound(query.id);
+      }
+      return lifecycle.versions.map(toVersionSummary).reverse();
+    },
+
+    async getVersion(_principal: CmsApiPrincipal, query: GetVersionQuery): Promise<ArticleVersion> {
+      const version = lifecyclesOf(query.id)
+        .flatMap((lifecycle) => lifecycle.versions)
+        .find((item) => item.commit === query.commit);
+      if (!version) {
+        throw versionNotFound(query.id);
+      }
+      return { ...version };
     },
 
     async publishArticle(
@@ -329,6 +514,8 @@ export function createMockArticleHandlers(): CmsApiHandlers {
       mainVersion += 1;
       entry.version = nextVersion;
       entry.main = publishedDoc;
+      // shortcut: a published lifecycle is dropped, not kept as history; Phase 5 decides how it is kept.
+      delete entry.lifecycle;
       delete entry.draft;
 
       return {

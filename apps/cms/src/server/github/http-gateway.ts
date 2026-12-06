@@ -475,6 +475,23 @@ export function createHttpGitHubGateway(
       });
     },
 
+    async listCommits(headOid, page) {
+      const commits = await rest<
+        Array<{
+          sha: string;
+          parents: Array<{ sha: string }>;
+          commit: { message: string; committer: { date: string } | null };
+        }>
+      >("GET", `/commits?sha=${headOid}&per_page=100&page=${page}`);
+
+      return commits.map((item) => ({
+        oid: item.sha,
+        parentOids: item.parents.map((parent) => parent.sha),
+        committedDate: item.commit.committer?.date ?? "",
+        message: item.commit.message,
+      }));
+    },
+
     async createCommit({ parentOid, message, files }: NewCommit) {
       const parent = await rest<{ tree: { sha: string } }>("GET", `/git/commits/${parentOid}`);
 

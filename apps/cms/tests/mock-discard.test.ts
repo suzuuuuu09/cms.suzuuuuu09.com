@@ -68,4 +68,49 @@ describe("discarding a draft in the mock store", () => {
       true,
     );
   });
+
+  it("keeps a discarded draft readable from the removed-article list and its history", async () => {
+    const handlers = createMockArticleHandlers();
+    const draft = await handlers.getArticle(web, { id: DRAFT_ONLY_ID, ref: "draft" });
+    const saved = await handlers.updateArticle(web, {
+      id: DRAFT_ONLY_ID,
+      revision: draft.revision,
+      body: "Last words.",
+    });
+
+    const closed = await handlers.discardDraft(web, {
+      id: DRAFT_ONLY_ID,
+      revision: saved.revision,
+    });
+
+    const removed = await handlers.listArticles(web, { removed: true, limit: 20 });
+    expect(removed.items.map((item) => item.id)).toContain(DRAFT_ONLY_ID);
+    const [lifecycle] = await handlers.listHistory(web, { id: DRAFT_ONLY_ID });
+    expect(lifecycle).toMatchObject({ lifecycleId: closed.lifecycleId, state: "discarded" });
+    const versions = await handlers.listVersions(web, {
+      id: DRAFT_ONLY_ID,
+      lifecycle: closed.lifecycleId,
+    });
+    const latest = await handlers.getVersion(web, {
+      id: DRAFT_ONLY_ID,
+      commit: versions[0]?.commit ?? "",
+    });
+    expect([versions.length, latest.body]).toEqual([2, "Last words."]);
+  });
+
+  it("starts an edited published article's history from its published text", async () => {
+    const handlers = createMockArticleHandlers();
+    const main = await handlers.getArticle(web, { id: PUBLISHED_ID, ref: "draft" });
+    await handlers.updateArticle(web, { id: PUBLISHED_ID, revision: main.revision, body: "Edit." });
+
+    const [lifecycle] = await handlers.listHistory(web, { id: PUBLISHED_ID });
+    const versions = await handlers.listVersions(web, { id: PUBLISHED_ID });
+    const oldest = await handlers.getVersion(web, {
+      id: PUBLISHED_ID,
+      commit: versions.at(-1)?.commit ?? "",
+    });
+
+    expect(lifecycle?.state).toBe("editing");
+    expect(oldest.body).toBe(main.body);
+  });
 });

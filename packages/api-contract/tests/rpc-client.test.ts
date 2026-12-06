@@ -111,6 +111,21 @@ function createTestApiApp() {
       articles.delete(input.id);
       return { id: input.id, lifecycleId: "20261206T000000Z-abc123", article: null };
     },
+    async listHistory() {
+      return [
+        {
+          lifecycleId: "20261206T000000Z-abc123",
+          state: "discarded" as const,
+          startedAt: "2026-12-06T00:00:00.000Z",
+        },
+      ];
+    },
+    async listVersions() {
+      return [];
+    },
+    async getVersion(_principal, query) {
+      throw new CmsApiHttpError(404, "NOT_FOUND", `No such version of '${query.id}'.`);
+    },
   };
 
   return createCmsApiApp({
@@ -195,6 +210,16 @@ describe("@cms/api-contract Hono RPC client and contract", () => {
       json: { id: "blog/sample.md", revision: "rev-2" },
     });
     expect(publishRes.status).toBe(200);
+
+    const historyRes = await client.api.articles.history.$get({
+      query: { id: "blog/sample.md" },
+    });
+    expect((await historyRes.json()).data[0]?.state).toBe("discarded");
+
+    const versionRes = await client.api.articles.version.$get({
+      query: { id: "blog/sample.md", commit: "not-an-oid" },
+    });
+    expect(versionRes.status).toBe(400);
   });
 
   it("rejects incompatible client API version header with 426 INCOMPATIBLE_API_VERSION", async () => {

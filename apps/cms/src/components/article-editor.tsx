@@ -15,6 +15,7 @@ import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } fro
 import { BacklinksPanel } from "@/components/backlinks-panel";
 import { ConflictResolutionView } from "@/components/conflict-resolution-view";
 import { FrontmatterPanel } from "@/components/frontmatter-panel";
+import { fileText, HistoryView } from "@/components/history-view";
 import { MarkdownToolbar } from "@/components/markdown-toolbar";
 import { MissingArticleBanner } from "@/components/missing-article-banner";
 import { OutlinePanel, useOutline } from "@/components/outline-panel";
@@ -322,6 +323,8 @@ export function ArticleEditor({
   const handleRef = editorHandleRef ?? ownEditorHandleRef;
   const outline = useOutline();
   const [sideTab, setSideTab] = useState<SideTab>("frontmatter");
+  // The text compared with each version, fixed when the history opens; the editor is hidden meanwhile.
+  const [historyText, setHistoryText] = useState<string | null>(null);
   const { remoteSyncExtension, applyRemoteBody, applyingRemoteRef, runWhenNotComposing } =
     useRemoteEditorSync();
 
@@ -1332,7 +1335,7 @@ export function ArticleEditor({
     }
     if (
       !window.confirm(
-        "下書きを破棄します。公開中・非公開の記事は main の内容に戻り、未公開の新規記事は一覧から外れます。編集内容は履歴に残ります。よろしいですか？",
+        "下書きを破棄します。公開済み・非公開の記事は公開側の内容に戻り、未公開の新規下書きは一覧から外れます。編集内容は履歴に残ります。よろしいですか？",
       )
     ) {
       return;
@@ -1548,11 +1551,20 @@ export function ArticleEditor({
         />
       )}
 
+      {client && historyText !== null && !conflict && (
+        <HistoryView
+          client={client}
+          articleId={articleId}
+          currentText={historyText}
+          onClose={() => setHistoryText(null)}
+        />
+      )}
+
       {/* Hidden rather than unmounted so the editor keeps its state and receives the resolution. */}
       {/* inert while discarding: text typed now would be cleared without reaching the history ref. */}
       <div
         className="flex min-h-0 flex-1"
-        hidden={conflict !== null}
+        hidden={conflict !== null || historyText !== null}
         inert={discarding || discarded}
       >
         <div className="min-h-0 min-w-0 flex-1">
@@ -1595,6 +1607,20 @@ export function ArticleEditor({
                 {label}
               </Button>
             ))}
+            {client && (
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => {
+                  setHistoryText(fileText(latestContent.current));
+                  if (sidePane.isOverlay) {
+                    sidePane.setOpen(false);
+                  }
+                }}
+              >
+                変更履歴
+              </Button>
+            )}
             {/* Tapping above the sheet closes it too, but nothing on screen says so. */}
             {sidePane.isOverlay && (
               <Button
@@ -1640,7 +1666,7 @@ export function ArticleEditor({
         </ResponsivePane>
       </div>
 
-      <div hidden={conflict !== null} inert={discarding || discarded}>
+      <div hidden={conflict !== null || historyText !== null} inert={discarding || discarded}>
         <MarkdownToolbar editorHandleRef={handleRef} />
       </div>
 

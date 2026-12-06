@@ -303,6 +303,23 @@ describe("Access JWT authentication, actor separation, and origin boundary", () 
       "FORBIDDEN_FOR_CLI",
     );
 
+    // Nor read history, including the removed-article list (ADR-061)
+    const commit = "0".repeat(40);
+    for (const path of [
+      `/api/articles/history?id=${created.data.id}`,
+      `/api/articles/history/versions?id=${created.data.id}`,
+      `/api/articles/version?id=${created.data.id}&commit=${commit}`,
+      "/api/articles?removed=true",
+    ]) {
+      const historyRes = await app.request(`https://${TEST_CLI_HOST}${path}`, {
+        headers: { "cf-access-jwt-assertion": cliToken },
+      });
+      expect(historyRes.status, path).toBe(403);
+      expect(((await historyRes.json()) as { error: { code: string } }).error.code).toBe(
+        "FORBIDDEN_FOR_CLI",
+      );
+    }
+
     // CLI token sent as cookie-only is rejected
     const cookieOnly = await app.request(`https://${TEST_CLI_HOST}/api/session`, {
       headers: { cookie: `CF_Authorization=${cliToken}` },

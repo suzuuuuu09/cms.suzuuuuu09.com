@@ -75,6 +75,8 @@ export const listArticlesQuerySchema = z.object({
   type: articleTypeSchema.optional(),
   tag: z.string().max(100).optional(),
   status: articleStatusSchema.optional(),
+  /** Lists removed articles instead: IDs with history but no draft or main file (ADR-061). Web only. */
+  removed: z.stringbool().optional(),
   limit: z.coerce.number().int().min(1).max(100).default(20),
   cursor: z.string().optional(),
 });
@@ -168,6 +170,51 @@ export const discardDraftResultSchema = z.object({
   article: articleDocumentSchema.nullable(),
 });
 export type DiscardDraftResult = z.infer<typeof discardDraftResultSchema>;
+
+const commitOidSchema = z.string().regex(/^[0-9a-f]{40}$/, "Use a full commit OID.");
+
+export const getHistoryQuerySchema = z.object({
+  id: articleIdSchema,
+});
+export type GetHistoryQuery = z.infer<typeof getHistoryQuerySchema>;
+
+export const lifecycleSummarySchema = z.object({
+  /** `null` only for an editing draft whose head the CMS did not write; it then has one version. */
+  lifecycleId: z.string().nullable(),
+  state: z.enum(["editing", "discarded"]),
+  /** Read from the lifecycle ID; `null` when there is none. */
+  startedAt: z.string().nullable(),
+});
+export type LifecycleSummary = z.infer<typeof lifecycleSummarySchema>;
+
+export const listVersionsQuerySchema = z.object({
+  id: articleIdSchema,
+  /** Omitted for the editing draft's lifecycle. */
+  lifecycle: z.string().optional(),
+});
+export type ListVersionsQuery = z.infer<typeof listVersionsQuerySchema>;
+
+export const versionSummarySchema = z.object({
+  commit: z.string(),
+  committedDate: z.string(),
+  actor: actorTypeSchema,
+  /** The version a restore copied, from the `CMS-Restored-From` trailer. */
+  restoredFrom: z.string().nullable(),
+});
+export type VersionSummary = z.infer<typeof versionSummarySchema>;
+
+export const getVersionQuerySchema = z.object({
+  id: articleIdSchema,
+  commit: commitOidSchema,
+});
+export type GetVersionQuery = z.infer<typeof getVersionQuerySchema>;
+
+export const articleVersionSchema = versionSummarySchema.extend({
+  id: articleIdSchema,
+  frontmatterRaw: z.string(),
+  body: z.string(),
+});
+export type ArticleVersion = z.infer<typeof articleVersionSchema>;
 
 export function createHealthResponse(): HealthData {
   return {
