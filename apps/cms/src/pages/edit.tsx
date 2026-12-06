@@ -1,9 +1,11 @@
 import { type CmsRpcClient, createCmsRpcClient } from "@cms/api-contract/client";
-import type {
-  ArticleDocument,
-  ArticleSummary,
-  ArticleSyncState,
-  ArticleType,
+import {
+  type ArticleDocument,
+  type ArticleSummary,
+  type ArticleSyncState,
+  type ArticleType,
+  readFrontmatter,
+  validateArticleId,
 } from "@cms/api-contract/schemas";
 import { Menu, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -15,18 +17,26 @@ import { ThemeToggle } from "@/components/theme-toggle";
 import { Button } from "@/components/ui/button";
 import { listAllArticles } from "@/lib/list-all-articles";
 import {
+  ApiResponseError,
   BACKOFF_INITIAL_MS,
   BACKOFF_MAX_MS,
+  classifySyncError,
   computeRetryDelayMs,
   diffSyncState,
   POLL_INTERVAL_MS,
+  type ParsedApiError,
   parseApiErrorResponse,
 } from "@/lib/sync-polling";
-import { listUnsyncedArticleIds, type RemoteArticle } from "@/lib/unsynced-changes";
+import {
+  listUnsyncedArticleIds,
+  loadUnsyncedChange,
+  type RemoteArticle,
+} from "@/lib/unsynced-changes";
 
 type OpenArticle =
   | { status: "none" }
   | { status: "loading" }
+  | { status: "missing"; message: string }
   | { status: "error"; message: string }
   | {
       status: "ready";
@@ -47,8 +57,6 @@ export interface EditPageProps {
   initialArticleId?: string | null;
   pollIntervalMs?: number;
   syncTimings?: Partial<SyncTimings>;
-  backoffInitialMs?: number;
-  backoffMaxMs?: number;
 }
 
 function readArticleIdFromUrl(): string | null {
@@ -82,9 +90,10 @@ export default function EditPage({
   initialArticleId,
   pollIntervalMs = POLL_INTERVAL_MS,
   syncTimings,
-  backoffInitialMs = BACKOFF_INITIAL_MS,
-  backoffMaxMs = BACKOFF_MAX_MS,
 }: EditPageProps) {
+  const backoffInitialMs = syncTimings?.backoffInitialMs ?? BACKOFF_INITIAL_MS;
+  const backoffMaxMs = syncTimings?.backoffMaxMs ?? BACKOFF_MAX_MS;
+
   const [articles, setArticles] = useState<ArticleSummary[]>([]);
   const [listError, setListError] = useState<string | null>(null);
   const [unsyncedIds, setUnsyncedIds] = useState<Set<string>>(new Set());
@@ -143,44 +152,75 @@ export default function EditPage({
     }
   }, []);
 
-  const fetchArticleDocument = useCallback(async (activeClient: CmsRpcClient, id: string) => {
-    const res = await activeClient.api.articles.item.$get({ query: { id } });
-    if (activeArticleIdRef.current !== id) {
-      return;
-    }
-    if (!res.ok) {
-      const parsed = await parseApiErrorResponse(res);
-      if (parsed.status === 404 || parsed.code === "NOT_FOUND") {
-        if (openArticleRef.current.status === "ready" && openArticleRef.current.id === id) {
-          setOpenArticle({ ...openArticleRef.current, remoteMissing: true });
-          return;
-        }
-        setOpenArticle({ status: "error", message: "記事が見つかりません。" });
+  const fetchArticleDocument = useCallback(
+    async (activeClient: CmsRpcClient, id: string, options: { fromPoll?: boolean } = {}) => {
+      const res = await activeClient.api.articles.item.$get({ query: { id } });
+      if (activeArticleIdRef.current !== id) {
         return;
       }
-      if (openArticleRef.current.status !== "ready" || openArticleRef.current.id !== id) {
-        setOpenArticle({
-          status: "error",
-          message: parsed.message ?? "記事を取得できません。",
-        });
+      if (!res.ok) {
+        const parsed = await parseApiErrorResponse(res);
+        if (parsed.status === 404 || parsed.code === "NOT_FOUND") {
+          if (openArticleRef.current.status === "ready" && openArticleRef.current.id === id) {
+            setOpenArticle({ ...openArticleRef.current, remoteMissing: true });
+            return;
+          }
+          // On initial/direct load, recover any unsynced local copy so the user can recreate or discard.
+          const local = await loadUnsyncedChange(id).catch(() => undefined);
+          const validated = validateArticleId(id);
+          if (local && validated.ok && activeArticleIdRef.current === id) {
+            const read = readFrontmatter(local.frontmatterRaw ?? "");
+            const title = read.ok && typeof read.fields.title === "string" ? read.fields.title : "";
+            const fallbackRemoteBody =
+              local.baseBody ?? (local.body === "" && !local.frontmatterRaw ? "\n" : "");
+            setOpenArticle({
+              status: "ready",
+              id,
+              type: validated.type,
+              title,
+              remote: {
+                body: fallbackRemoteBody,
+                frontmatterRaw: local.baseFrontmatterRaw ?? "",
+                revision: local.baseRevision,
+              },
+              remoteMissing: true,
+            });
+            return;
+          }
+          setOpenArticle({ status: "missing", message: "記事が見つかりません。" });
+          return;
+        }
+        if (options.fromPoll) {
+          throw new ApiResponseError(
+            parsed,
+            parsed.message ?? `Article fetch failed (${res.status})`,
+          );
+        }
+        if (openArticleRef.current.status !== "ready" || openArticleRef.current.id !== id) {
+          setOpenArticle({
+            status: "error",
+            message: parsed.message ?? "記事を取得できません。",
+          });
+        }
+        return;
       }
-      return;
-    }
 
-    const doc = (await res.json()).data;
-    if (activeArticleIdRef.current !== id) {
-      return;
-    }
-    knownRevisionRef.current = doc.revision;
-    setOpenArticle({
-      status: "ready",
-      id: doc.id,
-      type: doc.type,
-      title: doc.title,
-      remote: { body: doc.body, frontmatterRaw: doc.frontmatterRaw, revision: doc.revision },
-      remoteMissing: false,
-    });
-  }, []);
+      const doc = (await res.json()).data;
+      if (activeArticleIdRef.current !== id) {
+        return;
+      }
+      knownRevisionRef.current = doc.revision;
+      setOpenArticle({
+        status: "ready",
+        id: doc.id,
+        type: doc.type,
+        title: doc.title,
+        remote: { body: doc.body, frontmatterRaw: doc.frontmatterRaw, revision: doc.revision },
+        remoteMissing: false,
+      });
+    },
+    [],
+  );
 
   useEffect(() => {
     if (!client) {
@@ -191,6 +231,7 @@ export default function EditPage({
       return;
     }
 
+    let cancelled = false;
     pollStoppedRef.current = false;
     pollFailuresRef.current = 0;
     updatePollNotice(null);
@@ -198,41 +239,55 @@ export default function EditPage({
     // An empty list alone looks like "no articles", so the reason is shown.
     void listAllArticles(client)
       .then((items) => {
-        setListError(null);
-        setArticles(items);
+        if (!cancelled) {
+          setListError(null);
+          setArticles(items);
+        }
       })
-      .catch((error: unknown) =>
-        setListError(error instanceof Error ? error.message : String(error)),
-      );
+      .catch((error: unknown) => {
+        if (!cancelled) {
+          setListError(error instanceof Error ? error.message : String(error));
+        }
+      });
 
     void client.api.articles["sync-state"]
       .$get()
       .then(async (res) => {
-        if (res.ok) {
+        if (res.ok && !cancelled) {
           lastSyncStateRef.current = (await res.json()).data;
         }
       })
       .catch(() => {});
 
     void listUnsyncedArticleIds()
-      .then((ids) => setUnsyncedIds(new Set(ids)))
+      .then((ids) => {
+        if (!cancelled) {
+          setUnsyncedIds(new Set(ids));
+        }
+      })
       .catch(() => {});
 
     if (!activeArticleId) {
       knownRevisionRef.current = null;
       setOpenArticle({ status: "none" });
-      return;
+      return () => {
+        cancelled = true;
+      };
     }
 
     setOpenArticle({ status: "loading" });
     void fetchArticleDocument(client, activeArticleId).catch(() => {
-      if (activeArticleIdRef.current === activeArticleId) {
+      if (!cancelled && activeArticleIdRef.current === activeArticleId) {
         setOpenArticle({ status: "error", message: "記事を取得できません。" });
       }
     });
 
     // Separate from the article itself so a failed lookup never blocks editing.
     void fetchBacklinks(client, activeArticleId);
+
+    return () => {
+      cancelled = true;
+    };
   }, [activeArticleId, client, fetchArticleDocument, fetchBacklinks, updatePollNotice]);
 
   useEffect(() => {
@@ -256,13 +311,9 @@ export default function EditPage({
       }, delayMs);
     };
 
-    const handlePollFailure = (
-      status: number,
-      code: string | undefined,
-      message: string | undefined,
-      retryAfterSeconds?: number,
-    ) => {
-      if (status === 401 || code === "UNAUTHORIZED") {
+    const handlePollFailure = (parsed: ParsedApiError) => {
+      const action = classifySyncError(parsed);
+      if (action.kind === "auth") {
         pollStoppedRef.current = true;
         updatePollNotice({
           kind: "auth",
@@ -270,9 +321,9 @@ export default function EditPage({
         });
         return;
       }
-      if (code === "UPSTREAM_MISCONFIGURED" || code === "INCOMPATIBLE_API_VERSION") {
+      if (action.kind === "fatal") {
         pollStoppedRef.current = true;
-        updatePollNotice({ kind: "fatal", message: message ?? "同期を停止しました。" });
+        updatePollNotice({ kind: "fatal", message: action.message });
         return;
       }
 
@@ -284,7 +335,7 @@ export default function EditPage({
       schedulePoll(
         computeRetryDelayMs(
           pollFailuresRef.current,
-          retryAfterSeconds,
+          action.kind === "unavailable" ? action.retryAfterSeconds : undefined,
           backoffInitialMs,
           backoffMaxMs,
         ),
@@ -309,21 +360,19 @@ export default function EditPage({
           return;
         }
         if (!res.ok) {
-          const parsed = await parseApiErrorResponse(res);
-          handlePollFailure(parsed.status, parsed.code, parsed.message, parsed.retryAfterSeconds);
+          handlePollFailure(await parseApiErrorResponse(res));
           return;
         }
 
         const nextState = (await res.json()).data;
-        pollFailuresRef.current = 0;
-        if (pollNoticeRef.current?.kind === "unavailable") {
-          updatePollNotice(null);
-        }
-
         const prevState = lastSyncStateRef.current;
-        lastSyncStateRef.current = nextState;
         const openId = activeArticleIdRef.current;
         if (!prevState) {
+          lastSyncStateRef.current = nextState;
+          pollFailuresRef.current = 0;
+          if (pollNoticeRef.current?.kind === "unavailable") {
+            updatePollNotice(null);
+          }
           schedulePoll(pollIntervalMs);
           return;
         }
@@ -341,7 +390,7 @@ export default function EditPage({
             const nextDraftRev = nextState.drafts[openId];
             if (diff.openDraftChanged) {
               if (nextDraftRev === undefined || nextDraftRev !== knownRevisionRef.current) {
-                await fetchArticleDocument(client, openId);
+                await fetchArticleDocument(client, openId, { fromPoll: true });
               }
             } else if (diff.mainChanged) {
               const summary = nextArticles.find((item) => item.id === openId);
@@ -350,16 +399,26 @@ export default function EditPage({
                   setOpenArticle({ ...openArticleRef.current, remoteMissing: true });
                 }
               } else if (summary.revision !== knownRevisionRef.current) {
-                await fetchArticleDocument(client, openId);
+                await fetchArticleDocument(client, openId, { fromPoll: true });
               }
             }
           }
         }
 
+        // Advance baseline only after selective refetches succeed so transient errors are retried.
+        lastSyncStateRef.current = nextState;
+        pollFailuresRef.current = 0;
+        if (pollNoticeRef.current?.kind === "unavailable") {
+          updatePollNotice(null);
+        }
         schedulePoll(pollIntervalMs);
-      } catch {
+      } catch (error) {
         if (!disposed && !pollStoppedRef.current) {
-          handlePollFailure(503, "UPSTREAM_UNAVAILABLE", undefined, undefined);
+          const parsed =
+            error instanceof ApiResponseError
+              ? error.parsed
+              : { status: 503, code: "UPSTREAM_UNAVAILABLE" as const };
+          handlePollFailure(parsed);
         }
       } finally {
         pollInFlightRef.current = false;
@@ -413,7 +472,7 @@ export default function EditPage({
     });
   }, []);
 
-  const handleRemoteSynced = useCallback((doc: ArticleDocument) => {
+  const applySyncedDocument = useCallback((doc: ArticleDocument, forceReady = false) => {
     knownRevisionRef.current = doc.revision;
     if (lastSyncStateRef.current && doc.hasDraft) {
       lastSyncStateRef.current = {
@@ -423,11 +482,13 @@ export default function EditPage({
     }
     setArticles((previous) => upsertArticleSummary(previous, toSummary(doc)));
     setOpenArticle((previous) => {
-      if (previous.status !== "ready" || previous.id !== doc.id) {
+      if (!forceReady && (previous.status !== "ready" || previous.id !== doc.id)) {
         return previous;
       }
       return {
-        ...previous,
+        status: "ready",
+        id: doc.id,
+        type: doc.type,
         title: doc.title,
         remote: { body: doc.body, frontmatterRaw: doc.frontmatterRaw, revision: doc.revision },
         remoteMissing: false,
@@ -435,24 +496,16 @@ export default function EditPage({
     });
   }, []);
 
+  const handleRemoteSynced = useCallback(
+    (doc: ArticleDocument) => {
+      applySyncedDocument(doc);
+    },
+    [applySyncedDocument],
+  );
+
   const handleArticleRecreated = useCallback(
     (doc: ArticleDocument) => {
-      knownRevisionRef.current = doc.revision;
-      if (lastSyncStateRef.current && doc.hasDraft) {
-        lastSyncStateRef.current = {
-          ...lastSyncStateRef.current,
-          drafts: { ...lastSyncStateRef.current.drafts, [doc.id]: doc.revision },
-        };
-      }
-      setArticles((previous) => upsertArticleSummary(previous, toSummary(doc)));
-      setOpenArticle({
-        status: "ready",
-        id: doc.id,
-        type: doc.type,
-        title: doc.title,
-        remote: { body: doc.body, frontmatterRaw: doc.frontmatterRaw, revision: doc.revision },
-        remoteMissing: false,
-      });
+      applySyncedDocument(doc, true);
       if (doc.id !== activeArticleIdRef.current) {
         skipNextLoadIdRef.current = doc.id;
         setActiveArticleId(doc.id);
@@ -468,7 +521,7 @@ export default function EditPage({
         }
       }
     },
-    [client, fetchBacklinks],
+    [applySyncedDocument, client, fetchBacklinks],
   );
 
   const handleStopPolling = useCallback(
@@ -482,6 +535,8 @@ export default function EditPage({
   );
 
   const currentId = openArticle.status === "ready" ? openArticle.id : null;
+  const syncPausedReason =
+    pollNotice?.kind === "auth" || pollNotice?.kind === "fatal" ? pollNotice.kind : null;
 
   return (
     <div className="flex h-dvh">
@@ -571,6 +626,25 @@ export default function EditPage({
           {openArticle.status === "loading" && (
             <p className="p-4 text-sm text-muted-foreground">読み込み中…</p>
           )}
+          {openArticle.status === "missing" && (
+            <div
+              role="alert"
+              className="flex flex-wrap items-center gap-2 p-4 text-sm text-destructive"
+            >
+              <span>{openArticle.message}</span>
+              <a className="underline text-foreground" href="/edit">
+                記事一覧へ戻る
+              </a>
+              <Button
+                variant="outline"
+                size="sm"
+                className="text-foreground"
+                onClick={() => navPane.setOpen(true)}
+              >
+                記事一覧を開く
+              </Button>
+            </div>
+          )}
           {openArticle.status === "error" && (
             <p role="alert" className="p-4 text-sm text-destructive">
               {openArticle.message}
@@ -583,6 +657,7 @@ export default function EditPage({
               articleType={openArticle.type}
               remote={openArticle.remote}
               remoteMissing={openArticle.remoteMissing}
+              syncPausedReason={syncPausedReason}
               articles={articles}
               backlinks={backlinks}
               client={client ?? undefined}
@@ -602,6 +677,7 @@ export default function EditPage({
                   void fetchBacklinks(client, openArticle.id);
                 }
               }}
+              onOpenList={() => navPane.setOpen(true)}
             />
           )}
         </div>

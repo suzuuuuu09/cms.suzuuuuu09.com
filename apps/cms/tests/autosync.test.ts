@@ -779,5 +779,101 @@ describe("ArticleEditor autosync and protections", () => {
 
     expect(await loadUnsyncedChange(dirtyId)).toBeUndefined();
     expect(dirty.handle.getMarkdown()).toBe(dirtyRemote.body);
+    // Still missing on remote: must show missing state and list guidance, not "リモートと一致".
+    expect(dirty.host.textContent).toContain("リモートに記事なし");
+    expect(dirty.host.textContent).not.toContain("リモートと一致");
+    expect(dirty.host.querySelector('a[href="/edit"]')).not.toBeNull();
+    expect(alertText(dirty.host)).toContain("削除または移動されました");
+  });
+
+  it("detects another tab opening the same article, preserves IndexedDB while other tab edits, and clears stale badge on matched resume", async () => {
+    const id = "blog/tab-open-and-idb.md";
+    await clearUnsyncedChange(id);
+    const remote = makeDoc({ id });
+    await recordEdit(
+      id,
+      { body: `${remote.body}他タブの保存`, frontmatterRaw: remote.frontmatterRaw },
+      remote,
+      remote.revision,
+    );
+
+    const { client } = createFakeClient(async () => jsonOk(remote));
+    const tabB = await mountEditor({
+      articleId: id,
+      articleType: "blog",
+      remote,
+      client,
+      syncTimings: { ...FAST_TIMINGS, remoteSaveDelayMs: 5_000 },
+    });
+
+    const otherTab = new BroadcastChannel("cms-article-sync");
+    cleanups.push(() => otherTab.close());
+
+    // Another tab opens idle -> status message shows.
+    await act(async () => {
+      otherTab.postMessage({ type: "opened", tabId: "tab-idle", articleId: id });
+      await wait(20);
+    });
+    expect(tabB.host.querySelector('[role="status"]')?.textContent).toContain("別タブ");
+
+    // Another tab has unsynced edits -> alert shows and local typing must not overwrite IndexedDB.
+    await act(async () => {
+      otherTab.postMessage({
+        type: "presence",
+        tabId: "tab-editing",
+        articleId: id,
+        hasUnsynced: true,
+      });
+      await wait(20);
+    });
+    expect(alertText(tabB.host)).toContain("IndexedDB");
+
+    await typeAtEnd(tabB.view, "上書きしてはいけない文");
+    await act(() => wait(FAST_TIMINGS.localSaveMaxWaitMs + 40));
+    expect((await loadUnsyncedChange(id))?.body).toBe(`${remote.body}他タブの保存`);
+    await tabB.close();
+
+    // Reopen when local matches remote -> clears IndexedDB and notifies onUnsyncedChange(id, false).
+    const matchId = "blog/resume-clear-badge.md";
+    const matchRemote = makeDoc({ id: matchId, revision: "rev-2" });
+    await recordEdit(
+      matchId,
+      { body: matchRemote.body, frontmatterRaw: matchRemote.frontmatterRaw },
+      { ...matchRemote, body: "送信前の本文\n", revision: "rev-1" },
+      "rev-1",
+    );
+    expect(await loadUnsyncedChange(matchId)).toBeDefined();
+    const onUnsyncedChange = vi.fn();
+    await mountEditor({
+      articleId: matchId,
+      articleType: "blog",
+      remote: matchRemote,
+      onUnsyncedChange,
+    });
+    expect(onUnsyncedChange).toHaveBeenCalledWith(matchId, false);
+    expect(await loadUnsyncedChange(matchId)).toBeUndefined();
+  });
+
+  it("stops GitHub auto-save while keeping IndexedDB when syncPausedReason is auth", async () => {
+    const id = "blog/paused-auth.md";
+    await clearUnsyncedChange(id);
+    const remote = makeDoc({ id });
+    const { client, patchCalls } = createFakeClient(async () => jsonOk(remote));
+
+    const { view, host } = await mountEditor({
+      articleId: id,
+      articleType: "blog",
+      remote,
+      client,
+      syncPausedReason: "auth",
+      syncTimings: FAST_TIMINGS,
+    });
+
+    await typeAtEnd(view, "保持される編集");
+    await act(() => wait(FAST_TIMINGS.remoteSaveDelayMs + 50));
+
+    expect(patchCalls).toHaveLength(0);
+    expect(alertText(host)).toContain("再ログイン");
+    expect((await loadUnsyncedChange(id))?.body).toBe(`${remote.body}保持される編集`);
   });
 });

@@ -11,6 +11,50 @@ export interface ParsedApiError {
   retryAfterSeconds?: number;
 }
 
+export class ApiResponseError extends Error {
+  readonly parsed: ParsedApiError;
+
+  constructor(parsed: ParsedApiError, message: string) {
+    super(message);
+    this.name = "ApiResponseError";
+    this.parsed = parsed;
+  }
+}
+
+export type SyncFailureAction =
+  | { kind: "auth" }
+  | { kind: "conflict" }
+  | { kind: "invalid-frontmatter"; message: string }
+  | { kind: "missing" }
+  | { kind: "fatal"; code: "UPSTREAM_MISCONFIGURED" | "INCOMPATIBLE_API_VERSION"; message: string }
+  | { kind: "unavailable"; retryAfterSeconds?: number };
+
+export function classifySyncError(parsed: ParsedApiError): SyncFailureAction {
+  if (parsed.status === 401 || parsed.code === "UNAUTHORIZED") {
+    return { kind: "auth" };
+  }
+  if (parsed.status === 409 || parsed.code === "REVISION_CONFLICT") {
+    return { kind: "conflict" };
+  }
+  if (parsed.status === 422 || parsed.code === "INVALID_FRONTMATTER") {
+    return {
+      kind: "invalid-frontmatter",
+      message: parsed.message ?? "Frontmatter の検証に失敗しました。",
+    };
+  }
+  if (parsed.status === 404 || parsed.code === "NOT_FOUND") {
+    return { kind: "missing" };
+  }
+  if (parsed.code === "UPSTREAM_MISCONFIGURED" || parsed.code === "INCOMPATIBLE_API_VERSION") {
+    return {
+      kind: "fatal",
+      code: parsed.code,
+      message: parsed.message ?? "サーバー設定または API バージョンに不整合があります。",
+    };
+  }
+  return { kind: "unavailable", retryAfterSeconds: parsed.retryAfterSeconds };
+}
+
 export function computeRetryDelayMs(
   consecutiveFailures: number,
   retryAfterSeconds?: number,

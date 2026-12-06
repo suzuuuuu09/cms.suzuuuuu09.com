@@ -10,12 +10,12 @@ import {
   readFrontmatter,
   slugSchema,
 } from "@cms/api-contract/schemas";
-import { EditorView, ViewPlugin } from "@codemirror/view";
 import { X } from "lucide-react";
 import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BacklinksPanel } from "@/components/backlinks-panel";
 import { FrontmatterPanel } from "@/components/frontmatter-panel";
 import { MarkdownToolbar } from "@/components/markdown-toolbar";
+import { MissingArticleBanner } from "@/components/missing-article-banner";
 import { OutlinePanel, useOutline } from "@/components/outline-panel";
 import { ResponsivePane, usePane } from "@/components/responsive-pane";
 import {
@@ -25,12 +25,15 @@ import {
 } from "@/components/text-count-status";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { describeCreateError, SLUG_FORMAT_MESSAGE } from "@/lib/article-creation";
 import { articleReferenceCompletion } from "@/lib/article-reference-completion";
 import { hardBreakMarks } from "@/lib/hard-break-marks";
 import { hardBreakKeymap } from "@/lib/markdown-commands";
+import { useRemoteEditorSync } from "@/lib/remote-editor-sync";
 import {
   BACKOFF_INITIAL_MS,
   BACKOFF_MAX_MS,
+  classifySyncError,
   computeRetryDelayMs,
   parseApiErrorResponse,
 } from "@/lib/sync-polling";
@@ -98,6 +101,7 @@ interface ArticleEditorProps {
   client?: CmsRpcClient;
   syncTimings?: Partial<SyncTimings>;
   remoteMissing?: boolean;
+  syncPausedReason?: "auth" | "fatal" | null;
   onRemoteSynced?: (doc: ArticleDocument) => void;
   onArticleRecreated?: (doc: ArticleDocument) => void;
   onAuthExpired?: () => void;
@@ -106,6 +110,7 @@ interface ArticleEditorProps {
     message: string,
   ) => void;
   onRefreshBacklinks?: () => void;
+  onOpenList?: () => void;
 }
 
 function defaultSlugOf(articleId: string, frontmatterRaw: string): string {
@@ -129,37 +134,6 @@ function formatFrontmatterIssue(
   return `${first.field ? first.field : "YAML"}：${first.message}`;
 }
 
-function applyMinimalBodyPatch(view: EditorView, nextBody: string) {
-  const current = view.state.doc.toString();
-  if (current === nextBody) {
-    return;
-  }
-
-  const minLength = Math.min(current.length, nextBody.length);
-  let prefix = 0;
-  while (prefix < minLength && current.charCodeAt(prefix) === nextBody.charCodeAt(prefix)) {
-    prefix += 1;
-  }
-  let suffix = 0;
-  while (
-    suffix < minLength - prefix &&
-    current.charCodeAt(current.length - 1 - suffix) ===
-      nextBody.charCodeAt(nextBody.length - 1 - suffix)
-  ) {
-    suffix += 1;
-  }
-
-  const scrollTop = view.scrollDOM.scrollTop;
-  view.dispatch({
-    changes: {
-      from: prefix,
-      to: current.length - suffix,
-      insert: nextBody.slice(prefix, nextBody.length - suffix),
-    },
-  });
-  view.scrollDOM.scrollTop = scrollTop;
-}
-
 export function ArticleEditor({
   articleId,
   articleType,
@@ -171,11 +145,13 @@ export function ArticleEditor({
   client,
   syncTimings,
   remoteMissing = false,
+  syncPausedReason = null,
   onRemoteSynced,
   onArticleRecreated,
   onAuthExpired,
   onFatalSyncError,
   onRefreshBacklinks,
+  onOpenList,
 }: ArticleEditorProps) {
   const timings = useMemo<SyncTimings>(
     () => ({ ...DEFAULT_SYNC_TIMINGS, ...syncTimings }),
@@ -188,11 +164,14 @@ export function ArticleEditor({
   clientRef.current = client;
   const remoteMissingRef = useRef(remoteMissing);
   remoteMissingRef.current = remoteMissing;
+  const syncPausedReasonRef = useRef(syncPausedReason);
+  syncPausedReasonRef.current = syncPausedReason;
 
   const [resumed, setResumed] = useState<ResumedArticle | null>(null);
   const [frontmatterRaw, setFrontmatterRaw] = useState("");
   const [remoteFrontmatterRaw, setRemoteFrontmatterRaw] = useState(remote.frontmatterRaw);
   const sidePane = usePane("cms.pane.frontmatter");
+
   // The editor owns the body text, so the latest of both halves is kept here
   // for whichever half changes next to save them together.
   const latestContent = useRef<ArticleContent>({ body: "", frontmatterRaw: "" });
@@ -223,11 +202,16 @@ export function ArticleEditor({
     setSyncBlockState(next);
   }, []);
 
+  const otherTabIdsRef = useRef<Set<string>>(new Set());
+  const editingTabIdsRef = useRef<Set<string>>(new Set());
+  const [otherTabOpen, setOtherTabOpen] = useState(false);
   const [otherTabEditing, setOtherTabEditingState] = useState(false);
   const otherTabEditingRef = useRef(false);
-  const updateOtherTabEditing = useCallback((next: boolean) => {
-    otherTabEditingRef.current = next;
-    setOtherTabEditingState(next);
+  const syncTabFlags = useCallback(() => {
+    setOtherTabOpen(otherTabIdsRef.current.size > 0);
+    const editing = editingTabIdsRef.current.size > 0;
+    otherTabEditingRef.current = editing;
+    setOtherTabEditingState(editing);
   }, []);
 
   const [recreateSlug, setRecreateSlug] = useState(() =>
@@ -237,85 +221,12 @@ export function ArticleEditor({
   const [recreating, setRecreating] = useState(false);
 
   const { count, extension: countExtension } = useDocumentCount(resumed?.body ?? "");
-
   const ownEditorHandleRef = useRef<AtomicCodeMirrorEditorHandle | null>(null);
   const handleRef = editorHandleRef ?? ownEditorHandleRef;
   const outline = useOutline();
   const [sideTab, setSideTab] = useState<SideTab>("frontmatter");
+  const { remoteSyncExtension, applyRemoteBody, applyingRemoteRef } = useRemoteEditorSync();
 
-  // Remote body updates arrive through a CodeMirror ViewPlugin so the view stays
-  // mounted (preserving undo/cursor/IME) and never echoes back as local edits.
-  const editorViewRef = useRef<EditorView | null>(null);
-  const pendingRemoteBodyRef = useRef<string | null>(null);
-  const applyingRemoteRef = useRef(false);
-
-  const flushPendingRemoteBody = useCallback(() => {
-    const view = editorViewRef.current;
-    const nextBody = pendingRemoteBodyRef.current;
-    if (!view || nextBody === null || view.composing) {
-      return;
-    }
-    pendingRemoteBodyRef.current = null;
-    applyingRemoteRef.current = true;
-    try {
-      applyMinimalBodyPatch(view, nextBody);
-    } finally {
-      applyingRemoteRef.current = false;
-    }
-  }, []);
-
-  const flushPendingRemoteRef = useRef(flushPendingRemoteBody);
-  flushPendingRemoteRef.current = flushPendingRemoteBody;
-
-  const applyRemoteBody = useCallback((nextBody: string) => {
-    const view = editorViewRef.current;
-    if (!view) {
-      pendingRemoteBodyRef.current = nextBody;
-      return;
-    }
-    if (view.composing) {
-      pendingRemoteBodyRef.current = nextBody;
-      return;
-    }
-    pendingRemoteBodyRef.current = null;
-    applyingRemoteRef.current = true;
-    try {
-      applyMinimalBodyPatch(view, nextBody);
-    } finally {
-      applyingRemoteRef.current = false;
-    }
-  }, []);
-
-  const remoteSyncExtension = useMemo(
-    () =>
-      ViewPlugin.define((view) => {
-        editorViewRef.current = view;
-        const onCompositionEnd = () => {
-          queueMicrotask(() => flushPendingRemoteRef.current());
-        };
-        view.contentDOM.addEventListener("compositionend", onCompositionEnd);
-        if (pendingRemoteBodyRef.current !== null && !view.composing) {
-          queueMicrotask(() => flushPendingRemoteRef.current());
-        }
-        return {
-          update() {
-            if (!view.composing && pendingRemoteBodyRef.current !== null) {
-              queueMicrotask(() => flushPendingRemoteRef.current());
-            }
-          },
-          destroy() {
-            view.contentDOM.removeEventListener("compositionend", onCompositionEnd);
-            if (editorViewRef.current === view) {
-              editorViewRef.current = null;
-            }
-          },
-        };
-      }),
-    [],
-  );
-
-  // Read through a ref: the editor keeps its extensions from mount, while the
-  // list arrives later and changes when other articles are created.
   const otherArticles = useRef<ArticleSummary[]>([]);
   otherArticles.current = articles.filter((article) => article.id !== articleId);
   const referenceCompletion = useMemo(
@@ -380,7 +291,8 @@ export function ArticleEditor({
   flushRef.current = () => {
     clearLocalTimers();
     const edit = pendingEdit.current;
-    if (!edit) {
+    if (!edit || otherTabEditingRef.current) {
+      pendingEdit.current = null;
       return;
     }
     pendingEdit.current = null;
@@ -399,15 +311,14 @@ export function ArticleEditor({
   const tabSyncRef = useRef<TabSyncClient | null>(null);
 
   const scheduleRemoteSave = useCallback(() => {
-    if (!clientRef.current || remoteMissingRef.current) {
+    if (!clientRef.current || remoteMissingRef.current || syncPausedReasonRef.current !== null) {
       return;
     }
     if (!differsFromRemote(latestContent.current, remoteRef.current)) {
       clearRemoteTimers();
       return;
     }
-    const block = syncBlockRef.current;
-    if (otherTabEditingRef.current || block !== null) {
+    if (otherTabEditingRef.current || syncBlockRef.current !== null) {
       return;
     }
 
@@ -433,6 +344,7 @@ export function ArticleEditor({
 
     const currentBlock = syncBlockRef.current;
     if (
+      syncPausedReasonRef.current === "fatal" ||
       currentBlock?.kind === "conflict" ||
       currentBlock?.kind === "fatal" ||
       currentBlock?.kind === "missing"
@@ -461,8 +373,11 @@ export function ArticleEditor({
     }
 
     if (!manual) {
-      const block = syncBlockRef.current;
-      if (otherTabEditingRef.current || (block !== null && block.kind !== "unavailable")) {
+      if (
+        syncPausedReasonRef.current === "auth" ||
+        otherTabEditingRef.current ||
+        (currentBlock !== null && currentBlock.kind !== "unavailable")
+      ) {
         return;
       }
     }
@@ -491,45 +406,38 @@ export function ArticleEditor({
       });
 
       if (!res.ok) {
-        const parsed = await parseApiErrorResponse(res);
-        if (parsed.status === 401 || parsed.code === "UNAUTHORIZED") {
+        const action = classifySyncError(await parseApiErrorResponse(res));
+        if (action.kind === "auth") {
           updateSyncBlock({ kind: "auth" });
           onAuthExpired?.();
           return;
         }
-        if (parsed.status === 409 || parsed.code === "REVISION_CONFLICT") {
+        if (action.kind === "conflict") {
           updateSyncBlock({ kind: "conflict" });
           return;
         }
-        if (parsed.status === 422 || parsed.code === "INVALID_FRONTMATTER") {
-          updateSyncBlock({
-            kind: "invalid-frontmatter",
-            message: parsed.message ?? "Frontmatter の検証に失敗しました。",
-          });
+        if (action.kind === "invalid-frontmatter") {
+          updateSyncBlock({ kind: "invalid-frontmatter", message: action.message });
           if (manual) {
             setSideTab("frontmatter");
             sidePane.setOpen(true);
           }
           return;
         }
-        if (parsed.status === 404 || parsed.code === "NOT_FOUND") {
+        if (action.kind === "missing") {
           updateSyncBlock({ kind: "missing" });
           return;
         }
-        if (
-          parsed.code === "UPSTREAM_MISCONFIGURED" ||
-          parsed.code === "INCOMPATIBLE_API_VERSION"
-        ) {
-          const message = parsed.message ?? "サーバー設定または API バージョンに不整合があります。";
-          updateSyncBlock({ kind: "fatal", code: parsed.code, message });
-          onFatalSyncError?.(parsed.code, message);
+        if (action.kind === "fatal") {
+          updateSyncBlock({ kind: "fatal", code: action.code, message: action.message });
+          onFatalSyncError?.(action.code, action.message);
           return;
         }
 
         consecutiveFailuresRef.current += 1;
         const delay = computeRetryDelayMs(
           consecutiveFailuresRef.current,
-          parsed.retryAfterSeconds,
+          action.retryAfterSeconds,
           timingsRef.current.backoffInitialMs,
           timingsRef.current.backoffMaxMs,
         );
@@ -553,7 +461,8 @@ export function ArticleEditor({
         frontmatterRaw: savedDoc.frontmatterRaw,
       };
       updateSyncBlock(null);
-      updateOtherTabEditing(false);
+      editingTabIdsRef.current.clear();
+      syncTabFlags();
       tabSyncRef.current?.postSynced(savedDoc);
       onRemoteSynced?.(savedDoc);
 
@@ -620,7 +529,6 @@ export function ArticleEditor({
         clearRemoteTimers();
         void clearUnsyncedChange(articleId).catch(() => {});
         updateSyncBlock(null);
-        updateOtherTabEditing(false);
         updateHasUnsynced(false);
         onUnsyncedChange?.(articleId, false);
         return;
@@ -633,7 +541,6 @@ export function ArticleEditor({
 
       if (hadLocalDiff) {
         clearRemoteTimers();
-        updateOtherTabEditing(false);
         updateSyncBlock({ kind: "conflict" });
         return;
       }
@@ -650,7 +557,6 @@ export function ArticleEditor({
       setFrontmatterRaw(nextRemote.frontmatterRaw);
       applyRemoteBody(nextRemote.body);
       updateSyncBlock(null);
-      updateOtherTabEditing(false);
       updateHasUnsynced(false);
     },
     [
@@ -660,7 +566,6 @@ export function ArticleEditor({
       clearRemoteTimers,
       onUnsyncedChange,
       updateHasUnsynced,
-      updateOtherTabEditing,
       updateSyncBlock,
     ],
   );
@@ -670,7 +575,9 @@ export function ArticleEditor({
     let cancelled = false;
     setResumed(null);
     updateSyncBlock(null);
-    updateOtherTabEditing(false);
+    otherTabIdsRef.current.clear();
+    editingTabIdsRef.current.clear();
+    syncTabFlags();
     consecutiveFailuresRef.current = 0;
 
     // Private windows and blocked site data reject IndexedDB. The remote body
@@ -690,6 +597,7 @@ export function ArticleEditor({
       const next = resumeArticle(initialRemote, local);
       if (local && !next.hasUnsyncedChange) {
         void clearUnsyncedChange(articleId).catch(() => {});
+        onUnsyncedChange?.(articleId, false);
       }
       latestContent.current = { body: next.body, frontmatterRaw: next.frontmatterRaw };
       baseRef.current = {
@@ -702,6 +610,10 @@ export function ArticleEditor({
       setRemoteFrontmatterRaw(initialRemote.frontmatterRaw);
       updateHasUnsynced(next.hasUnsyncedChange);
       setRecreateSlug(defaultSlugOf(articleId, next.frontmatterRaw));
+
+      if (otherTabIdsRef.current.size > 0) {
+        tabSyncRef.current?.postPresence(articleId, next.hasUnsyncedChange);
+      }
 
       if (next.remoteChangedSinceEdit) {
         updateSyncBlock({ kind: "conflict" });
@@ -725,9 +637,10 @@ export function ArticleEditor({
   }, [
     articleId,
     articleType,
+    onUnsyncedChange,
     scheduleRemoteSave,
+    syncTabFlags,
     updateHasUnsynced,
-    updateOtherTabEditing,
     updateSyncBlock,
   ]);
 
@@ -736,6 +649,22 @@ export function ArticleEditor({
       clearRemoteTimers();
     }
   }, [clearRemoteTimers, remoteMissing]);
+
+  useEffect(() => {
+    if (syncPausedReason === "auth") {
+      clearRemoteTimers();
+      updateSyncBlock({ kind: "auth" });
+    } else if (syncPausedReason === "fatal") {
+      clearRemoteTimers();
+      if (syncBlockRef.current?.kind !== "fatal") {
+        updateSyncBlock({
+          kind: "fatal",
+          code: "UPSTREAM_MISCONFIGURED",
+          message: "API 側のエラーにより同期を停止しています。",
+        });
+      }
+    }
+  }, [clearRemoteTimers, syncPausedReason, updateSyncBlock]);
 
   useEffect(() => {
     if (!resumed) {
@@ -749,12 +678,37 @@ export function ArticleEditor({
       if (message.articleId !== articleId) {
         return;
       }
+      if (message.type === "opened") {
+        otherTabIdsRef.current.add(message.tabId);
+        syncTabFlags();
+        channel.postPresence(articleId, hasUnsyncedRef.current);
+        return;
+      }
+      if (message.type === "presence") {
+        otherTabIdsRef.current.add(message.tabId);
+        if (message.hasUnsynced) {
+          editingTabIdsRef.current.add(message.tabId);
+          pendingEdit.current = null;
+          clearLocalTimers();
+          clearRemoteTimers();
+        } else {
+          editingTabIdsRef.current.delete(message.tabId);
+        }
+        syncTabFlags();
+        return;
+      }
       if (message.type === "local-edit") {
+        otherTabIdsRef.current.add(message.tabId);
+        editingTabIdsRef.current.add(message.tabId);
+        pendingEdit.current = null;
+        clearLocalTimers();
         clearRemoteTimers();
-        updateOtherTabEditing(true);
+        syncTabFlags();
         return;
       }
       if (message.type === "synced") {
+        editingTabIdsRef.current.delete(message.tabId);
+        syncTabFlags();
         applyRemoteUpdate({
           body: message.doc.body,
           frontmatterRaw: message.doc.frontmatterRaw,
@@ -764,15 +718,42 @@ export function ArticleEditor({
         return;
       }
       if (message.type === "cleared") {
-        updateOtherTabEditing(false);
+        editingTabIdsRef.current.delete(message.tabId);
+        syncTabFlags();
+        return;
+      }
+      if (message.type === "closed") {
+        otherTabIdsRef.current.delete(message.tabId);
+        editingTabIdsRef.current.delete(message.tabId);
+        syncTabFlags();
       }
     });
     tabSyncRef.current = channel;
+    channel.postOpened(articleId);
+
     return () => {
+      channel.postClosed(articleId);
       channel.close();
       tabSyncRef.current = null;
     };
-  }, [applyRemoteUpdate, articleId, clearRemoteTimers, onRemoteSynced, updateOtherTabEditing]);
+  }, [
+    applyRemoteUpdate,
+    articleId,
+    clearLocalTimers,
+    clearRemoteTimers,
+    onRemoteSynced,
+    syncTabFlags,
+  ]);
+
+  const retryUnavailableNow = useCallback(() => {
+    if (syncBlockRef.current?.kind !== "unavailable") {
+      return;
+    }
+    clearTimeout(backoffTimer.current);
+    backoffTimer.current = undefined;
+    consecutiveFailuresRef.current = 0;
+    void saveToRemoteRef.current(false);
+  }, []);
 
   useEffect(() => {
     // Mobile browsers may discard a hidden tab without further events, so this
@@ -780,24 +761,13 @@ export function ArticleEditor({
     const flushWhenHidden = () => {
       if (document.visibilityState === "hidden") {
         flushRef.current();
-      } else if (
-        document.visibilityState === "visible" &&
-        syncBlockRef.current?.kind === "unavailable"
-      ) {
-        clearTimeout(backoffTimer.current);
-        backoffTimer.current = undefined;
-        consecutiveFailuresRef.current = 0;
-        void saveToRemoteRef.current(false);
+      } else if (document.visibilityState === "visible") {
+        retryUnavailableNow();
       }
     };
-    const flush = () => flushRef.current();
-    const retryOnline = () => {
-      if (syncBlockRef.current?.kind === "unavailable") {
-        clearTimeout(backoffTimer.current);
-        backoffTimer.current = undefined;
-        consecutiveFailuresRef.current = 0;
-        void saveToRemoteRef.current(false);
-      }
+    const onPageHide = () => {
+      flushRef.current();
+      tabSyncRef.current?.postClosed(articleId);
     };
     const onKeyDown = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s") {
@@ -807,18 +777,18 @@ export function ArticleEditor({
     };
 
     document.addEventListener("visibilitychange", flushWhenHidden);
-    window.addEventListener("pagehide", flush);
-    window.addEventListener("online", retryOnline);
+    window.addEventListener("pagehide", onPageHide);
+    window.addEventListener("online", retryUnavailableNow);
     window.addEventListener("keydown", onKeyDown);
     return () => {
       document.removeEventListener("visibilitychange", flushWhenHidden);
-      window.removeEventListener("pagehide", flush);
-      window.removeEventListener("online", retryOnline);
+      window.removeEventListener("pagehide", onPageHide);
+      window.removeEventListener("online", retryUnavailableNow);
       window.removeEventListener("keydown", onKeyDown);
       clearRemoteTimers();
-      flush();
+      flushRef.current();
     };
-  }, [clearRemoteTimers]);
+  }, [articleId, clearRemoteTimers, retryUnavailableNow]);
 
   const handleContentChange = (change: Partial<ArticleContent>) => {
     if (applyingRemoteRef.current || !resumed) {
@@ -827,6 +797,14 @@ export function ArticleEditor({
 
     const content = { ...latestContent.current, ...change };
     latestContent.current = content;
+
+    // Prevent overwriting another tab's IndexedDB record while it holds unsynced edits.
+    if (otherTabEditingRef.current) {
+      pendingEdit.current = null;
+      clearLocalTimers();
+      clearRemoteTimers();
+      return;
+    }
 
     const currentRemote = remoteRef.current;
     const base = baseRef.current;
@@ -887,6 +865,7 @@ export function ArticleEditor({
   };
 
   const handleDiscardLocal = async () => {
+    const wasMissing = remoteMissingRef.current || syncBlockRef.current?.kind === "missing";
     pendingEdit.current = null;
     clearLocalTimers();
     clearRemoteTimers();
@@ -904,7 +883,7 @@ export function ArticleEditor({
     setFrontmatterRaw(currentRemote.frontmatterRaw);
     applyRemoteBody(currentRemote.body);
     updateHasUnsynced(false);
-    updateSyncBlock(null);
+    updateSyncBlock(wasMissing ? { kind: "missing" } : null);
     tabSyncRef.current?.postCleared(articleId);
     onUnsyncedChange?.(articleId, false);
   };
@@ -916,9 +895,7 @@ export function ArticleEditor({
     }
 
     if (!slugSchema.safeParse(recreateSlug).success) {
-      setRecreateError(
-        "slug は半角英小文字・数字と、間に挟む1つのハイフンだけで指定してください。",
-      );
+      setRecreateError(SLUG_FORMAT_MESSAGE);
       return;
     }
 
@@ -930,11 +907,14 @@ export function ArticleEditor({
       });
       if (!createRes.ok) {
         const parsed = await parseApiErrorResponse(createRes);
-        if (parsed.code === "SLUG_ALREADY_USED" || parsed.code === "ARTICLE_ALREADY_EXISTS") {
-          setRecreateError("この slug は既に使われています。別の slug を入力してください。");
-        } else {
-          setRecreateError(parsed.message ?? "記事を再作成できませんでした。");
-        }
+        setRecreateError(
+          describeCreateError(
+            parsed.code,
+            articleType,
+            recreateSlug,
+            parsed.message ?? "記事を再作成できませんでした。",
+          ),
+        );
         return;
       }
 
@@ -1001,13 +981,23 @@ export function ArticleEditor({
 
   const effectiveMissing = remoteMissing || syncBlock?.kind === "missing";
   const saveDisabled =
-    saving || effectiveMissing || syncBlock?.kind === "conflict" || syncBlock?.kind === "fatal";
+    saving ||
+    effectiveMissing ||
+    syncPausedReason === "fatal" ||
+    syncBlock?.kind === "conflict" ||
+    syncBlock?.kind === "fatal";
 
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-2 text-xs">
         <Badge variant={hasUnsyncedChange ? "secondary" : "outline"}>
-          {saving ? "GitHub へ保存中…" : hasUnsyncedChange ? "未同期の変更あり" : "リモートと一致"}
+          {saving
+            ? "GitHub へ保存中…"
+            : hasUnsyncedChange
+              ? "未同期の変更あり"
+              : effectiveMissing
+                ? "リモートに記事なし"
+                : "リモートと一致"}
         </Badge>
         {client && (
           <Button
@@ -1043,9 +1033,14 @@ export function ArticleEditor({
             端末に保存できませんでした。このまま閉じると編集が失われます。
           </span>
         )}
+        {otherTabOpen && !otherTabEditing && (
+          <span role="status" className="text-muted-foreground">
+            別タブでも同じ記事を開いています。
+          </span>
+        )}
         {otherTabEditing && (
           <span role="alert" className="text-destructive">
-            別タブで同じ記事を編集中です。自動保存を一時停止しています。
+            別タブで同じ記事を編集中です。IndexedDB への保存と自動保存を一時停止しています。
           </span>
         )}
         {syncBlock?.kind === "conflict" && (
@@ -1053,7 +1048,7 @@ export function ArticleEditor({
             編集を始めた後にリモートが更新されています。端末内の内容を表示しています（自動保存を停止中）。
           </span>
         )}
-        {syncBlock?.kind === "auth" && (
+        {(syncBlock?.kind === "auth" || syncPausedReason === "auth") && (
           <span role="alert" className="text-destructive">
             認証が切れています。端末内の変更を保持したまま自動保存を停止しました。再ログインしてください。
             {import.meta.env.DEV && (
@@ -1082,49 +1077,18 @@ export function ArticleEditor({
             同期を停止しました（{syncBlock.code}：{syncBlock.message}）。
           </span>
         )}
-        {effectiveMissing && !hasUnsyncedChange && (
-          <span role="alert" className="text-destructive">
-            この記事はリモートで見つかりません（削除または移動されました）。
-          </span>
-        )}
-        {effectiveMissing && hasUnsyncedChange && (
-          <div role="alert" className="flex w-full flex-wrap items-center gap-2 text-destructive">
-            <span>
-              この記事はリモートで見つかりません。端末内の未同期の変更を保持したまま自動保存を停止しています。
-            </span>
-            {articleType !== "page" ? (
-              <>
-                <input
-                  aria-label="再作成する slug"
-                  value={recreateSlug}
-                  onChange={(event) => setRecreateSlug(event.target.value)}
-                  className="h-6 rounded border border-input bg-background px-2 font-mono text-xs text-foreground"
-                />
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="h-6 text-foreground"
-                  disabled={recreating}
-                  onClick={() => void handleRecreateArticle()}
-                >
-                  新しい記事として再作成
-                </Button>
-              </>
-            ) : (
-              <span>
-                固定ページは新規作成できないため、必要な内容を控えてから破棄してください。
-              </span>
-            )}
-            <Button
-              size="sm"
-              variant="outline"
-              className="h-6 text-foreground"
-              onClick={() => void handleDiscardLocal()}
-            >
-              端末内の未同期の変更を破棄
-            </Button>
-            {recreateError && <span>{recreateError}</span>}
-          </div>
+        {effectiveMissing && (
+          <MissingArticleBanner
+            articleType={articleType}
+            hasUnsyncedChange={hasUnsyncedChange}
+            recreateSlug={recreateSlug}
+            recreating={recreating}
+            recreateError={recreateError}
+            onChangeRecreateSlug={setRecreateSlug}
+            onRecreate={() => void handleRecreateArticle()}
+            onDiscardLocal={() => void handleDiscardLocal()}
+            onOpenList={onOpenList}
+          />
         )}
       </div>
 

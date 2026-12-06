@@ -11,7 +11,7 @@ import {
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
-import { clearUnsyncedChange } from "@/lib/unsynced-changes";
+import { clearUnsyncedChange, loadUnsyncedChange, recordEdit } from "@/lib/unsynced-changes";
 import EditPage from "@/pages/edit";
 import { typeText } from "./type-text";
 
@@ -82,6 +82,7 @@ class FakeBackend {
   backlinks: ArticleSummary[] = [];
   counts = { list: 0, syncState: 0, item: 0, backlinks: 0, patch: 0 };
   syncStateOverride: (() => Response) | null = null;
+  listOverride: (() => Response) | null = null;
   itemNotFound = false;
 
   getSyncState(): ArticleSyncState {
@@ -102,6 +103,9 @@ class FakeBackend {
 
         if (url.pathname === "/api/articles" && method === "GET") {
           this.counts.list += 1;
+          if (this.listOverride) {
+            return this.listOverride();
+          }
           const items = [...this.docs.values()].map(toSummary);
           return jsonOk(items, { meta: { total: items.length, nextCursor: null } });
         }
@@ -162,8 +166,6 @@ async function mountEditPage(
   options: {
     articleId?: string | null;
     pollIntervalMs?: number;
-    backoffInitialMs?: number;
-    backoffMaxMs?: number;
     remoteSaveDelayMs?: number;
   } = {},
 ) {
@@ -178,8 +180,6 @@ async function mountEditPage(
         client,
         initialArticleId: options.articleId ?? "blog/open.md",
         pollIntervalMs: options.pollIntervalMs ?? 60,
-        backoffInitialMs: options.backoffInitialMs ?? 40,
-        backoffMaxMs: options.backoffMaxMs ?? 160,
         syncTimings: {
           localSaveDelayMs: 20,
           localSaveMaxWaitMs: 60,
@@ -385,5 +385,102 @@ describe("EditPage common polling and selective refetch", () => {
       await act(() => wait(110));
       expect(backendFatal.counts.syncState).toBe(stoppedCount);
     }
+  });
+
+  it("recovers unsynced edits on direct 404 load and shows list guidance when no unsynced edits exist", async () => {
+    const missingDirtyId = "blog/direct-404-dirty.md";
+    await clearUnsyncedChange(missingDirtyId);
+    const baseDoc = makeDoc(missingDirtyId, "元\n", "rev-1");
+    await recordEdit(
+      missingDirtyId,
+      { body: "端末だけの下書き\n", frontmatterRaw: baseDoc.frontmatterRaw },
+      baseDoc,
+      "rev-1",
+    );
+
+    const backendDirty = new FakeBackend();
+    const dirtyPage = await mountEditPage(backendDirty, {
+      articleId: missingDirtyId,
+      pollIntervalMs: 5_000,
+    });
+    expect(dirtyPage.host.textContent).toContain("端末だけの下書き");
+    expect(dirtyPage.host.textContent).toContain("新しい記事として再作成");
+    expect(dirtyPage.host.textContent).toContain("端末内の未同期の変更を破棄");
+
+    const missingCleanId = "blog/direct-404-clean.md";
+    await clearUnsyncedChange(missingCleanId);
+    const backendClean = new FakeBackend();
+    const cleanHost = document.createElement("div");
+    document.body.append(cleanHost);
+    const cleanRoot = createRoot(cleanHost);
+    cleanups.push(async () => {
+      await act(async () => cleanRoot.unmount());
+      cleanHost.remove();
+    });
+    await act(async () => {
+      cleanRoot.render(
+        createElement(EditPage, {
+          client: backendClean.createClient(),
+          initialArticleId: missingCleanId,
+          pollIntervalMs: 5_000,
+        }),
+      );
+    });
+    for (let i = 0; i < 40 && !cleanHost.textContent?.includes("見つかりません"); i += 1) {
+      await act(() => wait(10));
+    }
+    expect(cleanHost.textContent).toContain("記事が見つかりません");
+    expect(cleanHost.querySelector('a[href="/edit"]')).not.toBeNull();
+  });
+
+  it("stops ArticleEditor autosave when polling receives 401 and keeps syncState baseline on list failure", async () => {
+    await clearUnsyncedChange("blog/open.md");
+    const backend = new FakeBackend();
+    const { host } = await mountEditPage(backend, { pollIntervalMs: 40, remoteSaveDelayMs: 50 });
+
+    // Polling receives 401 -> stops polling AND stops editor GitHub autosave while preserving IndexedDB.
+    backend.syncStateOverride = () => jsonErr(401, "UNAUTHORIZED", "Session expired");
+    await act(() => wait(60));
+
+    const contentDom = host.querySelector(".cm-content") as HTMLElement;
+    const { EditorView } = await import("@codemirror/view");
+    const view = EditorView.findFromDOM(contentDom);
+    if (!view) throw new Error("view missing");
+    await act(async () => {
+      view.dispatch({ selection: { anchor: view.state.doc.length } });
+      typeText(view, "401後");
+    });
+    await act(() => wait(90));
+    expect(backend.counts.patch).toBe(0);
+    expect((await loadUnsyncedChange("blog/open.md"))?.body).toContain("401後");
+
+    // When listAllArticles fails with 503 during poll, baseline must NOT advance so next poll retries.
+    const backendListFail = new FakeBackend();
+    const listFailPage = await mountEditPage(backendListFail, { pollIntervalMs: 40 });
+    backendListFail.docs.set(
+      "blog/other.md",
+      makeDoc("blog/other.md", "再取得される\n", "rev-other-2"),
+    );
+    let listFailures = 0;
+    backendListFail.listOverride = () => {
+      listFailures += 1;
+      if (listFailures === 1) {
+        return jsonErr(503, "UPSTREAM_UNAVAILABLE", "List failed");
+      }
+      return jsonErr(401, "UNAUTHORIZED", "List expired");
+    };
+
+    // Wait for first failing poll (503) -> list fails, baseline kept.
+    await act(() => wait(60));
+    expect(listFailures).toBe(1);
+    expect(listFailPage.host.textContent).toContain("再試行");
+
+    // Next retry hits 401 on listAllArticles -> stops polling instead of staying in backoff.
+    await act(() => wait(60));
+    expect(listFailures).toBe(2);
+    const stoppedSyncCount = backendListFail.counts.syncState;
+    await act(() => wait(120));
+    expect(backendListFail.counts.syncState).toBe(stoppedSyncCount);
+    expect(listFailPage.host.textContent).toContain("認証が切れています");
   });
 });

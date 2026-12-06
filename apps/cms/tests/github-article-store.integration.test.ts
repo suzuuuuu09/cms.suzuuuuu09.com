@@ -37,6 +37,9 @@ describe.skipIf(!configured)("articles on a real GitHub test repository", () => 
         slug,
         body: "Body 日本語\n",
       });
+      const initialSync = await handlers.getSyncState(web);
+      expect(initialSync.drafts[id]).toBe(created.revision);
+
       const listed = await handlers.listArticles(web, { query: slug, limit: 20 });
       expect(listed.items.map((item) => item.id)).toEqual([id]);
 
@@ -49,6 +52,7 @@ describe.skipIf(!configured)("articles on a real GitHub test repository", () => 
         body: "Second\n",
       });
       expect(saved.revision).not.toBe(created.revision);
+      expect((await handlers.getSyncState(web)).drafts[id]).toBe(saved.revision);
 
       const unchanged = await handlers.updateArticle(web, {
         id,
