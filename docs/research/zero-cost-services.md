@@ -36,7 +36,7 @@ R2 だけが、Cloudflare 側で課金を止める手段を持たない。
 
 ## Workers、Workers Builds、Workers KV
 
-- Workers Free：1日10万リクエスト（UTC の0時にリセット）。超えると Error 1027。CPU は1リクエスト10ms で、超えると Error 1102（[Limits](https://developers.cloudflare.com/workers/platform/limits/)）。課金の記述は Workers Paid（月額最低5ドル）にだけある（[Pricing](https://developers.cloudflare.com/workers/platform/pricing/)）。
+- Workers Free：「Workers Free のアカウントは1日10万リクエストまで」とアカウント単位で定めている（UTC の0時にリセット）。超えると Error 1027。CPU は1リクエスト10ms で、超えると Error 1102（[Limits](https://developers.cloudflare.com/workers/platform/limits/)）。課金の記述は Workers Paid（月額最低5ドル）にだけある（[Pricing](https://developers.cloudflare.com/workers/platform/pricing/)）。
 - 静的アセットへのリクエストは無料・無制限（Pricing）。
 - 支出の上限（Spending limit）で止められるのは Workers と Durable Objects だけで、R2 や KV は対象外（[Spend management](https://developers.cloudflare.com/billing/manage/spend-management/)）。
 - Workers Builds（Free）：月3,000分、同時1件、タイムアウト20分（[Limits and pricing](https://developers.cloudflare.com/workers/ci-cd/builds/limits-and-pricing/)）。使い切ったときの挙動は公式ページにない。利用者の報告では「Builds paused」と表示され、翌月のリセットまで止まる（[コミュニティ](https://community.cloudflare.com/t/worker-build-minutes-didnt-reset-at-end-of-month/916229)）。超過料金は有料プランにだけある。
@@ -44,7 +44,8 @@ R2 だけが、Cloudflare 側で課金を止める手段を持たない。
 
 ## R2
 
-- 無料枠（Standard ストレージのみ）：保存 10 GB-month、Class A 100万/月、Class B 1,000万/月、外部への転送は無料（[R2 pricing](https://developers.cloudflare.com/r2/pricing/)）。Workers のプランに関係なく、アカウント全体で共有する。
+- 無料枠（Standard ストレージのみ）：保存 10 GB-month、Class A 100万/月、Class B 1,000万/月、外部への転送は無料（[R2 pricing](https://developers.cloudflare.com/r2/pricing/)）。
+- Standard の単価：保存 0.015ドル/GB-month、Class A 4.50ドル/100万回、Class B 0.36ドル/100万回（同ページ）。Worker の R2 バインディングでの `get` が Class B として数えられるかは、同ページに明記がない（Workers 経由でも転送料がかからないことだけが書かれている）。Workers のプランに関係なく、アカウント全体で共有する。
 - Infrequent Access には無料枠がない。最低保存期間30日、取り出し料金がかかる（同ページ）。
 - 超過分は課金される。予算アラートは「通知だけで、利用を止めない」（[Budget alerts](https://developers.cloudflare.com/billing/manage/budget-alerts/)）。支出の上限も R2 を対象にしていない。
 - 操作の区分（R2 pricing）
@@ -53,6 +54,7 @@ R2 だけが、Cloudflare 側で課金を止める手段を持たない。
   - 無料：`DeleteObject`、`DeleteBucket`、`AbortMultipartUpload`
   - 認証・認可で失敗したリクエストは課金されない。条件付きヘッダーで 412 になった `PutObject` は Class A として課金される。
 - 公開バケットをカスタムドメインで配信すると、Cloudflare のキャッシュを通る。キャッシュに当たったリクエストは R2 に届かない（[Public buckets](https://developers.cloudflare.com/r2/buckets/public-buckets/)、[Cache と R2](https://developers.cloudflare.com/cache/interaction-cloudflare-products/r2/)）。`r2.dev` はキャッシュも WAF も使えない。
+- バケットには「マルチパートアップロードを開始から7日で期限切れにする」既定のライフサイクルルールがある。ライフサイクルルールで Infrequent Access へ移すこともでき、バケットの既定のストレージクラスも変えられる（[Object lifecycles](https://developers.cloudflare.com/r2/buckets/object-lifecycles/)、[Storage classes](https://developers.cloudflare.com/r2/buckets/storage-classes/)）。途中で止まったマルチパートアップロードが保存量に数えられるかは料金ページに明記がないが、公式の例は「保存量に数えられないよう、失敗時に中止する」としている（[Upload objects](https://developers.cloudflare.com/r2/objects/multipart-objects/)）。
 - 使用量は GraphQL Analytics API の `r2StorageAdaptiveGroups`・`r2OperationsAdaptiveGroups` でアカウント単位に取れる（[Metrics and analytics](https://developers.cloudflare.com/r2/platform/metrics-analytics/)）。ただし「課金の基準として使うべきではない」とされており、請求額と完全には一致しない。API の利用には回数制限（5分間に300クエリなど）があるが、課金の記述はない（[GraphQL API limits](https://developers.cloudflare.com/analytics/graphql-api/limits/)）。
 
 ## WAF のレート制限

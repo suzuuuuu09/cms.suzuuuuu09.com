@@ -19,7 +19,7 @@ Accepted
 - Cloudflare Workersへ直接デプロイ。Void + React + TypeScript + Vite+、pnpmを採用。不要なDB・Void独自認証・有料テンプレートは導入しない。認証は[ADR-038](038-authentication-and-security.md)、UIは[ADR-043](043-editor-and-responsive-ui.md)。
 - 追加固定費0円を要件とし、従量課金込みの追加費用0円を目指す。無償利用可能な依存を選び、有料プランや新規課金の可能性がある機能は利用者の事前承認を要する。無料枠超過が見込まれる場合は処理削減・実行場所変更・機能制限を優先する。
 
-- 費用が発生しない構成は [ADR-056](056-zero-cost-configuration.md) で決定した。「0円を目指す」「請求額0円を保証しない」の記述は ADR-056 に置き換わる。
+- 費用が発生しない構成は [ADR-056](056-zero-cost-configuration.md) で決定した。上の「従量課金込みの追加費用0円を目指す」と、Consequences の「請求額0円を保証しない」は ADR-056 で置き換えた。
 
 ## Alternatives Considered
 
