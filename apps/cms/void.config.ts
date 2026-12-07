@@ -4,6 +4,16 @@ import { themeHeadScript } from "./src/lib/theme";
 export default defineConfig({
   sourceDir: "src",
   target: "cloudflare",
+  cloudflare: {
+    name: "cms-web",
+    // Cloudflare Access protects only the custom domains below (ADR-062).
+    workers_dev: false,
+    preview_urls: false,
+    routes: [
+      { pattern: "cms.suzuuuuu09.com", custom_domain: true },
+      { pattern: "cms-cli.suzuuuuu09.com", custom_domain: true },
+    ],
+  },
   head: {
     title: "cms.suzuuuuu09.com",
     meta: [

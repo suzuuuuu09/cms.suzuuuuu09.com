@@ -1,8 +1,35 @@
 {
   "version": 1,
-  "source": {},
-  "resolved": {
-    "compatibility_date": "2026-02-24"
+  "source": {
+    "name": "cms-web",
+    "workers_dev": false,
+    "preview_urls": false,
+    "routes": [
+      {
+        "pattern": "cms.suzuuuuu09.com",
+        "custom_domain": true
+      },
+      {
+        "pattern": "cms-cli.suzuuuuu09.com",
+        "custom_domain": true
+      }
+    ]
   },
-  "text": "{\n  \"compatibility_date\": \"2026-02-24\"\n}\n"
+  "resolved": {
+    "compatibility_date": "2026-02-24",
+    "name": "cms-web",
+    "workers_dev": false,
+    "preview_urls": false,
+    "routes": [
+      {
+        "pattern": "cms.suzuuuuu09.com",
+        "custom_domain": true
+      },
+      {
+        "pattern": "cms-cli.suzuuuuu09.com",
+        "custom_domain": true
+      }
+    ]
+  },
+  "text": "{\n  \"compatibility_date\": \"2026-02-24\",\n  \"name\": \"cms-web\",\n  \"workers_dev\": false,\n  \"preview_urls\": false,\n  \"routes\": [\n    {\n      \"pattern\": \"cms.suzuuuuu09.com\",\n      \"custom_domain\": true\n    },\n    {\n      \"pattern\": \"cms-cli.suzuuuuu09.com\",\n      \"custom_domain\": true\n    }\n  ]\n}\n"
 }

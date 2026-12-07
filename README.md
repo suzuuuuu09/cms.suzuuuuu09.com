@@ -64,6 +64,7 @@ node scripts/verify-portfolio-core.mjs /path/to/suzuuuuu09-portfolio-core-0.1.0.
 - [既存実装との互換性](docs/compatibility.md)：確認したコードと制約
 - [未決定事項](docs/open-questions.md)：保留事項と実装時の検証項目
 - [実装計画](docs/implementation-plan.md)：推奨する実装順序と検証条件
+- [公開とデプロイの手順](docs/deployment.md)：Accessの設定、初回デプロイ、自動デプロイの開始と停止
 - [ADR一覧](docs/decisions/README.md)：設計判断の理由と履歴
 - [AGENTS.md](AGENTS.md)：開発時のルール
 
