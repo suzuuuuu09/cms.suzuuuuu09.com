@@ -703,6 +703,7 @@ export default function EditPage({
               onUnsyncedChange={handleUnsyncedChange}
               onRemoteSynced={handleRemoteSynced}
               onArticleRecreated={handleArticleRecreated}
+              onArticleDuplicated={(doc) => openArticlePage(doc.id)}
               onDraftDiscarded={(article) => {
                 // A fresh load is the one path that starts the editor from main;
                 // it keeps the discarded text in refs and is keyed by article ID.

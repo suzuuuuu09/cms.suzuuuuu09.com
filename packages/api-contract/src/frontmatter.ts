@@ -50,6 +50,31 @@ export function editFrontmatterField(raw: string, key: string, value: unknown): 
   return doc.toString(KEEP_EXISTING_STYLE);
 }
 
+/**
+ * Frontmatter for a copy under a new slug: the fields publishing sets go back
+ * to the template's unpublished state, everything else stays (ADR-063).
+ */
+export function duplicateFrontmatter(
+  raw: string,
+  { slug, title }: { slug: string; title?: string },
+): string {
+  const doc = parseDocument(raw);
+
+  doc.set("slug", slug);
+  if (title !== undefined) {
+    doc.set("title", title.trim() || null);
+  }
+
+  doc.set("isPublish", false);
+  doc.set("publishDate", null);
+  doc.set("updateDate", null);
+  // Not in the templates; a kept publishedOnce would lock the copy's slug.
+  doc.delete("publishedOnce");
+  doc.delete("modifiedDate");
+
+  return doc.toString(KEEP_EXISTING_STYLE);
+}
+
 function isFilled(value: unknown): boolean {
   if (Array.isArray(value)) {
     return value.length > 0;

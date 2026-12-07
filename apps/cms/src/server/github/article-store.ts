@@ -11,6 +11,7 @@ import {
   type CreateArticleInput,
   type DiscardDraftInput,
   type DiscardDraftResult,
+  type DuplicateArticleInput,
   type GetArticleQuery,
   type GetHistoryQuery,
   type GetVersionQuery,
@@ -32,9 +33,12 @@ import {
   assertCreatable,
   assertRestorable,
   assertSavableFrontmatter,
+  buildDuplicate,
   findBacklinks,
   joinArticleFile,
   listPage,
+  type NewArticle,
+  newDraftDocument,
   noDraft,
   notFound,
   revisionConflict,
@@ -308,6 +312,13 @@ export function createGitHubArticleHandlers(
       .filter((doc): doc is ArticleDocument => doc !== undefined);
   }
 
+  /** Main and draft texts alike, since a new slug must be free in both. */
+  function allDocuments(articles: Map<string, StoredArticle>): ArticleDocument[] {
+    return Array.from(articles.values()).flatMap((stored) =>
+      [stored.main?.doc, stored.draft?.doc].filter((doc) => doc !== undefined),
+    );
+  }
+
   /** The lifecycle commit (ADR-055) then the content commit; returns the content commit. */
   async function startDraft(id: string, mainOid: string, commit: DraftCommit) {
     const lifecycleId = createLifecycleId(now());
@@ -320,6 +331,29 @@ export function createGitHubArticleHandlers(
       parentOid: lifecycleOid,
       message: contentCommitMessage(commit, lifecycleId),
       files: [{ path: id, text: commit.text }],
+    });
+  }
+
+  async function createDraft(
+    principal: CmsApiPrincipal,
+    mainOid: string,
+    article: NewArticle,
+    subject: string,
+  ): Promise<ArticleDocument> {
+    const headOid = await startDraft(article.id, mainOid, {
+      subject,
+      actor: principal.actor,
+      text: joinArticleFile(article.frontmatterRaw, article.body),
+    });
+    // A zero beforeOid also refuses a draft another device created meanwhile.
+    await applyRefUpdates(article.id, [
+      { name: draftRefName(article.id), beforeOid: ZERO_OID, afterOid: headOid },
+    ]);
+
+    return newDraftDocument(article, {
+      revision: draftRevision(headOid),
+      updatedAt: now().toISOString(),
+      updatedBy: principal.actor,
     });
   }
 
@@ -573,35 +607,24 @@ export function createGitHubArticleHandlers(
     createArticle(principal: CmsApiPrincipal, input: CreateArticleInput): Promise<ArticleDocument> {
       return translateErrors(async () => {
         const { articles, mainOid } = await loadAll();
-        const existing = Array.from(articles.values()).flatMap((stored) =>
-          [stored.main?.doc, stored.draft?.doc].filter((doc) => doc !== undefined),
-        );
-        const id = assertCreatable(existing, input);
+        const id = assertCreatable(allDocuments(articles), input);
 
-        const { frontmatterRaw, body } = buildNewArticle(input);
-        const headOid = await startDraft(id, mainOid, {
-          subject: `Create ${id}`,
-          actor: principal.actor,
-          text: joinArticleFile(frontmatterRaw, body),
-        });
-        // A zero beforeOid also refuses a draft another device created meanwhile.
-        await applyRefUpdates(id, [
-          { name: draftRefName(id), beforeOid: ZERO_OID, afterOid: headOid },
-        ]);
+        const article = { id, type: input.type, slug: input.slug, ...buildNewArticle(input) };
+        return createDraft(principal, mainOid, article, `Create ${id}`);
+      });
+    },
 
-        return {
-          id,
-          type: input.type,
-          ...summaryFields(frontmatterRaw, input.slug),
-          status: "draft",
-          hasDraft: true,
-          revision: draftRevision(headOid),
-          updatedAt: now().toISOString(),
-          updatedBy: principal.actor,
-          body,
-          frontmatterRaw,
-          ref: "draft",
-        };
+    duplicateArticle(
+      principal: CmsApiPrincipal,
+      input: DuplicateArticleInput,
+    ): Promise<ArticleDocument> {
+      return translateErrors(async () => {
+        const { articles, mainOid } = await loadAll();
+        const stored = articles.get(input.id);
+        const source = stored?.draft?.doc ?? stored?.main?.doc;
+        const article = buildDuplicate(allDocuments(articles), source, input);
+
+        return createDraft(principal, mainOid, article, `Duplicate ${input.id} to ${article.id}`);
       });
     },
 

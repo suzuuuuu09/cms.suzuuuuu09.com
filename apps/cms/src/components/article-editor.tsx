@@ -16,6 +16,7 @@ import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } fro
 import { BacklinksPanel } from "@/components/backlinks-panel";
 import { ConflictResolutionView } from "@/components/conflict-resolution-view";
 import { FrontmatterPanel } from "@/components/frontmatter-panel";
+import { DuplicateArticleDialog } from "@/components/duplicate-article-dialog";
 import { fileText, HistoryView } from "@/components/history-view";
 import { MarkdownToolbar } from "@/components/markdown-toolbar";
 import { MissingArticleBanner } from "@/components/missing-article-banner";
@@ -131,6 +132,7 @@ interface ArticleEditorProps {
   syncPausedReason?: "auth" | "fatal" | null;
   onRemoteSynced?: (doc: ArticleDocument) => void;
   onArticleRecreated?: (doc: ArticleDocument) => void;
+  onArticleDuplicated?: (doc: ArticleDocument) => void;
   /** `article` is what remains on main, or `null` when the draft never reached it. */
   onDraftDiscarded?: (article: ArticleDocument | null) => void;
   onAuthExpired?: () => void;
@@ -230,6 +232,7 @@ export function ArticleEditor({
   syncPausedReason = null,
   onRemoteSynced,
   onArticleRecreated,
+  onArticleDuplicated,
   onDraftDiscarded,
   onAuthExpired,
   onFatalSyncError,
@@ -1410,6 +1413,64 @@ export function ArticleEditor({
     }
   };
 
+  const handleDuplicate = async (input: {
+    slug: string;
+    title?: string;
+  }): Promise<string | null> => {
+    const activeClient = clientRef.current;
+    if (!activeClient || articleType === "page") {
+      return "この記事は複製できません。";
+    }
+
+    // Checked before saving: a refused save opens the side sheet over the dialog.
+    const issue = formatFrontmatterIssue(
+      articleType,
+      latestContent.current.frontmatterRaw,
+      remoteRef.current.frontmatterRaw,
+    );
+    if (issue) {
+      return `Frontmatter に不備があるため、複製を中止しました（${issue}）。`;
+    }
+
+    // The API copies the text on GitHub, so what is on screen goes there first (ADR-063).
+    if (differsFromRemote(latestContent.current, remoteRef.current)) {
+      await saveToRemoteRef.current(true);
+      if (differsFromRemote(latestContent.current, remoteRef.current)) {
+        return "未同期の変更を GitHub へ保存できなかったため、複製を中止しました。";
+      }
+    }
+
+    try {
+      const res = await activeClient.api.articles.duplicate.$post({
+        json: { id: articleId, revision: remoteRef.current.revision, ...input },
+      });
+      if (res.ok) {
+        onArticleDuplicated?.((await res.json()).data);
+        return null;
+      }
+
+      const parsed = await parseApiErrorResponse(res);
+      if (parsed.code === "REVISION_CONFLICT") {
+        const latest = await fetchRemote(activeClient, articleId);
+        if (latest) {
+          runWhenNotComposing(() => reconcileRef.current(latest));
+        }
+        return "別の端末で更新されています。最新の内容を確認してから、もう一度複製してください。";
+      }
+      if (parsed.code === "NOT_FOUND") {
+        return "複製元の記事が見つかりません。別の端末で破棄または削除された可能性があります。";
+      }
+      return describeCreateError(
+        parsed.code,
+        articleType,
+        input.slug,
+        parsed.message ?? "記事を複製できませんでした。",
+      );
+    } catch {
+      return "CMS API に接続できませんでした。";
+    }
+  };
+
   const handleRestoreVersion = async (version: ArticleVersion): Promise<string | null> => {
     const activeClient = clientRef.current;
     if (!activeClient) {
@@ -1532,6 +1593,17 @@ export function ArticleEditor({
           >
             下書きを破棄
           </Button>
+        )}
+        {client && articleType !== "page" && !effectiveMissing && (
+          <DuplicateArticleDialog
+            type={articleType}
+            disabled={discarding || discarded || saveDisabled}
+            readSourceTitle={() => {
+              const read = readFrontmatter(latestContent.current.frontmatterRaw);
+              return read.ok && typeof read.fields.title === "string" ? read.fields.title : "";
+            }}
+            onDuplicate={handleDuplicate}
+          />
         )}
         {discardError && (
           <span role="alert" className="text-destructive">

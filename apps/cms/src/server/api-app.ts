@@ -39,6 +39,7 @@ function createHandlersFromEnv(env: Record<string, unknown>): CmsApiHandlers {
       getArticle: fail,
       listBacklinks: fail,
       createArticle: fail,
+      duplicateArticle: fail,
       updateArticle: fail,
       publishArticle: fail,
       discardDraft: fail,

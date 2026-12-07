@@ -19,6 +19,8 @@ import {
   type DiscardDraftInput,
   type DiscardDraftResult,
   discardDraftInputSchema,
+  type DuplicateArticleInput,
+  duplicateArticleInputSchema,
   createHealthResponse,
   type GetArticleQuery,
   getArticleQuerySchema,
@@ -74,6 +76,11 @@ export interface CmsApiHandlers {
   /** Articles whose body refers to the given one, in their current draft or published text. */
   listBacklinks(principal: CmsApiPrincipal, query: ListBacklinksQuery): Promise<ArticleSummary[]>;
   createArticle(principal: CmsApiPrincipal, input: CreateArticleInput): Promise<ArticleDocument>;
+  /** Starts a new draft from an existing collection article's current text (ADR-063). */
+  duplicateArticle(
+    principal: CmsApiPrincipal,
+    input: DuplicateArticleInput,
+  ): Promise<ArticleDocument>;
   updateArticle(principal: CmsApiPrincipal, input: UpdateArticleInput): Promise<ArticleDocument>;
   publishArticle(principal: CmsApiPrincipal, input: PublishArticleInput): Promise<PublishResult>;
   /** Closes the draft lifecycle into its history ref (ADR-061). */
@@ -251,6 +258,18 @@ export function createCmsApiApp({ hooks, handlers }: CreateCmsApiAppOptions) {
         const principal = c.get("principal");
         const input = c.req.valid("json");
         const article = await handlers.createArticle(principal, input);
+        return c.json({ data: article }, 201);
+      },
+    )
+    // Web only: ADR-047 gives the CLI no duplication (ADR-063).
+    .post(
+      "/articles/duplicate",
+      authenticate,
+      enforceOrigin,
+      requireActor(["web"]),
+      zValidator("json", duplicateArticleInputSchema, validationHook),
+      async (c) => {
+        const article = await handlers.duplicateArticle(c.get("principal"), c.req.valid("json"));
         return c.json({ data: article }, 201);
       },
     )

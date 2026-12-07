@@ -1,7 +1,12 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vite-plus/test";
-import { checkDraftFrontmatter, editFrontmatterField, readFrontmatter } from "../src/frontmatter";
+import {
+  checkDraftFrontmatter,
+  duplicateFrontmatter,
+  editFrontmatterField,
+  readFrontmatter,
+} from "../src/frontmatter";
 
 const blogRaw = `# 手で書いたコメント
 title: 旧タイトル
@@ -14,6 +19,44 @@ customUnknownField: keep me
 isPublish: false
 publishDate:
 `;
+
+describe("duplicateFrontmatter", () => {
+  const published = `# 手で書いたコメント
+title: "旧: タイトル"
+slug: old-slug
+tags:
+  - cms
+customUnknownField: keep me # メモ
+careerDate: 2025-04
+isPublish: true
+publishDate: "2026-01-02T00:00:00+09:00"
+updateDate: 2026-02-03
+publishedOnce: true
+modifiedDate: 2026-02-04
+`;
+
+  it("returns to an unpublished state and keeps every other line as written", () => {
+    expect(duplicateFrontmatter(published, { slug: "new-slug" })).toBe(`# 手で書いたコメント
+title: "旧: タイトル"
+slug: new-slug
+tags:
+  - cms
+customUnknownField: keep me # メモ
+careerDate: 2025-04
+isPublish: false
+publishDate:
+updateDate:
+`);
+  });
+
+  it("takes a new title, or leaves it blank when emptied", () => {
+    const renamed = duplicateFrontmatter(published, { slug: "new-slug", title: " 続編 " });
+    const emptied = duplicateFrontmatter(published, { slug: "new-slug", title: "" });
+
+    expect(readFrontmatter(renamed)).toMatchObject({ fields: { title: "続編" } });
+    expect(emptied).toContain("\ntitle:\n");
+  });
+});
 
 describe("editFrontmatterField", () => {
   it("changes only the edited line, keeping comments, blanks and unknown fields", () => {

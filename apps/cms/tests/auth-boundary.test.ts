@@ -303,6 +303,24 @@ describe("Access JWT authentication, actor separation, and origin boundary", () 
       "FORBIDDEN_FOR_CLI",
     );
 
+    // Nor duplicate an article (ADR-063)
+    const duplicateRes = await app.request(`https://${TEST_CLI_HOST}/api/articles/duplicate`, {
+      method: "POST",
+      headers: {
+        "cf-access-jwt-assertion": cliToken,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        id: created.data.id,
+        revision: updated.data.revision,
+        slug: "cli-copy",
+      }),
+    });
+    expect(duplicateRes.status).toBe(403);
+    expect(((await duplicateRes.json()) as { error: { code: string } }).error.code).toBe(
+      "FORBIDDEN_FOR_CLI",
+    );
+
     // Nor restore a version (ADR-061)
     const commit = "0".repeat(40);
     const restoreRes = await app.request(`https://${TEST_CLI_HOST}/api/articles/restore`, {

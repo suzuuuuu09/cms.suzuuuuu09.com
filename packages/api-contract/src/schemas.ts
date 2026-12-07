@@ -108,6 +108,15 @@ export const createArticleInputSchema = z.object({
 });
 export type CreateArticleInput = z.infer<typeof createArticleInputSchema>;
 
+export const duplicateArticleInputSchema = z.object({
+  id: articleIdSchema,
+  revision: z.string().min(1, "Revision is required."),
+  slug: slugSchema,
+  /** Omitted to keep the source's title as written; an empty one leaves it blank. */
+  title: z.string().max(300).optional(),
+});
+export type DuplicateArticleInput = z.infer<typeof duplicateArticleInputSchema>;
+
 export const updateArticleInputSchema = z
   .object({
     id: articleIdSchema,
