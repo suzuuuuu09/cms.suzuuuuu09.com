@@ -1,6 +1,6 @@
 import { type ArticleType, checkDraftFrontmatter } from "@cms/api-contract/schemas";
 import { createStore, del, get, set, type UseStore } from "idb-keyval";
-import { diff3Merge } from "node-diff3";
+import { diff3Merge, diffComm } from "node-diff3";
 import type { ArticleContent, RemoteArticle } from "@/lib/unsynced-changes";
 
 export interface MergeInput {
@@ -37,6 +37,13 @@ export type HunkChoice = "local" | "remote" | "both" | { manual: string };
 // including a missing final newline.
 function splitLines(text: string): string[] {
   return text.split(/(?<=\n)/);
+}
+
+/** The changed stretches between two texts, in order; unchanged lines are left out. */
+export function diffHunks(before: string, after: string): Array<{ before: string; after: string }> {
+  return diffComm(splitLines(before), splitLines(after)).flatMap((region) =>
+    "common" in region ? [] : [{ before: region.buffer1.join(""), after: region.buffer2.join("") }],
+  );
 }
 
 function mergeText(base: string, local: string, remote: string): MergeRegion[] {

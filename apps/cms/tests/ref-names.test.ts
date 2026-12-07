@@ -12,6 +12,8 @@ import {
   isLifecycleId,
   lifecycleCommitMessage,
   lifecycleIdOf,
+  lifecycleStartedAt,
+  parseHistoryRefName,
 } from "../src/server/github/ref-names";
 
 // Judge names with git itself rather than a re-implementation of its rules.
@@ -165,5 +167,23 @@ describe("reading the lifecycle from a commit message", () => {
   it("ignores a subject-only message and a malformed ID", () => {
     expect(lifecycleIdOf("CMS-Lifecycle: 20261206T043738Z-k3f9q2")).toBeNull();
     expect(lifecycleIdOf("Update\n\nCMS-Lifecycle: not-an-id\n")).toBeNull();
+  });
+});
+
+describe("history ref names", () => {
+  it("give back the article ID and lifecycle they were built from", () => {
+    const articleId = "blog/日本語 [draft].md";
+    const lifecycleId = createLifecycleId(new Date("2026-12-07T09:30:15.000Z"));
+
+    expect(parseHistoryRefName(historyRefName(articleId, lifecycleId))).toEqual({
+      articleId,
+      lifecycleId,
+    });
+    expect(lifecycleStartedAt(lifecycleId)).toBe("2026-12-07T09:30:15.000Z");
+  });
+
+  it("reject names that are not a lifecycle under refs/history/", () => {
+    expect(parseHistoryRefName(draftRefName("blog/a.md"))).toBeNull();
+    expect(parseHistoryRefName("refs/history/blog/a.md/not-a-lifecycle")).toBeNull();
   });
 });

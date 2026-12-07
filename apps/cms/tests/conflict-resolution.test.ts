@@ -173,6 +173,43 @@ describe("conflict resolution view", () => {
     expect(await loadUnsyncedChange(id)).toBeUndefined();
   });
 
+  it("returns to the editor, not to a history opened before the conflict", async () => {
+    const id = "blog/resolve-history.md";
+    await clearUnsyncedChange(id);
+    const { client } = createFakeClient(
+      (input) => jsonOk(makeDoc({ id, body: String(input.body), revision: "rev-3" })),
+      undefined,
+      undefined,
+      undefined,
+      () => jsonOk([]),
+    );
+    const props = {
+      articleId: id,
+      articleType: "blog" as const,
+      client,
+      syncTimings: { ...FAST_TIMINGS, remoteSaveDelayMs: 5_000, remoteSaveMaxWaitMs: 5_000 },
+    };
+    const editor = await mountEditor({
+      ...props,
+      remote: makeDoc({ id, body: "本文", revision: "rev-1" }),
+    });
+    await typeAtEnd(editor.view, "（端末）");
+    await clickButton(editor.host, "変更履歴");
+    expect(editor.host.querySelector('[aria-label="変更履歴"]')).not.toBeNull();
+
+    await editor.rerender({
+      ...props,
+      remote: makeDoc({ id, body: "本文（別端末）", revision: "rev-2" }),
+    });
+    await act(() => wait(30));
+    await clickButton(conflictView(editor.host)!, "リモートを採用");
+    await clickButton(conflictView(editor.host)!, "解決して保存");
+
+    expect(conflictView(editor.host)).toBeNull();
+    expect(editor.host.querySelector('[aria-label="変更履歴"]')).toBeNull();
+    expect(editor.view.dom.closest("[hidden]")).toBeNull();
+  });
+
   it("restores the choices made so far after the tab is closed mid-resolution", async () => {
     const id = "blog/resolve-resume.md";
     const { client, patchCalls } = createFakeClient((input) =>

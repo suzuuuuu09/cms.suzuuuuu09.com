@@ -50,17 +50,23 @@ interface ListView extends ArticleFilter {
   type: ArticleType;
   query: string;
   sort: SortOrder;
+  /** Removed articles instead of live ones (ADR-061); status and tag do not apply to them. */
+  removed: boolean;
 }
 
 const DEFAULT_VIEW: ListView = {
   type: "blog",
   query: "",
   sort: "updated-desc",
+  removed: false,
 };
+
+// Shares the status select: it is the one place that already says which articles are shown.
+const REMOVED_OPTION = "removed";
 
 // The list's conditions live in the URL because opening an article is a full
 // page load; anywhere else they would be gone by the time the article opens.
-const VIEW_PARAMS = ["type", "q", "status", "tag", "sort"] as const;
+const VIEW_PARAMS = ["type", "q", "status", "tag", "sort", "removed"] as const;
 
 function readView(search: string): ListView {
   const params = new URLSearchParams(search);
@@ -72,6 +78,7 @@ function readView(search: string): ListView {
     status: articleStatusSchema.safeParse(params.get("status")).data,
     tag: params.get("tag") || undefined,
     sort: isSortOrder(sort) ? sort : DEFAULT_VIEW.sort,
+    removed: params.get("removed") === "1",
   };
 }
 
@@ -86,6 +93,7 @@ function writeView(params: URLSearchParams, view: ListView): URLSearchParams {
   if (view.status) next.set("status", view.status);
   if (view.tag) next.set("tag", view.tag);
   if (view.sort !== DEFAULT_VIEW.sort) next.set("sort", view.sort);
+  if (view.removed) next.set("removed", "1");
 
   return next;
 }
@@ -107,9 +115,17 @@ interface ArticleListProps {
   currentId: string | null;
   currentType: ArticleType | null;
   unsyncedIds: ReadonlySet<string>;
+  /** Fetched only when the removed filter is chosen: it reads every history ref. */
+  loadRemovedArticles?: () => Promise<ArticleSummary[]>;
 }
 
-export function ArticleList({ articles, currentId, currentType, unsyncedIds }: ArticleListProps) {
+export function ArticleList({
+  articles,
+  currentId,
+  currentType,
+  unsyncedIds,
+  loadRemovedArticles,
+}: ArticleListProps) {
   // null until the URL is read after mount: the page is server-rendered, and
   // reading the URL during render would not match the server HTML.
   const [loadedView, setLoadedView] = useState<ListView | null>(null);
@@ -141,7 +157,30 @@ export function ArticleList({ articles, currentId, currentType, unsyncedIds }: A
   }, [loadedView]);
 
   const storedView = loadedView ?? DEFAULT_VIEW;
-  const articlesOfType = articles.filter((article) => article.type === storedView.type);
+  const [removedArticles, setRemovedArticles] = useState<ArticleSummary[] | null>(null);
+  const [removedError, setRemovedError] = useState<string | null>(null);
+  const showRemoved = storedView.removed && loadRemovedArticles !== undefined;
+
+  useEffect(() => {
+    if (!showRemoved || removedArticles !== null) {
+      return;
+    }
+    let cancelled = false;
+    setRemovedError(null);
+    loadRemovedArticles()
+      .then((items) => !cancelled && setRemovedArticles(items))
+      .catch((error: unknown) => {
+        if (!cancelled) {
+          setRemovedError(error instanceof Error ? error.message : String(error));
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [showRemoved, removedArticles, loadRemovedArticles]);
+
+  const sourceArticles = showRemoved ? (removedArticles ?? []) : articles;
+  const articlesOfType = sourceArticles.filter((article) => article.type === storedView.type);
   const tagOptions = [...new Set(articlesOfType.flatMap((article) => article.tags))].sort();
 
   // A tag or status from the address or from another kind of article may not
@@ -153,13 +192,14 @@ export function ArticleList({ articles, currentId, currentType, unsyncedIds }: A
   const tagFits = storedView.tag !== undefined && tagOptions.includes(storedView.tag);
   const view: ListView = {
     ...storedView,
-    status: statusFits ? storedView.status : undefined,
-    tag: tagFits ? storedView.tag : undefined,
+    removed: showRemoved,
+    status: statusFits && !showRemoved ? storedView.status : undefined,
+    tag: tagFits && !showRemoved ? storedView.tag : undefined,
   };
 
   const update = (change: Partial<ListView>) => setLoadedView({ ...view, ...change });
 
-  const visibleArticles = articles
+  const visibleArticles = sourceArticles
     .filter((article) => matchesArticleFilter(article, view))
     .sort(SORT_ORDERS[view.sort].compare);
 
@@ -194,9 +234,12 @@ export function ArticleList({ articles, currentId, currentType, unsyncedIds }: A
         <div className="grid grid-cols-2 gap-1">
           <select
             aria-label="公開状態"
-            value={view.status ?? ""}
+            value={view.removed ? REMOVED_OPTION : (view.status ?? "")}
             onChange={(event) =>
-              update({ status: articleStatusSchema.safeParse(event.target.value).data })
+              update({
+                removed: event.target.value === REMOVED_OPTION,
+                status: articleStatusSchema.safeParse(event.target.value).data,
+              })
             }
             className={selectClass}
           >
@@ -206,9 +249,11 @@ export function ArticleList({ articles, currentId, currentType, unsyncedIds }: A
                 {label}
               </option>
             ))}
+            {loadRemovedArticles && <option value={REMOVED_OPTION}>破棄・削除済み</option>}
           </select>
           <select
             aria-label="タグ"
+            disabled={view.removed}
             value={view.tag ?? ""}
             onChange={(event) => update({ tag: event.target.value || undefined })}
             className={selectClass}
@@ -239,6 +284,20 @@ export function ArticleList({ articles, currentId, currentType, unsyncedIds }: A
           </select>
         </div>
       </div>
+
+      {view.removed && removedError && (
+        <p role="alert" className="px-4 py-2 text-sm text-destructive">
+          破棄・削除済みの記事を取得できません（{removedError}）。
+        </p>
+      )}
+      {view.removed && removedArticles === null && !removedError && (
+        <p className="px-4 py-2 text-sm text-muted-foreground">読み込み中…</p>
+      )}
+      {view.removed && removedArticles !== null && articlesOfType.length === 0 && (
+        <p className="px-4 py-2 text-sm text-muted-foreground">
+          この種別の破棄・削除済みの記事はありません。
+        </p>
+      )}
 
       {articlesOfType.length > 0 && visibleArticles.length === 0 && (
         <p className="px-4 py-2 text-sm text-muted-foreground">条件に合う記事はありません。</p>

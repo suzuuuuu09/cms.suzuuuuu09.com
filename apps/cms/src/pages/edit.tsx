@@ -11,6 +11,7 @@ import { Menu, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ArticleEditor, type SyncTimings } from "@/components/article-editor";
 import { ArticleList } from "@/components/article-list";
+import { HistoryView } from "@/components/history-view";
 import { NewArticleDialog } from "@/components/new-article-dialog";
 import { ResponsivePane, usePane } from "@/components/responsive-pane";
 import { ThemeToggle } from "@/components/theme-toggle";
@@ -36,7 +37,7 @@ import {
 type OpenArticle =
   | { status: "none" }
   | { status: "loading" }
-  | { status: "missing"; message: string }
+  | { status: "missing"; id: string; message: string }
   | { status: "error"; message: string }
   | {
       status: "ready";
@@ -188,7 +189,7 @@ export default function EditPage({
             });
             return;
           }
-          setOpenArticle({ status: "missing", message: "記事が見つかりません。" });
+          setOpenArticle({ status: "missing", id, message: "記事が見つかりません。" });
           return;
         }
         if (options.fromPoll) {
@@ -540,7 +541,13 @@ export default function EditPage({
     [updatePollNotice],
   );
 
-  const currentId = openArticle.status === "ready" ? openArticle.id : null;
+  const loadRemovedArticles = useCallback(
+    () => (client ? listAllArticles(client, { removed: true }) : Promise.resolve([])),
+    [client],
+  );
+
+  const currentId =
+    openArticle.status === "ready" || openArticle.status === "missing" ? openArticle.id : null;
   const syncPausedReason =
     pollNotice?.kind === "auth" || pollNotice?.kind === "fatal" ? pollNotice.kind : null;
 
@@ -584,6 +591,7 @@ export default function EditPage({
             currentId={currentId}
             currentType={openArticle.status === "ready" ? openArticle.type : null}
             unsyncedIds={unsyncedIds}
+            loadRemovedArticles={client ? loadRemovedArticles : undefined}
           />
         </nav>
       </ResponsivePane>
@@ -633,22 +641,28 @@ export default function EditPage({
             <p className="p-4 text-sm text-muted-foreground">読み込み中…</p>
           )}
           {openArticle.status === "missing" && (
-            <div
-              role="alert"
-              className="flex flex-wrap items-center gap-2 p-4 text-sm text-destructive"
-            >
-              <span>{openArticle.message}</span>
-              <a className="underline text-foreground" href="/edit">
-                記事一覧へ戻る
-              </a>
-              <Button
-                variant="outline"
-                size="sm"
-                className="text-foreground"
-                onClick={() => navPane.setOpen(true)}
+            <div className="flex h-full flex-col">
+              <div
+                role="alert"
+                className="flex flex-wrap items-center gap-2 p-4 text-sm text-destructive"
               >
-                記事一覧を開く
-              </Button>
+                <span>{openArticle.message}</span>
+                <a className="underline text-foreground" href="/edit">
+                  記事一覧へ戻る
+                </a>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="text-foreground"
+                  onClick={() => navPane.setOpen(true)}
+                >
+                  記事一覧を開く
+                </Button>
+              </div>
+              {/* A discarded or deleted article lives on only in its history (ADR-061). */}
+              {client && (
+                <HistoryView client={client} articleId={openArticle.id} currentText={null} />
+              )}
             </div>
           )}
           {openArticle.status === "error" && (

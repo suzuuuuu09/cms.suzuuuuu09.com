@@ -60,6 +60,8 @@ export function createFakeClient(
   postImpl?: (body: Record<string, unknown>) => Promise<Response> | Response,
   getItemImpl?: (id: string) => Promise<Response> | Response,
   discardImpl?: (body: Record<string, unknown>) => Promise<Response> | Response,
+  /** Any other GET, such as the history endpoints; gets the whole URL for its query. */
+  getImpl?: (url: URL) => Promise<Response> | Response,
 ) {
   const patchCalls: Array<Record<string, unknown>> = [];
   const postCalls: Array<Record<string, unknown>> = [];
@@ -88,6 +90,9 @@ export function createFakeClient(
         const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
         discardCalls.push(body);
         return discardImpl(body);
+      }
+      if (method === "GET" && getImpl) {
+        return getImpl(url);
       }
       throw new Error(`Unexpected request: ${method} ${url.pathname}`);
     },

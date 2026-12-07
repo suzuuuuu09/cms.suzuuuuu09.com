@@ -4,6 +4,7 @@ import {
   type ArticleDocument,
   type ArticleSummary,
   type ArticleSyncState,
+  type ArticleVersion,
   buildNewArticle,
   CmsApiHttpError,
   type CmsActorType,
@@ -11,13 +12,18 @@ import {
   type DiscardDraftInput,
   type DiscardDraftResult,
   type GetArticleQuery,
+  type GetHistoryQuery,
+  type GetVersionQuery,
+  type LifecycleSummary,
   type ListArticlesMeta,
   type ListArticlesQuery,
   type ListBacklinksQuery,
+  type ListVersionsQuery,
   type PublishResult,
   readFrontmatter,
   type UpdateArticleInput,
   validateArticleId,
+  type VersionSummary,
 } from "@cms/api-contract/schemas";
 import type { CmsApiHandlers, CmsApiPrincipal } from "@cms/api-contract/server";
 import {
@@ -33,15 +39,28 @@ import {
   statusFromMain,
   summaryFields,
 } from "../articles";
-import { type ArticleFile, GitHubError, type GitHubGateway, type RefUpdate } from "./gateway";
+import {
+  type ArticleFile,
+  type CommitInfo,
+  GitHubError,
+  type GitHubGateway,
+  type RefUpdate,
+} from "./gateway";
 import {
   createLifecycleId,
   decodeArticleIdFromRef,
   draftRefName,
+  HISTORY_REF_PREFIX,
   historyRefName,
+  historyRefPrefix,
+  isLifecycleId,
   LIFECYCLE_TRAILER,
   lifecycleCommitMessage,
   lifecycleIdOf,
+  lifecycleStartedAt,
+  parseHistoryRefName,
+  RESTORED_FROM_TRAILER,
+  trailerOf,
   ZERO_OID,
 } from "./ref-names";
 
@@ -96,6 +115,21 @@ function mainUpdatedAt(frontmatterRaw: string, fallback: string): string {
   const date = fields.updateDate || fields.publishDate;
   const parsed = typeof date === "string" ? new Date(date) : null;
   return parsed && !Number.isNaN(parsed.getTime()) ? parsed.toISOString() : fallback;
+}
+
+function versionOf(commit: Pick<CommitInfo, "oid" | "committedDate" | "message">): VersionSummary {
+  return {
+    commit: commit.oid,
+    committedDate: commit.committedDate,
+    actor: actorOf(commit.message),
+    restoredFrom: trailerOf(commit.message, RESTORED_FROM_TRAILER),
+  };
+}
+
+function versionNotFound(id: string): CmsApiHttpError {
+  return new CmsApiHttpError(404, "NOT_FOUND", `No such version of '${id}'.`, {
+    hint: "Reload the history; the lifecycle or version may be gone.",
+  });
 }
 
 type FileMetadata = Pick<
@@ -308,12 +342,103 @@ export function createGitHubArticleHandlers(
     }
   }
 
+  /**
+   * The head's lifecycle, newest first: parents are followed while they carry
+   * the head's lifecycle ID. A head without one stands alone (ADR-061).
+   */
+  async function lifecycleCommits(headOid: string): Promise<CommitInfo[]> {
+    const loaded = new Map<string, CommitInfo>();
+    const chain: CommitInfo[] = [];
+    let page = 1;
+    let exhausted = false;
+    let lifecycleId: string | null = null;
+
+    for (let oid: string | undefined = headOid; oid !== undefined;) {
+      const commit = loaded.get(oid);
+      if (!commit) {
+        if (exhausted) {
+          break;
+        }
+        // REST orders by date, so a parent can sit on any later page.
+        const commits = await gateway.listCommits(headOid, page);
+        page += 1;
+        exhausted = commits.length === 0;
+        for (const item of commits) {
+          loaded.set(item.oid, item);
+        }
+        continue;
+      }
+
+      const commitLifecycle = lifecycleIdOf(commit.message);
+      if (chain.length === 0) {
+        lifecycleId = commitLifecycle;
+      } else if (commitLifecycle !== lifecycleId) {
+        break;
+      }
+      chain.push(commit);
+      oid = lifecycleId === null ? undefined : commit.parentOids[0];
+    }
+
+    return chain;
+  }
+
+  async function removedDocuments(): Promise<ArticleDocument[]> {
+    const [{ articles }, historyRefs] = await Promise.all([
+      loadAll(),
+      gateway.listRefs(HISTORY_REF_PREFIX),
+    ]);
+
+    // Lifecycle IDs sort by time, so the greatest is the latest.
+    const latest = new Map<string, { lifecycleId: string; oid: string }>();
+    for (const ref of historyRefs) {
+      const parsed = parseHistoryRefName(ref.name);
+      if (!parsed || articles.has(parsed.articleId) || !validateArticleId(parsed.articleId).ok) {
+        continue;
+      }
+      const seen = latest.get(parsed.articleId);
+      if (!seen || seen.lifecycleId < parsed.lifecycleId) {
+        latest.set(parsed.articleId, { lifecycleId: parsed.lifecycleId, oid: ref.oid });
+      }
+    }
+
+    const ids = [...latest.keys()];
+    // shortcut: one query for every removed article; measured at PoC scale only (ADR-061).
+    const reads = await gateway.readFiles(
+      ids.map((id) => ({ commitOid: latest.get(id)?.oid ?? "", path: id })),
+    );
+
+    return ids.map((id, index) => {
+      const read = reads[index];
+      if (!read) {
+        throw new GitHubError("unavailable", "A history head could not be read.");
+      }
+      // A head without the file still lists its ID, so its history stays reachable.
+      const file = read.file ?? { path: id, blobOid: "", text: "" };
+      return documentFromFile(id, file, () => ({
+        status: statusFromMain(undefined),
+        hasDraft: false,
+        revision: `v1:h:${read.commitOid}`,
+        updatedAt: read.committedDate,
+        updatedBy: actorOf(read.message),
+        ref: "draft",
+      }));
+    });
+  }
+
   return {
     listArticles(
       _principal: CmsApiPrincipal,
       query: ListArticlesQuery,
     ): Promise<{ items: ArticleSummary[]; meta: ListArticlesMeta }> {
       return translateErrors(async () => {
+        if (query.removed) {
+          // Status and tag describe live articles, so only keyword and type apply here.
+          return listPage(await removedDocuments(), {
+            ...query,
+            status: undefined,
+            tag: undefined,
+          });
+        }
         const { articles } = await loadAll();
         return listPage(currentDocuments(articles), query);
       });
@@ -504,6 +629,83 @@ export function createGitHubArticleHandlers(
         ]);
 
         return { id: input.id, lifecycleId, article: article.main?.doc ?? null };
+      });
+    },
+
+    listHistory(_principal: CmsApiPrincipal, query: GetHistoryQuery): Promise<LifecycleSummary[]> {
+      return translateErrors(async () => {
+        const [draftOid, historyRefs] = await Promise.all([
+          gateway.readRef(draftRefName(query.id)),
+          gateway.listRefs(historyRefPrefix(query.id)),
+        ]);
+
+        const discarded = historyRefs
+          .map((ref) => parseHistoryRefName(ref.name)?.lifecycleId)
+          .filter((lifecycleId) => lifecycleId !== undefined)
+          .sort()
+          .reverse()
+          .map((lifecycleId): LifecycleSummary => ({
+            lifecycleId,
+            state: "discarded",
+            startedAt: lifecycleStartedAt(lifecycleId),
+          }));
+        if (!draftOid) {
+          return discarded;
+        }
+
+        const [head] = await gateway.readFiles([{ commitOid: draftOid, path: query.id }]);
+        const lifecycleId = head ? lifecycleIdOf(head.message) : null;
+        return [
+          {
+            lifecycleId,
+            state: "editing",
+            startedAt: lifecycleId === null ? null : lifecycleStartedAt(lifecycleId),
+          },
+          ...discarded,
+        ];
+      });
+    },
+
+    listVersions(_principal: CmsApiPrincipal, query: ListVersionsQuery): Promise<VersionSummary[]> {
+      return translateErrors(async () => {
+        if (query.lifecycle !== undefined && !isLifecycleId(query.lifecycle)) {
+          throw versionNotFound(query.id);
+        }
+        const headOid = await gateway.readRef(
+          query.lifecycle === undefined
+            ? draftRefName(query.id)
+            : historyRefName(query.id, query.lifecycle),
+        );
+        if (!headOid) {
+          throw versionNotFound(query.id);
+        }
+
+        const commits = await lifecycleCommits(headOid);
+        const oldest = commits.at(-1);
+        if (oldest) {
+          // The empty commit that opens a new article's lifecycle has no file to show.
+          const [read] = await gateway.readFiles([{ commitOid: oldest.oid, path: query.id }]);
+          if (!read?.file) {
+            commits.pop();
+          }
+        }
+        return commits.map(versionOf);
+      });
+    },
+
+    getVersion(_principal: CmsApiPrincipal, query: GetVersionQuery): Promise<ArticleVersion> {
+      return translateErrors(async () => {
+        // shortcut: any commit holding the file is served, not only this article's lifecycles;
+        // it is the same repository and Web only. Check membership if the CLI ever reads history.
+        const [read] = await gateway.readFiles([{ commitOid: query.commit, path: query.id }]);
+        if (!read?.file) {
+          throw versionNotFound(query.id);
+        }
+        return {
+          id: query.id,
+          ...versionOf({ oid: read.commitOid, ...read }),
+          ...splitArticleFile(read.file.text),
+        };
       });
     },
 

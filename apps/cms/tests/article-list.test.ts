@@ -46,6 +46,7 @@ const defaultArticles = [
 function renderList(
   currentType: ArticleType | null = null,
   articles: ArticleSummary[] = defaultArticles,
+  loadRemovedArticles?: () => Promise<ArticleSummary[]>,
 ) {
   const host = document.createElement("div");
   document.body.append(host);
@@ -57,6 +58,7 @@ function renderList(
         currentId: null,
         currentType,
         unsyncedIds: new Set<string>(),
+        loadRemovedArticles,
       }),
     ),
   );
@@ -260,5 +262,73 @@ describe("keeping the list conditions across page loads", () => {
     const params = new URLSearchParams(window.location.search);
     expect(params.get("id")).toBe("blog/new.md");
     expect(params.get("status")).toBe("draft");
+  });
+});
+
+describe("removed articles in the list", () => {
+  const removed = [
+    article("blog/gone.md", "blog", "破棄した記事", { hasDraft: false }),
+    article("product/old.md", "product", "削除した作品", { hasDraft: false }),
+  ];
+
+  it("fetches them only once chosen, and lists them in place of live articles", async () => {
+    let loads = 0;
+    const list = renderList(null, defaultArticles, async () => {
+      loads += 1;
+      return removed;
+    });
+    expect(loads).toBe(0);
+
+    list.select("公開状態", "removed");
+    await act(async () => {});
+
+    expect(loads).toBe(1);
+    expect(list.titles()).toEqual(["破棄した記事"]);
+    expect(list.firstHref()).toContain("removed=1");
+    list.choose("作品");
+    expect(list.titles()).toEqual(["削除した作品"]);
+  });
+
+  it("keeps the keyword but not the tag, which live articles alone have", async () => {
+    const list = renderList(
+      null,
+      [article("blog/a.md", "blog", "ブログ記事", { tags: ["cms"] })],
+      async () => [...removed, article("blog/kept.md", "blog", "残った案", { hasDraft: false })],
+    );
+    list.select("タグ", "cms");
+
+    list.select("公開状態", "removed");
+    await act(async () => {});
+    list.search("破棄");
+
+    expect(list.titles()).toEqual(["破棄した記事"]);
+    expect(document.querySelector<HTMLSelectElement>('select[aria-label="タグ"]')?.disabled).toBe(
+      true,
+    );
+  });
+
+  it("drops the earlier error when choosing them again succeeds", async () => {
+    let loads = 0;
+    const list = renderList(null, defaultArticles, async () => {
+      loads += 1;
+      if (loads === 1) {
+        throw new Error("offline");
+      }
+      return removed;
+    });
+    list.select("公開状態", "removed");
+    await act(async () => {});
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain("offline");
+
+    list.select("公開状態", "");
+    list.select("公開状態", "removed");
+    await act(async () => {});
+
+    expect(list.titles()).toEqual(["破棄した記事"]);
+    expect(document.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it("is not offered without a way to fetch them", () => {
+    expect(renderList().options("公開状態")).not.toContain("破棄・削除済み");
   });
 });

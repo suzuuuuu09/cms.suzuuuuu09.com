@@ -13,6 +13,7 @@ import {
   type ArticleDocument,
   type ArticleSummary,
   type ArticleSyncState,
+  type ArticleVersion,
   type CreateArticleInput,
   createArticleInputSchema,
   type DiscardDraftInput,
@@ -21,16 +22,24 @@ import {
   createHealthResponse,
   type GetArticleQuery,
   getArticleQuerySchema,
+  type GetHistoryQuery,
+  getHistoryQuerySchema,
+  type GetVersionQuery,
+  getVersionQuerySchema,
+  type LifecycleSummary,
   type ListArticlesMeta,
   type ListArticlesQuery,
   listArticlesQuerySchema,
   type ListBacklinksQuery,
   listBacklinksQuerySchema,
+  type ListVersionsQuery,
+  listVersionsQuerySchema,
   type PublishArticleInput,
   publishArticleInputSchema,
   type PublishResult,
   type UpdateArticleInput,
   updateArticleInputSchema,
+  type VersionSummary,
 } from "./schemas";
 
 export interface CmsApiPrincipal {
@@ -67,6 +76,11 @@ export interface CmsApiHandlers {
   publishArticle(principal: CmsApiPrincipal, input: PublishArticleInput): Promise<PublishResult>;
   /** Closes the draft lifecycle into its history ref (ADR-061). */
   discardDraft(principal: CmsApiPrincipal, input: DiscardDraftInput): Promise<DiscardDraftResult>;
+  /** Lifecycles of one article, newest first: the editing draft, then the discarded ones (ADR-061). */
+  listHistory(principal: CmsApiPrincipal, query: GetHistoryQuery): Promise<LifecycleSummary[]>;
+  /** Versions of one lifecycle, newest first. */
+  listVersions(principal: CmsApiPrincipal, query: ListVersionsQuery): Promise<VersionSummary[]>;
+  getVersion(principal: CmsApiPrincipal, query: GetVersionQuery): Promise<ArticleVersion>;
 }
 
 export interface CreateCmsApiAppOptions {
@@ -177,6 +191,8 @@ export function createCmsApiApp({ hooks, handlers }: CreateCmsApiAppOptions) {
       enforceOrigin,
       requireActor(["web", "cli"]),
       zValidator("query", listArticlesQuerySchema, validationHook),
+      // Removed articles are history, which the CLI does not read (ADR-061).
+      (c, next) => (c.req.valid("query").removed ? requireActor(["web"])(c, next) : next()),
       async (c) => {
         const principal = c.get("principal");
         const query = c.req.valid("query");
@@ -272,6 +288,40 @@ export function createCmsApiApp({ hooks, handlers }: CreateCmsApiAppOptions) {
         const input = c.req.valid("json");
         const result = await handlers.discardDraft(principal, input);
         return c.json({ data: result }, 200);
+      },
+    )
+    // Web only: ADR-047 gives the CLI no history (ADR-061).
+    .get(
+      "/articles/history",
+      authenticate,
+      enforceOrigin,
+      requireActor(["web"]),
+      zValidator("query", getHistoryQuerySchema, validationHook),
+      async (c) => {
+        const lifecycles = await handlers.listHistory(c.get("principal"), c.req.valid("query"));
+        return c.json({ data: lifecycles }, 200);
+      },
+    )
+    .get(
+      "/articles/history/versions",
+      authenticate,
+      enforceOrigin,
+      requireActor(["web"]),
+      zValidator("query", listVersionsQuerySchema, validationHook),
+      async (c) => {
+        const versions = await handlers.listVersions(c.get("principal"), c.req.valid("query"));
+        return c.json({ data: versions }, 200);
+      },
+    )
+    .get(
+      "/articles/version",
+      authenticate,
+      enforceOrigin,
+      requireActor(["web"]),
+      zValidator("query", getVersionQuerySchema, validationHook),
+      async (c) => {
+        const version = await handlers.getVersion(c.get("principal"), c.req.valid("query"));
+        return c.json({ data: version }, 200);
       },
     )
     .notFound((c) => {
