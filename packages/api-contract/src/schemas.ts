@@ -216,6 +216,14 @@ export const articleVersionSchema = versionSummarySchema.extend({
 });
 export type ArticleVersion = z.infer<typeof articleVersionSchema>;
 
+export const restoreVersionInputSchema = z.object({
+  id: articleIdSchema,
+  /** What the user compared the version with; `null` when no article has this ID (ADR-061). */
+  revision: z.string().min(1, "Revision is required.").nullable(),
+  commit: commitOidSchema,
+});
+export type RestoreVersionInput = z.infer<typeof restoreVersionInputSchema>;
+
 export function createHealthResponse(): HealthData {
   return {
     status: "ok",

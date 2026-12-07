@@ -11,6 +11,9 @@ interface HistoryViewProps {
   articleId: string;
   /** What the editor shows now, as file text; `null` when there is nothing to compare with (ADR-061). */
   currentText: string | null;
+  /** Why a restore did not happen, or `null` once it did. The diff on screen is its confirmation. */
+  onRestore: (version: ArticleVersion) => Promise<string | null>;
+  restoreDisabled?: boolean;
   onClose?: () => void;
 }
 
@@ -178,11 +181,20 @@ function VersionDetail({
   ));
 }
 
-export function HistoryView({ client, articleId, currentText, onClose }: HistoryViewProps) {
+export function HistoryView({
+  client,
+  articleId,
+  currentText,
+  onRestore,
+  restoreDisabled = false,
+  onClose,
+}: HistoryViewProps) {
   const [lifecycles, setLifecycles] = useState<Load<LifecycleSummary[]>>({ status: "loading" });
   const [selected, setSelected] = useState<string | null>(null);
   const [version, setVersion] = useState<Load<ArticleVersion> | null>(null);
   const selectedRef = useRef<string | null>(null);
+  const [restoring, setRestoring] = useState(false);
+  const [restoreError, setRestoreError] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -203,6 +215,7 @@ export function HistoryView({ client, articleId, currentText, onClose }: History
     selectedRef.current = commit;
     setSelected(commit);
     setVersion({ status: "loading" });
+    setRestoreError(null);
 
     // A slower answer for an earlier click must not replace the latest one.
     const show = (next: Load<ArticleVersion>) => {
@@ -217,10 +230,19 @@ export function HistoryView({ client, articleId, currentText, onClose }: History
       .catch((error: unknown) => show({ status: "error", message: errorMessage(error) }));
   }
 
+  async function restore(chosen: ArticleVersion) {
+    setRestoring(true);
+    setRestoreError(null);
+    setRestoreError(await onRestore(chosen));
+    setRestoring(false);
+  }
+
   return (
     <div
       role="region"
       aria-label="変更履歴"
+      // Leaving for the editor now would let typing race the text being replaced.
+      inert={restoring}
       className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4"
     >
       <div className="flex items-center gap-2">
@@ -265,10 +287,24 @@ export function HistoryView({ client, articleId, currentText, onClose }: History
       )}
       {version?.status === "ready" && (
         <div className="flex flex-col gap-2">
-          <h3 className="text-sm font-semibold">
-            {formatDate(version.data.committedDate)} の版
-            {currentText === null ? "" : "と現在の内容の差分"}
-          </h3>
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 className="mr-auto text-sm font-semibold">
+              {formatDate(version.data.committedDate)} の版
+              {currentText === null ? "" : "と現在の内容の差分"}
+            </h3>
+            <Button
+              size="sm"
+              disabled={restoring || restoreDisabled || fileText(version.data) === currentText}
+              onClick={() => void restore(version.data)}
+            >
+              {restoring ? "復元中…" : "この版を復元"}
+            </Button>
+          </div>
+          {restoreError && (
+            <p role="alert" className="text-sm text-destructive">
+              {restoreError}
+            </p>
+          )}
           <VersionDetail version={version.data} currentText={currentText} />
         </div>
       )}

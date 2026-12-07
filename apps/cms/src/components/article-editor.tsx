@@ -5,6 +5,7 @@ import {
   type ArticleDocument,
   type ArticleSummary,
   type ArticleType,
+  type ArticleVersion,
   checkDraftFrontmatter,
   editFrontmatterField,
   readFrontmatter,
@@ -45,6 +46,7 @@ import { articleReferenceCompletion } from "@/lib/article-reference-completion";
 import { hardBreakMarks } from "@/lib/hard-break-marks";
 import { hardBreakKeymap } from "@/lib/markdown-commands";
 import { useRemoteEditorSync } from "@/lib/remote-editor-sync";
+import { requestRestore } from "@/lib/restore-version";
 import {
   BACKOFF_INITIAL_MS,
   BACKOFF_MAX_MS,
@@ -325,6 +327,7 @@ export function ArticleEditor({
   const [sideTab, setSideTab] = useState<SideTab>("frontmatter");
   // The text compared with each version, fixed when the history opens; the editor is hidden meanwhile.
   const [historyText, setHistoryText] = useState<string | null>(null);
+  const [restoring, setRestoring] = useState(false);
   const { remoteSyncExtension, applyRemoteBody, applyingRemoteRef, runWhenNotComposing } =
     useRemoteEditorSync();
 
@@ -1407,6 +1410,76 @@ export function ArticleEditor({
     }
   };
 
+  const handleRestoreVersion = async (version: ArticleVersion): Promise<string | null> => {
+    const activeClient = clientRef.current;
+    if (!activeClient) {
+      return "CMS API に接続できませんでした。";
+    }
+
+    // Syncing goes on while the history is open, so the diff on screen may be
+    // older than the text a restore would replace (ADR-061).
+    const movedSinceDiff = () => fileText(latestContent.current) !== historyText;
+    const showLatestDiff = () => {
+      setHistoryText(fileText(latestContent.current));
+      return "別の端末またはタブで更新されています。最新の内容との差分を確認してから、もう一度復元してください。";
+    };
+    if (movedSinceDiff()) {
+      return showLatestDiff();
+    }
+
+    setRestoring(true);
+    try {
+      // Edits that never reached GitHub would not be in the history, so they go first (ADR-061).
+      if (differsFromRemote(latestContent.current, remoteRef.current)) {
+        // Checked before saving: a refused save opens the side sheet, which is hidden behind the history.
+        const issue = formatFrontmatterIssue(
+          articleType,
+          latestContent.current.frontmatterRaw,
+          remoteRef.current.frontmatterRaw,
+        );
+        if (issue) {
+          return `未同期の変更を GitHub へ保存できないため、復元を中止しました（${issue}）。`;
+        }
+
+        await saveToRemoteRef.current(true);
+        if (conflictRef.current) {
+          return null;
+        }
+        if (movedSinceDiff()) {
+          return showLatestDiff();
+        }
+        if (differsFromRemote(latestContent.current, remoteRef.current)) {
+          return "未同期の変更を GitHub へ保存できなかったため、復元を中止しました。";
+        }
+      }
+
+      const result = await requestRestore(activeClient, version, remoteRef.current);
+      if (result.kind === "failed") {
+        return result.message;
+      }
+      if (result.kind === "moved") {
+        const latest = await fetchRemote(activeClient, articleId);
+        if (latest) {
+          applyRemoteUpdate(latest);
+        }
+        return showLatestDiff();
+      }
+
+      const { doc } = result;
+      applyRemoteUpdate({
+        body: doc.body,
+        frontmatterRaw: doc.frontmatterRaw,
+        revision: doc.revision,
+      });
+      tabSyncRef.current?.postSynced(doc);
+      onRemoteSynced?.(doc);
+      setHistoryText(null);
+      return null;
+    } finally {
+      setRestoring(false);
+    }
+  };
+
   if (!resumed) {
     return <div className="p-4 text-sm text-muted-foreground">読み込み中…</div>;
   }
@@ -1414,6 +1487,7 @@ export function ArticleEditor({
   const effectiveMissing = remoteMissing || syncBlock?.kind === "missing";
   const saveDisabled =
     saving ||
+    restoring ||
     effectiveMissing ||
     syncPausedReason === "fatal" ||
     syncBlock?.kind === "conflict" ||
@@ -1558,6 +1632,9 @@ export function ArticleEditor({
           client={client}
           articleId={articleId}
           currentText={historyText}
+          onRestore={handleRestoreVersion}
+          // Another tab's unsynced edits are not in the text this tab would replace.
+          restoreDisabled={saveDisabled || discarding || discarded || otherTabEditing}
           onClose={() => setHistoryText(null)}
         />
       )}

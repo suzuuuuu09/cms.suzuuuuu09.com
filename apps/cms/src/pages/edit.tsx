@@ -17,6 +17,7 @@ import { ResponsivePane, usePane } from "@/components/responsive-pane";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Button } from "@/components/ui/button";
 import { listAllArticles } from "@/lib/list-all-articles";
+import { requestRestore } from "@/lib/restore-version";
 import {
   ApiResponseError,
   BACKOFF_INITIAL_MS,
@@ -661,7 +662,23 @@ export default function EditPage({
               </div>
               {/* A discarded or deleted article lives on only in its history (ADR-061). */}
               {client && (
-                <HistoryView client={client} articleId={openArticle.id} currentText={null} />
+                <HistoryView
+                  client={client}
+                  articleId={openArticle.id}
+                  currentText={null}
+                  onRestore={async (version) => {
+                    const result = await requestRestore(client, version, null);
+                    if (result.kind === "moved") {
+                      return "同じ記事IDの記事がすでにあります。再読み込みして記事を開き、変更履歴で差分を確認してから復元してください。";
+                    }
+                    if (result.kind === "failed") {
+                      return result.message;
+                    }
+                    // A fresh load also drops the article from the fetched removed list.
+                    openArticlePage(version.id);
+                    return null;
+                  }}
+                />
               )}
             </div>
           )}

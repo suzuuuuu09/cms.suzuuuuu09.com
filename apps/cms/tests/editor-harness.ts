@@ -62,10 +62,12 @@ export function createFakeClient(
   discardImpl?: (body: Record<string, unknown>) => Promise<Response> | Response,
   /** Any other GET, such as the history endpoints; gets the whole URL for its query. */
   getImpl?: (url: URL) => Promise<Response> | Response,
+  restoreImpl?: (body: Record<string, unknown>) => Promise<Response> | Response,
 ) {
   const patchCalls: Array<Record<string, unknown>> = [];
   const postCalls: Array<Record<string, unknown>> = [];
   const discardCalls: Array<Record<string, unknown>> = [];
+  const restoreCalls: Array<Record<string, unknown>> = [];
 
   const client = createCmsRpcClient("http://cms.local", {
     fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -91,6 +93,11 @@ export function createFakeClient(
         discardCalls.push(body);
         return discardImpl(body);
       }
+      if (url.pathname === "/api/articles/restore" && method === "POST" && restoreImpl) {
+        const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+        restoreCalls.push(body);
+        return restoreImpl(body);
+      }
       if (method === "GET" && getImpl) {
         return getImpl(url);
       }
@@ -98,7 +105,7 @@ export function createFakeClient(
     },
   });
 
-  return { client, patchCalls, postCalls, discardCalls };
+  return { client, patchCalls, postCalls, discardCalls, restoreCalls };
 }
 
 export async function mountEditor(

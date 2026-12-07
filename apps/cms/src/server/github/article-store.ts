@@ -21,6 +21,7 @@ import {
   type ListVersionsQuery,
   type PublishResult,
   readFrontmatter,
+  type RestoreVersionInput,
   type UpdateArticleInput,
   validateArticleId,
   type VersionSummary,
@@ -29,6 +30,8 @@ import type { CmsApiHandlers, CmsApiPrincipal } from "@cms/api-contract/server";
 import {
   applyUpdate,
   assertCreatable,
+  assertRestorable,
+  assertSavableFrontmatter,
   findBacklinks,
   joinArticleFile,
   listPage,
@@ -79,6 +82,14 @@ interface StoredArticle {
   draft?: { doc: ArticleDocument; headOid: string; lifecycleId: string | null };
 }
 
+interface DraftCommit {
+  subject: string;
+  actor: CmsActorType;
+  text: string;
+  /** The version a restore copies. */
+  restoredFrom?: string;
+}
+
 export interface GitHubArticleStoreOptions {
   now?: () => Date;
   sleep?: (ms: number) => Promise<void>;
@@ -99,10 +110,16 @@ function actorOf(commitMessage: string): CmsActorType {
 
 // Every content commit repeats the lifecycle trailer, so a discard reads the
 // lifecycle from the head instead of walking back to the empty commit (ADR-061).
-function contentCommitMessage(subject: string, actor: CmsActorType, lifecycleId: string | null) {
+function contentCommitMessage(
+  { subject, actor, restoredFrom }: DraftCommit,
+  lifecycleId: string | null,
+) {
   const trailers = [`${ACTOR_TRAILER}: ${actor}`];
   if (lifecycleId !== null) {
     trailers.push(`${LIFECYCLE_TRAILER}: ${lifecycleId}`);
+  }
+  if (restoredFrom !== undefined) {
+    trailers.push(`${RESTORED_FROM_TRAILER}: ${restoredFrom}`);
   }
   return `${subject}\n\n${trailers.join("\n")}\n`;
 }
@@ -292,13 +309,7 @@ export function createGitHubArticleHandlers(
   }
 
   /** The lifecycle commit (ADR-055) then the content commit; returns the content commit. */
-  async function startDraft(
-    id: string,
-    mainOid: string,
-    subject: string,
-    actor: CmsActorType,
-    text: string,
-  ) {
+  async function startDraft(id: string, mainOid: string, commit: DraftCommit) {
     const lifecycleId = createLifecycleId(now());
     const lifecycleOid = await gateway.createCommit({
       parentOid: mainOid,
@@ -307,9 +318,69 @@ export function createGitHubArticleHandlers(
     });
     return gateway.createCommit({
       parentOid: lifecycleOid,
-      message: contentCommitMessage(subject, actor, lifecycleId),
-      files: [{ path: id, text }],
+      message: contentCommitMessage(commit, lifecycleId),
+      files: [{ path: id, text: commit.text }],
     });
+  }
+
+  /**
+   * A head the CMS did not write has no lifecycle. A marker commit on top gives
+   * it one, so the history keeps the text that head holds (ADR-061).
+   */
+  async function ensureLifecycle(
+    id: string,
+    { headOid, lifecycleId }: { headOid: string; lifecycleId: string | null },
+  ) {
+    if (lifecycleId !== null) {
+      return { headOid, lifecycleId };
+    }
+    const created = createLifecycleId(now());
+    const markerOid = await gateway.createCommit({
+      parentOid: headOid,
+      message: lifecycleCommitMessage(id, created),
+      files: [],
+    });
+    return { headOid: markerOid, lifecycleId: created };
+  }
+
+  /** Commits onto the draft, starting one from main if there is none; returns the new head. */
+  async function saveDraft(
+    id: string,
+    { article, mainOid }: { article: StoredArticle; mainOid: string },
+    commit: DraftCommit,
+  ) {
+    const name = draftRefName(id);
+    if (!article.draft) {
+      // Based on the main commit the revision's blob was read from, so the draft starts from what the editor saw.
+      const headOid = await startDraft(id, mainOid, commit);
+      await applyRefUpdates(id, [{ name, beforeOid: ZERO_OID, afterOid: headOid }]);
+      return headOid;
+    }
+
+    // A restore replaces the whole text, so what it replaces must stay listed as a version.
+    const parent =
+      commit.restoredFrom === undefined ? article.draft : await ensureLifecycle(id, article.draft);
+    const headOid = await gateway.createCommit({
+      parentOid: parent.headOid,
+      message: contentCommitMessage(commit, parent.lifecycleId),
+      files: [{ path: id, text: commit.text }],
+    });
+    await applyRefUpdates(id, [{ name, beforeOid: article.draft.headOid, afterOid: headOid }]);
+    return headOid;
+  }
+
+  async function readVersion({ id, commit }: GetVersionQuery): Promise<ArticleVersion> {
+    // shortcut: any commit holding the file is served, not only this article's lifecycles;
+    // it is the same repository and Web only. Check membership if the CLI ever reads history.
+    const [read] = await gateway.readFiles([{ commitOid: commit, path: id }]);
+    if (!read?.file) {
+      throw versionNotFound(id);
+    }
+    return {
+      id,
+      ...versionOf({ oid: read.commitOid, ...read }),
+      ...splitArticleFile(read.file.text),
+    };
   }
 
   /** ADR-055: after any failure, re-read the refs instead of trusting the error. */
@@ -508,13 +579,11 @@ export function createGitHubArticleHandlers(
         const id = assertCreatable(existing, input);
 
         const { frontmatterRaw, body } = buildNewArticle(input);
-        const headOid = await startDraft(
-          id,
-          mainOid,
-          `Create ${id}`,
-          principal.actor,
-          joinArticleFile(frontmatterRaw, body),
-        );
+        const headOid = await startDraft(id, mainOid, {
+          subject: `Create ${id}`,
+          actor: principal.actor,
+          text: joinArticleFile(frontmatterRaw, body),
+        });
         // A zero beforeOid also refuses a draft another device created meanwhile.
         await applyRefUpdates(id, [
           { name: draftRefName(id), beforeOid: ZERO_OID, afterOid: headOid },
@@ -538,7 +607,8 @@ export function createGitHubArticleHandlers(
 
     updateArticle(principal: CmsApiPrincipal, input: UpdateArticleInput): Promise<ArticleDocument> {
       return translateErrors(async () => {
-        const { article, mainOid } = await loadOne(input.id);
+        const loaded = await loadOne(input.id);
+        const { article } = loaded;
         const current = article.draft?.doc ?? article.main?.doc;
         if (!current) {
           throw notFound(input.id);
@@ -553,25 +623,11 @@ export function createGitHubArticleHandlers(
           return current;
         }
 
-        const subject = `Update ${input.id}`;
-        const text = joinArticleFile(next.frontmatterRaw, next.body);
-        const name = draftRefName(input.id);
-
-        let headOid: string;
-        if (article.draft) {
-          headOid = await gateway.createCommit({
-            parentOid: article.draft.headOid,
-            message: contentCommitMessage(subject, principal.actor, article.draft.lifecycleId),
-            files: [{ path: input.id, text }],
-          });
-          await applyRefUpdates(input.id, [
-            { name, beforeOid: article.draft.headOid, afterOid: headOid },
-          ]);
-        } else {
-          // Based on the main commit the revision's blob was read from, so the draft starts from what the editor saw.
-          headOid = await startDraft(input.id, mainOid, subject, principal.actor, text);
-          await applyRefUpdates(input.id, [{ name, beforeOid: ZERO_OID, afterOid: headOid }]);
-        }
+        const headOid = await saveDraft(input.id, loaded, {
+          subject: `Update ${input.id}`,
+          actor: principal.actor,
+          text: joinArticleFile(next.frontmatterRaw, next.body),
+        });
 
         return {
           ...current,
@@ -605,18 +661,7 @@ export function createGitHubArticleHandlers(
         }
 
         const { headOid } = article.draft;
-        let { lifecycleId } = article.draft;
-        let historyOid = headOid;
-        // A head the CMS did not write has no lifecycle. A marker commit on top
-        // gives it one, so the history keeps a boundary for its versions (ADR-061).
-        if (lifecycleId === null) {
-          lifecycleId = createLifecycleId(now());
-          historyOid = await gateway.createCommit({
-            parentOid: headOid,
-            message: lifecycleCommitMessage(input.id, lifecycleId),
-            files: [],
-          });
-        }
+        const { headOid: historyOid, lifecycleId } = await ensureLifecycle(input.id, article.draft);
 
         // One atomic update: the history ref never exists without the draft gone, or the reverse (ADR-061).
         await applyRefUpdates(input.id, [
@@ -694,18 +739,40 @@ export function createGitHubArticleHandlers(
     },
 
     getVersion(_principal: CmsApiPrincipal, query: GetVersionQuery): Promise<ArticleVersion> {
+      return translateErrors(() => readVersion(query));
+    },
+
+    restoreVersion(
+      principal: CmsApiPrincipal,
+      input: RestoreVersionInput,
+    ): Promise<ArticleDocument> {
       return translateErrors(async () => {
-        // shortcut: any commit holding the file is served, not only this article's lifecycles;
-        // it is the same repository and Web only. Check membership if the CLI ever reads history.
-        const [read] = await gateway.readFiles([{ commitOid: query.commit, path: query.id }]);
-        if (!read?.file) {
-          throw versionNotFound(query.id);
+        const [loaded, version] = await Promise.all([loadOne(input.id), readVersion(input)]);
+        const { article } = loaded;
+        const current = article.draft?.doc ?? article.main?.doc;
+        assertRestorable(input.id, current, input.revision);
+        if (current?.frontmatterRaw === version.frontmatterRaw && current.body === version.body) {
+          return current;
         }
-        return {
-          id: query.id,
-          ...versionOf({ oid: read.commitOid, ...read }),
-          ...splitArticleFile(read.file.text),
-        };
+
+        const text = joinArticleFile(version.frontmatterRaw, version.body);
+        const restored = documentFromFile(input.id, { path: input.id, blobOid: "", text }, () => ({
+          status: statusFromMain(article.main?.doc.frontmatterRaw),
+          hasDraft: true,
+          revision: "",
+          updatedAt: now().toISOString(),
+          updatedBy: principal.actor,
+          ref: "draft",
+        }));
+        assertSavableFrontmatter(restored.type, restored.frontmatterRaw, current?.frontmatterRaw);
+
+        const headOid = await saveDraft(input.id, loaded, {
+          subject: `Restore ${input.id}`,
+          actor: principal.actor,
+          text,
+          restoredFrom: version.commit,
+        });
+        return { ...restored, revision: draftRevision(headOid) };
       });
     },
 
