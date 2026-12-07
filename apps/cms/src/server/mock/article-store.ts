@@ -21,6 +21,7 @@ import {
   type PublishArticleInput,
   type PublishResult,
   readFrontmatter,
+  type RestoreVersionInput,
   type UpdateArticleInput,
   validateArticleId,
   type VersionSummary,
@@ -29,6 +30,8 @@ import type { CmsApiHandlers, CmsApiPrincipal } from "@cms/api-contract/server";
 import {
   applyUpdate,
   assertCreatable,
+  assertRestorable,
+  assertSavableFrontmatter,
   cloneDocument,
   findBacklinks,
   listPage,
@@ -60,13 +63,17 @@ function nextCommitOid(): string {
   return lastCommit.toString(16).padStart(40, "0");
 }
 
-function versionFrom(doc: ArticleDocument, actor: CmsActorType): ArticleVersion {
+function versionFrom(
+  doc: ArticleDocument,
+  actor: CmsActorType,
+  restoredFrom: string | null = null,
+): ArticleVersion {
   return {
     id: doc.id,
     commit: nextCommitOid(),
     committedDate: doc.updatedAt,
     actor,
-    restoredFrom: null,
+    restoredFrom,
     frontmatterRaw: doc.frontmatterRaw,
     body: doc.body,
   };
@@ -77,7 +84,12 @@ function toVersionSummary({ commit, committedDate, actor, restoredFrom }: Articl
 }
 
 /** Records a saved draft as a version, opening a lifecycle the way GitHub does (ADR-055). */
-function recordVersion(entry: StoredMockArticle, doc: ArticleDocument, actor: CmsActorType) {
+function recordVersion(
+  entry: StoredMockArticle,
+  doc: ArticleDocument,
+  actor: CmsActorType,
+  restoredFrom: string | null = null,
+) {
   if (!entry.lifecycle) {
     // GitHub's lifecycle commit sits on main, so an edited main article starts with main's text.
     entry.lifecycle = {
@@ -85,7 +97,7 @@ function recordVersion(entry: StoredMockArticle, doc: ArticleDocument, actor: Cm
       versions: entry.main ? [versionFrom(entry.main, "web")] : [],
     };
   }
-  entry.lifecycle.versions.push(versionFrom(doc, actor));
+  entry.lifecycle.versions.push(versionFrom(doc, actor, restoredFrom));
 }
 
 function versionNotFound(id: string): CmsApiHttpError {
@@ -246,6 +258,16 @@ export function createMockArticleHandlers(): CmsApiHandlers {
   function lifecyclesOf(id: string): MockLifecycle[] {
     const editing = records.get(id)?.lifecycle;
     return [...(history.get(id) ?? []), ...(editing ? [editing] : [])];
+  }
+
+  function findVersion({ id, commit }: GetVersionQuery): ArticleVersion {
+    const version = lifecyclesOf(id)
+      .flatMap((lifecycle) => lifecycle.versions)
+      .find((item) => item.commit === commit);
+    if (!version) {
+      throw versionNotFound(id);
+    }
+    return version;
   }
 
   function currentDocuments(): ArticleDocument[] {
@@ -457,13 +479,48 @@ export function createMockArticleHandlers(): CmsApiHandlers {
     },
 
     async getVersion(_principal: CmsApiPrincipal, query: GetVersionQuery): Promise<ArticleVersion> {
-      const version = lifecyclesOf(query.id)
-        .flatMap((lifecycle) => lifecycle.versions)
-        .find((item) => item.commit === query.commit);
-      if (!version) {
-        throw versionNotFound(query.id);
+      return { ...findVersion(query) };
+    },
+
+    async restoreVersion(
+      principal: CmsApiPrincipal,
+      input: RestoreVersionInput,
+    ): Promise<ArticleDocument> {
+      const { frontmatterRaw, body, commit } = findVersion(input);
+      const entry = records.get(input.id) ?? { version: 0 };
+      const current = entry.draft ?? entry.main;
+      assertRestorable(input.id, current, input.revision);
+      if (current?.frontmatterRaw === frontmatterRaw && current.body === body) {
+        return cloneDocument(current);
       }
-      return { ...version };
+
+      const validated = validateArticleId(input.id);
+      if (!validated.ok) {
+        throw notFound(input.id);
+      }
+      assertSavableFrontmatter(validated.type, frontmatterRaw, current?.frontmatterRaw);
+
+      const fileName = input.id.split("/").at(-1) ?? input.id;
+      const nextVersion = entry.version + 1;
+      const restored: ArticleDocument = {
+        id: input.id,
+        type: validated.type,
+        ...summaryFields(frontmatterRaw, fileName.replace(/\.md$/, "")),
+        status: current?.status ?? "draft",
+        hasDraft: true,
+        revision: makeRevision(input.id, nextVersion, true),
+        updatedAt: new Date().toISOString(),
+        updatedBy: principal.actor,
+        body,
+        frontmatterRaw,
+        ref: "draft",
+      };
+
+      entry.version = nextVersion;
+      entry.draft = restored;
+      recordVersion(entry, restored, principal.actor, commit);
+      records.set(input.id, entry);
+      return cloneDocument(restored);
     },
 
     async publishArticle(

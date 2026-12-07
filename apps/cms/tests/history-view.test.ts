@@ -4,9 +4,11 @@ import type { ArticleVersion, LifecycleSummary, VersionSummary } from "@cms/api-
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { describe, expect, it } from "vite-plus/test";
-import { fileText, HistoryView } from "@/components/history-view";
+import { fileText } from "@/components/history-view";
 import { clearUnsyncedChange } from "@/lib/unsynced-changes";
+import EditPage from "@/pages/edit";
 import {
+  alertText,
   cleanups,
   createFakeClient,
   FAST_TIMINGS,
@@ -165,6 +167,165 @@ describe("history view in the editor", () => {
   });
 });
 
+describe("restoring a version from the editor", () => {
+  const SLOW_REMOTE = { ...FAST_TIMINGS, remoteSaveDelayMs: 5_000, remoteSaveMaxWaitMs: 5_000 };
+
+  async function mountWithVersion(
+    impl: {
+      patch?: (body: Record<string, unknown>) => Response;
+      getItem?: () => Response;
+      restore?: () => Response | Promise<Response>;
+    },
+    typed = "",
+  ) {
+    await clearUnsyncedChange(ID);
+    const server = historyServer();
+    const fake = createFakeClient(
+      impl.patch ?? (() => expect.unreachable("nothing to save")),
+      undefined,
+      impl.getItem,
+      undefined,
+      server.getImpl,
+      impl.restore ?? (() => expect.unreachable("no restore expected")),
+    );
+    const props = {
+      articleId: ID,
+      articleType: "blog" as const,
+      remote: makeDoc({ id: ID }),
+      hasDraft: true,
+      client: fake.client,
+      syncTimings: SLOW_REMOTE,
+    };
+    const mounted = await mountEditor(props);
+    if (typed) {
+      await typeAtEnd(mounted.view, typed);
+    }
+    await act(async () => button(mounted.host, "変更履歴").click());
+    await settle();
+    await openLifecycle(mounted.host, 0);
+    await act(async () => button(mounted.host, "CLI").click());
+    await settle();
+    return { ...fake, ...mounted, props };
+  }
+
+  async function clickRestore(host: HTMLElement) {
+    await act(async () => {
+      button(host, "この版を復元").click();
+      await wait(50);
+    });
+  }
+
+  it("saves unsynced edits first, then returns to the editor with the restored text", async () => {
+    const { host, view, patchCalls, restoreCalls } = await mountWithVersion(
+      {
+        patch: (input) => jsonOk(makeDoc({ id: ID, body: String(input.body), revision: "rev-2" })),
+        restore: () => jsonOk(makeDoc({ id: ID, body: VERSION.body, revision: "rev-3" })),
+      },
+      "追記",
+    );
+
+    await clickRestore(host);
+
+    expect(patchCalls.map((call) => call.body)).toEqual(["# 見出し\n\n本文\n追記"]);
+    expect(restoreCalls).toEqual([{ id: ID, revision: "rev-2", commit: COMMIT }]);
+    expect(view.state.doc.toString()).toBe(VERSION.body);
+    expect(host.querySelector('[role="region"][aria-label="変更履歴"]')).toBeNull();
+    expect(host.textContent).toContain("リモートと一致");
+  });
+
+  it("does not restore when the unsynced edits cannot reach GitHub", async () => {
+    const { host, view, restoreCalls } = await mountWithVersion(
+      { patch: () => jsonErr(503, "UPSTREAM_UNAVAILABLE", "down") },
+      "まだ要る",
+    );
+
+    await clickRestore(host);
+
+    expect(restoreCalls).toHaveLength(0);
+    expect(alertText(host)).toContain("復元を中止しました");
+    expect(view.state.doc.toString()).toContain("まだ要る");
+  });
+
+  it("shows the new difference instead of restoring when another device saved in between", async () => {
+    const { host, view } = await mountWithVersion({
+      getItem: () => jsonOk(makeDoc({ id: ID, body: "# 見出し\n\n別端末\n", revision: "rev-9" })),
+      restore: () => jsonErr(409, "REVISION_CONFLICT", "moved"),
+    });
+
+    await clickRestore(host);
+
+    expect(alertText(host)).toContain("もう一度復元してください");
+    const sides = [...host.querySelectorAll("pre")].map((pre) => pre.textContent);
+    expect(sides).toEqual(["古い本文\n", "別端末\n"]);
+    expect(view.state.doc.toString()).toContain("別端末");
+  });
+
+  it("asks again when syncing changed the text behind the open history", async () => {
+    const { host, restoreCalls, rerender, props } = await mountWithVersion({});
+    await rerender({
+      ...props,
+      remote: makeDoc({ id: ID, body: "# 見出し\n\n同期済み\n", revision: "rev-5" }),
+    });
+
+    await clickRestore(host);
+
+    expect(restoreCalls).toHaveLength(0);
+    expect(alertText(host)).toContain("もう一度復元してください");
+    expect([...host.querySelectorAll("pre")].map((pre) => pre.textContent)).toContain("同期済み\n");
+  });
+
+  it("keeps a newer text that syncing brought while the restore was answering", async () => {
+    let answer!: (res: Response) => void;
+    const { host, view, rerender, props } = await mountWithVersion({
+      restore: () => new Promise<Response>((resolve) => (answer = resolve)),
+    });
+    await clickRestore(host);
+
+    await rerender({
+      ...props,
+      remote: makeDoc({ id: ID, body: "さらに新しい\n", revision: "rev-4" }),
+    });
+    await act(async () => {
+      answer(jsonOk(makeDoc({ id: ID, body: VERSION.body, revision: "rev-3" })));
+      await wait(30);
+    });
+
+    expect(view.state.doc.toString()).toBe("さらに新しい\n");
+    expect(host.querySelector('[role="region"][aria-label="変更履歴"]')).toBeNull();
+  });
+
+  it("offers no restore of a version that is already the current text", async () => {
+    const { host, rerender, props } = await mountWithVersion({});
+    expect(button(host, "この版を復元").disabled).toBe(false);
+
+    await rerender({
+      ...props,
+      remote: makeDoc({ id: ID, body: VERSION.body, revision: "rev-5" }),
+    });
+    await clickRestore(host);
+
+    expect(button(host, "この版を復元").disabled).toBe(true);
+  });
+
+  it("names the field when the version cannot be a draft of the published article", async () => {
+    const { host, restoreCalls, rerender, props } = await mountWithVersion({});
+    await rerender({
+      ...props,
+      remote: makeDoc({
+        id: ID,
+        frontmatterRaw: `${VERSION.frontmatterRaw}publishedOnce: true\n`,
+        revision: "rev-5",
+      }),
+    });
+
+    await clickRestore(host);
+    await clickRestore(host);
+
+    expect(restoreCalls).toHaveLength(0);
+    expect(alertText(host)).toContain("publishedOnce");
+  });
+});
+
 describe("file text compared in the history", () => {
   it("keeps the closing fence on its own line when the YAML lacks a final newline", () => {
     expect(fileText({ frontmatterRaw: "title: x", body: "本文\n" })).toBe(
@@ -174,26 +335,31 @@ describe("file text compared in the history", () => {
 });
 
 describe("history of an article that no longer exists", () => {
-  it("shows a version's whole text, since there is nothing to compare it with", async () => {
+  it("shows a version's whole text and restores it only while the ID is still free", async () => {
+    await clearUnsyncedChange(ID);
     const server = historyServer();
-    const { client } = createFakeClient(
+    const { client, restoreCalls } = createFakeClient(
       async () => expect.unreachable("nothing to save"),
       undefined,
-      undefined,
+      () => jsonErr(404, "NOT_FOUND", "gone"),
       undefined,
       server.getImpl,
+      () => jsonErr(409, "REVISION_CONFLICT", "recreated"),
     );
     const host = document.createElement("div");
     document.body.append(host);
     const root = createRoot(host);
-    cleanups.push(() => {
-      act(() => root.unmount());
+    cleanups.push(async () => {
+      await act(async () => root.unmount());
       host.remove();
     });
 
     await act(async () => {
-      root.render(createElement(HistoryView, { client, articleId: ID, currentText: null }));
+      root.render(
+        createElement(EditPage, { client, initialArticleId: ID, pollIntervalMs: 60_000 }),
+      );
     });
+    await settle();
     await settle();
     await openLifecycle(host, 1);
     await act(async () => button(host, "CLI").click());
@@ -202,5 +368,11 @@ describe("history of an article that no longer exists", () => {
     const shown = [...host.querySelectorAll("pre")].map((pre) => pre.textContent);
     expect(shown).toEqual([`---\n${VERSION.frontmatterRaw}---\n${VERSION.body}`]);
     expect(host.textContent).not.toContain("編集に戻る");
+
+    await act(async () => button(host, "この版を復元").click());
+    await settle();
+
+    expect(restoreCalls).toEqual([{ id: ID, revision: null, commit: COMMIT }]);
+    expect(alertText(host)).toContain("同じ記事IDの記事がすでにあります");
   });
 });

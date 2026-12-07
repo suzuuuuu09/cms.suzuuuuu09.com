@@ -45,6 +45,7 @@ function createHandlersFromEnv(env: Record<string, unknown>): CmsApiHandlers {
       listHistory: fail,
       listVersions: fail,
       getVersion: fail,
+      restoreVersion: fail,
     };
   }
 

@@ -4,6 +4,7 @@ import {
   type ArticleDocument,
   type ArticleStatus,
   type ArticleSummary,
+  type ArticleType,
   checkDraftFrontmatter,
   CmsApiHttpError,
   compareByRecentUpdate,
@@ -96,6 +97,23 @@ export function notFound(id: string): CmsApiHttpError {
   return new CmsApiHttpError(404, "NOT_FOUND", `Article '${id}' was not found.`);
 }
 
+/**
+ * Refuses a restore unless the article is still what the user compared the
+ * version with; a `null` revision means no article had this ID (ADR-061).
+ */
+export function assertRestorable(
+  id: string,
+  current: ArticleDocument | undefined,
+  revision: string | null,
+) {
+  if (!current && revision !== null) {
+    throw notFound(id);
+  }
+  if (current && current.revision !== revision) {
+    throw revisionConflict(id);
+  }
+}
+
 /** `existing` holds every article on main and in drafts. */
 export function assertCreatable(existing: Iterable<ArticleDocument>, input: CreateArticleInput) {
   const id = `${input.type}/${input.slug}.md`;
@@ -130,6 +148,17 @@ export function revisionConflict(id: string): CmsApiHttpError {
   });
 }
 
+/** Refuses frontmatter a draft cannot hold; `previousRaw` is the text it replaces, if any. */
+export function assertSavableFrontmatter(type: ArticleType, raw: string, previousRaw?: string) {
+  const issues = checkDraftFrontmatter(type, raw, previousRaw);
+  if (issues.length > 0) {
+    throw new CmsApiHttpError(422, "INVALID_FRONTMATTER", "Frontmatter cannot be saved.", {
+      hint: "Fix the listed fields and save again.",
+      details: { issues },
+    });
+  }
+}
+
 /** The text an update would save, after the same validation every store applies. */
 export function applyUpdate(
   current: ArticleDocument,
@@ -156,13 +185,7 @@ export function applyUpdate(
     frontmatterRaw = baseRaw;
   }
 
-  const issues = checkDraftFrontmatter(current.type, frontmatterRaw, current.frontmatterRaw);
-  if (issues.length > 0) {
-    throw new CmsApiHttpError(422, "INVALID_FRONTMATTER", "Frontmatter cannot be saved.", {
-      hint: "Fix the listed fields and save again.",
-      details: { issues },
-    });
-  }
+  assertSavableFrontmatter(current.type, frontmatterRaw, current.frontmatterRaw);
 
   return { frontmatterRaw, body: input.body ?? current.body };
 }

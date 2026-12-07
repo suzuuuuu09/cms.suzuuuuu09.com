@@ -109,6 +109,17 @@ describe.skipIf(!configured)("articles on a real GitHub test repository", () => 
       // Counts only: the repository name stays out of the log.
       console.info(`removed list: ${removed.meta.total} articles in ${Date.now() - started} ms`);
       expect(removed.items.map((item) => item.id)).toContain(id);
+
+      const restored = await handlers.restoreVersion(web, {
+        id,
+        revision: null,
+        commit: versions[1]?.commit ?? "",
+      });
+      expect(restored.body).toBe("One\n");
+      expect(await handlers.getArticle(web, { id, ref: "draft" })).toMatchObject({
+        revision: restored.revision,
+        body: "One\n",
+      });
     } finally {
       const refs = [
         ...(await gateway.listRefs(historyRefPrefix(id))),

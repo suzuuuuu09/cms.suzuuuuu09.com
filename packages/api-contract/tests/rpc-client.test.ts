@@ -151,6 +151,13 @@ function createTestApiApp(hookOverrides: Partial<CmsApiAuthHooks> = {}) {
         body: found.body,
       };
     },
+    async restoreVersion(_principal, input) {
+      const found = discarded.get(input.id);
+      if (!found || input.commit !== VERSION.commit || input.revision !== null) {
+        throw new CmsApiHttpError(404, "NOT_FOUND", `No such version of '${input.id}'.`);
+      }
+      return found;
+    },
   };
 
   return createCmsApiApp({
@@ -261,6 +268,11 @@ describe("@cms/api-contract Hono RPC client and contract", () => {
       query: { id: "blog/sample.md", commit: "not-an-oid" },
     });
     expect(invalidCommitRes.status).toBe(400);
+
+    const restoreRes = await client.api.articles.restore.$post({
+      json: { id: "blog/sample.md", revision: null, commit: VERSION.commit },
+    });
+    expect((await restoreRes.json()).data.body).toBe("Hello");
   });
 
   it("refuses removed articles when the actor check answers instead of throwing", async () => {

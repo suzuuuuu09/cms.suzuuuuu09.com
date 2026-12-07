@@ -36,6 +36,8 @@ import {
   listVersionsQuerySchema,
   type PublishArticleInput,
   publishArticleInputSchema,
+  type RestoreVersionInput,
+  restoreVersionInputSchema,
   type PublishResult,
   type UpdateArticleInput,
   updateArticleInputSchema,
@@ -81,6 +83,8 @@ export interface CmsApiHandlers {
   /** Versions of one lifecycle, newest first. */
   listVersions(principal: CmsApiPrincipal, query: ListVersionsQuery): Promise<VersionSummary[]>;
   getVersion(principal: CmsApiPrincipal, query: GetVersionQuery): Promise<ArticleVersion>;
+  /** Saves a past version onto the draft as a new version (ADR-061). */
+  restoreVersion(principal: CmsApiPrincipal, input: RestoreVersionInput): Promise<ArticleDocument>;
 }
 
 export interface CreateCmsApiAppOptions {
@@ -322,6 +326,17 @@ export function createCmsApiApp({ hooks, handlers }: CreateCmsApiAppOptions) {
       async (c) => {
         const version = await handlers.getVersion(c.get("principal"), c.req.valid("query"));
         return c.json({ data: version }, 200);
+      },
+    )
+    .post(
+      "/articles/restore",
+      authenticate,
+      enforceOrigin,
+      requireActor(["web"]),
+      zValidator("json", restoreVersionInputSchema, validationHook),
+      async (c) => {
+        const article = await handlers.restoreVersion(c.get("principal"), c.req.valid("json"));
+        return c.json({ data: article }, 200);
       },
     )
     .notFound((c) => {

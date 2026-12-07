@@ -98,6 +98,32 @@ describe("discarding a draft in the mock store", () => {
     expect([versions.length, latest.body]).toEqual([2, "Last words."]);
   });
 
+  it("restores a discarded draft, but not over an article recreated under its ID", async () => {
+    const handlers = createMockArticleHandlers();
+    const draft = await handlers.getArticle(web, { id: DRAFT_ONLY_ID, ref: "draft" });
+    const { lifecycleId } = await handlers.discardDraft(web, {
+      id: DRAFT_ONLY_ID,
+      revision: draft.revision,
+    });
+    const [version] = await handlers.listVersions(web, {
+      id: DRAFT_ONLY_ID,
+      lifecycle: lifecycleId,
+    });
+    const input = { id: DRAFT_ONLY_ID, revision: null, commit: version?.commit ?? "" };
+
+    const restored = await handlers.restoreVersion(web, input);
+    expect(restored).toMatchObject({ body: draft.body, hasDraft: true });
+    const [latest] = await handlers.listVersions(web, { id: DRAFT_ONLY_ID });
+    expect(latest?.restoredFrom).toBe(input.commit);
+
+    await handlers.discardDraft(web, { id: DRAFT_ONLY_ID, revision: restored.revision });
+    await handlers.createArticle(web, { type: "blog", slug: "phase0-hello-world", body: "New." });
+    const refused = await rejectionOf(handlers.restoreVersion(web, input));
+
+    expect(refused.code).toBe("REVISION_CONFLICT");
+    expect((await handlers.getArticle(web, { id: DRAFT_ONLY_ID, ref: "draft" })).body).toBe("New.");
+  });
+
   it("starts an edited published article's history from its published text", async () => {
     const handlers = createMockArticleHandlers();
     const main = await handlers.getArticle(web, { id: PUBLISHED_ID, ref: "draft" });

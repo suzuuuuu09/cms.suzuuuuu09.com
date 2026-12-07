@@ -654,6 +654,198 @@ describe("article history on GitHub", () => {
   });
 });
 
+describe("restoring a version on GitHub", () => {
+  const FRESH_ID = "blog/fresh.md";
+
+  async function discardedFresh({ handlers }: ReturnType<typeof setup>) {
+    const created = await handlers.createArticle(web, {
+      type: "blog",
+      slug: "fresh",
+      body: "Old.",
+    });
+    const { lifecycleId } = await handlers.discardDraft(web, {
+      id: FRESH_ID,
+      revision: created.revision,
+    });
+    const [version] = await handlers.listVersions(web, { id: FRESH_ID, lifecycle: lifecycleId });
+    return version?.commit ?? "";
+  }
+
+  it("saves the version on top of the draft and keeps the replaced text as a version", async () => {
+    const { github, handlers } = setup();
+    const main = await handlers.getArticle(web, { id: PUBLISHED_ID, ref: "draft" });
+    const one = await handlers.updateArticle(web, {
+      id: PUBLISHED_ID,
+      revision: main.revision,
+      body: "One.",
+    });
+    const two = await handlers.updateArticle(web, {
+      id: PUBLISHED_ID,
+      revision: one.revision,
+      body: "Two.",
+      title: "Second",
+    });
+    const commit = one.revision.slice("v1:d:".length);
+
+    const restored = await handlers.restoreVersion(web, {
+      id: PUBLISHED_ID,
+      revision: two.revision,
+      commit,
+    });
+
+    expect(restored).toMatchObject({ body: "One.", title: "Hello", status: "published" });
+    expect(await handlers.getArticle(web, { id: PUBLISHED_ID, ref: "draft" })).toMatchObject({
+      revision: restored.revision,
+      body: "One.",
+    });
+    const versions = await handlers.listVersions(web, { id: PUBLISHED_ID });
+    expect(versions[0]).toMatchObject({ restoredFrom: commit });
+    expect(versions[1]?.commit).toBe(two.revision.slice("v1:d:".length));
+    expect(github.fileAt("refs/heads/main", PUBLISHED_ID)).toBe(PUBLISHED_FILE);
+  });
+
+  it("starts a new draft for a published article whose draft was discarded", async () => {
+    const { handlers } = setup();
+    const main = await handlers.getArticle(web, { id: PUBLISHED_ID, ref: "draft" });
+    const draft = await handlers.updateArticle(web, {
+      id: PUBLISHED_ID,
+      revision: main.revision,
+      body: "Wanted after all.",
+    });
+    await handlers.discardDraft(web, { id: PUBLISHED_ID, revision: draft.revision });
+
+    const restored = await handlers.restoreVersion(web, {
+      id: PUBLISHED_ID,
+      revision: main.revision,
+      commit: draft.revision.slice("v1:d:".length),
+    });
+
+    expect(restored).toMatchObject({ body: "Wanted after all.", hasDraft: true });
+    const lifecycles = await handlers.listHistory(web, { id: PUBLISHED_ID });
+    expect(lifecycles.map((item) => item.state)).toEqual(["editing", "discarded"]);
+  });
+
+  it("brings back a removed article under its ID", async () => {
+    const context = setup();
+    const commit = await discardedFresh(context);
+
+    const restored = await context.handlers.restoreVersion(web, {
+      id: FRESH_ID,
+      revision: null,
+      commit,
+    });
+
+    expect(restored).toMatchObject({ id: FRESH_ID, slug: "fresh", status: "draft", body: "Old." });
+    const removed = await context.handlers.listArticles(web, { removed: true, limit: 20 });
+    expect(removed.items).toEqual([]);
+  });
+
+  it("does not overwrite an article recreated under the removed ID", async () => {
+    const context = setup();
+    const commit = await discardedFresh(context);
+    const { handlers } = context;
+    await handlers.createArticle(web, { type: "blog", slug: "fresh", body: "New." });
+
+    const error = await rejectionOf(
+      handlers.restoreVersion(web, { id: FRESH_ID, revision: null, commit }),
+    );
+
+    expect(error.code).toBe("REVISION_CONFLICT");
+    expect((await handlers.getArticle(web, { id: FRESH_ID, ref: "draft" })).body).toBe("New.");
+  });
+
+  it("refuses when the article is recreated while the restore is being written", async () => {
+    const context = setup();
+    const commit = await discardedFresh(context);
+    const { github, handlers } = context;
+    const other = github.refs.get("refs/heads/main") ?? "";
+    github.faults.push((fake) => fake.refs.set(draftRefName(FRESH_ID), other));
+
+    const error = await rejectionOf(
+      handlers.restoreVersion(web, { id: FRESH_ID, revision: null, commit }),
+    );
+
+    expect(error.code).toBe("REVISION_CONFLICT");
+    expect(github.refs.get(draftRefName(FRESH_ID))).toBe(other);
+  });
+
+  it("refuses a revision that moved on, and an article removed meanwhile", async () => {
+    const context = setup();
+    const commit = await discardedFresh(context);
+    const mainOid = context.github.refs.get("refs/heads/main") ?? "";
+
+    const moved = await rejectionOf(
+      context.handlers.restoreVersion(web, { id: PUBLISHED_ID, revision: "old", commit: mainOid }),
+    );
+    const gone = await rejectionOf(
+      context.handlers.restoreVersion(web, { id: FRESH_ID, revision: "old", commit }),
+    );
+
+    expect([moved.code, gone.code]).toEqual(["REVISION_CONFLICT", "NOT_FOUND"]);
+  });
+
+  it("refuses a version from before the first publication and commits nothing", async () => {
+    const { github, handlers } = setup();
+    const main = await handlers.getArticle(web, { id: PUBLISHED_ID, ref: "draft" });
+    const unpublished = await github.createCommit({
+      parentOid: github.refs.get("refs/heads/main") ?? "",
+      message: "Before publication\n",
+      files: [{ path: PUBLISHED_ID, text: "---\ntitle: Hello\nslug: hello\n---\nEarly.\n" }],
+    });
+    const before = github.createdCommits;
+
+    const error = await rejectionOf(
+      handlers.restoreVersion(web, {
+        id: PUBLISHED_ID,
+        revision: main.revision,
+        commit: unpublished,
+      }),
+    );
+
+    expect(error.code).toBe("INVALID_FRONTMATTER");
+    expect(github.createdCommits).toBe(before);
+  });
+
+  it("commits nothing when the version is what the article already holds", async () => {
+    const { github, handlers } = setup();
+    const main = await handlers.getArticle(web, { id: PUBLISHED_ID, ref: "draft" });
+
+    const same = await handlers.restoreVersion(web, {
+      id: PUBLISHED_ID,
+      revision: main.revision,
+      commit: github.refs.get("refs/heads/main") ?? "",
+    });
+
+    expect(same.revision).toBe(main.revision);
+    expect(github.createdCommits).toBe(0);
+  });
+
+  it("keeps the text of a draft made outside the CMS listed after a restore replaces it", async () => {
+    const { github, handlers } = setup();
+    const mainOid = github.refs.get("refs/heads/main") ?? "";
+    const handMade = await github.createCommit({
+      parentOid: mainOid,
+      message: "Edited by hand\n",
+      files: [{ path: PUBLISHED_ID, text: PUBLISHED_FILE.replace("Hello body.", "By hand.") }],
+    });
+    github.refs.set(draftRefName(PUBLISHED_ID), handMade);
+
+    await handlers.restoreVersion(web, {
+      id: PUBLISHED_ID,
+      revision: `v1:d:${handMade}`,
+      commit: mainOid,
+    });
+
+    const versions = await handlers.listVersions(web, { id: PUBLISHED_ID });
+    const bodies = await Promise.all(
+      versions.map(
+        async ({ commit }) => (await handlers.getVersion(web, { id: PUBLISHED_ID, commit })).body,
+      ),
+    );
+    expect(bodies).toEqual(["Hello body.\n", "By hand.\n"]);
+  });
+});
+
 describe("article files", () => {
   it("split at the frontmatter fences and join back byte for byte", () => {
     const parts = splitArticleFile(PUBLISHED_FILE);

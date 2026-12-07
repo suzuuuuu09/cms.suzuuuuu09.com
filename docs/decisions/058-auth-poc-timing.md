@@ -23,6 +23,8 @@ Accepted
 
 ADR-047 のそれ以外の決定は変えない。
 
+（実施時期は [ADR-062](062-early-access-and-deploy.md) で「CLI の最小機能の前」に具体化した）
+
 ## Alternatives Considered
 
 - **ADR-047 のまま、本体実装より先に認証PoCを行う**：設計が成立しない場合の手戻りは最小になるが、実環境に依存しない Phase 3 の作業まで、実環境の準備と課金に関わる承認を待つことになる。ローカルのJWT境界は検証済みで、認証PoCで分かるのは Access と `cloudflared` の挙動に限られるため、待つ利点は小さい。
