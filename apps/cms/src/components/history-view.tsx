@@ -233,8 +233,13 @@ export function HistoryView({
   async function restore(chosen: ArticleVersion) {
     setRestoring(true);
     setRestoreError(null);
-    setRestoreError(await onRestore(chosen));
-    setRestoring(false);
+    try {
+      setRestoreError(await onRestore(chosen));
+    } catch (error: unknown) {
+      setRestoreError(errorMessage(error));
+    } finally {
+      setRestoring(false);
+    }
   }
 
   return (

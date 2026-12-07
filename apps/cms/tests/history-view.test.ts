@@ -4,8 +4,9 @@ import type { ArticleVersion, LifecycleSummary, VersionSummary } from "@cms/api-
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { describe, expect, it } from "vite-plus/test";
-import { fileText, HistoryView } from "@/components/history-view";
+import { fileText } from "@/components/history-view";
 import { clearUnsyncedChange } from "@/lib/unsynced-changes";
+import EditPage from "@/pages/edit";
 import {
   alertText,
   cleanups,
@@ -273,6 +274,26 @@ describe("restoring a version from the editor", () => {
     expect([...host.querySelectorAll("pre")].map((pre) => pre.textContent)).toContain("同期済み\n");
   });
 
+  it("keeps a newer text that syncing brought while the restore was answering", async () => {
+    let answer!: (res: Response) => void;
+    const { host, view, rerender, props } = await mountWithVersion({
+      restore: () => new Promise<Response>((resolve) => (answer = resolve)),
+    });
+    await clickRestore(host);
+
+    await rerender({
+      ...props,
+      remote: makeDoc({ id: ID, body: "さらに新しい\n", revision: "rev-4" }),
+    });
+    await act(async () => {
+      answer(jsonOk(makeDoc({ id: ID, body: VERSION.body, revision: "rev-3" })));
+      await wait(30);
+    });
+
+    expect(view.state.doc.toString()).toBe("さらに新しい\n");
+    expect(host.querySelector('[role="region"][aria-label="変更履歴"]')).toBeNull();
+  });
+
   it("offers no restore of a version that is already the current text", async () => {
     const { host, rerender, props } = await mountWithVersion({});
     expect(button(host, "この版を復元").disabled).toBe(false);
@@ -314,33 +335,31 @@ describe("file text compared in the history", () => {
 });
 
 describe("history of an article that no longer exists", () => {
-  it("shows a version's whole text, since there is nothing to compare it with", async () => {
+  it("shows a version's whole text and restores it only while the ID is still free", async () => {
+    await clearUnsyncedChange(ID);
     const server = historyServer();
-    const { client } = createFakeClient(
+    const { client, restoreCalls } = createFakeClient(
       async () => expect.unreachable("nothing to save"),
       undefined,
-      undefined,
+      () => jsonErr(404, "NOT_FOUND", "gone"),
       undefined,
       server.getImpl,
+      () => jsonErr(409, "REVISION_CONFLICT", "recreated"),
     );
     const host = document.createElement("div");
     document.body.append(host);
     const root = createRoot(host);
-    cleanups.push(() => {
-      act(() => root.unmount());
+    cleanups.push(async () => {
+      await act(async () => root.unmount());
       host.remove();
     });
 
     await act(async () => {
       root.render(
-        createElement(HistoryView, {
-          client,
-          articleId: ID,
-          currentText: null,
-          onRestore: async () => null,
-        }),
+        createElement(EditPage, { client, initialArticleId: ID, pollIntervalMs: 60_000 }),
       );
     });
+    await settle();
     await settle();
     await openLifecycle(host, 1);
     await act(async () => button(host, "CLI").click());
@@ -349,5 +368,11 @@ describe("history of an article that no longer exists", () => {
     const shown = [...host.querySelectorAll("pre")].map((pre) => pre.textContent);
     expect(shown).toEqual([`---\n${VERSION.frontmatterRaw}---\n${VERSION.body}`]);
     expect(host.textContent).not.toContain("編集に戻る");
+
+    await act(async () => button(host, "この版を復元").click());
+    await settle();
+
+    expect(restoreCalls).toEqual([{ id: ID, revision: null, commit: COMMIT }]);
+    expect(alertText(host)).toContain("同じ記事IDの記事がすでにあります");
   });
 });

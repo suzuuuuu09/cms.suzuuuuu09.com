@@ -116,9 +116,10 @@ describe.skipIf(!configured)("articles on a real GitHub test repository", () => 
         commit: versions[1]?.commit ?? "",
       });
       expect(restored.body).toBe("One\n");
-      expect((await handlers.getArticle(web, { id, ref: "draft" })).revision).toBe(
-        restored.revision,
-      );
+      expect(await handlers.getArticle(web, { id, ref: "draft" })).toMatchObject({
+        revision: restored.revision,
+        body: "One\n",
+      });
     } finally {
       const refs = [
         ...(await gateway.listRefs(historyRefPrefix(id))),

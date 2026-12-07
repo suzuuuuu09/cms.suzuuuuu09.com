@@ -1453,26 +1453,32 @@ export function ArticleEditor({
         }
       }
 
-      const result = await requestRestore(activeClient, version, remoteRef.current);
+      const replaced = remoteRef.current;
+      const result = await requestRestore(activeClient, version, replaced);
       if (result.kind === "failed") {
         return result.message;
       }
       if (result.kind === "moved") {
         const latest = await fetchRemote(activeClient, articleId);
-        if (latest) {
-          applyRemoteUpdate(latest);
+        if (!latest) {
+          return "別の端末で更新されていますが、最新の内容を取得できませんでした。しばらくしてから、もう一度復元してください。";
         }
+        applyRemoteUpdate(latest);
         return showLatestDiff();
       }
 
-      const { doc } = result;
-      applyRemoteUpdate({
-        body: doc.body,
-        frontmatterRaw: doc.frontmatterRaw,
-        revision: doc.revision,
-      });
-      tabSyncRef.current?.postSynced(doc);
-      onRemoteSynced?.(doc);
+      // The restore only succeeds on top of `replaced`, so a remote that arrived
+      // meanwhile is the restored text or something newer, and must stay.
+      if (remoteRef.current.revision === replaced.revision) {
+        const { doc } = result;
+        applyRemoteUpdate({
+          body: doc.body,
+          frontmatterRaw: doc.frontmatterRaw,
+          revision: doc.revision,
+        });
+        tabSyncRef.current?.postSynced(doc);
+        onRemoteSynced?.(doc);
+      }
       setHistoryText(null);
       return null;
     } finally {

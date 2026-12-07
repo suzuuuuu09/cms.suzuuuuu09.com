@@ -112,12 +112,16 @@ describe("discarding a draft in the mock store", () => {
     const input = { id: DRAFT_ONLY_ID, revision: null, commit: version?.commit ?? "" };
 
     const restored = await handlers.restoreVersion(web, input);
-    const again = await rejectionOf(handlers.restoreVersion(web, input));
-
     expect(restored).toMatchObject({ body: draft.body, hasDraft: true });
-    expect(again.code).toBe("REVISION_CONFLICT");
     const [latest] = await handlers.listVersions(web, { id: DRAFT_ONLY_ID });
     expect(latest?.restoredFrom).toBe(input.commit);
+
+    await handlers.discardDraft(web, { id: DRAFT_ONLY_ID, revision: restored.revision });
+    await handlers.createArticle(web, { type: "blog", slug: "phase0-hello-world", body: "New." });
+    const refused = await rejectionOf(handlers.restoreVersion(web, input));
+
+    expect(refused.code).toBe("REVISION_CONFLICT");
+    expect((await handlers.getArticle(web, { id: DRAFT_ONLY_ID, ref: "draft" })).body).toBe("New.");
   });
 
   it("starts an edited published article's history from its published text", async () => {
