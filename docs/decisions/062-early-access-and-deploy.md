@@ -38,7 +38,7 @@ Access で保護する前には公開しない。
 - URL は最初から本番用を使い、記事の保存先はテスト用リポジトリにする。`portfolio-content` には Phase 6 で利用者の承認を得てから接続する。
 - 本番へ接続する前に、各端末で CMS のサイトデータを消す。テスト中の **未同期の変更** は同じオリジンの IndexedDB に残り、本番の同じ記事IDの記事に混ざり得るため。
 - GitHub に置く Cloudflare のトークンは Editor 権限とする。
-- デプロイ後の動作確認には、Access の Service Token を使う。[ADR-047](047-cli-design.md) が対象外としたのは CLI の認証での利用で、これには当たらない。
+- Void の動作確認には、Access の Service Token を使う。デプロイのジョブに `CF_ACCESS_CLIENT_ID`・`CF_ACCESS_CLIENT_SECRET`・`CF_ACCESS_READINESS_ORIGIN` を渡す。[ADR-047](047-cli-design.md) が対象外としたのは CLI の認証での利用で、これには当たらない。
 - これらの資格情報は、main からのデプロイでだけ使える GitHub の Secrets に置く。登録は利用者が行う。
 
 ## Alternatives Considered
