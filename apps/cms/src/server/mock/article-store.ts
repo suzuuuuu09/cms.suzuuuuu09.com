@@ -9,6 +9,7 @@ import {
   type CreateArticleInput,
   type DiscardDraftInput,
   type DiscardDraftResult,
+  type DuplicateArticleInput,
   editFrontmatterField,
   type GetArticleQuery,
   type GetHistoryQuery,
@@ -32,9 +33,12 @@ import {
   assertCreatable,
   assertRestorable,
   assertSavableFrontmatter,
+  buildDuplicate,
   cloneDocument,
   findBacklinks,
   listPage,
+  type NewArticle,
+  newDraftDocument,
   noDraft,
   notFound,
   revisionConflict,
@@ -276,6 +280,26 @@ export function createMockArticleHandlers(): CmsApiHandlers {
       .filter((doc): doc is ArticleDocument => doc !== undefined);
   }
 
+  /** Main and draft texts alike, since a new slug must be free in both. */
+  function allDocuments(): ArticleDocument[] {
+    return Array.from(records.values())
+      .flatMap((entry) => [entry.draft, entry.main])
+      .filter((doc): doc is ArticleDocument => doc !== undefined);
+  }
+
+  function createDraft(principal: CmsApiPrincipal, article: NewArticle): ArticleDocument {
+    const doc = newDraftDocument(article, {
+      revision: makeRevision(article.id, 1, true),
+      updatedAt: new Date().toISOString(),
+      updatedBy: principal.actor,
+    });
+
+    const entry: StoredMockArticle = { draft: doc, version: 1 };
+    recordVersion(entry, doc, principal.actor);
+    records.set(article.id, entry);
+    return cloneDocument(doc);
+  }
+
   return {
     async listArticles(
       _principal: CmsApiPrincipal,
@@ -341,31 +365,26 @@ export function createMockArticleHandlers(): CmsApiHandlers {
       principal: CmsApiPrincipal,
       input: CreateArticleInput,
     ): Promise<ArticleDocument> {
-      const existing = Array.from(records.values())
-        .flatMap((entry) => [entry.draft, entry.main])
-        .filter((doc): doc is ArticleDocument => doc !== undefined);
-      const id = assertCreatable(existing, input);
+      const id = assertCreatable(allDocuments(), input);
 
-      const { frontmatterRaw, body } = buildNewArticle(input);
-      const doc: ArticleDocument = {
+      return createDraft(principal, {
         id,
         type: input.type,
-        // Title stays blank rather than filled with the slug, so the missing title stays visible.
-        ...summaryFields(frontmatterRaw, input.slug),
-        status: "draft",
-        hasDraft: true,
-        revision: makeRevision(id, 1, true),
-        updatedAt: new Date().toISOString(),
-        updatedBy: principal.actor,
-        body,
-        frontmatterRaw,
-        ref: "draft",
-      };
+        slug: input.slug,
+        ...buildNewArticle(input),
+      });
+    },
 
-      const entry: StoredMockArticle = { draft: doc, version: 1 };
-      recordVersion(entry, doc, principal.actor);
-      records.set(id, entry);
-      return cloneDocument(doc);
+    async duplicateArticle(
+      principal: CmsApiPrincipal,
+      input: DuplicateArticleInput,
+    ): Promise<ArticleDocument> {
+      const entry = records.get(input.id);
+
+      return createDraft(
+        principal,
+        buildDuplicate(allDocuments(), entry?.draft ?? entry?.main, input),
+      );
     },
 
     async updateArticle(

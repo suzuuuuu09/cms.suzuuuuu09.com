@@ -63,6 +63,7 @@ export function createFakeClient(
   /** Any other GET, such as the history endpoints; gets the whole URL for its query. */
   getImpl?: (url: URL) => Promise<Response> | Response,
   restoreImpl?: (body: Record<string, unknown>) => Promise<Response> | Response,
+  duplicateImpl?: (body: Record<string, unknown>) => Promise<Response> | Response,
 ) {
   const patchCalls: Array<Record<string, unknown>> = [];
   const postCalls: Array<Record<string, unknown>> = [];
@@ -97,6 +98,9 @@ export function createFakeClient(
         const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
         restoreCalls.push(body);
         return restoreImpl(body);
+      }
+      if (url.pathname === "/api/articles/duplicate" && method === "POST" && duplicateImpl) {
+        return duplicateImpl(JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>);
       }
       if (method === "GET" && getImpl) {
         return getImpl(url);

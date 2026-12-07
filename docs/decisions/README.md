@@ -31,6 +31,7 @@
 | [060](060-autosync-polling-and-conflict-resolution.md) | 自動同期・軽量ポーリング・3-way merge による競合解決 | Accepted |
 | [061](061-draft-discard-history-and-restore.md) | 下書きの破棄・変更履歴・復元の振る舞い | Accepted |
 | [062](062-early-access-and-deploy.md) | 認証PoCと自動デプロイをCLIの実装前に行う | Accepted |
+| [063](063-duplicate-article.md) | 記事の複製 | Accepted |
 
 ## 過去のADR（統合済み）
 
@@ -77,6 +78,6 @@
 ## 運用
 
 - `Proposed`、`Accepted`、`Superseded by ADR-XXX`、`Deprecated` を使用する。
-- 判断を変更する場合は新ADRを作り、旧ADRに統合先を記す。削除・番号再利用はしない。次の番号は063。
+- 判断を変更する場合は新ADRを作り、旧ADRに統合先を記す。削除・番号再利用はしない。次の番号は064。
 - 仕様は要件、判断と理由はADR、実装順序は実装計画、未検証事項は未決定事項に記録する。Acceptedは実装済みを意味しない。
 - [テンプレート](template.md)

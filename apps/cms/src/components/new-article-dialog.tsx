@@ -8,15 +8,13 @@ import {
 import { Plus } from "lucide-react";
 import { type FormEvent, useRef, useState } from "react";
 import { SLUG_FORMAT_MESSAGE, describeCreateError } from "@/lib/article-creation";
+import { SlugAndTitleFields } from "@/components/slug-and-title-fields";
 import { Button } from "@/components/ui/button";
 
 interface NewArticleDialogProps {
   client: CmsRpcClient;
   onCreated: (articleId: string) => void;
 }
-
-// Same limit as createArticleInputSchema.title.
-const TITLE_MAX_LENGTH = 300;
 
 export function NewArticleDialog({ client, onCreated }: NewArticleDialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -92,36 +90,14 @@ export function NewArticleDialog({ client, onCreated }: NewArticleDialogProps) {
             ))}
           </fieldset>
 
-          <label className="flex flex-col gap-1 text-sm">
-            <span className="font-medium">slug（必須）</span>
-            <input
-              required
-              value={slug}
-              onChange={(event) => setSlug(event.target.value)}
-              aria-invalid={slugError !== null}
-              aria-describedby="new-article-slug-error"
-              autoCapitalize="none"
-              autoComplete="off"
-              spellCheck={false}
-              className="rounded-md border border-input bg-background px-2 py-1 font-mono"
-            />
-            <span className="text-xs text-muted-foreground">
-              ファイル名 {type}/{slug || "<slug>"}.md になり、作成後は原則変更しません。
-            </span>
-            <span id="new-article-slug-error" role="alert" className="text-xs text-destructive">
-              {slugError}
-            </span>
-          </label>
-
-          <label className="flex flex-col gap-1 text-sm">
-            <span className="font-medium">タイトル（任意）</span>
-            <input
-              value={title}
-              maxLength={TITLE_MAX_LENGTH}
-              onChange={(event) => setTitle(event.target.value)}
-              className="rounded-md border border-input bg-background px-2 py-1"
-            />
-          </label>
+          <SlugAndTitleFields
+            type={type}
+            slug={slug}
+            title={title}
+            error={slugError}
+            onSlugChange={setSlug}
+            onTitleChange={setTitle}
+          />
 
           <div className="flex justify-end gap-2">
             <Button type="button" variant="outline" onClick={() => dialogRef.current?.close()}>

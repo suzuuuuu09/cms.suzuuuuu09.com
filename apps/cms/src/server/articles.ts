@@ -8,7 +8,10 @@ import {
   checkDraftFrontmatter,
   CmsApiHttpError,
   compareByRecentUpdate,
+  type CreatableArticleType,
   type CreateArticleInput,
+  type DuplicateArticleInput,
+  duplicateFrontmatter,
   editFrontmatterField,
   findCreateConflict,
   findReferencedPaths,
@@ -134,6 +137,62 @@ export function assertCreatable(existing: Iterable<ArticleDocument>, input: Crea
   }
 
   return id;
+}
+
+export interface NewArticle {
+  id: string;
+  type: CreatableArticleType;
+  slug: string;
+  frontmatterRaw: string;
+  body: string;
+}
+
+/** `existing` is as for `assertCreatable`; `source` is the draft, or main without one. */
+export function buildDuplicate(
+  existing: Iterable<ArticleDocument>,
+  source: ArticleDocument | undefined,
+  input: DuplicateArticleInput,
+): NewArticle {
+  if (!source) {
+    throw notFound(input.id);
+  }
+  const { type, frontmatterRaw, body } = source;
+  if (type === "page") {
+    throw new CmsApiHttpError(400, "INVALID_ARTICLE_ID", "A fixed page cannot be duplicated.", {
+      hint: "Use a blog or product article.",
+    });
+  }
+  if (source.revision !== input.revision) {
+    throw revisionConflict(input.id);
+  }
+
+  const id = assertCreatable(existing, { type, slug: input.slug });
+  // Main can hold YAML the CMS never checked, which cannot be edited field by field.
+  assertSavableFrontmatter(type, frontmatterRaw);
+
+  return {
+    id,
+    type,
+    slug: input.slug,
+    frontmatterRaw: duplicateFrontmatter(frontmatterRaw, input),
+    body,
+  };
+}
+
+/** The document every store answers with right after creating a draft. */
+export function newDraftDocument(
+  { slug, ...article }: NewArticle,
+  metadata: Pick<ArticleDocument, "revision" | "updatedAt" | "updatedBy">,
+): ArticleDocument {
+  return {
+    ...article,
+    // Title stays blank rather than filled with the slug, so the missing title stays visible.
+    ...summaryFields(article.frontmatterRaw, slug),
+    ...metadata,
+    status: "draft",
+    hasDraft: true,
+    ref: "draft",
+  };
 }
 
 export function noDraft(id: string): CmsApiHttpError {

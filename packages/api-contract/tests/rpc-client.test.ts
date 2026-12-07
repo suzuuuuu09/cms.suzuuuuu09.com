@@ -151,6 +151,13 @@ function createTestApiApp(hookOverrides: Partial<CmsApiAuthHooks> = {}) {
         body: found.body,
       };
     },
+    async duplicateArticle(_principal, input) {
+      const source = articles.get(input.id);
+      if (!source) {
+        throw new CmsApiHttpError(404, "NOT_FOUND", `Article '${input.id}' was not found.`);
+      }
+      return { ...source, id: `blog/${input.slug}.md`, slug: input.slug };
+    },
     async restoreVersion(_principal, input) {
       const found = discarded.get(input.id);
       if (!found || input.commit !== VERSION.commit || input.revision !== null) {
