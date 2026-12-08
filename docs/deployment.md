@@ -114,6 +114,14 @@ Cloudflare の Workers & Pages > `cms-web` > Settings > Variables and Secrets �
 4. Settings > Secrets and variables > Actions > Variables で、リポジトリの変数 `DEPLOY_ENABLED` を `true` にする。
 5. Actions で main の最新の CI を「Re-run all jobs」で再実行し、`deploy` が成功することを確かめる。
 
+## 書き込み調整役を初めてデプロイする
+
+未実施。R2 の書き込み調整役（[ADR-067](decisions/067-r2-write-reservations.md)）は Durable Object のクラスを追加するので、Void のドキュメントによると、最初の1回は通常のデプロイではできない。**実行すると、それより前の版には戻せない。** main にマージする前に、利用者の承認を得て方法を決める。
+
+- 最初の1回は `pnpm exec void deploy --platform cloudflare --atomic` を使う。このデプロイでは、動作を確かめる前に新しい版へ切り替わる。
+- R2 に書き込むには、Worker の Secret に `R2_USAGE_ACCOUNT_ID` と、「アカウント分析：読み取り」（Account Analytics: Read）だけを付けた `R2_USAGE_API_TOKEN` が要る。ないと、書き込みをすべて拒否する。
+- デプロイした後は、`void.lock.json` の `migrations` を消したり並べ替えたりしない。
+
 ## 困ったとき
 
 - **自動デプロイを止める**：`DEPLOY_ENABLED` を `false` にする。公開中の CMS は止まらない。

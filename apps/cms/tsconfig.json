@@ -8,6 +8,13 @@
       "@/*": ["./src/*"]
     }
   },
-  "include": ["src/**/*.ts", "src/**/*.tsx", "tests/**/*.ts", "vite.config.ts", "void.config.ts"],
+  "include": [
+    "durable-objects/**/*.ts",
+    "src/**/*.ts",
+    "src/**/*.tsx",
+    "tests/**/*.ts",
+    "vite.config.ts",
+    "void.config.ts"
+  ],
   "exclude": [".void", "dist", "node_modules"]
 }
