@@ -8,7 +8,8 @@ export default defineConfig({
     name: "cms-web",
     // Cloudflare Access protects only the custom domains below (ADR-062).
     workers_dev: false,
-    preview_urls: false,
+    // Do not add preview_urls: Void would rewrite the domains on every deploy, which the CI token
+    // is not allowed to do. Deploys keep the live setting, which must stay off (ADR-062).
     routes: [
       { pattern: "cms.suzuuuuu09.com", custom_domain: true },
       { pattern: "cms-cli.suzuuuuu09.com", custom_domain: true },
