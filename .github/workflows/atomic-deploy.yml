@@ -58,6 +58,6 @@ jobs:
             if (before === after) {
               console.log("void.lock.json: no non-account_id structural changes.");
             } else {
-              console.log("void.lock.json: structural fields changed outside account_id; inspect locally before next commit.");
+              console.log("::warning::void.lock.json: structural fields changed outside account_id; inspect locally before next commit.");
             }
           '
