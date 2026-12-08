@@ -1,0 +1,405 @@
+import { readFile } from "node:fs/promises";
+import { parseArgs, type ParseArgsOptionsConfig } from "node:util";
+import type {
+  ArticleDocument,
+  ArticleStatus,
+  ArticleSummary,
+  ArticleType,
+  CreateArticleInput,
+  ListArticlesMeta,
+  UpdateArticleInput,
+} from "@cms/api-contract/schemas";
+import { createApi } from "./api";
+import { CliError, UsageError } from "./errors";
+import { type CommandName, HELP } from "./help";
+
+const DEFAULT_API_URL = "https://cms-cli.suzuuuuu09.com";
+
+const TYPES = ["blog", "product", "page"] as const satisfies readonly ArticleType[];
+const CREATABLE_TYPES = ["blog", "product"] as const satisfies readonly ArticleType[];
+const STATUSES = ["draft", "published", "unpublished"] as const satisfies readonly ArticleStatus[];
+const CATEGORIES = ["tech", "idea", "private", "work"] as const satisfies readonly NonNullable<
+  CreateArticleInput["category"]
+>[];
+
+const text = { type: "string" } as const;
+const flag = { type: "boolean" } as const;
+const texts = { type: "string", multiple: true } as const;
+
+const COMMON_OPTIONS = {
+  json: flag,
+  timeout: text,
+  debug: flag,
+  help: { type: "boolean", short: "h" },
+} as const;
+
+const CONTENT_OPTIONS = {
+  title: text,
+  slug: text,
+  tag: texts,
+  description: text,
+  category: text,
+  emoji: text,
+  file: text,
+  stdin: flag,
+} as const;
+
+const COMMAND_OPTIONS = {
+  "article list": {
+    query: text,
+    type: text,
+    tag: text,
+    status: text,
+    limit: text,
+    cursor: text,
+  },
+  "article get": { raw: flag, main: flag },
+  "article create": { type: text, ...CONTENT_OPTIONS },
+  "article update": {
+    revision: text,
+    ...CONTENT_OPTIONS,
+    "clear-title": flag,
+    "clear-tags": flag,
+    "clear-description": flag,
+    "clear-category": flag,
+    "clear-emoji": flag,
+  },
+  "auth login": {},
+  "auth status": {},
+  "auth logout": {},
+} as const satisfies Record<CommandName, ParseArgsOptionsConfig>;
+
+export interface CliDeps {
+  env: Record<string, string | undefined>;
+  fetch: typeof fetch;
+  readToken: (origin: string, signal: AbortSignal) => Promise<string>;
+  login: (origin: string) => Promise<void>;
+  logout: (origin: string, fetchImpl: typeof fetch, signal: AbortSignal) => Promise<void>;
+  readStdin: () => Promise<Uint8Array>;
+  stdout: (text: string) => void;
+  stderr: (text: string) => void;
+}
+
+interface Output {
+  data: unknown;
+  meta?: unknown;
+  /** Printed without --json. */
+  human: string;
+}
+
+type Api = ReturnType<typeof createApi>;
+
+function parse<T extends ParseArgsOptionsConfig>(args: string[], options: T) {
+  try {
+    const parsed = parseArgs({
+      args,
+      options: { ...options, ...COMMON_OPTIONS },
+      allowPositionals: true,
+    });
+
+    // An unset shell variable must not blank a field; that takes --clear-*.
+    for (const [name, value] of Object.entries(parsed.values)) {
+      if (value === "" || (Array.isArray(value) && value.includes(""))) {
+        throw new UsageError(`--${name} の値が空です。`);
+      }
+    }
+    return parsed;
+  } catch (error) {
+    throw error instanceof UsageError ? error : new UsageError((error as Error).message);
+  }
+}
+
+function oneOf<T extends string>(name: string, value: string | undefined, allowed: readonly T[]) {
+  if (value !== undefined && !(allowed as readonly string[]).includes(value)) {
+    throw new UsageError(`--${name} には ${allowed.join("、")} のいずれかを指定してください。`);
+  }
+  return value as T | undefined;
+}
+
+function required(name: string, value: string | undefined): string {
+  if (value === undefined) {
+    throw new UsageError(`${name} を指定してください。`);
+  }
+  return value;
+}
+
+function assertPositionals(positionals: string[], expected: number) {
+  if (positionals.length > expected) {
+    throw new UsageError(`余分な引数があります: ${positionals.slice(expected).join(" ")}`);
+  }
+}
+
+function clearable<T>(name: string, value: T | undefined, clear: boolean | undefined) {
+  if (value !== undefined && clear) {
+    throw new UsageError(`--${name} と --clear-${name} は同時に指定できません。`);
+  }
+  return clear ? null : value;
+}
+
+async function readBody(
+  { file, stdin }: { file?: string; stdin?: boolean },
+  deps: CliDeps,
+): Promise<string | undefined> {
+  if (file !== undefined && stdin) {
+    throw new UsageError("--file と --stdin は同時に指定できません。");
+  }
+  if (file === undefined && !stdin) {
+    return undefined;
+  }
+
+  try {
+    const bytes = file === undefined ? await deps.readStdin() : await readFile(file);
+    // Fatal, so a file in another encoding is refused instead of saved as broken text.
+    const body = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    return body.replace(/\r\n/g, "\n");
+  } catch (error) {
+    throw new CliError("INPUT_UNREADABLE", "本文を読み込めません。", {
+      hint: "ファイルの場所と、UTF-8 であることを確認してください。",
+      cause: error,
+    });
+  }
+}
+
+// Picked field by field, so a field added to the API does not change the CLI's output.
+function toSummaryOutput(article: ArticleSummary) {
+  const { id, type, slug, title, tags, status, hasDraft, revision, updatedAt, updatedBy } = article;
+  return { id, type, slug, title, tags, status, hasDraft, revision, updatedAt, updatedBy };
+}
+
+function documentOutput(article: ArticleDocument): Output {
+  const { ref, frontmatterRaw, body } = article;
+  const header = `id: ${article.id}\nrevision: ${article.revision}\nstatus: ${article.status}\nref: ${ref}`;
+
+  return {
+    data: { ...toSummaryOutput(article), ref, frontmatterRaw, body },
+    human: `${header}\n\n---\n${frontmatterRaw}---\n${body}`,
+  };
+}
+
+function listOutput(items: ArticleSummary[], meta: ListArticlesMeta): Output {
+  const { total, nextCursor } = meta;
+  const lines = items.map(({ id, status, title }) => `${id}\t${status}\t${title}`);
+  const more = nextCursor === null ? "" : `\n続き: --cursor ${nextCursor}`;
+
+  return {
+    data: items.map(toSummaryOutput),
+    meta: { total, nextCursor },
+    human: [...lines, `${items.length} / ${total} 件${more}`].join("\n"),
+  };
+}
+
+async function listArticles(args: string[], connect: () => Api): Promise<Output> {
+  const { values, positionals } = parse(args, COMMAND_OPTIONS["article list"]);
+  assertPositionals(positionals, 0);
+  const { query, tag, limit, cursor } = values;
+  if (limit !== undefined && !(/^\d+$/.test(limit) && Number(limit) >= 1 && Number(limit) <= 100)) {
+    throw new UsageError("--limit には 1〜100 の整数を指定してください。");
+  }
+
+  const response = await connect().articles.$get({
+    query: {
+      query,
+      tag,
+      limit,
+      cursor,
+      type: oneOf("type", values.type, TYPES),
+      status: oneOf("status", values.status, STATUSES),
+    },
+  });
+  const { data, meta } = await response.json();
+  return listOutput(data, meta);
+}
+
+async function getArticle(args: string[], connect: () => Api): Promise<Output | string> {
+  const { values, positionals } = parse(args, COMMAND_OPTIONS["article get"]);
+  assertPositionals(positionals, 1);
+  const id = required("記事ID", positionals[0]);
+  if (values.raw && values.json) {
+    throw new UsageError("--raw と --json は同時に指定できません。");
+  }
+
+  const ref = values.main ? "main" : "draft";
+  const response = await connect().articles.item.$get({ query: { id, ref } });
+  const { data } = await response.json();
+  return values.raw ? data.body : documentOutput(data);
+}
+
+async function createArticle(args: string[], connect: () => Api, deps: CliDeps): Promise<Output> {
+  const { values, positionals } = parse(args, COMMAND_OPTIONS["article create"]);
+  assertPositionals(positionals, 0);
+
+  const input: CreateArticleInput = {
+    type: required("--type", oneOf("type", values.type, CREATABLE_TYPES)) as "blog" | "product",
+    slug: required("--slug", values.slug),
+    title: values.title,
+    tags: values.tag,
+    description: values.description,
+    category: oneOf("category", values.category, CATEGORIES),
+    emoji: values.emoji,
+    body: await readBody(values, deps),
+  };
+
+  const response = await connect().articles.$post({ json: input });
+  return documentOutput((await response.json()).data);
+}
+
+async function updateArticle(args: string[], connect: () => Api, deps: CliDeps): Promise<Output> {
+  const { values, positionals } = parse(args, COMMAND_OPTIONS["article update"]);
+  assertPositionals(positionals, 1);
+  const id = required("記事ID", positionals[0]);
+  const revision = required("--revision", values.revision);
+  if (values.tag && values["clear-tags"]) {
+    throw new UsageError("--tag と --clear-tags は同時に指定できません。");
+  }
+
+  const category = oneOf("category", values.category, CATEGORIES);
+  const changes: Omit<UpdateArticleInput, "id" | "revision"> = {
+    title: clearable("title", values.title, values["clear-title"]),
+    slug: values.slug,
+    tags: values.tag,
+    clearTags: values["clear-tags"],
+    description: clearable("description", values.description, values["clear-description"]),
+    category: clearable("category", category, values["clear-category"]),
+    emoji: clearable("emoji", values.emoji, values["clear-emoji"]),
+    body: await readBody(values, deps),
+  };
+  if (Object.values(changes).every((value) => value === undefined)) {
+    throw new UsageError("更新する項目を指定してください。");
+  }
+  // A failed command in front of the pipe sends nothing, which would wipe the article.
+  if (changes.body === "") {
+    throw new CliError("EMPTY_BODY", "本文が空なので、更新を中止しました。", {
+      hint: "入力を確認してください。本文を空にする操作は Web で行います。",
+    });
+  }
+
+  const response = await connect().articles.item.$patch({ json: { id, revision, ...changes } });
+  return documentOutput((await response.json()).data);
+}
+
+async function authStatus(origin: string, connect: () => Api): Promise<Output> {
+  const response = await connect().session.$get();
+  const { actor, email } = (await response.json()).data;
+  return {
+    data: { actor, email, apiUrl: origin },
+    human: `ログイン中: ${email}（${actor}）\n接続先: ${origin}`,
+  };
+}
+
+function readOrigin(env: CliDeps["env"]): string {
+  const value = env.CMS_API_URL || DEFAULT_API_URL;
+  const url = URL.canParse(value) ? new URL(value) : undefined;
+  if (url?.protocol !== "https:") {
+    throw new UsageError("CMS_API_URL には https:// で始まる URL を指定してください。");
+  }
+  return url.origin;
+}
+
+function readTimeout(value: string | undefined): number {
+  const seconds = Number(value ?? 30);
+  // Node fires a longer timer at once.
+  if (!(seconds > 0 && seconds <= 86_400)) {
+    throw new UsageError("--timeout には 0 より大きく 86400 以下の秒数を指定してください。");
+  }
+  return Math.ceil(seconds * 1000);
+}
+
+async function run(argv: string[], deps: CliDeps): Promise<Output | string> {
+  const [group, action, ...args] = argv;
+  const name = `${group} ${action}`;
+  if (!Object.hasOwn(COMMAND_OPTIONS, name)) {
+    if (argv.length === 0 || argv.includes("--help") || argv.includes("-h")) {
+      return `${HELP[""]}\n`;
+    }
+    throw new UsageError(`コマンドがありません: ${argv.slice(0, 2).join(" ")}`);
+  }
+
+  const command = name as CommandName;
+  const { values, positionals } = parse(args, COMMAND_OPTIONS[command]);
+  if (values.help) {
+    return `${HELP[command]}\n`;
+  }
+
+  const origin = readOrigin(deps.env);
+  const timeout = readTimeout(values.timeout);
+  const connect = () => {
+    // Started here, so waiting for stdin does not use up the time.
+    const signal = AbortSignal.timeout(timeout);
+    return createApi({
+      origin,
+      signal,
+      fetch: deps.fetch,
+      readToken: () => deps.readToken(origin, signal),
+      debug: (line) => {
+        if (values.debug) {
+          deps.stderr(`debug: ${line}\n`);
+        }
+      },
+    });
+  };
+
+  switch (command) {
+    case "article list":
+      return listArticles(args, connect);
+    case "article get":
+      return getArticle(args, connect);
+    case "article create":
+      return createArticle(args, connect, deps);
+    case "article update":
+      return updateArticle(args, connect, deps);
+    case "auth status":
+      assertPositionals(positionals, 0);
+      return authStatus(origin, connect);
+    case "auth login":
+      assertPositionals(positionals, 0);
+      await deps.login(origin);
+      return { data: { loggedIn: true, apiUrl: origin }, human: "ログインしました。" };
+    case "auth logout":
+      assertPositionals(positionals, 0);
+      await deps.logout(origin, deps.fetch, AbortSignal.timeout(timeout));
+      return {
+        data: { loggedIn: false, apiUrl: origin },
+        human: "この端末のログイン情報を消しました。",
+      };
+  }
+}
+
+function toCliError(error: unknown): CliError {
+  if (error instanceof CliError) {
+    return error;
+  }
+  if (error instanceof DOMException && error.name === "TimeoutError") {
+    return new CliError("TIMEOUT", "時間内に応答がありませんでした。", {
+      hint: "接続を確認してください。",
+    });
+  }
+  return new CliError("INTERNAL_ERROR", error instanceof Error ? error.message : String(error));
+}
+
+/** Runs one command and returns its exit code. */
+export async function runCli(argv: string[], deps: CliDeps): Promise<0 | 1 | 2> {
+  const json = argv.includes("--json");
+
+  try {
+    const output = await run(argv, deps);
+    if (typeof output === "string") {
+      deps.stdout(output);
+    } else if (json) {
+      deps.stdout(`${JSON.stringify({ data: output.data, meta: output.meta })}\n`);
+    } else {
+      deps.stdout(output.human.endsWith("\n") ? output.human : `${output.human}\n`);
+    }
+    return 0;
+  } catch (cause) {
+    const error = toCliError(cause);
+    const { code, message, hint, details } = error;
+
+    if (json) {
+      deps.stderr(`${JSON.stringify({ error: { code, message, hint, details } })}\n`);
+    } else {
+      const lines = [`${code}: ${message}`, hint, details && JSON.stringify(details)];
+      deps.stderr(`${lines.filter(Boolean).join("\n")}\n`);
+    }
+    return error instanceof UsageError ? 2 : 1;
+  }
+}

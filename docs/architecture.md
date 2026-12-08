@@ -34,7 +34,7 @@ flowchart TD
 
 CLIはTypeScript / Bun / Citty / Hono RPCで実装予定とし、Web UIと共通のAPI（`@cms/api-contract`）を利用する。AccessアプリケーションとJWTのaudで権限を分離し、CLIは下書き編集・画像アップロード・読み取りに限定する。本文のローカル入出力・textlint・画像変換は端末側で行う。GitHubを正本とし、書き込み時のリビジョン不一致は拒否する。[ADR-047](decisions/047-cli-design.md)、[ADR-048](decisions/048-phase0-monorepo-and-api-boundary.md)。
 
-構成はpnpm workspaceモノレポ（`apps/cms` と `packages/api-contract`、Phase 3以降で `packages/cli` を追加）とし、単一Worker上でVoidが `/api` および `/api/*` を型付きHonoアプリへ委譲する。Web UIは同一オリジン（`cms.suzuuuuu09.com/api/*`）、CLIはCloudflare Free Universal SSLの範囲内の別1階層サブドメイン（暫定 `cms-cli.suzuuuuu09.com/api/*`）から接続する。公開サイトは `suzuuuuu09.com`、既存R2配信は `content.suzuuuuu09.com`。[ADR-048](decisions/048-phase0-monorepo-and-api-boundary.md)。
+構成はpnpm workspaceモノレポ（`apps/cms`、`packages/api-contract`、`packages/cli`）とし、単一Worker上でVoidが `/api` および `/api/*` を型付きHonoアプリへ委譲する。Web UIは同一オリジン（`cms.suzuuuuu09.com/api/*`）、CLIはCloudflare Free Universal SSLの範囲内の別1階層サブドメイン（暫定 `cms-cli.suzuuuuu09.com/api/*`）から接続する。公開サイトは `suzuuuuu09.com`、既存R2配信は `content.suzuuuuu09.com`。[ADR-048](decisions/048-phase0-monorepo-and-api-boundary.md)。
 
 ## 記事ライフサイクル
 

@@ -20,7 +20,7 @@ R-03（Frontmatter のフォーム編集と YAML 直接編集の切り替え）�
 
 ### 正本は YAML の原文
 
-- API の記事文書は `frontmatterRaw`（`---` の区切り線に挟まれた YAML の原文）を返し、`frontmatter` オブジェクトは廃止する。更新 API は `frontmatterRaw` を受け取る。従来の `title`・`slug`・`tags`・`clearTags` による部分更新も残し、サーバーが原文の該当行を書き換える。`frontmatterRaw` と部分更新は同時に送れない（`VALIDATION_ERROR`）。
+- API の記事文書は `frontmatterRaw`（`---` の区切り線に挟まれた YAML の原文）を返し、`frontmatter` オブジェクトは廃止する。更新 API は `frontmatterRaw` を受け取る。従来の `title`・`slug`・`tags`・`clearTags` による部分更新も残し、サーバーが原文の該当行を書き換える。`frontmatterRaw` と部分更新は同時に送れない（`VALIDATION_ERROR`）。（`frontmatterRaw` は [ADR-064](064-cli-minimum.md) で Web 限定にした）
 - 原文の編集には `yaml`（ISC、2.9.1）の Document API を使い、`nullStr: ""`・`lineWidth: 0` で書き出す。この設定では、`portfolio-content` の blog・product 全件と blog・product テンプレートの計31件で、無変更なら原文がバイト単位で一致する。1項目を変えたときの差分も、その1行だけで済むことを確かめた（2026-12-06）。`yaml` は既存の間接依存で、直接依存にしても追加費用はかからない。
 - 空にした項目は削除せず、テンプレートと同じ空欄の `key:` で残す。
 - 記事一覧の title・slug・tags は原文から求める。そのため、YAML だけを編集しても一覧に反映される。

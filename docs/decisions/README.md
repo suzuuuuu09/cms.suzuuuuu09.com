@@ -32,6 +32,7 @@
 | [061](061-draft-discard-history-and-restore.md) | 下書きの破棄・変更履歴・復元の振る舞い | Accepted |
 | [062](062-early-access-and-deploy.md) | 認証PoCと自動デプロイをCLIの実装前に行う | Accepted |
 | [063](063-duplicate-article.md) | 記事の複製 | Accepted |
+| [064](064-cli-minimum.md) | CLI の最小機能 | Accepted |
 
 ## 過去のADR（統合済み）
 

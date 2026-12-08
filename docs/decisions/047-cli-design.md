@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Accepted（実行環境・Citty・導入方法・変えられる項目・ログアウトは [ADR-064](064-cli-minimum.md) で置き換え）
 
 ## Date
 
@@ -55,7 +55,7 @@ ObsidianからCMSへ移行後も、人間とClaude Code・Codex・Antigravity等
 
 ### コマンド体系
 
-以下は設計上のコマンド例であり、まだ実行できない。実際の必須メタデータ・検索条件はAPIのスキーマに従う。
+以下は設計上のコマンド例である。`cms article list / get / create / update` と `cms auth` は [ADR-064](064-cli-minimum.md) で実装し、ほかはまだ実行できない。実際の必須メタデータ・検索条件はAPIのスキーマに従う。
 
 | コマンド | 責務・主要オプション |
 | --- | --- |

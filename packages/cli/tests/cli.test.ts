@@ -1,0 +1,340 @@
+import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { CmsApiHttpError } from "@cms/api-contract/schemas";
+import { createCmsApiApp } from "@cms/api-contract/server";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { createMockArticleHandlers } from "../../../apps/cms/src/server/mock/article-store";
+import { logout } from "../src/auth";
+import { type CliDeps, runCli } from "../src/cli";
+import { authRequired } from "../src/errors";
+
+const TOKEN = "secret-token";
+
+let dir: string;
+
+beforeEach(async () => {
+  dir = await mkdtemp(join(tmpdir(), "cms-cli-"));
+});
+
+afterEach(async () => {
+  await rm(dir, { recursive: true });
+});
+
+/** The real API routes over the mock store, with every request arriving as the CLI. */
+function setup(overrides: Partial<CliDeps> = {}) {
+  const app = createCmsApiApp({
+    handlers: createMockArticleHandlers(),
+    hooks: {
+      authenticate: async (c, next) => {
+        expect(c.req.header("cf-access-token")).toBe(TOKEN);
+        c.set("principal", { actor: "cli", email: "owner@example.com", aud: "cli-aud" });
+        await next();
+      },
+      enforceOrigin: (_c, next) => next(),
+      requireActor: (allowed) => async (_c, next) => {
+        if (!allowed.includes("cli")) {
+          throw new CmsApiHttpError(403, "FORBIDDEN_FOR_CLI", "Not for the CLI.");
+        }
+        await next();
+      },
+    },
+  });
+
+  const fetchMock = vi.fn<typeof fetch>(async (input, init) => app.fetch(new Request(input, init)));
+  const readToken = vi.fn<CliDeps["readToken"]>(async () => TOKEN);
+
+  async function cms(...argv: string[]) {
+    let stdout = "";
+    let stderr = "";
+    const exitCode = await runCli(argv, {
+      env: {},
+      fetch: fetchMock,
+      readToken,
+      login: async () => {},
+      logout: async () => {},
+      readStdin: async () => new Uint8Array(),
+      stdout: (text) => (stdout += text),
+      stderr: (text) => (stderr += text),
+      ...overrides,
+    });
+    return { exitCode, stdout, stderr };
+  }
+
+  async function data(...argv: string[]) {
+    const result = await cms(...argv, "--json");
+    expect(result).toMatchObject({ exitCode: 0, stderr: "" });
+    return JSON.parse(result.stdout).data;
+  }
+
+  async function errorCode(...argv: string[]) {
+    const result = await cms(...argv, "--json");
+    expect(result.stdout).toBe("");
+    return { exitCode: result.exitCode, code: JSON.parse(result.stderr).error.code };
+  }
+
+  return { cms, data, errorCode, fetchMock, readToken };
+}
+
+describe("editing articles", () => {
+  it("creates a draft, finds it, and reads back the exact body", async () => {
+    const { cms, data } = setup();
+    const file = join(dir, "body.md");
+    await writeFile(file, "## 見出し\r\n\r\n本文");
+
+    const created = await data(
+      "article",
+      "create",
+      "--type",
+      "blog",
+      "--slug",
+      "cli-post",
+      "--title",
+      "CLIの記事",
+      "--tag",
+      "a",
+      "--tag",
+      "b",
+      "--category",
+      "tech",
+      "--description",
+      "説明",
+      "--file",
+      file,
+    );
+
+    expect(created).toMatchObject({
+      id: "blog/cli-post.md",
+      tags: ["a", "b"],
+      status: "draft",
+      updatedBy: "cli",
+    });
+    expect(created.frontmatterRaw).toContain("description: 説明\ncategory: tech\n");
+    expect(created.frontmatterRaw).toContain("isPublish: false\n");
+
+    expect(await data("article", "list", "--query", "CLIの")).toMatchObject([{ id: created.id }]);
+    expect(await cms("article", "get", created.id, "--raw")).toEqual({
+      exitCode: 0,
+      stdout: "## 見出し\n\n本文",
+      stderr: "",
+    });
+  });
+
+  it("changes only the given fields", async () => {
+    const { data } = setup();
+    const created = await data(
+      "article",
+      "create",
+      "--type",
+      "blog",
+      "--slug",
+      "post",
+      "--title",
+      "題名",
+      "--tag",
+      "a",
+      "--description",
+      "説明",
+    );
+
+    const updated = await data(
+      "article",
+      "update",
+      created.id,
+      "--revision",
+      created.revision,
+      "--clear-tags",
+      "--clear-description",
+      "--category",
+      "idea",
+    );
+
+    expect(updated).toMatchObject({ title: "題名", tags: [], body: created.body });
+    expect(updated.frontmatterRaw).toBe(
+      created.frontmatterRaw
+        .replace("tags:\n  - a\n", "tags:\n")
+        .replace("description: 説明\n", "description:\n")
+        .replace("category:\n", "category: idea\n"),
+    );
+  });
+
+  it("refuses a stale revision", async () => {
+    const { data, errorCode } = setup();
+    const created = await data("article", "create", "--type", "blog", "--slug", "post");
+    const update = ["article", "update", created.id, "--revision", created.revision, "--title"];
+    await data(...update, "1");
+
+    expect(await errorCode(...update, "2")).toEqual({ exitCode: 1, code: "REVISION_CONFLICT" });
+  });
+
+  it.each([
+    ["an empty pipe", new Uint8Array(), "EMPTY_BODY"],
+    ["text that is not UTF-8", new Uint8Array([0x93, 0xfa]), "INPUT_UNREADABLE"],
+  ])("does not replace the body with %s", async (_name, input, code) => {
+    const { errorCode, fetchMock } = setup({ readStdin: async () => input });
+
+    const update = ["article", "update", "about.md", "--revision", "r", "--stdin"];
+    expect(await errorCode(...update)).toEqual({ exitCode: 1, code });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("refuses a field the article's type does not have", async () => {
+    const { errorCode } = setup();
+
+    const update = ["article", "update", "about.md", "--revision", "r", "--clear-tags"];
+    expect(await errorCode(...update)).toEqual({ exitCode: 1, code: "VALIDATION_ERROR" });
+  });
+});
+
+describe("command line", () => {
+  it.each([
+    ["an unknown command", ["article", "publish"]],
+    ["a misspelled option", ["article", "list", "--titel", "x"]],
+    ["an extra argument", ["article", "get", "about.md", "x"]],
+    ["a missing revision", ["article", "update", "about.md", "--title", "x"]],
+    ["an update without changes", ["article", "update", "about.md", "--revision", "r"]],
+    ["an empty value", ["article", "update", "about.md", "--revision", "r", "--title", ""]],
+    [
+      "setting and clearing",
+      ["article", "update", "a", "--revision=r", "--emoji=x", "--clear-emoji"],
+    ],
+    ["two body sources", ["article", "create", "--type=blog", "--slug=x", "--file=x", "--stdin"]],
+    ["--raw with --json", ["article", "get", "about.md", "--raw"]],
+    ["a page as a new article", ["article", "create", "--type", "page", "--slug", "x"]],
+    ["a limit out of range", ["article", "list", "--limit", "101"]],
+    ["a bad timeout", ["article", "list", "--timeout", "0"]],
+  ])("exits with 2 for %s, without connecting", async (_name, argv) => {
+    const { errorCode, readToken } = setup();
+
+    expect(await errorCode(...argv)).toEqual({ exitCode: 2, code: "USAGE_ERROR" });
+    expect(readToken).not.toHaveBeenCalled();
+  });
+
+  it.each([[[]], [["--help"]], [["article", "update", "--help"]]])(
+    "shows help for %j without connecting",
+    async (argv: string[]) => {
+      const { cms, readToken } = setup();
+
+      const result = await cms(...argv);
+      expect(result).toMatchObject({ exitCode: 0, stderr: "" });
+      expect(result.stdout).toContain("使い方: cms");
+      expect(readToken).not.toHaveBeenCalled();
+    },
+  );
+
+  it("does not send the token over plain HTTP", async () => {
+    const { errorCode, readToken } = setup({ env: { CMS_API_URL: "http://cms.example.com" } });
+
+    expect(await errorCode("article", "list")).toEqual({ exitCode: 2, code: "USAGE_ERROR" });
+    expect(readToken).not.toHaveBeenCalled();
+  });
+});
+
+describe("connection", () => {
+  it("retries a read twice, reusing the token", async () => {
+    const { data, fetchMock, readToken } = setup();
+    fetchMock.mockRejectedValueOnce(new TypeError("fetch failed"));
+    fetchMock.mockResolvedValueOnce(new Response("", { status: 503 }));
+
+    expect(await data("article", "get", "about.md")).toMatchObject({ id: "about.md" });
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(readToken).toHaveBeenCalledTimes(1);
+  });
+
+  it("gives up a read after three attempts", async () => {
+    const { errorCode, fetchMock } = setup();
+    fetchMock.mockRejectedValue(new TypeError("fetch failed"));
+
+    expect(await errorCode("article", "list")).toEqual({ exitCode: 1, code: "NETWORK_ERROR" });
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it("never repeats a write, and says the result is unknown", async () => {
+    const { cms, fetchMock } = setup();
+    fetchMock.mockRejectedValue(new TypeError("fetch failed"));
+
+    const result = await cms("article", "create", "--type", "blog", "--slug", "post");
+    expect(result.exitCode).toBe(1);
+    expect(result.stderr).toContain("保存されたかどうか不明");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("stops at the timeout", async () => {
+    const { errorCode, fetchMock } = setup();
+    fetchMock.mockImplementation(
+      (_input, init) =>
+        new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => reject(init.signal?.reason));
+        }),
+    );
+
+    expect(await errorCode("article", "list", "--timeout", "0.01")).toEqual({
+      exitCode: 1,
+      code: "TIMEOUT",
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks for a login without following Access's redirect", async () => {
+    const { errorCode, fetchMock } = setup();
+    fetchMock.mockResolvedValue(
+      new Response(null, { status: 302, headers: { location: "https://login.example.com" } }),
+    );
+
+    expect(await errorCode("article", "list")).toEqual({ exitCode: 1, code: "AUTH_REQUIRED" });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0]?.[1]?.redirect).toBe("manual");
+  });
+
+  it("does not connect without a stored login", async () => {
+    const { errorCode, fetchMock } = setup({ readToken: () => Promise.reject(authRequired()) });
+
+    expect(await errorCode("auth", "status")).toEqual({ exitCode: 1, code: "AUTH_REQUIRED" });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("keeps the token and the search words out of --debug", async () => {
+    const { cms } = setup();
+
+    const { stderr } = await cms("article", "list", "--query", "private-words", "--debug");
+    expect(stderr).toMatch(/^debug: GET https:\/\/cms-cli\.suzuuuuu09\.com\/api\/articles 200 /);
+    expect(stderr).not.toContain(TOKEN);
+    expect(stderr).not.toContain("private-words");
+  });
+});
+
+describe("logout", () => {
+  const origin = "https://cms-cli.example.com";
+  const aud = "a".repeat(64);
+  const signal = new AbortController().signal;
+
+  it("removes this app's and team's logins and nothing else", async () => {
+    const others = [
+      `other.example.com-${aud}-token`,
+      "cert.pem",
+      "other.cloudflareaccess.com-org-token",
+    ];
+    const own = [
+      `cms-cli.example.com-${aud}-token`,
+      `cms-cli.example.com-${aud}-token.url`,
+      "team.cloudflareaccess.com-org-token",
+    ];
+    await Promise.all([...others, ...own].map((name) => writeFile(join(dir, name), "")));
+    const location = "https://team.cloudflareaccess.com/cdn-cgi/access/login";
+
+    const redirect = async () => new Response(null, { status: 302, headers: { location } });
+    await logout(origin, redirect, signal, dir);
+
+    expect((await readdir(dir)).sort()).toEqual(others.sort());
+  });
+
+  it("fails without removing anything when the team is unknown", async () => {
+    await writeFile(join(dir, `cms-cli.example.com-${aud}-token`), "");
+
+    const noRedirect = async () => new Response("ok");
+    await expect(logout(origin, noRedirect, signal, dir)).rejects.toMatchObject({
+      code: "AUTH_FAILED",
+    });
+    expect(await readdir(dir)).toHaveLength(1);
+  });
+});

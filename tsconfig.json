@@ -1,4 +1,8 @@
 {
   "files": [],
-  "references": [{ "path": "./packages/api-contract" }, { "path": "./apps/cms" }]
+  "references": [
+    { "path": "./packages/api-contract" },
+    { "path": "./packages/cli" },
+    { "path": "./apps/cms" }
+  ]
 }
