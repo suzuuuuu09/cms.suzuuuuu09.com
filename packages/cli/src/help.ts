@@ -89,6 +89,7 @@ ${COMMON}`,
   "auth logout": `使い方: cms auth logout
 
 この端末に cloudflared が保存したログイン情報を消します。Web のログインは続きます。
+同じ Access チームのほかのアプリに cloudflared でログインしている場合、次にログインし直す必要があります。
 
 ${COMMON}`,
 } as const;
