@@ -1,6 +1,6 @@
 # 公開とデプロイの手順
 
-[ADR-062](decisions/062-early-access-and-deploy.md) の公開を行うときの手順。**Access を設定する前にデプロイしない。** 手順1〜5は2026-12-08に実施した（Access のアプリケーションと本番の値は、画面の代わりに `cf` CLI で設定した）。スマートフォンでの表示と手順6はまだ試していない。
+[ADR-062](decisions/062-early-access-and-deploy.md) の公開を行うときの手順。**Access を設定する前にデプロイしない。** 手順1〜5は2026-12-08に実施した（Access のアプリケーションと本番の値は、画面の代わりに `cf` CLI で設定した）。手順6は、Workers の Editor だけのトークンではドメイン設定の再適用で失敗した（`10084`、ゾーンが見つからない）。前の版に自動で戻り、`DEPLOY_ENABLED` は `false` にしてある。
 
 トークンや鍵を、チャット・Issue・リポジトリに貼らない。
 
@@ -26,6 +26,10 @@
    | Service Auth ポリシー | 1. の Service Token だけ | 作らない |
 
 3. それぞれの Application Audience（AUD）Tag を控える。
+4. App Launcher を有効にし、自分のメールアドレスだけを許可する。認証アプリの登録画面を開くのに要る。
+5. Access controls > Access settings の「Allow multi-factor authentication (MFA)」で Authenticator application だけを選び、Authentication duration を「Require every login」にする。「Apply global MFA settings by default」は有効にしない。
+6. `https://<チーム名>.cloudflareaccess.com/AddMfaDevice` で、スマートフォンの認証アプリを登録する。最初の1台は追加の確認なしで登録できるため、すぐに行う。
+7. Web 用の Allow ポリシーを CLI 用と分け、「Custom MFA settings」で手順5と同じ設定にする。
 
 ## 3. 初回のデプロイ（約15分）
 
@@ -116,4 +120,5 @@ Cloudflare の Workers & Pages > `cms-web` > Settings > Variables and Secrets �
 - **前の版に戻す**：`apps/cms` で `pnpm exec void project rollback` を実行する。
 - **ドメインを変える**：先に Access を設定し、`DEPLOY_ENABLED` を `false` にしてから変更をマージする。その後、手順3と同じ方法で利用者の端末からデプロイする。GitHub のトークンでドメインを変更できないとは限らない。[権限の説明](https://developers.cloudflare.com/workers/authorization/workers/)は Workers Routes の権限も要るとするが、[API の説明](https://developers.cloudflare.com/api/resources/workers/subresources/domains/methods/update/)は Workers Editor だけでよいとしている。Access で保護していないホスト名を `void.config.ts` に足して main へマージしない。
 - **端末をなくした**：Cloudflare のパスワードを変え、Zero Trust の Team & Resources > Users で自分のセッションを無効にする（Revoke）。
+- **認証アプリを使えなくなった**：Zero Trust の Team & Resources > Users で自分の MFA devices を消し、手順2の6で登録し直す。
 - **Service Token の期限が切れた**：デプロイの動作確認が失敗する。新しい Service Token を作り、Service Auth ポリシーと GitHub の Secrets を差し替える。
