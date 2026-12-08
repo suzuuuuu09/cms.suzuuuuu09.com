@@ -32,6 +32,11 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm build
+      # A broken chunk split passes the build and fails only when the built page loads.
+      - name: Load the editor page from the production build
+        run: |
+          pnpm --filter @cms/web exec vp preview --port 4173 --strictPort &
+          curl -sf --retry 15 --retry-delay 1 --retry-connrefused -o /dev/null http://localhost:4173/edit
 
   deploy:
     needs: check
