@@ -41,6 +41,7 @@
     "@void/react": "1.12.2",
     "fake-indexeddb": "6.2.8",
     "happy-dom": "^21.0.4",
+    "miniflare": "5.20261123.1-beta",
     "tailwindcss": "^4.3.5",
     "typescript": "^5.9.3",
     "vite-plus": "^1.8.0",

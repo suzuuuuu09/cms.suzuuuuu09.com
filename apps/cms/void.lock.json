@@ -32,7 +32,21 @@
     "version_metadata": {
       "binding": "__VOID_VERSION_METADATA"
     },
-    "compatibility_flags": ["nodejs_als"]
+    "compatibility_flags": ["nodejs_als"],
+    "durable_objects": {
+      "bindings": [
+        {
+          "name": "WRITE_COORDINATOR",
+          "class_name": "WriteCoordinatorDurableObject"
+        }
+      ]
+    },
+    "migrations": [
+      {
+        "tag": "void-durable-write-coordinator-v1",
+        "new_sqlite_classes": ["WriteCoordinatorDurableObject"]
+      }
+    ]
   },
-  "text": "{\n  \"name\": \"cms-web\",\n  \"workers_dev\": false,\n  \"routes\": [\n    {\n      \"pattern\": \"cms.suzuuuuu09.com\",\n      \"custom_domain\": true\n    },\n    {\n      \"pattern\": \"cms-cli.suzuuuuu09.com\",\n      \"custom_domain\": true\n    }\n  ],\n  \"compatibility_date\": \"2026-02-24\",\n  \"keep_vars\": true,\n  \"version_metadata\": {\n    \"binding\": \"__VOID_VERSION_METADATA\"\n  },\n  \"compatibility_flags\": [\n    \"nodejs_als\"\n  ]\n}\n"
+  "text": "{\n  \"name\": \"cms-web\",\n  \"workers_dev\": false,\n  \"routes\": [\n    {\n      \"pattern\": \"cms.suzuuuuu09.com\",\n      \"custom_domain\": true\n    },\n    {\n      \"pattern\": \"cms-cli.suzuuuuu09.com\",\n      \"custom_domain\": true\n    }\n  ],\n  \"compatibility_date\": \"2026-02-24\",\n  \"keep_vars\": true,\n  \"version_metadata\": {\n    \"binding\": \"__VOID_VERSION_METADATA\"\n  },\n  \"compatibility_flags\": [\n    \"nodejs_als\"\n  ],\n  \"durable_objects\": {\n    \"bindings\": [\n      {\n        \"name\": \"WRITE_COORDINATOR\",\n        \"class_name\": \"WriteCoordinatorDurableObject\"\n      }\n    ]\n  },\n  \"migrations\": [\n    {\n      \"tag\": \"void-durable-write-coordinator-v1\",\n      \"new_sqlite_classes\": [\n        \"WriteCoordinatorDurableObject\"\n      ]\n    }\n  ]\n}\n"
 }

@@ -1,0 +1,42 @@
+import { DurableObject } from "cloudflare:workers";
+import { readR2Usage } from "./usage";
+import {
+  assertValidR2Write,
+  createWriteLedger,
+  type R2Write,
+  type ReservationResult,
+} from "./write-ledger";
+
+interface CoordinatorEnv {
+  R2_USAGE_ACCOUNT_ID?: string;
+  R2_USAGE_API_TOKEN?: string;
+}
+
+/**
+ * Every R2 write asks here first, because Cloudflare bills past the free tier
+ * instead of stopping (ADR-056). A reservation is never given back: a write that
+ * failed or went unreported may still have reached R2.
+ */
+export class WriteCoordinatorObject extends DurableObject<CoordinatorEnv> {
+  private readonly ledger = createWriteLedger(this.ctx.storage.sql);
+
+  async reserve(write: R2Write): Promise<ReservationResult> {
+    assertValidR2Write(write);
+
+    const { R2_USAGE_ACCOUNT_ID: accountId, R2_USAGE_API_TOKEN: apiToken } = this.env;
+    if (!accountId || !apiToken) {
+      console.error("R2 writes are refused: R2_USAGE_ACCOUNT_ID or R2_USAGE_API_TOKEN is missing.");
+      return { ok: false, reason: "usage-unavailable" };
+    }
+
+    let usage;
+    try {
+      usage = await readR2Usage({ accountId, apiToken }, Date.now());
+    } catch (error) {
+      console.error("R2 writes are refused: usage could not be read.", error);
+      return { ok: false, reason: "usage-unavailable" };
+    }
+
+    return this.ledger.reserve(write, usage, Date.now());
+  }
+}
