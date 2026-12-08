@@ -37,6 +37,8 @@ Accepted
 
 API・exports・CSS配布・依存分割・ライセンス・公開権限・名前・リリース方法を検証する。公開後の完全回収は保証しない。subpath分割だけでNode依存を排除できるとは限らない。Mermaid・Expressive Code・独自記法の表示差異、HTML・埋め込みURLの安全性、端末負荷、既存記事の回帰試験を実施する。完全な表示一致は保証しない。npm公開は別途承認を要する。
 
+npm への最初の公開は、公開前プレビュー（Phase 4）を `pnpm pack` の出力を使って手元で確かめた後、CMS の `main` に入れる直前に行う（2026-12-08 決定）。公開した版は取り消しても同じ番号を使えないため（[npm Unpublish Policy](https://docs.npmjs.com/policies/unpublish)）、使ってみて見つかる不具合を先に直す。公開パッケージの費用はかからない（[About npm](https://docs.npmjs.com/about-npm/)）。公開の実行には、改めて利用者の承認を得る。
+
 ## 統合元
 
 [ADR-005](005-shared-package.md)、[ADR-014](014-browser-preview.md)、[ADR-023](023-public-shared-package.md)、[ADR-024](024-shared-package-exports.md)。旧ADRは判断履歴として保持する。
