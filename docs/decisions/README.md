@@ -1,6 +1,6 @@
 # Architecture Decision Records
 
-現行の設計判断は25件。旧ADR-001〜036・046は判断履歴として保持する。文書整理は機能変更・実装完了を意味しない。
+現行の設計判断は29件。旧ADR-001〜036・046は判断履歴として保持する。文書整理は機能変更・実装完了を意味しない。
 
 ## 現行ADR
 
@@ -34,6 +34,7 @@
 | [063](063-duplicate-article.md) | 記事の複製 | Accepted |
 | [064](064-cli-minimum.md) | CLI の最小機能 | Accepted |
 | [065](065-no-file-rename.md) | ファイル名の変更を提供せず、公開した記事の slug を固定する | Accepted |
+| [066](066-settings-storage.md) | 設定を専用ブランチに保存し、競合時は利用者が選ぶ | Accepted |
 
 ## 過去のADR（統合済み）
 
@@ -80,6 +81,6 @@
 ## 運用
 
 - `Proposed`、`Accepted`、`Superseded by ADR-XXX`、`Deprecated` を使用する。
-- 判断を変更する場合は新ADRを作り、旧ADRに統合先を記す。削除・番号再利用はしない。次の番号は064。
+- 判断を変更する場合は新ADRを作り、旧ADRに統合先を記す。削除・番号再利用はしない。次の番号は067。
 - 仕様は要件、判断と理由はADR、実装順序は実装計画、未検証事項は未決定事項に記録する。Acceptedは実装済みを意味しない。
 - [テンプレート](template.md)

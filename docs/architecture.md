@@ -30,7 +30,7 @@ flowchart TD
 | アセット | ブラウザ変換、非公開下書きR2と既存公開R2。[ADR-041](decisions/041-media-storage-and-conversion.md) |
 | 共通処理・プレビュー | ポートフォリオ側管理 `@suzuuuuu09/portfolio-core`（`Apache-2.0`、7 exports：`/schema`・`/assets`・`/publication`・`/markdown`・`/browser`・`/styles`・Node用 `/node`）、ブラウザ安全プレビュー。[ADR-042](decisions/042-shared-package-and-preview.md)、[ADR-049](decisions/049-phase1-portfolio-core-design.md) |
 | 校正・整形 | Web Worker textlint、保存時CJKスペース整形、URLタイトル取得。[ADR-044](decisions/044-lint-and-link-title.md) |
-| 履歴・設定 | 差分閲覧・下書き復元、端末間同期。保存方式は未決定。[ADR-045](decisions/045-history-and-settings.md) |
+| 履歴・設定 | 差分閲覧・下書き復元、端末間同期。設定は専用ブランチに保存する。[ADR-045](decisions/045-history-and-settings.md)、[ADR-066](decisions/066-settings-storage.md) |
 
 CLIはTypeScript / Node.js 24 / Hono RPCで実装し（[ADR-064](decisions/064-cli-minimum.md)）、Web UIと共通のAPI（`@cms/api-contract`）を利用する。AccessアプリケーションとJWTのaudで権限を分離し、CLIは下書き編集・画像アップロード・読み取りに限定する。本文のローカル入出力・textlint・画像変換は端末側で行う。GitHubを正本とし、書き込み時のリビジョン不一致は拒否する。[ADR-047](decisions/047-cli-design.md)、[ADR-048](decisions/048-phase0-monorepo-and-api-boundary.md)。
 
