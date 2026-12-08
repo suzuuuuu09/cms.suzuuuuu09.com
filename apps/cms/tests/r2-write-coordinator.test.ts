@@ -60,7 +60,10 @@ function encodeWriteBody(write: R2Write): string {
   });
 }
 
-async function startWorkerRaw(bindings: Record<string, string> = CREDENTIALS, usageStatus = 200) {
+async function startObservedWorker(
+  bindings: Record<string, string> = CREDENTIALS,
+  usageStatus = 200,
+) {
   await worker?.dispose();
   let outboundCalls = 0;
   const started = new Miniflare(
@@ -93,7 +96,7 @@ async function startWorker(
   bindings: Record<string, string> = CREDENTIALS,
   usageStatus = 200,
 ): Promise<(write: R2Write) => Promise<ReservationResult>> {
-  const { send } = await startWorkerRaw(bindings, usageStatus);
+  const { send } = await startObservedWorker(bindings, usageStatus);
   return async (write) => {
     const response = await send(write);
     return (await response.json()) as ReservationResult;
@@ -145,7 +148,7 @@ describe("R2 write coordinator on workerd", () => {
       ["usage outage", CREDENTIALS, 500],
       ["healthy usage endpoint", CREDENTIALS, 200],
     ] as const) {
-      const client = await startWorkerRaw(bindings, usageStatus);
+      const client = await startObservedWorker(bindings, usageStatus);
       for (const write of invalidWrites) {
         const res = await client.send(write);
         expect(res.status, label).toBe(400);

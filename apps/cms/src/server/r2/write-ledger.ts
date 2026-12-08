@@ -23,7 +23,7 @@ export interface LedgerSql {
 }
 
 export function assertValidR2Write(write: R2Write): void {
-  // NaN would pass every limit below, since comparing with it is always false.
+  // NaN would pass every limit when reserving, since comparing with it is always false.
   if (
     !Number.isSafeInteger(write.bytes) ||
     write.bytes < 0 ||

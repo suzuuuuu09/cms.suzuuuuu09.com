@@ -120,7 +120,7 @@ Cloudflare の Workers & Pages > `cms-web` > Settings > Variables and Secrets �
 
 1. マージする前に、GitHub リポジトリの変数 `DEPLOY_ENABLED` を `false` にする（`true` のままマージすると、通常の CI 自動デプロイが `--atomic` なしでクラス追加を拒否して失敗する）。
 2. PR を `main` へマージして端末で最新の `main` を取得し、手順 3 と同じシェル（`apps/cms` で `CLOUDFLARE_ACCOUNT_ID`・`CF_ACCESS_CLIENT_ID`・`CF_ACCESS_CLIENT_SECRET`・`CF_ACCESS_READINESS_ORIGIN` を設定）で 1 回だけ `pnpm exec void deploy --platform cloudflare --atomic` を実行する（動作確認前に新しい版へ切り替わる）。
-3. デプロイ直後に `git diff void.lock.json` を確かめる。手順 3 と同様にアカウント ID だけが入った場合は `git restore void.lock.json` で戻し、それ以外の差分があればコミットする。デプロイした後は、`void.lock.json` の `migrations` を消したり並べ替えたりしない。
+3. デプロイ直後に `git diff void.lock.json` を確かめる。アカウント ID は公開リポジトリに載せないため、差分がアカウント ID だけなら `git restore void.lock.json` で戻し、ほかの差分（`migrations` など）も含まれる場合はアカウント ID を除いたうえでその差分だけをコミットする。デプロイした後は、`void.lock.json` の `migrations` を消したり並べ替えたりしない。
 4. 動作確認後に `DEPLOY_ENABLED` を `true` へ戻し、GitHub Actions で `main` の最新 CI を「Re-run all jobs」で再実行して通常の自動デプロイが通ることを確かめる。
 
 - R2 に書き込むには、Worker の Secret に `R2_USAGE_ACCOUNT_ID` と、「アカウント分析：読み取り」（Account Analytics: Read）だけを付けた `R2_USAGE_API_TOKEN` が要る。この権限の API トークンで取得できるかは、まだ試していない（OAuth の分析の読み取り権限では取得できた）。ないと、書き込みをすべて拒否する。
