@@ -874,6 +874,15 @@ describe("article files", () => {
     expect(splitArticleFile(text)).toEqual({ frontmatterRaw: "", body: text });
     expect(joinArticleFile("", text)).toBe(text);
   });
+
+  it.each(["\n", "\r\n"])("never read a body back as frontmatter (line break %j)", (lineBreak) => {
+    const body = ["---", "isPublish: true", "---", "text", ""].join(lineBreak);
+
+    expect(splitArticleFile(joinArticleFile("", body))).toEqual({
+      frontmatterRaw: "",
+      body: body.replace(/\r\n/g, "\n"),
+    });
+  });
 });
 
 describe("choosing the article store from the environment", () => {

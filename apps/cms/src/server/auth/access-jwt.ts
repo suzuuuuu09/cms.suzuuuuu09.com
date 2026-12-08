@@ -390,7 +390,7 @@ export function createAccessAuthHooks(resolveConfig: AccessAuthConfigResolver): 
             "FORBIDDEN_FOR_CLI",
             "CLI credentials are not permitted to perform this operation.",
             {
-              hint: "Use the Web UI to publish, unpublish, delete, rename, discard or restore articles.",
+              hint: "Use the Web UI to publish, unpublish, delete, rename, discard or restore articles, or to edit the whole frontmatter.",
             },
           );
         }

@@ -269,6 +269,24 @@ describe("Access JWT authentication, actor separation, and origin boundary", () 
     const updated = (await updateRes.json()) as { data: { revision: string; updatedBy: string } };
     expect(updated.data.updatedBy).toBe("cli");
 
+    // CLI cannot rewrite the whole YAML, which holds the fields publishing sets (ADR-064)
+    const rawRes = await app.request(`https://${TEST_CLI_HOST}/api/articles/item`, {
+      method: "PATCH",
+      headers: {
+        "cf-access-jwt-assertion": cliToken,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        id: created.data.id,
+        revision: updated.data.revision,
+        frontmatterRaw: "isPublish: true\n",
+      }),
+    });
+    expect(rawRes.status).toBe(403);
+    expect(((await rawRes.json()) as { error: { code: string } }).error.code).toBe(
+      "FORBIDDEN_FOR_CLI",
+    );
+
     // CLI cannot publish
     const publishRes = await app.request(`https://${TEST_CLI_HOST}/api/articles/publish`, {
       method: "POST",

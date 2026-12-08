@@ -279,6 +279,9 @@ export function createCmsApiApp({ hooks, handlers }: CreateCmsApiAppOptions) {
       enforceOrigin,
       requireActor(["web", "cli"]),
       zValidator("json", updateArticleInputSchema, validationHook),
+      // Whole-YAML edits could rewrite the fields publishing sets (ADR-064).
+      (c, next) =>
+        c.req.valid("json").frontmatterRaw === undefined ? next() : requireActor(["web"])(c, next),
       async (c) => {
         const principal = c.get("principal");
         const input = c.req.valid("json");
