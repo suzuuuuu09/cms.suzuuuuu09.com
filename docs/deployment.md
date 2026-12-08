@@ -116,11 +116,14 @@ Cloudflare の Workers & Pages > `cms-web` > Settings > Variables and Secrets �
 
 ## 書き込み調整役を初めてデプロイする
 
-未実施。R2 の書き込み調整役（[ADR-067](decisions/067-r2-write-reservations.md)）は Durable Object のクラスを追加するので、Void のドキュメントによると、最初の1回は通常のデプロイではできない。**実行すると、それより前の版には戻せない。** main にマージする前に、利用者の承認を得て方法を決める。
+未実施。R2 の書き込み調整役（[ADR-067](decisions/067-r2-write-reservations.md)）は Durable Object のクラスを追加するので、Void のドキュメントによると、最初の1回は通常のデプロイではできない。**実行すると、それより前の版には戻せない。** `main` にマージする前に、利用者の承認を得て次の順で実施する。
 
-- 最初の1回は `pnpm exec void deploy --platform cloudflare --atomic` を使う。このデプロイでは、動作を確かめる前に新しい版へ切り替わる。
+1. マージする前に、GitHub リポジトリの変数 `DEPLOY_ENABLED` を `false` にする（`true` のままマージすると、通常の CI 自動デプロイが `--atomic` なしでクラス追加を拒否して失敗する）。
+2. PR を `main` へマージして端末で最新の `main` を取得し、手順 3 と同じシェル（`apps/cms` で `CLOUDFLARE_ACCOUNT_ID`・`CF_ACCESS_CLIENT_ID`・`CF_ACCESS_CLIENT_SECRET`・`CF_ACCESS_READINESS_ORIGIN` を設定）で 1 回だけ `pnpm exec void deploy --platform cloudflare --atomic` を実行する（動作確認前に新しい版へ切り替わる）。
+3. デプロイ直後に `git diff void.lock.json` を確かめる。手順 3 と同様にアカウント ID だけが入った場合は `git restore void.lock.json` で戻し、それ以外の差分があればコミットする。デプロイした後は、`void.lock.json` の `migrations` を消したり並べ替えたりしない。
+4. 動作確認後に `DEPLOY_ENABLED` を `true` へ戻し、GitHub Actions で `main` の最新 CI を「Re-run all jobs」で再実行して通常の自動デプロイが通ることを確かめる。
+
 - R2 に書き込むには、Worker の Secret に `R2_USAGE_ACCOUNT_ID` と、「アカウント分析：読み取り」（Account Analytics: Read）だけを付けた `R2_USAGE_API_TOKEN` が要る。この権限の API トークンで取得できるかは、まだ試していない（OAuth の分析の読み取り権限では取得できた）。ないと、書き込みをすべて拒否する。
-- デプロイした後は、`void.lock.json` の `migrations` を消したり並べ替えたりしない。
 
 ## 困ったとき
 

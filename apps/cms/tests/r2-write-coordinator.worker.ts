@@ -11,7 +11,27 @@ interface Env {
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
+    const raw = (await request.json()) as {
+      bytes: number | "NaN";
+      classAOperations: number | "NaN";
+    };
+    const write = {
+      bytes: raw.bytes === "NaN" ? Number.NaN : raw.bytes,
+      classAOperations: raw.classAOperations === "NaN" ? Number.NaN : raw.classAOperations,
+    };
     const coordinator = env.COORDINATOR.get(env.COORDINATOR.idFromName("account"));
-    return Response.json(await coordinator.reserve(await request.json()));
+    try {
+      return Response.json(await coordinator.reserve(write));
+    } catch (error) {
+      return Response.json(
+        {
+          error: {
+            name: error instanceof Error ? error.name : "Error",
+            message: error instanceof Error ? error.message : String(error),
+          },
+        },
+        { status: 400 },
+      );
+    }
   },
 };

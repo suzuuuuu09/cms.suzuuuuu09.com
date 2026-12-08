@@ -53,11 +53,16 @@ afterEach(async () => {
   rmSync(storageDir, { recursive: true, force: true });
 });
 
-async function startWorker(
-  bindings: Record<string, string> = CREDENTIALS,
-  usageStatus = 200,
-): Promise<(write: R2Write) => Promise<ReservationResult>> {
+function encodeWriteBody(write: R2Write): string {
+  return JSON.stringify({
+    bytes: Number.isNaN(write.bytes) ? "NaN" : write.bytes,
+    classAOperations: Number.isNaN(write.classAOperations) ? "NaN" : write.classAOperations,
+  });
+}
+
+async function startWorkerRaw(bindings: Record<string, string> = CREDENTIALS, usageStatus = 200) {
   await worker?.dispose();
+  let outboundCalls = 0;
   const started = new Miniflare(
     convertV4MiniflareOptions({
       modules: true,
@@ -66,16 +71,31 @@ async function startWorker(
       bindings,
       durableObjects: { COORDINATOR: { className: "WriteCoordinatorObject", useSQLite: true } },
       resourcePersistencePath: storageDir,
-      outboundService: () => WorkerResponse.json(EMPTY_BUCKET, { status: usageStatus }),
+      outboundService: () => {
+        outboundCalls += 1;
+        return WorkerResponse.json(EMPTY_BUCKET, { status: usageStatus });
+      },
     }),
   );
   worker = started;
 
+  return {
+    send: async (write: R2Write) =>
+      started.dispatchFetch("http://localhost/", {
+        method: "POST",
+        body: encodeWriteBody(write),
+      }),
+    outboundCalls: () => outboundCalls,
+  };
+}
+
+async function startWorker(
+  bindings: Record<string, string> = CREDENTIALS,
+  usageStatus = 200,
+): Promise<(write: R2Write) => Promise<ReservationResult>> {
+  const { send } = await startWorkerRaw(bindings, usageStatus);
   return async (write) => {
-    const response = await started.dispatchFetch("http://localhost/", {
-      method: "POST",
-      body: JSON.stringify(write),
-    });
+    const response = await send(write);
     return (await response.json()) as ReservationResult;
   };
 }
@@ -110,5 +130,30 @@ describe("R2 write coordinator on workerd", () => {
 
     const reserveWithoutCredentials = await startWorker({});
     expect(await reserveWithoutCredentials(HALF_THE_LIMIT)).toEqual(refused);
+  });
+
+  it("rejects invalid write arguments before checking credentials or querying usage", async () => {
+    const invalidWrites: R2Write[] = [
+      { bytes: -1, classAOperations: 1 },
+      { bytes: Number.NaN, classAOperations: 1 },
+      { bytes: 1, classAOperations: 0 },
+      { bytes: 1, classAOperations: Number.NaN },
+    ];
+
+    for (const [label, bindings, usageStatus] of [
+      ["missing credentials", {}, 200],
+      ["usage outage", CREDENTIALS, 500],
+      ["healthy usage endpoint", CREDENTIALS, 200],
+    ] as const) {
+      const client = await startWorkerRaw(bindings, usageStatus);
+      for (const write of invalidWrites) {
+        const res = await client.send(write);
+        expect(res.status, label).toBe(400);
+        const body = (await res.json()) as { error: { name: string; message: string } };
+        expect(body.error.name, label).toBe("RangeError");
+        expect(body.error.message, label).toContain("Class A");
+      }
+      expect(client.outboundCalls(), label).toBe(0);
+    }
   });
 });

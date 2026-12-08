@@ -22,6 +22,18 @@ export interface LedgerSql {
   exec(query: string, ...params: unknown[]): { toArray(): unknown[] };
 }
 
+export function assertValidR2Write(write: R2Write): void {
+  // NaN would pass every limit below, since comparing with it is always false.
+  if (
+    !Number.isSafeInteger(write.bytes) ||
+    write.bytes < 0 ||
+    !Number.isSafeInteger(write.classAOperations) ||
+    write.classAOperations < 1
+  ) {
+    throw new RangeError("An R2 write needs its size and at least one Class A operation.");
+  }
+}
+
 export function createWriteLedger(sql: LedgerSql) {
   sql.exec(
     `CREATE TABLE IF NOT EXISTS reserved_writes (
@@ -34,15 +46,7 @@ export function createWriteLedger(sql: LedgerSql) {
   return {
     /** Synchronous, so that no other reservation can be judged between the check and the insert. */
     reserve(write: R2Write, usage: R2Usage, now: number): ReservationResult {
-      // NaN would pass every limit below, since comparing with it is always false.
-      if (
-        !Number.isSafeInteger(write.bytes) ||
-        write.bytes < 0 ||
-        !Number.isSafeInteger(write.classAOperations) ||
-        write.classAOperations < 1
-      ) {
-        throw new RangeError("An R2 write needs its size and at least one Class A operation.");
-      }
+      assertValidR2Write(write);
 
       sql.exec("DELETE FROM reserved_writes WHERE reserved_at < ?", now - RESERVATION_LIFETIME_MS);
 
