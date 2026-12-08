@@ -1,6 +1,6 @@
 # 公開とデプロイの手順
 
-[ADR-062](decisions/062-early-access-and-deploy.md) の公開を行うときの手順。**Access を設定する前にデプロイしない。** 2026-12-07 時点では、どの手順も実環境で試していない。
+[ADR-062](decisions/062-early-access-and-deploy.md) の公開を行うときの手順。**Access を設定する前にデプロイしない。** 手順1〜5は2026-12-08に実施した（Access のアプリケーションと本番の値は、画面の代わりに `cf` CLI で設定した）。スマートフォンでの表示と手順6はまだ試していない。
 
 トークンや鍵を、チャット・Issue・リポジトリに貼らない。
 
@@ -14,7 +14,7 @@
 
 ## 2. Access で保護する（約15分）
 
-1. Access controls > Service credentials > Service Tokens で、動作確認用の Service Token を作る。Client Secret は一度しか表示されないので、1Password に保存する。
+1. Access controls > Service credentials > Service Tokens で、動作確認用の Service Token を作る。Client Secret は一度しか表示されないので、リポジトリの外に保存する。
 2. Access controls > Applications で、Self-hosted のアプリケーションを2つ作る。
 
    | 項目 | Web 用 | CLI 用 |
@@ -40,12 +40,16 @@ read -rsp "Service Token の Client ID: " CF_ACCESS_CLIENT_ID; echo
 read -rsp "Service Token の Client Secret: " CF_ACCESS_CLIENT_SECRET; echo
 export CF_ACCESS_CLIENT_ID CF_ACCESS_CLIENT_SECRET
 export CF_ACCESS_READINESS_ORIGIN=https://cms.suzuuuuu09.com
+read -rp "Cloudflare のアカウント ID: " CLOUDFLARE_ACCOUNT_ID
+export CLOUDFLARE_ACCOUNT_ID
 
-pnpm exec void connect --platform cloudflare
-pnpm exec void deploy
+pnpm exec void deploy --platform cloudflare
+git diff void.lock.json
 ```
 
-DNS や証明書の反映待ちで失敗したときは、数分おいて `pnpm exec void deploy` をやり直す。
+デプロイすると、`void.lock.json` にアカウント ID が書き込まれる。公開リポジトリに載せないため、差分がそれだけなら `git restore void.lock.json` で戻す。ほかの差分（リソースの ID など）はコミットする。
+
+DNS や証明書の反映待ちで失敗したときは、数分おいて `pnpm exec void deploy --platform cloudflare` をやり直す。
 
 すぐに、どちらのホストも Access のログイン画面（`cloudflareaccess.com`）へ転送されることを確かめる。
 
@@ -100,17 +104,16 @@ Cloudflare の Workers & Pages > `cms-web` > Settings > Variables and Secrets �
 
 ## 6. 自動デプロイを有効にする（約10分）
 
-1. 初回のデプロイで更新された `apps/cms/void.lock.json` を PR にしてマージする。`void.config.ts` も変わっていれば含める。公開リポジトリに Cloudflare のアカウント ID が載る。ID だけでは操作できないが、トークンなどの秘密の値が混ざっていないことを差分で確かめる。
-2. Cloudflare で API トークンを作る。権限は Workers の Editor だけにし、対象を `cms-web` に絞る。Workers Routes の権限は付けない。
-3. GitHub の Settings > Environments で `production` を作り、Deployment branches を `main` だけにする。
-4. `production` の Environment secrets に `CLOUDFLARE_API_TOKEN`・`CF_ACCESS_CLIENT_ID`・`CF_ACCESS_CLIENT_SECRET` を登録する。
-5. Settings > Secrets and variables > Actions > Variables で、リポジトリの変数 `DEPLOY_ENABLED` を `true` にする。
-6. Actions で main の最新の CI を「Re-run all jobs」で再実行し、`deploy` が成功することを確かめる。
+1. Cloudflare で API トークンを作る。権限は Workers の Editor だけにし、対象を `cms-web` に絞る。Workers Routes の権限は付けない。
+2. GitHub の Settings > Environments で `production` を作り、Deployment branches を `main` だけにする。
+3. `production` の Environment secrets に `CLOUDFLARE_API_TOKEN`・`CLOUDFLARE_ACCOUNT_ID`・`CF_ACCESS_CLIENT_ID`・`CF_ACCESS_CLIENT_SECRET` を登録する。
+4. Settings > Secrets and variables > Actions > Variables で、リポジトリの変数 `DEPLOY_ENABLED` を `true` にする。
+5. Actions で main の最新の CI を「Re-run all jobs」で再実行し、`deploy` が成功することを確かめる。
 
 ## 困ったとき
 
 - **自動デプロイを止める**：`DEPLOY_ENABLED` を `false` にする。公開中の CMS は止まらない。
 - **前の版に戻す**：`apps/cms` で `pnpm exec void project rollback` を実行する。
-- **ドメインを変える**：先に Access を設定し、`DEPLOY_ENABLED` を `false` にしてから変更をマージする。その後、手順3と同じ方法で利用者の端末からデプロイする。GitHub のトークンではドメインを変更できない。
+- **ドメインを変える**：先に Access を設定し、`DEPLOY_ENABLED` を `false` にしてから変更をマージする。その後、手順3と同じ方法で利用者の端末からデプロイする。GitHub のトークンでドメインを変更できないとは限らない。[権限の説明](https://developers.cloudflare.com/workers/authorization/workers/)は Workers Routes の権限も要るとするが、[API の説明](https://developers.cloudflare.com/api/resources/workers/subresources/domains/methods/update/)は Workers Editor だけでよいとしている。Access で保護していないホスト名を `void.config.ts` に足して main へマージしない。
 - **端末をなくした**：Cloudflare のパスワードを変え、Zero Trust の Team & Resources > Users で自分のセッションを無効にする（Revoke）。
 - **Service Token の期限が切れた**：デプロイの動作確認が失敗する。新しい Service Token を作り、Service Auth ポリシーと GitHub の Secrets を差し替える。
