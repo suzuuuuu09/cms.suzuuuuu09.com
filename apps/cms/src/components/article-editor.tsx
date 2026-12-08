@@ -119,7 +119,7 @@ interface ArticleEditorProps {
   articleId: string;
   articleType: ArticleType;
   remote: RemoteArticle;
-  /** Every listed article, for `[[` completion, tag suggestions and this one's status. */
+  /** Other articles, for `[[` completion and tag suggestions. */
   articles?: ArticleSummary[];
   backlinks?: { articles: ArticleSummary[] | null; failed: boolean };
   onUnsyncedChange?: (articleId: string, hasUnsyncedChange: boolean) => void;
@@ -129,6 +129,7 @@ interface ArticleEditorProps {
   remoteMissing?: boolean;
   /** Whether the remote is a draft, which is what a discard can close. */
   hasDraft?: boolean;
+  isPublishedOnMain?: boolean;
   syncPausedReason?: "auth" | "fatal" | null;
   onRemoteSynced?: (doc: ArticleDocument) => void;
   onArticleRecreated?: (doc: ArticleDocument) => void;
@@ -229,6 +230,7 @@ export function ArticleEditor({
   syncTimings,
   remoteMissing = false,
   hasDraft = false,
+  isPublishedOnMain = false,
   syncPausedReason = null,
   onRemoteSynced,
   onArticleRecreated,
@@ -1798,9 +1800,7 @@ export function ArticleEditor({
               articleType={articleType}
               frontmatterRaw={frontmatterRaw}
               remoteFrontmatterRaw={remoteFrontmatterRaw}
-              isPublishedOnMain={articles.some(
-                (article) => article.id === articleId && article.status !== "draft",
-              )}
+              isPublishedOnMain={isPublishedOnMain}
               tagSuggestions={tagSuggestions}
               onChange={(raw) => {
                 setFrontmatterRaw(raw);
