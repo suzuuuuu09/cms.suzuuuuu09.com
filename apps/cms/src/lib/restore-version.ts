@@ -17,12 +17,17 @@ export type RestoreResult =
 export async function requestRestore(
   client: CmsRpcClient,
   version: ArticleVersion,
-  current: { revision: string; frontmatterRaw: string } | null,
+  current: { revision: string; frontmatterRaw: string; isPublishedOnMain: boolean } | null,
 ): Promise<RestoreResult> {
   // The API refuses the same text; checking here names the field in the message.
   const type = getArticleTypeFromId(version.id);
   const [issue] = type
-    ? checkDraftFrontmatter(type, version.frontmatterRaw, current?.frontmatterRaw)
+    ? checkDraftFrontmatter(
+        type,
+        version.frontmatterRaw,
+        current?.frontmatterRaw,
+        current?.isPublishedOnMain,
+      )
     : [];
   if (issue) {
     return {

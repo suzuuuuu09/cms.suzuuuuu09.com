@@ -157,8 +157,14 @@ function formatFrontmatterIssue(
   articleType: ArticleType,
   frontmatterRaw: string,
   remoteFrontmatterRaw: string,
+  isPublishedOnMain: boolean,
 ): string | null {
-  const issues = checkDraftFrontmatter(articleType, frontmatterRaw, remoteFrontmatterRaw);
+  const issues = checkDraftFrontmatter(
+    articleType,
+    frontmatterRaw,
+    remoteFrontmatterRaw,
+    isPublishedOnMain,
+  );
   const first = issues[0];
   if (!first) {
     return null;
@@ -177,6 +183,7 @@ function mergeOnResume(
   articleType: ArticleType,
   remote: RemoteArticle,
   resumed: ResumedArticle,
+  isPublishedOnMain: boolean,
 ): { resumed: ResumedArticle; merged: boolean; conflict?: MergeConflict } {
   if (!resumed.remoteChangedSinceEdit) {
     return { resumed, merged: false };
@@ -187,6 +194,7 @@ function mergeOnResume(
     base: knownBase(resumed.baseBody, resumed.baseFrontmatterRaw),
     local: resumed,
     remote,
+    isPublishedOnMain,
   });
   if (outcome.kind === "conflict") {
     return { resumed, merged: false, conflict: outcome };
@@ -252,6 +260,8 @@ export function ArticleEditor({
   clientRef.current = client;
   const remoteMissingRef = useRef(remoteMissing);
   remoteMissingRef.current = remoteMissing;
+  const isPublishedOnMainRef = useRef(isPublishedOnMain);
+  isPublishedOnMainRef.current = isPublishedOnMain;
   const syncPausedReasonRef = useRef(syncPausedReason);
   syncPausedReasonRef.current = syncPausedReason;
 
@@ -478,6 +488,7 @@ export function ArticleEditor({
       articleType,
       latestContent.current.frontmatterRaw,
       remoteRef.current.frontmatterRaw,
+      isPublishedOnMainRef.current,
     );
     if (issue) {
       clearRemoteTimers();
@@ -692,6 +703,7 @@ export function ArticleEditor({
       base: knownBase(base.body, base.frontmatterRaw),
       local: latestContent.current,
       remote: nextRemote,
+      isPublishedOnMain: isPublishedOnMainRef.current,
     });
 
     if (outcome.kind === "conflict") {
@@ -820,7 +832,7 @@ export function ArticleEditor({
         conflict: resumeConflict,
       } = conflictInProgress
         ? { resumed: asStored, merged: false }
-        : mergeOnResume(articleType, initialRemote, asStored);
+        : mergeOnResume(articleType, initialRemote, asStored, isPublishedOnMainRef.current);
       if (merged && !otherTabEditingRef.current) {
         void recordEdit(articleId, next, initialRemote, initialRemote.revision).catch(() => {});
       }
@@ -857,6 +869,7 @@ export function ArticleEditor({
           articleType,
           next.frontmatterRaw,
           initialRemote.frontmatterRaw,
+          isPublishedOnMainRef.current,
         );
         if (issue) {
           updateSyncBlock({ kind: "invalid-frontmatter", message: issue });
@@ -1135,6 +1148,7 @@ export function ArticleEditor({
         articleType,
         content.frontmatterRaw,
         currentRemote.frontmatterRaw,
+        isPublishedOnMainRef.current,
       );
       if (issue) {
         clearRemoteTimers();
@@ -1187,6 +1201,7 @@ export function ArticleEditor({
       articleType,
       resolved.frontmatterRaw,
       pending.remote.frontmatterRaw,
+      isPublishedOnMainRef.current,
     );
     if (issue) {
       setConflictError(`Frontmatter に不備があります（${issue}）。`);
@@ -1429,6 +1444,7 @@ export function ArticleEditor({
       articleType,
       latestContent.current.frontmatterRaw,
       remoteRef.current.frontmatterRaw,
+      isPublishedOnMainRef.current,
     );
     if (issue) {
       return `Frontmatter に不備があるため、複製を中止しました（${issue}）。`;
@@ -1499,6 +1515,7 @@ export function ArticleEditor({
           articleType,
           latestContent.current.frontmatterRaw,
           remoteRef.current.frontmatterRaw,
+          isPublishedOnMainRef.current,
         );
         if (issue) {
           return `未同期の変更を GitHub へ保存できないため、復元を中止しました（${issue}）。`;
@@ -1517,7 +1534,10 @@ export function ArticleEditor({
       }
 
       const replaced = remoteRef.current;
-      const result = await requestRestore(activeClient, version, replaced);
+      const result = await requestRestore(activeClient, version, {
+        ...replaced,
+        isPublishedOnMain: isPublishedOnMainRef.current,
+      });
       if (result.kind === "failed") {
         return result.message;
       }

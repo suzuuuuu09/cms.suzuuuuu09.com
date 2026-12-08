@@ -232,6 +232,37 @@ describe("ArticleEditor autosync and protections", () => {
     expect(await loadUnsyncedChange(id)).toBeUndefined();
   });
 
+  it("does not send a changed slug of a published article, also after a body edit", async () => {
+    const id = "blog/published-slug.md";
+    await clearUnsyncedChange(id);
+    const { client, patchCalls } = createFakeClient(() =>
+      jsonErr(422, "INVALID_FRONTMATTER", "Frontmatter cannot be saved."),
+    );
+    const { host, view } = await mountEditor({
+      articleId: id,
+      articleType: "blog",
+      remote: makeDoc({ id }),
+      isPublishedOnMain: true,
+      client,
+      syncTimings: FAST_TIMINGS,
+    });
+
+    await act(async () => {
+      [...host.querySelectorAll("button")].find((b) => b.textContent === "YAML")?.click();
+    });
+    await act(async () => {
+      const textarea = host.querySelector('textarea[aria-label="Frontmatter（YAML）"]');
+      const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set;
+      setter?.call(textarea, "title: Autosync Title\nslug: moved\n");
+      textarea?.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await typeAtEnd(view, "追記");
+    await act(() => wait(FAST_TIMINGS.remoteSaveDelayMs + 60));
+
+    expect(patchCalls).toHaveLength(0);
+    expect(alertText(host)).toContain("slug");
+  });
+
   it("stops auto-save and keeps IndexedDB on 409 conflict and 401 auth expiration", async () => {
     const conflictId = "blog/conflict-409.md";
     await clearUnsyncedChange(conflictId);
