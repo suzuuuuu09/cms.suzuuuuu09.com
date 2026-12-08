@@ -119,7 +119,7 @@ interface ArticleEditorProps {
   articleId: string;
   articleType: ArticleType;
   remote: RemoteArticle;
-  /** Other articles, for `[[` completion and tag suggestions. */
+  /** Every listed article, for `[[` completion, tag suggestions and this one's status. */
   articles?: ArticleSummary[];
   backlinks?: { articles: ArticleSummary[] | null; failed: boolean };
   onUnsyncedChange?: (articleId: string, hasUnsyncedChange: boolean) => void;
@@ -1798,6 +1798,9 @@ export function ArticleEditor({
               articleType={articleType}
               frontmatterRaw={frontmatterRaw}
               remoteFrontmatterRaw={remoteFrontmatterRaw}
+              isPublishedOnMain={articles.some(
+                (article) => article.id === articleId && article.status !== "draft",
+              )}
               tagSuggestions={tagSuggestions}
               onChange={(raw) => {
                 setFrontmatterRaw(raw);

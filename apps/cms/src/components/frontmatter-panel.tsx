@@ -167,8 +167,9 @@ function ListField({ id, value, onCommit, suggestions = [] }: ListFieldProps) {
 interface FrontmatterPanelProps {
   articleType: ArticleType;
   frontmatterRaw: string;
-  /** The last synced YAML; decides whether the slug is still free to change. */
+  /** The last synced YAML; with `isPublishedOnMain`, decides whether the slug can change. */
   remoteFrontmatterRaw: string;
+  isPublishedOnMain: boolean;
   /** Tags already used by articles of this kind. */
   tagSuggestions?: readonly string[];
   onChange: (frontmatterRaw: string) => void;
@@ -178,6 +179,7 @@ export function FrontmatterPanel({
   articleType,
   frontmatterRaw,
   remoteFrontmatterRaw,
+  isPublishedOnMain,
   tagSuggestions,
   onChange,
 }: FrontmatterPanelProps) {
@@ -185,10 +187,15 @@ export function FrontmatterPanel({
   // Only an explicit click opens the form: switching by itself the moment the
   // YAML being typed becomes valid would pull the text box away mid-sentence.
   const [mode, setMode] = useState<"form" | "yaml">(read.ok ? "form" : "yaml");
-  const issues = checkDraftFrontmatter(articleType, frontmatterRaw, remoteFrontmatterRaw);
+  const issues = checkDraftFrontmatter(
+    articleType,
+    frontmatterRaw,
+    remoteFrontmatterRaw,
+    isPublishedOnMain,
+  );
 
   const remote = readFrontmatter(remoteFrontmatterRaw);
-  const slugLocked = remote.ok && remote.fields.publishedOnce === true;
+  const slugLocked = isPublishedOnMain || (remote.ok && remote.fields.publishedOnce === true);
 
   const showForm = mode === "form" && read.ok;
   const setField = (key: string, value: unknown) =>

@@ -517,7 +517,7 @@ export function createMockArticleHandlers(): CmsApiHandlers {
       if (!validated.ok) {
         throw notFound(input.id);
       }
-      assertSavableFrontmatter(validated.type, frontmatterRaw, current?.frontmatterRaw);
+      assertSavableFrontmatter(validated.type, frontmatterRaw, current);
 
       const fileName = input.id.split("/").at(-1) ?? input.id;
       const nextVersion = entry.version + 1;

@@ -15,7 +15,12 @@ afterEach(() => {
 });
 
 // Mirrors how the editor owns the YAML: the panel only reports new text.
-function renderPanel(initialRaw: string, remoteRaw = initialRaw, tagSuggestions: string[] = []) {
+function renderPanel(
+  initialRaw: string,
+  remoteRaw = initialRaw,
+  tagSuggestions: string[] = [],
+  isPublishedOnMain = false,
+) {
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
@@ -27,6 +32,7 @@ function renderPanel(initialRaw: string, remoteRaw = initialRaw, tagSuggestions:
         articleType: "blog",
         frontmatterRaw: state.raw,
         remoteFrontmatterRaw: remoteRaw,
+        isPublishedOnMain,
         tagSuggestions,
         onChange: (raw: string) => {
           state.raw = raw;
@@ -119,6 +125,12 @@ describe("frontmatter panel", () => {
 
   it("does not offer slug editing once the article has been published", () => {
     const { host } = renderPanel("slug: live\npublishedOnce: true\n");
+
+    expect((input(host, "slug") as HTMLInputElement).readOnly).toBe(true);
+  });
+
+  it("does not offer slug editing for an article published without publishedOnce", () => {
+    const { host } = renderPanel("slug: live\n", undefined, [], true);
 
     expect((input(host, "slug") as HTMLInputElement).readOnly).toBe(true);
   });

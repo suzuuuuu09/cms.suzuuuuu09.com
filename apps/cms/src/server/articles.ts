@@ -207,9 +207,14 @@ export function revisionConflict(id: string): CmsApiHttpError {
   });
 }
 
-/** Refuses frontmatter a draft cannot hold; `previousRaw` is the text it replaces, if any. */
-export function assertSavableFrontmatter(type: ArticleType, raw: string, previousRaw?: string) {
-  const issues = checkDraftFrontmatter(type, raw, previousRaw);
+/** Refuses frontmatter a draft cannot hold; `previous` is the article it replaces, if any. */
+export function assertSavableFrontmatter(
+  type: ArticleType,
+  raw: string,
+  previous?: Pick<ArticleDocument, "frontmatterRaw" | "status">,
+) {
+  const isPublishedOnMain = previous !== undefined && previous.status !== "draft";
+  const issues = checkDraftFrontmatter(type, raw, previous?.frontmatterRaw, isPublishedOnMain);
   if (issues.length > 0) {
     throw new CmsApiHttpError(422, "INVALID_FRONTMATTER", "Frontmatter cannot be saved.", {
       hint: "Fix the listed fields and save again.",
@@ -243,7 +248,7 @@ export function applyUpdate(
     frontmatterRaw = baseRaw;
   }
 
-  assertSavableFrontmatter(current.type, frontmatterRaw, current.frontmatterRaw);
+  assertSavableFrontmatter(current.type, frontmatterRaw, current);
 
   return { frontmatterRaw, body: input.body ?? current.body };
 }

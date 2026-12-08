@@ -86,11 +86,15 @@ function isFilled(value: unknown): boolean {
  * Rejects only contradictions a draft can never resolve by being filled in
  * further. Missing or half-filled fields (such as one half of the career pair)
  * are left to the publish check, so saving mid-edit never fails (ADR-053).
+ *
+ * `isPublishedOnMain` also locks the slug of published articles that have no
+ * `publishedOnce` (ADR-065).
  */
 export function checkDraftFrontmatter(
   type: ArticleType,
   raw: string,
   previousRaw?: string,
+  isPublishedOnMain = false,
 ): FrontmatterIssue[] {
   const read = readFrontmatter(raw);
   if (!read.ok) {
@@ -129,7 +133,7 @@ export function checkDraftFrontmatter(
   }
 
   // Existing slugs predate the ADR-052 rule, so only a changed slug is judged.
-  if (slugChanged && wasPublished) {
+  if (slugChanged && (wasPublished || isPublishedOnMain)) {
     issues.push({ field: "slug", message: "The slug of a published article cannot change." });
   } else if (slugChanged && isFilled(fields.slug)) {
     const slug = slugSchema.safeParse(fields.slug);

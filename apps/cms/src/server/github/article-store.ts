@@ -787,7 +787,7 @@ export function createGitHubArticleHandlers(
           updatedBy: principal.actor,
           ref: "draft",
         }));
-        assertSavableFrontmatter(restored.type, restored.frontmatterRaw, current?.frontmatterRaw);
+        assertSavableFrontmatter(restored.type, restored.frontmatterRaw, current);
 
         const headOid = await saveDraft(input.id, loaded, {
           subject: `Restore ${input.id}`,

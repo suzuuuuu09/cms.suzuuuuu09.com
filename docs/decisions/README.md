@@ -33,6 +33,7 @@
 | [062](062-early-access-and-deploy.md) | 認証PoCと自動デプロイをCLIの実装前に行う | Accepted |
 | [063](063-duplicate-article.md) | 記事の複製 | Accepted |
 | [064](064-cli-minimum.md) | CLI の最小機能 | Accepted |
+| [065](065-no-file-rename.md) | ファイル名の変更を提供せず、公開した記事の slug を固定する | Accepted |
 
 ## 過去のADR（統合済み）
 
