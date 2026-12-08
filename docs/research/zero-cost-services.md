@@ -64,6 +64,12 @@ R2 だけが、Cloudflare 側で課金を止める手段を持たない。
 - 公開バケットをカスタムドメインで配信すると、Cloudflare のキャッシュを通る。キャッシュに当たったリクエストは R2 に届かない（[Public buckets](https://developers.cloudflare.com/r2/buckets/public-buckets/)、[Cache と R2](https://developers.cloudflare.com/cache/interaction-cloudflare-products/r2/)）。`r2.dev` はキャッシュも WAF も使えない。
 - バケットには「マルチパートアップロードを開始から7日で期限切れにする」既定のライフサイクルルールがある。ライフサイクルルールで Infrequent Access へ移すこともでき、バケットの既定のストレージクラスも変えられる（[Object lifecycles](https://developers.cloudflare.com/r2/buckets/object-lifecycles/)、[Storage classes](https://developers.cloudflare.com/r2/buckets/storage-classes/)）。途中で止まったマルチパートアップロードが保存量に数えられるかは料金ページに明記がないが、公式の例は「保存量に数えられないよう、失敗時に中止する」としている（[Upload objects](https://developers.cloudflare.com/r2/objects/multipart-objects/)）。
 - 使用量は GraphQL Analytics API の `r2StorageAdaptiveGroups`・`r2OperationsAdaptiveGroups` でアカウント単位に取れる（[Metrics and analytics](https://developers.cloudflare.com/r2/platform/metrics-analytics/)）。ただし「課金の基準として使うべきではない」とされており、請求額と完全には一致しない。API の利用には回数制限（5分間に300クエリなど）があるが、課金の記述はない（[GraphQL API limits](https://developers.cloudflare.com/analytics/graphql-api/limits/)）。
+- 2026-12-08 に、CMS を置いている実際のアカウントで GraphQL Analytics API から取得できることを確かめた（公式ドキュメントには、Free のアカウントで使えるかの記載がない。アカウントの Workers のプランは、このときの権限では確かめていない）。
+  - `cf` CLI の OAuth ログインで、`account:read`（アカウント ID の取得用）と `account-analytics.read` だけを付けて取得できた。R2 の権限は要らなかった。API トークンの「Account Analytics: Read」では試していない。
+  - どちらのデータセットも `enabled: true`、1回の問い合わせは最大32日（`maxDuration: 2764800`）、さかのぼれるのは90日（`notOlderThan: 7776000`）。公式ドキュメントは、問い合わせの範囲を最大31日としている。
+  - `r2StorageAdaptiveGroups` の `max` は、`bucketName` で分けないとバケットの合計にならず、項目ごとに最大のバケットの値が返る。**アカウント全体の保存量は、`bucketName` で分けて取得し、足し合わせる。**
+  - 保存量の最新の値は、バケットによって約40分前と約60分前のものだった。操作数の遅れは測っていない。
+  - 直近31日の使用量は、2つのバケットの合計で約40 MB、Class A が26回、Class B が約1.6万回（うち約1.2万回は `userError`）。
 
 ## WAF のレート制限
 
