@@ -226,11 +226,10 @@ export function applyUpdate(
   const baseRaw = input.frontmatterRaw ?? current.frontmatterRaw;
   let frontmatterRaw = baseRaw;
   try {
-    if (input.title !== undefined) {
-      frontmatterRaw = editFrontmatterField(frontmatterRaw, "title", input.title);
-    }
-    if (input.slug !== undefined) {
-      frontmatterRaw = editFrontmatterField(frontmatterRaw, "slug", input.slug);
+    for (const key of ["title", "slug", "description", "category", "emoji"] as const) {
+      if (input[key] !== undefined) {
+        frontmatterRaw = editFrontmatterField(frontmatterRaw, key, input[key]);
+      }
     }
     if (input.tags !== undefined || input.clearTags) {
       frontmatterRaw = editFrontmatterField(
@@ -283,7 +282,10 @@ export function splitArticleFile(original: string): { frontmatterRaw: string; bo
 // ponytail: an empty `---\n---\n` block joins back without fences; no article uses one.
 export function joinArticleFile(frontmatterRaw: string, body: string): string {
   if (frontmatterRaw === "") {
-    return body;
+    // Without the empty block, a body that opens with its own `---` block would be
+    // read back as frontmatter and could set the fields publishing owns (ADR-064).
+    const readBack = splitArticleFile(body);
+    return readBack.body === body.replace(/\r\n/g, "\n") ? body : `${FENCE}${FENCE}${body}`;
   }
 
   const raw = frontmatterRaw.endsWith("\n") ? frontmatterRaw : `${frontmatterRaw}\n`;

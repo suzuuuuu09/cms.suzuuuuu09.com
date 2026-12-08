@@ -1,6 +1,7 @@
 import { z } from "zod";
 import {
   ARTICLE_TYPES,
+  type ArticleType,
   articleIdSchema,
   getArticleTypeFromId,
   MANAGED_FIXED_PAGES,
@@ -8,6 +9,7 @@ import {
   validateArticleId,
 } from "./article-id";
 import { CMS_ACTOR_TYPES, CMS_API_VERSION } from "./constants";
+import { BLOG_CATEGORIES } from "./frontmatter";
 
 export * from "./article-id";
 export * from "./article-references";
@@ -99,13 +101,48 @@ export const listBacklinksQuerySchema = z.object({
 });
 export type ListBacklinksQuery = z.infer<typeof listBacklinksQuerySchema>;
 
-export const createArticleInputSchema = z.object({
-  type: creatableArticleTypeSchema,
-  slug: slugSchema,
-  title: z.string().max(300).optional(),
-  tags: z.array(z.string().min(1).max(100)).max(50).optional(),
-  body: z.string().max(1_000_000).optional(),
-});
+const descriptionSchema = z.string().max(1_000);
+const categorySchema = z.enum(BLOG_CATEGORIES);
+const emojiSchema = z.string().max(50);
+
+const FIELD_TYPES = {
+  slug: ["blog", "product"],
+  tags: ["blog", "product"],
+  description: ["blog", "product"],
+  category: ["blog"],
+  emoji: ["blog"],
+} as const satisfies Record<string, readonly ArticleType[]>;
+
+/** Keeps a single-field edit from adding a field the article's type does not have (ADR-064). */
+function rejectFieldsOfOtherTypes(
+  type: ArticleType,
+  data: Partial<Record<keyof typeof FIELD_TYPES, unknown>>,
+  ctx: z.RefinementCtx,
+) {
+  for (const [field, types] of Object.entries(FIELD_TYPES)) {
+    const isSent = data[field as keyof typeof FIELD_TYPES] !== undefined;
+    if (isSent && !(types as readonly ArticleType[]).includes(type)) {
+      ctx.addIssue({
+        code: "custom",
+        path: [field],
+        message: `${field} cannot be set on a ${type} article.`,
+      });
+    }
+  }
+}
+
+export const createArticleInputSchema = z
+  .object({
+    type: creatableArticleTypeSchema,
+    slug: slugSchema,
+    title: z.string().max(300).optional(),
+    tags: z.array(z.string().min(1).max(100)).max(50).optional(),
+    description: descriptionSchema.optional(),
+    category: categorySchema.optional(),
+    emoji: emojiSchema.optional(),
+    body: z.string().max(1_000_000).optional(),
+  })
+  .superRefine((data, ctx) => rejectFieldsOfOtherTypes(data.type, data, ctx));
 export type CreateArticleInput = z.infer<typeof createArticleInputSchema>;
 
 export const duplicateArticleInputSchema = z.object({
@@ -117,14 +154,19 @@ export const duplicateArticleInputSchema = z.object({
 });
 export type DuplicateArticleInput = z.infer<typeof duplicateArticleInputSchema>;
 
+/** `null` blanks a field. */
 export const updateArticleInputSchema = z
   .object({
     id: articleIdSchema,
     revision: z.string().min(1, "Revision is required."),
-    title: z.string().max(300).optional(),
+    title: z.string().max(300).nullable().optional(),
     slug: slugSchema.optional(),
     tags: z.array(z.string().min(1).max(100)).max(50).optional(),
     clearTags: z.boolean().optional(),
+    description: descriptionSchema.nullable().optional(),
+    category: categorySchema.nullable().optional(),
+    emoji: emojiSchema.nullable().optional(),
+    /** Web only: it can rewrite the fields publishing sets (ADR-064). */
     frontmatterRaw: z.string().max(100_000).optional(),
     body: z.string().max(1_000_000).optional(),
   })
@@ -133,12 +175,15 @@ export const updateArticleInputSchema = z
       data.title !== undefined ||
       data.slug !== undefined ||
       data.tags !== undefined ||
-      data.clearTags === true;
+      data.clearTags === true ||
+      data.description !== undefined ||
+      data.category !== undefined ||
+      data.emoji !== undefined;
     if (data.frontmatterRaw !== undefined && editsSingleFields) {
       ctx.addIssue({
         code: "custom",
         path: ["frontmatterRaw"],
-        message: "Send either frontmatterRaw or title/slug/tags, not both.",
+        message: "Send either frontmatterRaw or single fields, not both.",
       });
     }
     if (data.tags !== undefined && data.clearTags === true) {
@@ -147,6 +192,12 @@ export const updateArticleInputSchema = z
         path: ["tags"],
         message: "tags and clearTags=true are mutually exclusive.",
       });
+    }
+
+    const type = getArticleTypeFromId(data.id);
+    if (type) {
+      const tags = data.tags ?? (data.clearTags ? [] : undefined);
+      rejectFieldsOfOtherTypes(type, { ...data, tags }, ctx);
     }
   });
 export type UpdateArticleInput = z.infer<typeof updateArticleInputSchema>;

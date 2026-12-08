@@ -49,6 +49,9 @@ export interface NewArticleFields {
   slug: string;
   title?: string;
   tags?: string[];
+  description?: string;
+  category?: string;
+  emoji?: string;
   body?: string;
 }
 
@@ -61,6 +64,11 @@ export function buildNewArticle(fields: NewArticleFields): ArticleTemplate {
   let frontmatterRaw = editFrontmatterField(template.frontmatterRaw, "slug", fields.slug);
   frontmatterRaw = editFrontmatterField(frontmatterRaw, "title", title);
   frontmatterRaw = editFrontmatterField(frontmatterRaw, "tags", tags);
+  for (const key of ["description", "category", "emoji"] as const) {
+    if (fields[key]) {
+      frontmatterRaw = editFrontmatterField(frontmatterRaw, key, fields[key]);
+    }
+  }
 
   return { frontmatterRaw, body: fields.body ?? template.body };
 }
