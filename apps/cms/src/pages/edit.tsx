@@ -48,6 +48,7 @@ type OpenArticle =
       remote: RemoteArticle;
       remoteMissing: boolean;
       hasDraft: boolean;
+      isPublishedOnMain: boolean;
     };
 
 type PollNotice =
@@ -187,6 +188,7 @@ export default function EditPage({
               },
               remoteMissing: true,
               hasDraft: false,
+              isPublishedOnMain: false,
             });
             return;
           }
@@ -221,6 +223,7 @@ export default function EditPage({
         remote: { body: doc.body, frontmatterRaw: doc.frontmatterRaw, revision: doc.revision },
         remoteMissing: false,
         hasDraft: doc.hasDraft,
+        isPublishedOnMain: doc.status !== "draft",
       });
     },
     [],
@@ -500,6 +503,7 @@ export default function EditPage({
         remote: { body: doc.body, frontmatterRaw: doc.frontmatterRaw, revision: doc.revision },
         remoteMissing: false,
         hasDraft: doc.hasDraft,
+        isPublishedOnMain: doc.status !== "draft",
       };
     });
   }, []);
@@ -695,6 +699,7 @@ export default function EditPage({
               remote={openArticle.remote}
               remoteMissing={openArticle.remoteMissing}
               hasDraft={openArticle.hasDraft}
+              isPublishedOnMain={openArticle.isPublishedOnMain}
               syncPausedReason={syncPausedReason}
               articles={articles}
               backlinks={backlinks}

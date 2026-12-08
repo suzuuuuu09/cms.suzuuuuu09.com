@@ -6,7 +6,6 @@
 export const ZERO_OID = "0".repeat(40);
 
 export const LIFECYCLE_TRAILER = "CMS-Lifecycle";
-export const RENAMED_FROM_TRAILER = "CMS-Renamed-From";
 export const RESTORED_FROM_TRAILER = "CMS-Restored-From";
 
 const DRAFT_REF_PREFIX = "refs/heads/draft/";
@@ -150,15 +149,6 @@ export function parseHistoryRefName(
 }
 
 /** Message of the empty commit that opens a lifecycle, so that its OID differs from every other lifecycle's. */
-export function lifecycleCommitMessage(
-  articleId: string,
-  lifecycleId: string,
-  renamedFrom?: string,
-): string {
-  const trailers = [`${LIFECYCLE_TRAILER}: ${lifecycleId}`];
-  if (renamedFrom !== undefined) {
-    trailers.push(`${RENAMED_FROM_TRAILER}: ${renamedFrom}`);
-  }
-
-  return `Start draft of ${articleId}\n\n${trailers.join("\n")}\n`;
+export function lifecycleCommitMessage(articleId: string, lifecycleId: string): string {
+  return `Start draft of ${articleId}\n\n${LIFECYCLE_TRAILER}: ${lifecycleId}\n`;
 }

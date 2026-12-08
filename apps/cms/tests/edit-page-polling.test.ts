@@ -243,6 +243,19 @@ describe("EditPage common polling and selective refetch", () => {
     expect(host.querySelector(".cm-content")?.textContent).toContain("開いた後の別端末の変更");
   });
 
+  it("locks the slug of a published article even when the list cannot be read", async () => {
+    await clearUnsyncedChange("blog/open.md");
+    const backend = new FakeBackend();
+    backend.docs.set("blog/open.md", makeDoc("blog/open.md", "公開中\n", "rev-open-1", false));
+    backend.listOverride = () => jsonErr(503, "UPSTREAM_UNAVAILABLE", "Down");
+    const { host } = await mountEditPage(backend);
+
+    const slugLabel = [...host.querySelectorAll("label")].find(
+      (label) => label.textContent?.trim() === "slug",
+    );
+    expect(slugLabel?.control).toMatchObject({ readOnly: true });
+  });
+
   it("refetches only the list when another article draft changes", async () => {
     await clearUnsyncedChange("blog/open.md");
     const backend = new FakeBackend();

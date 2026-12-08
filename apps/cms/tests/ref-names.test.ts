@@ -133,18 +133,6 @@ describe("the commit that opens a lifecycle", () => {
 
     expect(parseTrailers(message)).toBe("CMS-Lifecycle: 20261206T043738Z-k3f9q2\n");
   });
-
-  it("records the previous article ID after a rename", () => {
-    const message = lifecycleCommitMessage(
-      "blog/b.md",
-      "20261206T043738Z-k3f9q2",
-      "blog/旧 名前.md",
-    );
-
-    expect(parseTrailers(message)).toBe(
-      "CMS-Lifecycle: 20261206T043738Z-k3f9q2\nCMS-Renamed-From: blog/旧 名前.md\n",
-    );
-  });
 });
 
 describe("reading the lifecycle from a commit message", () => {

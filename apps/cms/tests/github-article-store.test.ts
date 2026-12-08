@@ -80,6 +80,28 @@ describe("articles on GitHub", () => {
     expect(listed.revision).toBe(created.revision);
   });
 
+  it("keeps the slug of an article published without publishedOnce, whatever its draft says", async () => {
+    const file = PUBLISHED_FILE.replace("publishedOnce: true\n", "");
+    const handlers = createGitHubArticleHandlers(new FakeGitHub({ [PUBLISHED_ID]: file }));
+    const original = await handlers.getArticle(web, { id: PUBLISHED_ID, ref: "draft" });
+
+    const draft = await handlers.updateArticle(web, {
+      id: PUBLISHED_ID,
+      revision: original.revision,
+      frontmatterRaw: original.frontmatterRaw.replace("isPublish: true", "isPublish: false"),
+    });
+    const moving = handlers.updateArticle(cli, {
+      id: PUBLISHED_ID,
+      revision: draft.revision,
+      slug: "moved",
+    });
+
+    expect(await rejectionOf(moving)).toMatchObject({
+      code: "INVALID_FRONTMATTER",
+      details: { issues: [expect.objectContaining({ field: "slug" })] },
+    });
+  });
+
   it("starts a draft from main on the first real edit and leaves main untouched", async () => {
     const { github, handlers } = setup();
     const original = await handlers.getArticle(web, { id: PUBLISHED_ID, ref: "draft" });

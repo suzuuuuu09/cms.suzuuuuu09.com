@@ -1,6 +1,6 @@
 # アーキテクチャ
 
-Phase 0（モノレポ基盤・Void×Hono RPC・ローカルJWT認証境界）実装済み、Phase 1（共通パッケージ `@suzuuuuu09/portfolio-core` 設計・ローカル検証）完了。Phase 2はモックストア上で実装済み・実機確認待ち。Phase 3はGitHub上の記事ストア（[ADR-059](decisions/059-github-article-store.md)）と、自動同期・軽量ポーリング（PR 1）および3-way merge・専用競合解決ビュー（PR 2）（[ADR-060](decisions/060-autosync-polling-and-conflict-resolution.md)）、下書きの破棄・変更履歴・復元（[ADR-061](decisions/061-draft-discard-history-and-restore.md)）、記事の複製（[ADR-063](decisions/063-duplicate-article.md)）を実装・単体/DOMテスト済みで、認証PoC以降とPhase 4〜6は未着手（[実装計画](implementation-plan.md)）。現行ADRは [一覧](decisions/README.md)、機能の範囲は [要件](requirements.md)、正準ドメイン語彙は [GLOSSARY.md](../GLOSSARY.md)、残る検証は [未決定事項](open-questions.md) を参照する。
+Phase 0（モノレポ基盤・Void×Hono RPC・ローカルJWT認証境界）実装済み、Phase 1（共通パッケージ `@suzuuuuu09/portfolio-core` 設計・ローカル検証）完了。Phase 2はモックストア上で実装済み・実機確認待ち。Phase 3はGitHub上の記事ストア（[ADR-059](decisions/059-github-article-store.md)）と、自動同期・軽量ポーリング（PR 1）および3-way merge・専用競合解決ビュー（PR 2）（[ADR-060](decisions/060-autosync-polling-and-conflict-resolution.md)）、下書きの破棄・変更履歴・復元（[ADR-061](decisions/061-draft-discard-history-and-restore.md)）、記事の複製（[ADR-063](decisions/063-duplicate-article.md)）、CLIの最小機能（[ADR-064](decisions/064-cli-minimum.md)）を実装・単体/DOMテスト済みで、テスト用リポジトリにつないで公開中。Phase 4〜6は未着手（[実装計画](implementation-plan.md)）。現行ADRは [一覧](decisions/README.md)、機能の範囲は [要件](requirements.md)、正準ドメイン語彙は [GLOSSARY.md](../GLOSSARY.md)、残る検証は [未決定事項](open-questions.md) を参照する。
 
 ```mermaid
 flowchart TD

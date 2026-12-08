@@ -9,6 +9,7 @@ export interface MergeInput {
   base: ArticleContent | undefined;
   local: ArticleContent;
   remote: ArticleContent;
+  isPublishedOnMain?: boolean;
 }
 
 export interface ConflictHunk {
@@ -84,7 +85,13 @@ function joinCleanRegions(regions: MergeRegion[]): string {
   return regions.map((region) => (region.kind === "ok" ? region.text : "")).join("");
 }
 
-export function mergeArticle({ articleType, base, local, remote }: MergeInput): MergeOutcome {
+export function mergeArticle({
+  articleType,
+  base,
+  local,
+  remote,
+  isPublishedOnMain,
+}: MergeInput): MergeOutcome {
   if (local.body === remote.body && local.frontmatterRaw === remote.frontmatterRaw) {
     return { kind: "merged", content: local };
   }
@@ -107,8 +114,12 @@ export function mergeArticle({ articleType, base, local, remote }: MergeInput): 
   // otherwise leave a frontmatter nobody can save.
   const frontmatterMergedInvalid =
     !hasConflict(frontmatter) &&
-    checkDraftFrontmatter(articleType, joinCleanRegions(frontmatter), remote.frontmatterRaw)
-      .length > 0;
+    checkDraftFrontmatter(
+      articleType,
+      joinCleanRegions(frontmatter),
+      remote.frontmatterRaw,
+      isPublishedOnMain,
+    ).length > 0;
   if (frontmatterMergedInvalid) {
     frontmatter = [
       {

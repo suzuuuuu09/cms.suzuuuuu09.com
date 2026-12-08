@@ -77,6 +77,19 @@ describe("mergeArticle conflicts", () => {
     });
   });
 
+  it("hands a changed slug of a published article to manual resolution", () => {
+    const publishedBase = { body: "", frontmatterRaw: "title: 題\nauthor: suzu\nslug: live\n" };
+    const local = { body: "", frontmatterRaw: "title: 題\nauthor: suzu\nslug: moved\n" };
+    const remote = { body: "", frontmatterRaw: "title: 新しい題\nauthor: suzu\nslug: live\n" };
+    const input = { articleType: "blog", base: publishedBase, local, remote } as const;
+
+    expect(mergeArticle(input).kind).toBe("merged");
+    expect(mergeArticle({ ...input, isPublishedOnMain: true })).toMatchObject({
+      kind: "conflict",
+      reason: "invalid-frontmatter",
+    });
+  });
+
   it("offers the frontmatter for resolution when it merges invalid next to body hunks", () => {
     const productBase = { body: "本文\n", frontmatterRaw: "title: 作品\ndescription: 説明\n" };
     const local = {
