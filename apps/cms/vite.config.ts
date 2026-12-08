@@ -87,12 +87,12 @@ export default defineConfig({
           // CodeMirror and its Markdown/HTML/CSS/JS grammars push the editor page
           // past the 500 kB warning. Splitting them out keeps the default warning
           // limit meaningful for every other chunk instead of raising it app-wide.
+          // Split by package, not by `maxSize`: splitting by size puts modules that need
+          // each other at load time into chunks that import each other, and the page
+          // then crashes. @lezer never imports @codemirror, so this split has no cycle.
           groups: [
-            {
-              name: "codemirror",
-              test: /node_modules[\\/](@codemirror|@lezer)[\\/]/,
-              maxSize: 400_000,
-            },
+            { name: "lezer", test: /node_modules[\\/]@lezer[\\/]/, priority: 1 },
+            { name: "codemirror", test: /node_modules[\\/]@codemirror[\\/]/ },
           ],
         },
       },

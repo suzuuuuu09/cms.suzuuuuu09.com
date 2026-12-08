@@ -32,6 +32,11 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm build
+      # A broken chunk split passes the build and fails only when the built page loads.
+      - name: Load the editor page from the production build
+        run: |
+          pnpm --filter @cms/web exec vp preview --port 4173 --strictPort &
+          curl -sf --retry 15 --retry-delay 1 --retry-connrefused -o /dev/null http://localhost:4173/edit
 
   deploy:
     needs: check
@@ -54,6 +59,7 @@ jobs:
       - run: pnpm --filter @cms/web exec void deploy --platform cloudflare
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
           CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
           CF_ACCESS_READINESS_ORIGIN: https://cms.suzuuuuu09.com

@@ -917,6 +917,10 @@ describe("http gateway sync state", () => {
     const cursors: Array<string | null> = [];
     const fetchMock: typeof fetch = async (input, init) => {
       const url = String(input);
+      // As GitHub does; Workers send no User-Agent unless the gateway sets one.
+      if (!new Headers(init?.headers).has("user-agent")) {
+        return new Response("Request forbidden by administrative rules.", { status: 403 });
+      }
       if (url.endsWith("/installation")) {
         return new Response(JSON.stringify({ id: 42 }), { status: 200 });
       }

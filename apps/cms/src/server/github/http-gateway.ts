@@ -128,9 +128,18 @@ export function createHttpGitHubGateway(
   let writeQueue: Promise<unknown> = Promise.resolve();
   let lastWriteAt = 0;
 
-  async function send(url: string, init: RequestInit, what: string): Promise<Response> {
+  async function send(
+    url: string,
+    init: RequestInit & { headers: Record<string, string> },
+    what: string,
+  ): Promise<Response> {
     try {
-      return await fetchImpl(url, { ...init, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+      return await fetchImpl(url, {
+        ...init,
+        // GitHub answers 403 without a User-Agent, and Workers do not send one by default.
+        headers: { "user-agent": "cms-web", ...init.headers },
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
     } catch (error) {
       throw new GitHubError("unavailable", `${what}: ${(error as Error).message}`);
     }
