@@ -1,6 +1,6 @@
 # 公開とデプロイの手順
 
-[ADR-062](decisions/062-early-access-and-deploy.md) の公開を行うときの手順。**Access を設定する前にデプロイしない。** 手順1〜5は2026-12-08に実施した（Access のアプリケーションと本番の値は、画面の代わりに `cf` CLI で設定した）。手順6は、Workers の Editor だけのトークンではドメイン設定の再適用で失敗した（`10084`、ゾーンが見つからない）。前の版に自動で戻り、`DEPLOY_ENABLED` は `false` にしてある。
+[ADR-062](decisions/062-early-access-and-deploy.md) の公開を行うときの手順。**Access を設定する前にデプロイしない。** 手順1〜5は2026-12-08に実施した（Access のアプリケーションと本番の値は、画面の代わりに `cf` CLI で設定した）。手順6の前に、下の「ドメイン設定を引き継ぐ状態に戻す」も行った。
 
 トークンや鍵を、チャット・Issue・リポジトリに貼らない。
 
@@ -117,8 +117,14 @@ Cloudflare の Workers & Pages > `cms-web` > Settings > Variables and Secrets �
 ## 困ったとき
 
 - **自動デプロイを止める**：`DEPLOY_ENABLED` を `false` にする。公開中の CMS は止まらない。
-- **前の版に戻す**：`apps/cms` で `pnpm exec void project rollback` を実行する。
-- **ドメインを変える**：先に Access を設定し、`DEPLOY_ENABLED` を `false` にしてから変更をマージする。その後、手順3と同じ方法で利用者の端末からデプロイする。GitHub のトークンでドメインを変更できないとは限らない。[権限の説明](https://developers.cloudflare.com/workers/authorization/workers/)は Workers Routes の権限も要るとするが、[API の説明](https://developers.cloudflare.com/api/resources/workers/subresources/domains/methods/update/)は Workers Editor だけでよいとしている。Access で保護していないホスト名を `void.config.ts` に足して main へマージしない。
+- **前の版に戻す**：`apps/cms` で `pnpm exec void project rollback` を実行する。戻した版の `workers/message` に `"preserve":true` がなければ、次の自動デプロイは `10084` で失敗する。そのときは「ドメイン設定を引き継ぐ状態に戻す」を行う。
+- **ドメインを変える**：先に Access を設定し、`DEPLOY_ENABLED` を `false` にする。`void.config.ts` の `routes` を変え、`preview_urls: false` を一時的に足して、手順3と同じ方法で端末からデプロイする。その後「ドメイン設定を引き継ぐ状態に戻す」を行う。`routes` だけを変えると、Void はデプロイを拒否する。Access で保護していないホスト名を足さない。
+- **ドメイン設定を引き継ぐ状態に戻す**：自動デプロイのトークンはドメイン設定を書き直せないため、稼働中の版に `"preserve":true` の記録が要る（[ADR-062](decisions/062-early-access-and-deploy.md)）。`DEPLOY_ENABLED` を `false` にし、手順3のシェルの `apps/cms` で行う。
+  1. `void.config.ts` に `preview_urls` がないことを確かめ、`.void/project.json` があれば消す。
+  2. 最新の版が稼働中の版でなければ、手順3と同じ方法で一度デプロイする。
+  3. `pnpm exec void deploy` を実行し、既存の Worker へのリンクに「Yes」と答える。`last updated via the script API` で止まったら、次へ進む。
+  4. `cf workers versions create --prebuilt` を実行し、最後の更新が自分のデプロイだと確かめてから続行する。`cf workers versions get` で、Secret の名前が前の版と同じことを確かめる。
+  5. `cf workers deployments create` でその版に100%切り替え、`pnpm exec void deploy --platform cloudflare` を実行する。
 - **端末をなくした**：Cloudflare のパスワードを変え、Zero Trust の Team & Resources > Users で自分のセッションを無効にする（Revoke）。
 - **認証アプリを使えなくなった**：Zero Trust の Team & Resources > Users で自分の MFA devices を消し、手順2の6で登録し直す。
 - **Service Token の期限が切れた**：デプロイの動作確認が失敗する。新しい Service Token を作り、Service Auth ポリシーと GitHub の Secrets を差し替える。

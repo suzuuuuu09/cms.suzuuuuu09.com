@@ -3,7 +3,6 @@
   "source": {
     "name": "cms-web",
     "workers_dev": false,
-    "preview_urls": false,
     "routes": [
       {
         "pattern": "cms.suzuuuuu09.com",
@@ -16,10 +15,8 @@
     ]
   },
   "resolved": {
-    "compatibility_date": "2026-02-24",
     "name": "cms-web",
     "workers_dev": false,
-    "preview_urls": false,
     "routes": [
       {
         "pattern": "cms.suzuuuuu09.com",
@@ -29,7 +26,13 @@
         "pattern": "cms-cli.suzuuuuu09.com",
         "custom_domain": true
       }
-    ]
+    ],
+    "compatibility_date": "2026-02-24",
+    "keep_vars": true,
+    "version_metadata": {
+      "binding": "__VOID_VERSION_METADATA"
+    },
+    "compatibility_flags": ["nodejs_als"]
   },
-  "text": "{\n  \"compatibility_date\": \"2026-02-24\",\n  \"name\": \"cms-web\",\n  \"workers_dev\": false,\n  \"preview_urls\": false,\n  \"routes\": [\n    {\n      \"pattern\": \"cms.suzuuuuu09.com\",\n      \"custom_domain\": true\n    },\n    {\n      \"pattern\": \"cms-cli.suzuuuuu09.com\",\n      \"custom_domain\": true\n    }\n  ]\n}\n"
+  "text": "{\n  \"name\": \"cms-web\",\n  \"workers_dev\": false,\n  \"routes\": [\n    {\n      \"pattern\": \"cms.suzuuuuu09.com\",\n      \"custom_domain\": true\n    },\n    {\n      \"pattern\": \"cms-cli.suzuuuuu09.com\",\n      \"custom_domain\": true\n    }\n  ],\n  \"compatibility_date\": \"2026-02-24\",\n  \"keep_vars\": true,\n  \"version_metadata\": {\n    \"binding\": \"__VOID_VERSION_METADATA\"\n  },\n  \"compatibility_flags\": [\n    \"nodejs_als\"\n  ]\n}\n"
 }
