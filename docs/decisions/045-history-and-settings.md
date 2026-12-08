@@ -28,7 +28,7 @@ GitHub画面のみの履歴確認は復元に不便。端末ローカルのみ�
 
 ## Consequences
 
-履歴用refの命名・ライフサイクル識別・記事改名/削除/再作成時の対応、履歴一覧の取得効率、ref保持と下書き削除の原子性、復元時の競合・参照アセットの利用可能性をPhase 3前に検証・設計し、[ADR-039](039-draft-sync-and-conflicts.md)・[ADR-040](040-publication-and-references.md)と整合させる。設定保存先・永続化・競合処理・検証・テーマ設定は未決定。費用方針は[ADR-037](037-platform-and-scope.md)に従う。
+履歴用refの命名・ライフサイクル識別・記事改名/削除/再作成時の対応、履歴一覧の取得効率、ref保持と下書き削除の原子性、復元時の競合・参照アセットの利用可能性をPhase 3前に検証・設計し、[ADR-039](039-draft-sync-and-conflicts.md)・[ADR-040](040-publication-and-references.md)と整合させる。設定の保存先・同期する範囲・競合処理は[ADR-066](066-settings-storage.md)で決定した。費用方針は[ADR-037](037-platform-and-scope.md)に従う。
 
 ## 統合元
 
