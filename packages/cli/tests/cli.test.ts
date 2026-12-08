@@ -337,4 +337,18 @@ describe("logout", () => {
     });
     expect(await readdir(dir)).toHaveLength(1);
   });
+
+  it.each([
+    ["NETWORK_ERROR", signal],
+    ["TIMEOUT", AbortSignal.abort()],
+  ])("says the login is still stored after %s", async (code, requestSignal) => {
+    await writeFile(join(dir, `cms-cli.example.com-${aud}-token`), "");
+
+    const failing = () => Promise.reject(new TypeError("fetch failed"));
+    await expect(logout(origin, failing, requestSignal, dir)).rejects.toMatchObject({
+      code,
+      hint: expect.stringContaining("ログイン情報は消していません"),
+    });
+    expect(await readdir(dir)).toHaveLength(1);
+  });
 });

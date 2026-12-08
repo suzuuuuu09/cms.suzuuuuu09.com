@@ -58,6 +58,8 @@ export function login(origin: string): Promise<void> {
   });
 }
 
+const NOT_LOGGED_OUT_HINT = "ログイン情報は消していません。接続と CMS_API_URL を確認してください。";
+
 /**
  * cloudflared has no logout, and Access's logout URL would end the Web sessions
  * too, so this removes the files it stored, by name and without reading them (ADR-064).
@@ -68,12 +70,21 @@ export async function logout(
   signal: AbortSignal,
   tokenDir = join(homedir(), ".cloudflared"),
 ): Promise<void> {
-  const response = await fetchImpl(origin, { method: "HEAD", redirect: "manual", signal });
+  let response: Response;
+  try {
+    response = await fetchImpl(origin, { method: "HEAD", redirect: "manual", signal });
+  } catch (cause) {
+    const options = { hint: NOT_LOGGED_OUT_HINT, cause };
+    throw signal.aborted
+      ? new CliError("TIMEOUT", "時間内に応答がありませんでした。", options)
+      : new CliError("NETWORK_ERROR", "Cloudflare Access と通信できませんでした。", options);
+  }
+
   const location = response.headers.get("location");
   const teamHost = location && URL.canParse(location) ? new URL(location).hostname : "";
   if (!teamHost.endsWith(".cloudflareaccess.com")) {
     throw new CliError("AUTH_FAILED", "Cloudflare Access のチームを確認できません。", {
-      hint: "ログイン情報は消していません。接続と CMS_API_URL を確認してください。",
+      hint: NOT_LOGGED_OUT_HINT,
     });
   }
 

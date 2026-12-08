@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "build": "vp pack src/main.ts --no-config --fail-on-warn --logLevel warn",
-    "install:local": "pnpm run build && install -Dm755 dist/main.mjs \"$HOME/.local/bin/cms\"",
+    "install:local": "pnpm run build && mkdir -p \"$HOME/.local/bin\" && install -m 755 dist/main.mjs \"$HOME/.local/bin/cms\"",
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
