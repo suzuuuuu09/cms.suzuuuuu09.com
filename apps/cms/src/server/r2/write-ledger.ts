@@ -46,7 +46,7 @@ export function createWriteLedger(sql: LedgerSql) {
 
       sql.exec("DELETE FROM reserved_writes WHERE reserved_at < ?", now - RESERVATION_LIFETIME_MS);
 
-      const [reserved] = sql
+      const [reservedTotal] = sql
         .exec(
           `SELECT
             COALESCE(SUM(bytes), 0) AS bytes,
@@ -55,11 +55,11 @@ export function createWriteLedger(sql: LedgerSql) {
         )
         .toArray() as [R2Write];
 
-      if (usage.storageBytes + reserved.bytes + write.bytes > MAX_STORAGE_BYTES) {
+      if (usage.storageBytes + reservedTotal.bytes + write.bytes > MAX_STORAGE_BYTES) {
         return { ok: false, reason: "storage-limit" };
       }
       if (
-        usage.classAOperations + reserved.classAOperations + write.classAOperations >
+        usage.classAOperations + reservedTotal.classAOperations + write.classAOperations >
         MAX_CLASS_A_OPERATIONS
       ) {
         return { ok: false, reason: "class-a-limit" };

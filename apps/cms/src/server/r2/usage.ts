@@ -3,7 +3,7 @@ import { z } from "zod";
 const GRAPHQL_ENDPOINT = "https://api.cloudflare.com/client/v4/graphql";
 const REQUEST_TIMEOUT_MS = 10_000;
 
-// Covers any billing month without knowing the day it starts, and is the longest range allowed.
+// Covers any billing month without knowing the day it starts, and is the longest documented range.
 const USAGE_WINDOW_MS = 31 * 24 * 60 * 60 * 1000;
 
 // Listed instead of the Class A ones, so that an operation Cloudflare adds later counts as Class A.
@@ -69,7 +69,6 @@ const usageResponseSchema = z.object({
 
 export interface R2UsageConfig {
   accountId: string;
-  /** Needs only "Account Analytics: Read". */
   apiToken: string;
 }
 
@@ -78,7 +77,7 @@ export interface R2Usage {
   classAOperations: number;
 }
 
-/** The whole account's usage over the last 31 days. Throws unless the figures are complete. */
+/** The whole account's usage over the last 31 days. Throws if they cannot be read. */
 export async function readR2Usage(
   config: R2UsageConfig,
   now: number,
