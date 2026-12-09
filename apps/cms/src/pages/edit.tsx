@@ -130,6 +130,12 @@ export default function EditPage({
   const [previewOpen, setPreviewOpen] = useState(false);
   const [previewMarkdown, setPreviewMarkdown] = useState("");
   const editorHandleRef = useRef<AtomicCodeMirrorEditorHandle | null>(null);
+  // True only once the editor shows the resumed body. Before that there is
+  // no handle to read, and the remote body would miss unsynced edits.
+  const [editorReady, setEditorReady] = useState(false);
+  const handleEditorReadyChange = useCallback((ready: boolean) => {
+    setEditorReady(ready);
+  }, []);
 
   // Created after mount, not during render: the page is server-rendered, and a
   // client-only value in the first render would not match the server HTML.
@@ -632,6 +638,7 @@ export default function EditPage({
 
   useEffect(() => {
     setPreviewOpen(false);
+    setEditorReady(false);
   }, [activeArticleId]);
 
   const togglePreview = useCallback(() => {
@@ -640,11 +647,14 @@ export default function EditPage({
       return;
     }
     // The editor's body is frontmatter-free by construction (ADR-053), so
-    // what it holds now is exactly what the preview renders, once.
-    const body =
-      editorHandleRef.current?.getMarkdown() ??
-      (openArticleRef.current.status === "ready" ? openArticleRef.current.remote.body : "");
-    setPreviewMarkdown(body);
+    // what it holds now is exactly what the preview renders, once. The
+    // button stays disabled until the resumed body is editable, and there
+    // is deliberately no remote-body fallback: it would drop unsynced edits.
+    const handle = editorHandleRef.current;
+    if (!handle) {
+      return;
+    }
+    setPreviewMarkdown(handle.getMarkdown());
     setPreviewOpen(true);
   }, [previewOpen]);
 
@@ -717,6 +727,7 @@ export default function EditPage({
               size="sm"
               variant={previewOpen ? "secondary" : "ghost"}
               aria-pressed={previewOpen}
+              disabled={!editorReady && !previewOpen}
               onClick={togglePreview}
             >
               {previewOpen ? <Pencil className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
@@ -854,6 +865,7 @@ export default function EditPage({
                   }
                 }}
                 onOpenList={() => navPane.setOpen(true)}
+                onEditorReadyChange={handleEditorReadyChange}
               />
             </div>
           )}

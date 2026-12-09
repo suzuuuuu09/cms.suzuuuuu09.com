@@ -6,14 +6,48 @@ import { undo } from "@codemirror/commands";
 import { EditorView } from "@codemirror/view";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
-import { beforeEach, describe, expect, it } from "vite-plus/test";
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { PreviewHtmlRenderer } from "@/components/article-preview";
 import { PUBLIC_ASSET_BASE_URL } from "@/lib/editor-image-blocks";
-import { clearUnsyncedChange } from "@/lib/unsynced-changes";
+import { clearUnsyncedChange, recordEdit } from "@/lib/unsynced-changes";
 import EditPage from "@/pages/edit";
 import { cleanups, jsonOk, makeDoc, typeAtEnd, wait } from "./editor-harness";
 
 const ARTICLE_ID = "blog/article-preview.md";
+const SECOND_ARTICLE_ID = "blog/article-preview-second.md";
+
+// Holds the editor's IndexedDB resume lookup until the test releases it, so
+// the loading window (toggle disabled, no editor handle) is deterministic.
+const resumeGate = vi.hoisted(() => {
+  let held: Promise<void> | null = null;
+  let releaseHeld: (() => void) | null = null;
+  return {
+    hold() {
+      held = new Promise<void>((resolve) => {
+        releaseHeld = resolve;
+      });
+    },
+    release() {
+      releaseHeld?.();
+      releaseHeld = null;
+      held = null;
+    },
+    get promise() {
+      return held ?? Promise.resolve();
+    },
+  };
+});
+
+vi.mock("@/lib/unsynced-changes", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/unsynced-changes")>();
+  return {
+    ...actual,
+    loadUnsyncedChange: async (...args: Parameters<typeof actual.loadUnsyncedChange>) => {
+      await resumeGate.promise;
+      return actual.loadUnsyncedChange(...args);
+    },
+  };
+});
 const FRONTMATTER =
   "title: フロントマターのタイトル\nslug: preview-frontmatter-slug\ndescription: フロントマターだけの文字列\n";
 
@@ -25,9 +59,9 @@ function jsonOkWithMeta<T>(data: T) {
 }
 
 /** An EditPage client serving one article with the given body. */
-function createPreviewClient(body: string): CmsRpcClient {
+function createPreviewClient(body: string, articleId: string = ARTICLE_ID): CmsRpcClient {
   const doc = makeDoc({
-    id: ARTICLE_ID,
+    id: articleId,
     title: "フロントマターのタイトル",
     body,
     frontmatterRaw: FRONTMATTER,
@@ -41,7 +75,7 @@ function createPreviewClient(body: string): CmsRpcClient {
         return jsonOkWithMeta([summary]);
       }
       if (url.pathname === "/api/articles/sync-state" && method === "GET") {
-        return jsonOk({ mainVersion: "main-v1", drafts: { [ARTICLE_ID]: doc.revision } });
+        return jsonOk({ mainVersion: "main-v1", drafts: { [articleId]: doc.revision } });
       }
       if (url.pathname === "/api/articles/item" && method === "GET") {
         return jsonOk(doc);
@@ -66,40 +100,50 @@ function createPreviewClient(body: string): CmsRpcClient {
   });
 }
 
-async function mountEditPage(body: string, renderPreviewHtml?: PreviewHtmlRenderer) {
+async function mountEditPage(
+  body: string,
+  renderPreviewHtml?: PreviewHtmlRenderer,
+  articleId: string = ARTICLE_ID,
+  waitForEditor = true,
+) {
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
-  await act(async () => {
-    root.render(
-      createElement(EditPage, {
-        client: createPreviewClient(body),
-        initialArticleId: ARTICLE_ID,
-        pollIntervalMs: 60_000,
-        syncTimings: {
-          localSaveDelayMs: 20,
-          localSaveMaxWaitMs: 60,
-          remoteSaveDelayMs: 5_000,
-          remoteSaveMaxWaitMs: 5_000,
-          backoffInitialMs: 40,
-          backoffMaxMs: 160,
-        },
-        ...(renderPreviewHtml ? { renderPreviewHtml } : {}),
-      }),
-    );
-  });
-  for (let attempt = 0; attempt < 100 && !host.querySelector(".cm-content"); attempt += 1) {
-    await act(() => wait(10));
-  }
-  if (!host.querySelector(".cm-content")) {
-    throw new Error("editor did not mount");
+  const renderPage = async (nextBody: string, nextArticleId: string) => {
+    await act(async () => {
+      root.render(
+        createElement(EditPage, {
+          client: createPreviewClient(nextBody, nextArticleId),
+          initialArticleId: nextArticleId,
+          pollIntervalMs: 60_000,
+          syncTimings: {
+            localSaveDelayMs: 20,
+            localSaveMaxWaitMs: 60,
+            remoteSaveDelayMs: 5_000,
+            remoteSaveMaxWaitMs: 5_000,
+            backoffInitialMs: 40,
+            backoffMaxMs: 160,
+          },
+          ...(renderPreviewHtml ? { renderPreviewHtml } : {}),
+        }),
+      );
+    });
+  };
+  await renderPage(body, articleId);
+  if (waitForEditor) {
+    for (let attempt = 0; attempt < 100 && !host.querySelector(".cm-content"); attempt += 1) {
+      await act(() => wait(10));
+    }
+    if (!host.querySelector(".cm-content")) {
+      throw new Error("editor did not mount");
+    }
   }
   cleanups.push(async () => {
     await act(async () => root.unmount());
     host.remove();
     await wait(20);
   });
-  return { host };
+  return { host, rerender: renderPage };
 }
 
 async function waitFor(check: () => boolean, description: string): Promise<void> {
@@ -169,7 +213,9 @@ function editorView(host: HTMLElement): EditorView {
 }
 
 beforeEach(async () => {
+  resumeGate.release();
   await clearUnsyncedChange(ARTICLE_ID);
+  await clearUnsyncedChange(SECOND_ARTICLE_ID);
 });
 
 describe("pre-publication preview in the editor (ADR-074)", () => {
@@ -233,6 +279,77 @@ describe("pre-publication preview in the editor (ADR-074)", () => {
         img.dispatchEvent(new Event("error"));
       });
       expect(img.getAttribute("src")).toBe(`${PUBLIC_ASSET_BASE_URL}a.webp`);
+    },
+  );
+
+  it(
+    "falls back exactly once to the public URL when the preview video fails to load",
+    { timeout: 30_000 },
+    async () => {
+      const { host } = await mountEditPage("![[v.mp4]]\n");
+      const content = await openPreview(host);
+      const video = content.querySelector<HTMLVideoElement>("video");
+      if (!video) {
+        throw new Error("preview video not found");
+      }
+      expect(video.getAttribute("src")).toBe("/api/assets?key=assets%2Fv.mp4");
+
+      await act(async () => {
+        video.dispatchEvent(new Event("error"));
+      });
+      expect(video.getAttribute("src")).toBe(`${PUBLIC_ASSET_BASE_URL}v.mp4`);
+      expect(video.getAttribute("referrerpolicy")).toBe("no-referrer");
+
+      // The public copy failing too must not trigger another replacement.
+      await act(async () => {
+        video.dispatchEvent(new Event("error"));
+      });
+      expect(video.getAttribute("src")).toBe(`${PUBLIC_ASSET_BASE_URL}v.mp4`);
+    },
+  );
+
+  it(
+    "falls back a video <source> to the public URL once and reloads the video",
+    { timeout: 30_000 },
+    async () => {
+      // The shared renderer emits the video's `src` itself and strips raw
+      // `<source src>` media, so this shape is fed through the injected
+      // renderer to pin the preview's source-element handling.
+      let loadCalls = 0;
+      const originalLoad = HTMLVideoElement.prototype.load;
+      HTMLVideoElement.prototype.load = function () {
+        loadCalls += 1;
+      };
+      try {
+        const renderer: PreviewHtmlRenderer = async () => ({
+          html: '<p><video controls><source src="/api/assets?key=assets%2Fv.mp4" type="video/mp4"></video></p>',
+          hasMath: false,
+        });
+        const { host } = await mountEditPage("動画\n", renderer);
+        const content = await openPreview(host);
+        const source = content.querySelector<HTMLSourceElement>("source");
+        const video = content.querySelector<HTMLVideoElement>("video");
+        if (!source || !video) {
+          throw new Error("preview video/source not found");
+        }
+        expect(source.getAttribute("src")).toBe("/api/assets?key=assets%2Fv.mp4");
+
+        await act(async () => {
+          source.dispatchEvent(new Event("error"));
+        });
+        expect(source.getAttribute("src")).toBe(`${PUBLIC_ASSET_BASE_URL}v.mp4`);
+        expect(video.getAttribute("referrerpolicy")).toBe("no-referrer");
+        expect(loadCalls).toBe(1);
+
+        // A second failure from the public copy changes nothing further.
+        await act(async () => {
+          source.dispatchEvent(new Event("error"));
+        });
+        expect(source.getAttribute("src")).toBe(`${PUBLIC_ASSET_BASE_URL}v.mp4`);
+        expect(loadCalls).toBe(1);
+      } finally {
+        HTMLVideoElement.prototype.load = originalLoad;
+      }
     },
   );
 
@@ -314,6 +431,64 @@ describe("pre-publication preview in the editor (ADR-074)", () => {
       await closePreview(host);
       expect(host.querySelector('[aria-label="公開前プレビュー"]')).toBeNull();
       expect(editorView(host).state.doc.toString()).toContain("本文");
+    },
+  );
+
+  it(
+    "keeps the toggle disabled until the resumed body is editable, then previews it",
+    { timeout: 30_000 },
+    async () => {
+      const remoteBody = "# 見出し\n\nリモート本文\n";
+      const resumedBody = `${remoteBody}未同期の再開本文\n`;
+      const remoteDoc = makeDoc({
+        id: ARTICLE_ID,
+        body: remoteBody,
+        frontmatterRaw: FRONTMATTER,
+        revision: "rev-1",
+      });
+      await recordEdit(
+        ARTICLE_ID,
+        { body: resumedBody, frontmatterRaw: FRONTMATTER },
+        remoteDoc,
+        "rev-1",
+      );
+
+      // While the resumed body is still loading there is no editor handle,
+      // so the toggle must stay disabled instead of previewing remote text.
+      resumeGate.hold();
+      const { host, rerender } = await mountEditPage(remoteBody, undefined, ARTICLE_ID, false);
+      await waitFor(() => {
+        const toggle = host.querySelector<HTMLButtonElement>("header button[aria-pressed]");
+        return toggle !== null && toggle.disabled;
+      }, "toggle disabled while the editor loads");
+      expect(host.querySelector(".cm-content")).toBeNull();
+
+      resumeGate.release();
+      await waitFor(
+        () => host.querySelector(".cm-content") !== null && !previewToggle(host).disabled,
+        "editor to become ready",
+      );
+      const content = await openPreview(host);
+      expect(content.textContent).toContain("未同期の再開本文");
+      expect(content.textContent).toContain("リモート本文");
+      await closePreview(host);
+
+      // Switching articles disables the toggle again until that editor's
+      // resumed body is on screen, then re-enables it.
+      resumeGate.hold();
+      await rerender("# 2記事目\n\n2記事目の本文\n", SECOND_ARTICLE_ID);
+      await waitFor(() => {
+        const toggle = host.querySelector<HTMLButtonElement>("header button[aria-pressed]");
+        return toggle !== null && toggle.disabled && host.querySelector(".cm-content") === null;
+      }, "toggle disabled after switching articles");
+
+      resumeGate.release();
+      await waitFor(
+        () => host.querySelector(".cm-content") !== null && !previewToggle(host).disabled,
+        "second editor to become ready",
+      );
+      const secondContent = await openPreview(host);
+      expect(secondContent.textContent).toContain("2記事目の本文");
     },
   );
 });
