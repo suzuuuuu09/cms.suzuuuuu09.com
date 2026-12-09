@@ -9,6 +9,7 @@ allowBuilds:
 minimumReleaseAgeExclude:
   - lucide-react@1.86.0
   - tailwind-merge@3.7.3
+  - "@suzuuuuu09/portfolio-core@0.1.0"
 
 overrides:
   hono: "4.13.19"
