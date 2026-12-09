@@ -149,6 +149,19 @@ function listRequests(requests: RecordedRequest[]) {
   return requests.filter((request) => request.url.pathname === "/api/assets/list");
 }
 
+function orphanRequests(requests: RecordedRequest[]) {
+  return requests.filter((request) => request.url.pathname === "/api/assets/orphans");
+}
+
+/** A response the test resolves by hand, to control arrival order precisely. */
+function deferredResponse() {
+  let resolve!: (response: Response) => void;
+  const promise = new Promise<Response>((resolvePromise) => {
+    resolve = resolvePromise;
+  });
+  return { promise, resolve };
+}
+
 describe("asset panel (ADR-072 PR 2)", () => {
   it("calls no API while inactive, then lists thumbnails and names once active", async () => {
     const { client, requests } = createAssetFakeClient({
@@ -409,6 +422,95 @@ describe("asset panel (ADR-072 PR 2)", () => {
     // A refused rebuild changes nothing on the server, so no reload follows.
     await settle(50);
     expect(listRequests(requests)).toHaveLength(1);
+  });
+
+  it("does not resurrect a deleted asset when an in-flight fetch resolves after the deletion", async () => {
+    const stale = deferredResponse();
+    let orphanCalls = 0;
+    const { client, requests } = createAssetFakeClient({
+      list: () => jsonOk([ASSET_A, ASSET_B]),
+      orphans: () => {
+        orphanCalls += 1;
+        // The second orphan fetch stays in flight until the test resolves it.
+        return orphanCalls === 1 ? jsonOk([ASSET_B]) : stale.promise;
+      },
+      deleteAsset: (url) => jsonOk({ deleted: true, key: url.searchParams.get("key") ?? "" }),
+    });
+    const { host } = await mountPanel({ client, active: true, onInsert: () => true });
+    await waitFor(() => host.textContent?.includes("alpha-photo-1000.webp") ?? false, "list");
+
+    await act(async () => {
+      exactButton(host, "未使用を確認").click();
+    });
+    await waitFor(() => host.textContent?.includes("beta-photo-2000.webp") ?? false, "orphans");
+
+    // Searching starts a second orphan fetch that has not answered yet.
+    await act(async () => {
+      typeIntoSearch(host, "beta");
+    });
+    await waitFor(() => orphanRequests(requests).length === 2, "in-flight orphan fetch");
+
+    await act(async () => {
+      exactButton(host, "削除", itemFor(host, "beta-photo-2000.webp")).click();
+    });
+    await act(async () => {
+      exactButton(host, "削除する", itemFor(host, "beta-photo-2000.webp")).click();
+    });
+    await waitFor(() => host.textContent?.includes("削除しました。") ?? false, "deletion");
+    expect(host.textContent).not.toContain("beta-photo-2000.webp");
+
+    // The stale answer still lists the deleted asset; it must be discarded.
+    await act(async () => {
+      stale.resolve(jsonOk([ASSET_B]));
+      await wait(50);
+    });
+
+    expect(host.textContent).not.toContain("beta-photo-2000.webp");
+    expect(host.textContent).toContain("削除しました。");
+    expect(host.textContent).not.toContain("読み込み中…");
+    expect(host.textContent).toContain("未使用の画像はありません。");
+  });
+
+  it("reloads under the latest mode after a rebuild instead of overwriting with the old mode", async () => {
+    const rebuild = deferredResponse();
+    const { client, requests } = createAssetFakeClient({
+      list: () => jsonOk([ASSET_A]),
+      orphans: () => jsonOk([ASSET_B]),
+      rebuild: () => rebuild.promise,
+    });
+    const { host } = await mountPanel({ client, active: true, onInsert: () => true });
+    await waitFor(() => host.textContent?.includes("alpha-photo-1000.webp") ?? false, "list");
+    expect(listRequests(requests)).toHaveLength(1);
+
+    await act(async () => {
+      exactButton(host, "索引を再構築").click();
+    });
+    await waitFor(
+      () => requests.some((request) => request.url.pathname === "/api/assets/index/rebuild"),
+      "rebuild request",
+    );
+
+    // Switching to orphan mode while the rebuild runs fetches under the new mode.
+    await act(async () => {
+      exactButton(host, "未使用を確認").click();
+    });
+    await waitFor(() => host.textContent?.includes("beta-photo-2000.webp") ?? false, "orphans");
+    expect(host.textContent).not.toContain("alpha-photo-1000.webp");
+
+    await act(async () => {
+      rebuild.resolve(jsonOk({ scope: "draft", count: 5, pages: 1 }));
+      await wait(50);
+    });
+    await waitFor(
+      () => host.textContent?.includes("索引を再構築しました（5 件）") ?? false,
+      "rebuild notice",
+    );
+    await waitFor(() => orphanRequests(requests).length === 2, "reload after rebuild");
+
+    // The reload uses the latest (orphan) conditions, never the pre-switch list mode.
+    expect(listRequests(requests)).toHaveLength(1);
+    expect(host.textContent).toContain("beta-photo-2000.webp");
+    expect(host.textContent).not.toContain("alpha-photo-1000.webp");
   });
 });
 

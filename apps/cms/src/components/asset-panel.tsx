@@ -116,6 +116,12 @@ export function AssetPanel({
   onAuthExpiredRef.current = onAuthExpired;
   const onInsertRef = useRef(onInsert);
   onInsertRef.current = onInsert;
+  const activeRef = useRef(active);
+  activeRef.current = active;
+  const modeRef = useRef(mode);
+  modeRef.current = mode;
+  const debouncedQueryRef = useRef(debouncedQuery);
+  debouncedQueryRef.current = debouncedQuery;
 
   useEffect(() => {
     const timer = setTimeout(() => setDebouncedQuery(query), SEARCH_DEBOUNCE_MS);
@@ -237,7 +243,11 @@ export function AssetPanel({
         setDeleteError(parsed.message ?? "画像を削除できませんでした。");
         return;
       }
+      // Invalidate any in-flight fetch so its stale answer cannot resurrect
+      // the deleted asset after this point.
+      generationRef.current += 1;
       setItems((previous) => previous.filter((item) => item.key !== key));
+      setLoading(false);
       setDeleteTarget(null);
       setDeleteError(null);
       setNotice("削除しました。");
@@ -266,7 +276,11 @@ export function AssetPanel({
       const data = (await res.json()).data;
       setNotice(`索引を再構築しました（${data.count} 件）`);
       setRebuilding(false);
-      await fetchAssets(mode, debouncedQuery);
+      // The tab, mode, or search may have changed while the rebuild ran;
+      // reload only under the latest conditions, and not at all once closed.
+      if (activeRef.current) {
+        await fetchAssets(modeRef.current, debouncedQueryRef.current);
+      }
     } catch {
       setError("索引を再構築できませんでした。しばらくしてからもう一度お試しください。");
       setRebuilding(false);
