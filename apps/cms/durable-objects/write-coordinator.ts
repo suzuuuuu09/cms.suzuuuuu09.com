@@ -2,6 +2,7 @@
 import { defineDurableObject } from "void/durable";
 import { WriteCoordinatorObject } from "../src/server/r2/write-coordinator";
 import type { R2Write, ReservationResult } from "../src/server/r2/write-ledger";
+import type { AssetIndexListFilter, AssetScope, IndexedAsset } from "../src/server/r2/asset-index";
 
 const WriteCoordinator = defineDurableObject({
   // Fixes the stored data to this name even if the file moves.
@@ -15,6 +16,26 @@ const WriteCoordinator = defineDurableObject({
  */
 export function reserveR2Write(write: R2Write): Promise<ReservationResult> {
   return WriteCoordinator.get("account").reserve(write);
+}
+
+/** The draft-asset index lives in the same Durable Object (ADR-072). */
+export function recordIndexedAsset(entry: IndexedAsset): Promise<void> {
+  return WriteCoordinator.get("account").recordIndexedAsset(entry);
+}
+
+export function deleteIndexedAsset(key: string): Promise<void> {
+  return WriteCoordinator.get("account").deleteIndexedAsset(key);
+}
+
+export function listIndexedAssets(filter: AssetIndexListFilter = {}): Promise<IndexedAsset[]> {
+  return WriteCoordinator.get("account").listIndexedAssets(filter);
+}
+
+export function replaceIndexedScopeAssets(
+  scope: AssetScope,
+  entries: IndexedAsset[],
+): Promise<void> {
+  return WriteCoordinator.get("account").replaceIndexedScopeAssets(scope, entries);
 }
 
 export default WriteCoordinator;

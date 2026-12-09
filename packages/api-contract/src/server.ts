@@ -43,7 +43,14 @@ import {
   type RestoreVersionInput,
   restoreVersionInputSchema,
   type AssetUploadResult,
+  type DeleteAssetQuery,
+  deleteAssetQuerySchema,
+  type DeleteAssetResult,
+  type IndexedAsset,
+  type ListAssetsQuery,
+  listAssetsQuerySchema,
   type PublishResult,
+  type RebuildAssetIndexResult,
   uploadAssetQuerySchema,
   type UpdateArticleInput,
   updateArticleInputSchema,
@@ -128,6 +135,14 @@ export interface CmsApiHandlers {
    * The store rejects keys no upload created, so records never leave the bucket.
    */
   getAsset(principal: CmsApiPrincipal, query: GetAssetQuery): Promise<AssetDownload>;
+  /** Lists indexed assets from the index only; R2 is never listed per request (ADR-072). */
+  listAssets(principal: CmsApiPrincipal, query: ListAssetsQuery): Promise<IndexedAsset[]>;
+  /** Indexed draft assets no current article references (ADR-072). Web only. */
+  listOrphanAssets(principal: CmsApiPrincipal): Promise<IndexedAsset[]>;
+  /** Deletes one unreferenced asset's body and index row (ADR-072). Web only. */
+  deleteAsset(principal: CmsApiPrincipal, query: DeleteAssetQuery): Promise<DeleteAssetResult>;
+  /** Rebuilds the draft index scope from R2 (ADR-072). Web only. */
+  rebuildAssetIndex(principal: CmsApiPrincipal): Promise<RebuildAssetIndexResult>;
 }
 
 export interface CreateCmsApiAppOptions {
@@ -445,6 +460,44 @@ export function createCmsApiApp({ hooks, handlers }: CreateCmsApiAppOptions) {
           // other origins from embedding a private asset (ADR-069).
           "Cross-Origin-Resource-Policy": "same-origin",
         });
+      },
+    )
+    // Web and CLI alike: the index is a read (ADR-072).
+    .get(
+      "/assets/list",
+      authenticate,
+      enforceOrigin,
+      requireActor(["web", "cli"]),
+      zValidator("query", listAssetsQuerySchema, validationHook),
+      async (c) => {
+        const assets = await handlers.listAssets(c.get("principal"), c.req.valid("query"));
+        return c.json({ data: assets }, 200);
+      },
+    )
+    // Web only: orphan review and deletion are beyond the CLI (ADR-072).
+    .get("/assets/orphans", authenticate, enforceOrigin, requireActor(["web"]), async (c) => {
+      const orphans = await handlers.listOrphanAssets(c.get("principal"));
+      return c.json({ data: orphans }, 200);
+    })
+    .delete(
+      "/assets",
+      authenticate,
+      enforceOrigin,
+      requireActor(["web"]),
+      zValidator("query", deleteAssetQuerySchema, validationHook),
+      async (c) => {
+        const result = await handlers.deleteAsset(c.get("principal"), c.req.valid("query"));
+        return c.json({ data: result }, 200);
+      },
+    )
+    .post(
+      "/assets/index/rebuild",
+      authenticate,
+      enforceOrigin,
+      requireActor(["web"]),
+      async (c) => {
+        const result = await handlers.rebuildAssetIndex(c.get("principal"));
+        return c.json({ data: result }, 200);
       },
     )
     .notFound((c) => {

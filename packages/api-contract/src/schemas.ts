@@ -295,6 +295,43 @@ export const assetUploadResultSchema = z.object({
 });
 export type AssetUploadResult = z.infer<typeof assetUploadResultSchema>;
 
+/** Which bucket an indexed asset lives in (ADR-072); only `draft` is written yet. */
+export const assetScopeSchema = z.enum(["draft", "public"]);
+export type AssetScope = z.infer<typeof assetScopeSchema>;
+
+export const indexedAssetSchema = z.object({
+  key: z.string().min(1),
+  scope: assetScopeSchema,
+  size: z.number().int().nonnegative(),
+  contentType: z.string().min(1),
+  uploadedAt: z.number().int().nonnegative(),
+});
+export type IndexedAsset = z.infer<typeof indexedAssetSchema>;
+
+export const listAssetsQuerySchema = z.object({
+  q: z.string().max(200).optional(),
+  scope: assetScopeSchema.optional(),
+});
+export type ListAssetsQuery = z.infer<typeof listAssetsQuerySchema>;
+
+export const deleteAssetQuerySchema = z.object({
+  key: z.string().min(1),
+});
+export type DeleteAssetQuery = z.infer<typeof deleteAssetQuerySchema>;
+
+export const deleteAssetResultSchema = z.object({
+  deleted: z.literal(true),
+  key: z.string().min(1),
+});
+export type DeleteAssetResult = z.infer<typeof deleteAssetResultSchema>;
+
+export const rebuildAssetIndexResultSchema = z.object({
+  scope: z.literal("draft"),
+  count: z.number().int().nonnegative(),
+  pages: z.number().int().nonnegative(),
+});
+export type RebuildAssetIndexResult = z.infer<typeof rebuildAssetIndexResultSchema>;
+
 export const restoreVersionInputSchema = z.object({
   id: articleIdSchema,
   /** What the user compared the version with; `null` when no article has this ID (ADR-061). */

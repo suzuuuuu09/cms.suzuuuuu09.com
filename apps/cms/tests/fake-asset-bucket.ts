@@ -18,6 +18,7 @@ interface StoredObject {
   customMetadata?: Record<string, string>;
   contentType?: string;
   etag: string;
+  uploaded?: Date;
 }
 
 export interface RecordedPut {
@@ -45,6 +46,12 @@ export class FakeAssetBucket implements AssetBucket {
   readonly heads: string[] = [];
   /** Runs when a `get` misses, so a test can store what a parallel writer stored. */
   onGetMiss: ((key: string) => void) | undefined;
+  /** Every key `delete` was asked for, in call order (ADR-072). */
+  readonly deletes: string[] = [];
+  /** Every `list` call's options, in call order (ADR-072). */
+  readonly listCalls: Array<{ prefix?: string; cursor?: string }> = [];
+  /** Page size `list` walks with; cursors are offsets encoded as strings. */
+  listPageSize = 1000;
   etagSequence = 0;
 
   bodyText(key: string): string | undefined {
@@ -78,8 +85,9 @@ export class FakeAssetBucket implements AssetBucket {
     body: Uint8Array | string,
     customMetadata?: Record<string, string>,
     contentType?: string,
+    uploaded?: Date,
   ): void {
-    this.objects.set(key, { body, customMetadata, contentType, etag: this.nextEtag() });
+    this.objects.set(key, { body, customMetadata, contentType, etag: this.nextEtag(), uploaded });
   }
 
   async head(key: string): Promise<AssetObjectHead | null> {
@@ -126,6 +134,37 @@ export class FakeAssetBucket implements AssetBucket {
       etag: this.nextEtag(),
     });
     return { key };
+  }
+
+  async delete(key: string): Promise<void> {
+    this.deletes.push(key);
+    this.objects.delete(key);
+  }
+
+  async list(options?: { prefix?: string; cursor?: string }) {
+    this.listCalls.push({ prefix: options?.prefix, cursor: options?.cursor });
+    const prefix = options?.prefix ?? "";
+    const keys = [...this.objects.keys()].filter((key) => key.startsWith(prefix)).sort();
+    const offset = options?.cursor ? Number.parseInt(options.cursor, 10) || 0 : 0;
+    const pageKeys = keys.slice(offset, offset + this.listPageSize);
+    const end = offset + pageKeys.length;
+    const truncated = end < keys.length;
+    return {
+      objects: pageKeys.map((key) => {
+        const stored = this.objects.get(key) as StoredObject;
+        return {
+          key,
+          size:
+            typeof stored.body === "string"
+              ? new TextEncoder().encode(stored.body).byteLength
+              : stored.body.byteLength,
+          uploaded: stored.uploaded ?? new Date(0),
+          httpMetadata: stored.contentType ? { contentType: stored.contentType } : undefined,
+        };
+      }),
+      truncated,
+      cursor: truncated ? String(end) : undefined,
+    };
   }
 }
 

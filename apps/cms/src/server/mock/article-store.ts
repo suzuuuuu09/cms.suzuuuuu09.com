@@ -47,6 +47,13 @@ import {
 import { createLifecycleId, lifecycleStartedAt } from "../github/ref-names";
 import { createAssetUploader, type AssetUploadDeps } from "../r2/asset-upload";
 import { createAssetDownloader } from "../r2/asset-download";
+import {
+  createAssetManager,
+  createInMemoryAssetIndex,
+  type AssetIndexStore,
+} from "../r2/asset-manager";
+
+export { createInMemoryAssetIndex };
 
 export interface MockArticleStoreOptions {
   /**
@@ -54,7 +61,10 @@ export interface MockArticleStoreOptions {
    * Without a bucket both answer 503, which is also what an unconfigured
    * deployment does.
    */
-  assetUpload?: Pick<AssetUploadDeps, "bucket" | "reserveR2Write" | "now">;
+  assetUpload?: Pick<AssetUploadDeps, "bucket" | "reserveR2Write" | "now" | "recordAsset"> & {
+    /** Index backing for list/orphan/delete/rebuild (ADR-072); in-memory when omitted. */
+    assetIndex?: AssetIndexStore;
+  };
 }
 
 interface MockLifecycle {
@@ -311,15 +321,20 @@ export function createMockArticleHandlers(options: MockArticleStoreOptions = {})
     return cloneDocument(doc);
   }
 
+  const reserveR2Write =
+    options.assetUpload?.reserveR2Write ??
+    // Fail closed: without a reservation function a configured bucket still stores nothing.
+    (async () => {
+      throw new Error("No R2 write reservation is configured.");
+    });
+  const assetIndex = options.assetUpload?.assetIndex ?? createInMemoryAssetIndex();
+
   const uploadAsset = createAssetUploader({
     bucket: options.assetUpload?.bucket,
-    // Fail closed: without a reservation function a configured bucket still stores nothing.
-    reserveR2Write:
-      options.assetUpload?.reserveR2Write ??
-      (async () => {
-        throw new Error("No R2 write reservation is configured.");
-      }),
+    reserveR2Write,
     now: options.assetUpload?.now,
+    // Uploads feed the same index the manager lists from (ADR-072).
+    recordAsset: options.assetUpload?.recordAsset ?? (async (entry) => assetIndex.record(entry)),
     loadArticleFrontmatterRaw: async (articleId) => {
       const entry = records.get(articleId);
       return entry?.draft?.frontmatterRaw ?? entry?.main?.frontmatterRaw ?? null;
@@ -327,6 +342,13 @@ export function createMockArticleHandlers(options: MockArticleStoreOptions = {})
   });
 
   const getAsset = createAssetDownloader({ bucket: options.assetUpload?.bucket });
+
+  const assetManager = createAssetManager({
+    bucket: options.assetUpload?.bucket,
+    reserveR2Write,
+    assetIndex,
+    loadAllArticles: async () => allDocuments(),
+  });
 
   return {
     async listArticles(
@@ -636,6 +658,22 @@ export function createMockArticleHandlers(options: MockArticleStoreOptions = {})
 
     async getAsset(_principal: CmsApiPrincipal, query) {
       return getAsset(query);
+    },
+
+    async listAssets(_principal: CmsApiPrincipal, query) {
+      return assetManager.listAssets(query);
+    },
+
+    async listOrphanAssets(_principal: CmsApiPrincipal) {
+      return assetManager.listOrphanAssets();
+    },
+
+    async deleteAsset(_principal: CmsApiPrincipal, query) {
+      return assetManager.deleteAsset(query);
+    },
+
+    async rebuildAssetIndex(_principal: CmsApiPrincipal) {
+      return assetManager.rebuildAssetIndex();
     },
   };
 }

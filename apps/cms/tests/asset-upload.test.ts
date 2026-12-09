@@ -1,6 +1,7 @@
 import { CmsApiHttpError, type CmsErrorCode } from "@cms/api-contract/schemas";
 import { describe, expect, it } from "vite-plus/test";
 import { createAssetUploader, type AssetUploadDeps } from "@/server/r2/asset-upload";
+import type { IndexedAsset } from "@/server/r2/asset-index";
 import { FakeAssetBucket, fakeReserve, webpBytes, type FakeReserve } from "./fake-asset-bucket";
 
 const NOW = 1_700_000_000_000;
@@ -309,6 +310,62 @@ describe("uploading one WebP image to the private bucket (ADR-068)", () => {
       expect(bucket.objects.size).toBe(0);
     },
   );
+
+  it("records the stored body in the asset index on a new upload (ADR-072)", async () => {
+    const recorded: IndexedAsset[] = [];
+    const { upload } = setup({
+      recordAsset: async (entry) => {
+        recorded.push(entry);
+      },
+    });
+
+    const result = await upload(input());
+
+    expect(result).toEqual({ key: EXPECTED_KEY, created: true });
+    expect(recorded).toEqual([
+      {
+        key: EXPECTED_KEY,
+        scope: "draft",
+        size: BODY.byteLength,
+        contentType: "image/webp",
+        uploadedAt: NOW,
+      },
+    ]);
+  });
+
+  it("records the body when a retry completes a record-only upload (ADR-072)", async () => {
+    const recorded: IndexedAsset[] = [];
+    const { bucket, upload } = setup({
+      recordAsset: async (entry) => {
+        recorded.push(entry);
+      },
+    });
+    const first = await upload(input());
+    bucket.objects.delete(first.key);
+    recorded.length = 0;
+
+    const retry = await upload(input());
+
+    expect(retry).toEqual({ key: first.key, created: false });
+    expect(recorded.map((entry) => entry.key)).toEqual([first.key]);
+  });
+
+  it("still succeeds when indexing the stored body fails, because rebuild can recover it (ADR-072)", async () => {
+    const { bucket, upload } = setup({
+      recordAsset: async () => {
+        throw new Error("index unavailable");
+      },
+    });
+    const originalError = console.error;
+    console.error = () => {};
+    try {
+      const result = await upload(input());
+      expect(result).toEqual({ key: EXPECTED_KEY, created: true });
+      expect(bucket.objects.get(EXPECTED_KEY)?.body).toEqual(BODY);
+    } finally {
+      console.error = originalError;
+    }
+  });
 
   it("rejects a body larger than the limit with 413 and writes nothing", async () => {
     const { bucket, reserve, upload } = setup();
