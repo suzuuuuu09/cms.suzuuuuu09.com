@@ -281,6 +281,15 @@ export const uploadAssetQuerySchema = z.object({
 });
 export type UploadAssetQuery = z.infer<typeof uploadAssetQuerySchema>;
 
+/**
+ * Only the key's presence is checked here; its format is the store's to
+ * reject, because the accepted shape is the one uploads create (ADR-069).
+ */
+export const getAssetQuerySchema = z.object({
+  key: z.string(),
+});
+export type GetAssetQuery = z.infer<typeof getAssetQuerySchema>;
+
 export const assetUploadResultSchema = z.object({
   key: z.string().min(1),
 });

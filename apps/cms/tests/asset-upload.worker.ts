@@ -1,7 +1,9 @@
-// Test-only worker (ADR-068): runs the real uploader against a real local
-// bucket binding, so the conditional-put behaviour is exercised by workerd
-// itself rather than by the fake in fake-asset-bucket.ts.
+// Test-only worker (ADR-068, ADR-069): runs the real uploader and
+// downloader against a real local bucket binding, so the conditional-put
+// and get behaviour is exercised by workerd itself rather than by the fake
+// in fake-asset-bucket.ts.
 import { CmsApiHttpError } from "@cms/api-contract/schemas";
+import { createAssetDownloader } from "../src/server/r2/asset-download";
 import { createAssetUploader, type AssetBucket } from "../src/server/r2/asset-upload";
 import type { R2Write } from "../src/server/r2/write-ledger";
 
@@ -17,6 +19,10 @@ interface Env {
 
 const NOW = 1_700_000_000_000;
 const reserveCalls: R2Write[] = [];
+
+function downloaderFor(env: Env) {
+  return createAssetDownloader({ bucket: env.BUCKET });
+}
 
 function uploaderFor(env: Env) {
   // Built per request because the bucket only exists on the request environment.
@@ -63,6 +69,25 @@ export default {
         },
         { headers },
       );
+    }
+
+    if (url.pathname === "/download") {
+      try {
+        const result = await downloaderFor(env)({ key: url.searchParams.get("key") ?? "" });
+        return Response.json(
+          {
+            contentType: result.contentType,
+            etag: result.etag ?? null,
+            text: await new Response(result.body).text(),
+          },
+          { headers },
+        );
+      } catch (error) {
+        if (error instanceof CmsApiHttpError) {
+          return Response.json(error.toBody(), { status: error.status, headers });
+        }
+        throw error;
+      }
     }
 
     if (url.pathname === "/upload" && request.method === "POST") {

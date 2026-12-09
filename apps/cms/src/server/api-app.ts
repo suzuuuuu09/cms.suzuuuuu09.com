@@ -70,6 +70,7 @@ function createHandlersFromEnv(env: Record<string, unknown>): CmsApiHandlers {
       getVersion: fail,
       restoreVersion: fail,
       uploadAsset: fail,
+      getAsset: fail,
     };
   }
 

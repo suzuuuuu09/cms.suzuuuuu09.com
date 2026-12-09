@@ -46,11 +46,13 @@ import {
 } from "../articles";
 import { createLifecycleId, lifecycleStartedAt } from "../github/ref-names";
 import { createAssetUploader, type AssetUploadDeps } from "../r2/asset-upload";
+import { createAssetDownloader } from "../r2/asset-download";
 
 export interface MockArticleStoreOptions {
   /**
-   * Where image uploads go (ADR-068). Without a bucket the upload answers 503
-   * and stores nothing, which is also what an unconfigured deployment does.
+   * Where image uploads go (ADR-068) and downloads read from (ADR-069).
+   * Without a bucket both answer 503, which is also what an unconfigured
+   * deployment does.
    */
   assetUpload?: Pick<AssetUploadDeps, "bucket" | "reserveR2Write" | "now">;
 }
@@ -323,6 +325,8 @@ export function createMockArticleHandlers(options: MockArticleStoreOptions = {})
       return entry?.draft?.frontmatterRaw ?? entry?.main?.frontmatterRaw ?? null;
     },
   });
+
+  const getAsset = createAssetDownloader({ bucket: options.assetUpload?.bucket });
 
   return {
     async listArticles(
@@ -628,6 +632,10 @@ export function createMockArticleHandlers(options: MockArticleStoreOptions = {})
 
     async uploadAsset(_principal: CmsApiPrincipal, input) {
       return uploadAsset(input);
+    },
+
+    async getAsset(_principal: CmsApiPrincipal, query) {
+      return getAsset(query);
     },
   };
 }

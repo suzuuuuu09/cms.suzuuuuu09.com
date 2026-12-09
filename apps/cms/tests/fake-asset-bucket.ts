@@ -1,7 +1,10 @@
 // In-memory stand-in for the private asset bucket. It reproduces only what
-// the Workers binding promises (ADR-068): a conditional put with
+// the Workers binding promises (ADR-068, ADR-069): a conditional put with
 // `etagDoesNotMatch: "*"` fails with `null` when the key exists, `head`
-// returns stored custom metadata, and nothing is overwritten by a lost race.
+// returns stored custom metadata, `get` returns the body as a fresh stream
+// with its stored content type and etag, and nothing is overwritten by a
+// lost race. Reads are recorded so a test can count what a request spent
+// (ADR-069 allows a download exactly one `get` and no `head`).
 import type {
   AssetBucket,
   AssetObjectBody,
@@ -14,6 +17,7 @@ interface StoredObject {
   body: Uint8Array | string;
   customMetadata?: Record<string, string>;
   contentType?: string;
+  etag: string;
 }
 
 export interface RecordedPut {
@@ -35,8 +39,13 @@ export function webpBytes(payload: string): Uint8Array<ArrayBuffer> {
 export class FakeAssetBucket implements AssetBucket {
   readonly objects = new Map<string, StoredObject>();
   readonly puts: RecordedPut[] = [];
+  /** Every key a `get` was asked for, hit or miss, in call order. */
+  readonly gets: string[] = [];
+  /** Every key a `head` was asked for, hit or miss, in call order. */
+  readonly heads: string[] = [];
   /** Runs when a `get` misses, so a test can store what a parallel writer stored. */
   onGetMiss: ((key: string) => void) | undefined;
+  etagSequence = 0;
 
   bodyText(key: string): string | undefined {
     const stored = this.objects.get(key);
@@ -50,24 +59,53 @@ export class FakeAssetBucket implements AssetBucket {
     return this.objects.get(key)?.customMetadata;
   }
 
-  /** Stores without a condition, to set up a collision the upload must not overwrite. */
-  seed(key: string, body: Uint8Array | string, customMetadata?: Record<string, string>): void {
-    this.objects.set(key, { body, customMetadata });
+  etagOf(key: string): string | undefined {
+    return this.objects.get(key)?.etag;
+  }
+
+  private nextEtag(): string {
+    this.etagSequence += 1;
+    // httpEtag arrives quoted on a real binding, ready for the ETag header.
+    return `"fake-etag-${this.etagSequence}"`;
+  }
+
+  /**
+   * Stores without a condition, to set up a collision the upload must not
+   * overwrite, or a body a download test reads back.
+   */
+  seed(
+    key: string,
+    body: Uint8Array | string,
+    customMetadata?: Record<string, string>,
+    contentType?: string,
+  ): void {
+    this.objects.set(key, { body, customMetadata, contentType, etag: this.nextEtag() });
   }
 
   async head(key: string): Promise<AssetObjectHead | null> {
+    this.heads.push(key);
     const stored = this.objects.get(key);
     return stored ? { customMetadata: stored.customMetadata } : null;
   }
 
   async get(key: string): Promise<AssetObjectBody | null> {
+    this.gets.push(key);
     const stored = this.objects.get(key);
     if (!stored) {
       this.onGetMiss?.(key);
       return null;
     }
     const body = stored.body;
+    const bytes = typeof body === "string" ? new TextEncoder().encode(body) : body.slice();
     return {
+      body: new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(bytes);
+          controller.close();
+        },
+      }),
+      httpMetadata: stored.contentType ? { contentType: stored.contentType } : undefined,
+      httpEtag: stored.etag,
       text: async () => (typeof body === "string" ? body : new TextDecoder().decode(body)),
     };
   }
@@ -85,6 +123,7 @@ export class FakeAssetBucket implements AssetBucket {
       body: value,
       customMetadata: options.customMetadata,
       contentType: options.httpMetadata?.contentType,
+      etag: this.nextEtag(),
     });
     return { key };
   }

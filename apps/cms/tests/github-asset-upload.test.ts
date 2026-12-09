@@ -88,3 +88,33 @@ describe("uploading an image through the GitHub article store (ADR-068)", () => 
     expect(bucket.objects.size).toBe(0);
   });
 });
+
+describe("downloading an image through the GitHub article store (ADR-069)", () => {
+  it("returns the bytes an upload through these handlers stored, with one get and no head", async () => {
+    const { bucket, handlers } = setup({
+      [ARTICLE_ID]: articleFile("hello", "Hello"),
+    });
+    const body = webpBytes("github round trip");
+    const stored = await handlers.uploadAsset(web, uploadInput({ body }));
+    bucket.gets.length = 0;
+    bucket.heads.length = 0;
+
+    const result = await handlers.getAsset(web, { key: stored.key });
+
+    expect(result.contentType).toBe("image/webp");
+    expect(result.etag).toBe(bucket.etagOf(stored.key));
+    expect(new Uint8Array(await new Response(result.body).arrayBuffer())).toEqual(body);
+    expect(bucket.gets).toEqual([stored.key]);
+    expect(bucket.heads).toEqual([]);
+  });
+
+  it("answers 503 when no bucket is configured", async () => {
+    const github = new FakeGitHub({ [ARTICLE_ID]: articleFile("hello", "Hello") });
+    const handlers = createGitHubArticleHandlers(github, { now: () => new Date(NOW) });
+
+    const error = await rejectionOf(handlers.getAsset(web, { key: `assets/hello-${NOW}.webp` }));
+
+    expect(error.status).toBe(503);
+    expect(error.code).toBe("ASSET_STORAGE_UNAVAILABLE");
+  });
+});
