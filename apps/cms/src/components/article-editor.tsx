@@ -14,6 +14,7 @@ import {
 import { EditorView } from "@codemirror/view";
 import { ImagePlus, X } from "lucide-react";
 import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AssetPanel } from "@/components/asset-panel";
 import { BacklinksPanel } from "@/components/backlinks-panel";
 import { ConflictResolutionView } from "@/components/conflict-resolution-view";
 import { FrontmatterPanel } from "@/components/frontmatter-panel";
@@ -143,7 +144,8 @@ const SIDE_TABS = [
   { tab: "outline", label: "アウトライン" },
   { tab: "backlinks", label: "バックリンク" },
 ] as const;
-type SideTab = (typeof SIDE_TABS)[number]["tab"];
+// "assets" is rendered only with a client, like the history button below (ADR-072).
+type SideTab = (typeof SIDE_TABS)[number]["tab"] | "assets";
 
 interface ArticleEditorProps {
   articleId: string;
@@ -384,6 +386,8 @@ export function ArticleEditor({
   const processImageQueueRef = useRef<() => Promise<void>>(async () => {});
   const outline = useOutline();
   const [sideTab, setSideTab] = useState<SideTab>("frontmatter");
+  // Bumped after each successful upload so an open asset panel reloads (ADR-072).
+  const [assetRefreshToken, setAssetRefreshToken] = useState(0);
   // The text compared with each version, fixed when the history opens; the editor is hidden meanwhile.
   const [historyText, setHistoryText] = useState<string | null>(null);
   const [restoring, setRestoring] = useState(false);
@@ -1288,6 +1292,9 @@ export function ArticleEditor({
       if (imageUnmountedRef.current) {
         return;
       }
+      // The asset exists now even if the reference cannot be inserted, so the
+      // asset panel reloads to show it (ADR-072).
+      setAssetRefreshToken((previous) => previous + 1);
       const view = getEditorView();
       let message: string | null = null;
       if (!view || internal.tracker.pos === null) {
@@ -1923,6 +1930,24 @@ export function ArticleEditor({
     }
   };
 
+  // Reusing a stored asset inserts at the cursor (ADR-072). While the text
+  // on screen is not the editable draft (discarded, conflict, history), the
+  // panel reports the insert as refused instead of writing into it.
+  const handleInsertAsset = (key: string): boolean => {
+    if (discarded || conflict !== null || historyText !== null) {
+      return false;
+    }
+    const view = getEditorView();
+    if (!view) {
+      return false;
+    }
+    const inserted = insertImageReference(view, view.state.selection.main.head, key);
+    if (inserted && sidePane.isOverlay) {
+      sidePane.setOpen(false);
+    }
+    return inserted;
+  };
+
   if (!resumed) {
     return <div className="p-4 text-sm text-muted-foreground">読み込み中…</div>;
   }
@@ -2134,7 +2159,7 @@ export function ArticleEditor({
             role="group"
             aria-label="表示する情報"
             // Stays reachable while a long outline or Frontmatter scrolls beneath it.
-            className="sticky top-0 z-10 flex gap-1 border-b border-border bg-background px-2 py-1"
+            className="sticky top-0 z-10 flex flex-wrap gap-1 border-b border-border bg-background px-2 py-1"
           >
             {SIDE_TABS.map(({ tab, label }) => (
               <Button
@@ -2152,6 +2177,16 @@ export function ArticleEditor({
                 {label}
               </Button>
             ))}
+            {client && (
+              <Button
+                size="sm"
+                variant={sideTab === "assets" ? "secondary" : "ghost"}
+                aria-pressed={sideTab === "assets"}
+                onClick={() => setSideTab("assets")}
+              >
+                画像
+              </Button>
+            )}
             {client && (
               <Button
                 size="sm"
@@ -2208,6 +2243,17 @@ export function ArticleEditor({
           </div>
           <div hidden={sideTab !== "backlinks"}>
             <BacklinksPanel backlinks={backlinks.articles} failed={backlinks.failed} />
+          </div>
+          <div hidden={sideTab !== "assets"}>
+            {client && (
+              <AssetPanel
+                client={client}
+                active={sideTab === "assets"}
+                refreshToken={assetRefreshToken}
+                onInsert={handleInsertAsset}
+                onAuthExpired={onAuthExpired}
+              />
+            )}
           </div>
         </ResponsivePane>
       </div>
