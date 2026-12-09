@@ -213,12 +213,6 @@ export function createAssetUploader(deps: AssetUploadDeps) {
       );
     }
 
-    const frontmatterRaw = await deps.loadArticleFrontmatterRaw(articleId);
-    if (frontmatterRaw === null) {
-      throw new CmsApiHttpError(404, "NOT_FOUND", `Article '${articleId}' was not found.`);
-    }
-    const slug = frontmatterSlug(frontmatterRaw, articleId);
-
     const bodySha256 = await sha256Hex(body);
     // The key names the operation jointly with its input, so the same key sent
     // with a different article or body is a conflict, never a second upload.
@@ -263,6 +257,16 @@ export function createAssetUploader(deps: AssetUploadDeps) {
       }
       return { key: record.assetKey, created: false };
     }
+
+    // Only a new operation needs a slug to name its asset, so the article is
+    // read after the record miss: a retry must return its recorded result
+    // even when the article was deleted or its slug changed meanwhile
+    // (ADR-068 processing order, ADR-047).
+    const frontmatterRaw = await deps.loadArticleFrontmatterRaw(articleId);
+    if (frontmatterRaw === null) {
+      throw new CmsApiHttpError(404, "NOT_FOUND", `Article '${articleId}' was not found.`);
+    }
+    const slug = frontmatterSlug(frontmatterRaw, articleId);
 
     const assetKey = `assets/${slug}-${Math.trunc(now())}.webp`;
     const recordText = JSON.stringify({ inputSha256, assetKey });

@@ -36,6 +36,23 @@ function setup(overrides: Partial<AssetUploadDeps> & { reserve?: FakeReserve } =
   return { bucket: bucket as FakeAssetBucket, reserve, upload };
 }
 
+function mutableSetup() {
+  const articles = new Map<string, string>([[ARTICLE_ID, `title: My Post\nslug: ${SLUG}\n`]]);
+  const state = { loads: 0 };
+  const bucket = new FakeAssetBucket();
+  const reserve = fakeReserve();
+  const upload = createAssetUploader({
+    bucket,
+    reserveR2Write: reserve.reserveR2Write,
+    loadArticleFrontmatterRaw: async (id) => {
+      state.loads += 1;
+      return articles.get(id) ?? null;
+    },
+    now: () => NOW,
+  });
+  return { articles, state, bucket, reserve, upload };
+}
+
 function input(overrides: Partial<Parameters<ReturnType<typeof setup>["upload"]>[0]> = {}) {
   return {
     articleId: ARTICLE_ID,
@@ -102,6 +119,43 @@ describe("uploading one WebP image to the private bucket (ADR-068)", () => {
     expect(replay).toEqual({ key: first.key, created: false });
     expect(reserve.calls).toEqual([]);
     expect(bucket.puts).toEqual([]);
+  });
+
+  it("returns the recorded result on a replay even after the article is deleted, without reading it", async () => {
+    const { articles, state, bucket, reserve, upload } = mutableSetup();
+    const first = await upload(input());
+    const loadsAfterFirst = state.loads;
+    articles.delete(ARTICLE_ID);
+    bucket.puts.length = 0;
+    reserve.calls.length = 0;
+
+    const replay = await upload(input());
+
+    expect(replay).toEqual({ key: first.key, created: false });
+    expect(state.loads).toBe(loadsAfterFirst);
+    expect(reserve.calls).toEqual([]);
+    expect(bucket.puts).toEqual([]);
+  });
+
+  it("returns the recorded result on a replay even after the slug is removed or made unusable", async () => {
+    const { articles, upload } = mutableSetup();
+    const first = await upload(input());
+
+    articles.set(ARTICLE_ID, "title: My Post\n");
+    expect(await upload(input())).toEqual({ key: first.key, created: false });
+
+    articles.set(ARTICLE_ID, "title: My Post\nslug: Bad_Slug!\n");
+    expect(await upload(input())).toEqual({ key: first.key, created: false });
+  });
+
+  it("answers 409 rather than 404 when a recorded key is reused with a different input after the article is gone", async () => {
+    const { articles, upload } = mutableSetup();
+    await upload(input());
+    articles.delete(ARTICLE_ID);
+
+    const error = await errorOf(upload(input({ body: webpBytes("two") })));
+
+    expectError(error, 409, "ASSET_CONFLICT");
   });
 
   it("completes a record-only upload by reserving the body alone and keeping the key", async () => {
