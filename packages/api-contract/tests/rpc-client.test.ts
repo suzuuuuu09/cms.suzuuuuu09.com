@@ -177,6 +177,28 @@ function createTestApiApp(hookOverrides: Partial<CmsApiAuthHooks> = {}) {
         etag: '"rpc-etag"',
       };
     },
+    async listAssets(_principal, query) {
+      return query.scope === "public"
+        ? []
+        : [
+            {
+              key: "assets/sample-1700000000000.webp",
+              scope: "draft" as const,
+              size: 20,
+              contentType: "image/webp",
+              uploadedAt: 1700000000000,
+            },
+          ];
+    },
+    async listOrphanAssets() {
+      return [];
+    },
+    async deleteAsset(_principal, query) {
+      return { deleted: true as const, key: query.key };
+    },
+    async rebuildAssetIndex() {
+      return { scope: "draft" as const, count: 1, pages: 1 };
+    },
     async restoreVersion(_principal, input) {
       const found = discarded.get(input.id);
       if (!found || input.commit !== VERSION.commit || input.revision !== null) {

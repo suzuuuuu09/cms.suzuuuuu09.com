@@ -10,7 +10,14 @@ import { createMockArticleHandlers } from "./mock/article-store";
 import type { AssetBucket } from "./r2/asset-upload";
 // The one way to ask for an R2 write reservation (ADR-056, ADR-067). Node-side
 // tests mock this module, since its Durable Object binding only exists in a Worker.
-import { reserveR2Write } from "../../durable-objects/write-coordinator";
+import {
+  reserveR2Write,
+  recordIndexedAsset,
+  deleteIndexedAsset,
+  listIndexedAssets,
+  replaceIndexedScopeAssets,
+} from "../../durable-objects/write-coordinator";
+import type { AssetIndexStore } from "./r2/asset-manager";
 
 export interface CreateCmsServerApiOptions {
   resolveConfig: AccessAuthConfigResolver;
@@ -71,10 +78,26 @@ function createHandlersFromEnv(env: Record<string, unknown>): CmsApiHandlers {
       restoreVersion: fail,
       uploadAsset: fail,
       getAsset: fail,
+      listAssets: fail,
+      listOrphanAssets: fail,
+      deleteAsset: fail,
+      rebuildAssetIndex: fail,
     };
   }
 
-  const assetUpload = { bucket: assetBucketFromEnv(env), reserveR2Write };
+  // The index lives in the write coordinator's SQLite (ADR-072).
+  const assetIndex: AssetIndexStore = {
+    record: (entry) => recordIndexedAsset(entry),
+    remove: (key) => deleteIndexedAsset(key),
+    list: (filter) => listIndexedAssets(filter),
+    replaceScope: (scope, entries) => replaceIndexedScopeAssets(scope, entries),
+  };
+  const assetUpload = {
+    bucket: assetBucketFromEnv(env),
+    reserveR2Write,
+    recordAsset: recordIndexedAsset,
+    assetIndex,
+  };
   return config
     ? createGitHubArticleHandlers(createHttpGitHubGateway(config), { assetUpload })
     : createMockArticleHandlers({ assetUpload });

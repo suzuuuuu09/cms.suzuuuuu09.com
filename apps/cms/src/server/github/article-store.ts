@@ -73,6 +73,11 @@ import {
 } from "./ref-names";
 import { createAssetUploader, type AssetUploadDeps } from "../r2/asset-upload";
 import { createAssetDownloader } from "../r2/asset-download";
+import {
+  createAssetManager,
+  createInMemoryAssetIndex,
+  type AssetIndexStore,
+} from "../r2/asset-manager";
 
 export const ACTOR_TRAILER = "CMS-Actor";
 
@@ -105,7 +110,10 @@ export interface GitHubArticleStoreOptions {
    * Without a bucket both answer 503, which is also what an unconfigured
    * deployment does.
    */
-  assetUpload?: Pick<AssetUploadDeps, "bucket" | "reserveR2Write">;
+  assetUpload?: Pick<AssetUploadDeps, "bucket" | "reserveR2Write" | "recordAsset"> & {
+    /** Index backing for list/orphan/delete/rebuild (ADR-072). */
+    assetIndex?: AssetIndexStore;
+  };
 }
 
 function mainRevision(blobOid: string) {
@@ -313,16 +321,21 @@ export function createGitHubArticleHandlers(
     return { article, mainOid };
   }
 
+  const reserveR2Write =
+    options.assetUpload?.reserveR2Write ??
+    // Fail closed: without a reservation function a configured bucket still stores nothing.
+    (async () => {
+      throw new Error("No R2 write reservation is configured.");
+    });
+  const assetIndex = options.assetUpload?.assetIndex ?? createInMemoryAssetIndex();
+
   // The asset key is named from the frontmatter the editor would see, draft
   // first, so a slug edited in the draft is the one the image is named by.
   const uploadAsset = createAssetUploader({
     bucket: options.assetUpload?.bucket,
-    // Fail closed: without a reservation function a configured bucket still stores nothing.
-    reserveR2Write:
-      options.assetUpload?.reserveR2Write ??
-      (async () => {
-        throw new Error("No R2 write reservation is configured.");
-      }),
+    reserveR2Write,
+    // Uploads feed the same index the manager lists from (ADR-072).
+    recordAsset: options.assetUpload?.recordAsset ?? (async (entry) => assetIndex.record(entry)),
     now: () => now().getTime(),
     loadArticleFrontmatterRaw: async (articleId) => {
       const { article } = await loadOne(articleId);
@@ -332,6 +345,17 @@ export function createGitHubArticleHandlers(
   });
 
   const getAsset = createAssetDownloader({ bucket: options.assetUpload?.bucket });
+
+  const assetManager = createAssetManager({
+    bucket: options.assetUpload?.bucket,
+    reserveR2Write,
+    assetIndex,
+    loadAllArticles: async () => {
+      const { articles } = await loadAll();
+      // Main and draft texts alike: a reference in either keeps the asset.
+      return allDocuments(articles);
+    },
+  });
 
   function currentDocuments(articles: Map<string, StoredArticle>): ArticleDocument[] {
     return Array.from(articles.values())
@@ -832,6 +856,22 @@ export function createGitHubArticleHandlers(
 
     getAsset(_principal: CmsApiPrincipal, query: GetAssetQuery) {
       return translateErrors(() => getAsset(query));
+    },
+
+    listAssets(_principal: CmsApiPrincipal, query: { scope?: "draft" | "public"; q?: string }) {
+      return assetManager.listAssets(query);
+    },
+
+    listOrphanAssets(_principal: CmsApiPrincipal) {
+      return translateErrors(() => assetManager.listOrphanAssets());
+    },
+
+    deleteAsset(_principal: CmsApiPrincipal, query: { key: string }) {
+      return translateErrors(() => assetManager.deleteAsset(query));
+    },
+
+    rebuildAssetIndex(_principal: CmsApiPrincipal) {
+      return assetManager.rebuildAssetIndex();
     },
 
     async publishArticle(): Promise<PublishResult> {

@@ -4,6 +4,7 @@
 import { CmsApiHttpError, readFrontmatter } from "@cms/api-contract/schemas";
 import type { UploadAssetInput } from "@cms/api-contract/server";
 import type { R2Write, ReservationResult } from "./write-ledger";
+import type { IndexedAsset } from "./asset-index";
 
 // 10 MB keeps a buffered upload well under the Workers Free request limit,
 // and the body is hashed whole, so nothing larger is accepted (ADR-068).
@@ -39,14 +40,33 @@ export interface AssetPutOptions {
   customMetadata?: Record<string, string>;
 }
 
+/** One object as a bucket `list` page reports it. */
+export interface AssetListObject {
+  key: string;
+  size: number;
+  uploaded?: Date | string | number;
+  httpMetadata?: { contentType?: string };
+  contentType?: string;
+}
+
+export interface AssetListResult {
+  objects: AssetListObject[];
+  truncated: boolean;
+  cursor?: string;
+}
+
 /**
  * The part of a bucket binding this upload uses. A conditional `put` that loses
  * its precondition resolves to `null` instead of throwing, on the real binding too.
+ * `delete` and `list` stay optional (ADR-072) so existing fake buckets in tests
+ * keep working unchanged; the asset manager refuses work they cannot do.
  */
 export interface AssetBucket {
   head(key: string): Promise<AssetObjectHead | null>;
   get(key: string): Promise<AssetObjectBody | null>;
   put(key: string, value: Uint8Array | string, options: AssetPutOptions): Promise<unknown | null>;
+  delete?(key: string): Promise<void>;
+  list?(options?: { prefix?: string; cursor?: string }): Promise<AssetListResult>;
 }
 
 export interface AssetUploadDeps {
@@ -54,6 +74,12 @@ export interface AssetUploadDeps {
   reserveR2Write: (write: R2Write) => Promise<ReservationResult>;
   /** The article's current frontmatter, or `null` when it does not exist. */
   loadArticleFrontmatterRaw: (articleId: string) => Promise<string | null>;
+  /**
+   * Records a stored body in the asset index (ADR-072). Best-effort: the body
+   * is already in R2, so a failure here is logged and the upload still
+   * succeeds; the rebuild API can recover the index afterwards.
+   */
+  recordAsset?: (entry: IndexedAsset) => Promise<void>;
   now?: () => number;
 }
 
@@ -173,6 +199,26 @@ export function createAssetUploader(deps: AssetUploadDeps) {
     return stored !== null;
   }
 
+  // The body is already stored, so an index failure must not fail the upload:
+  // the caller already owns a key it can reference, and rebuild recovers the
+  // index (ADR-072).
+  async function recordStoredAsset(assetKey: string, body: Uint8Array): Promise<void> {
+    if (!deps.recordAsset) {
+      return;
+    }
+    try {
+      await deps.recordAsset({
+        key: assetKey,
+        scope: "draft",
+        size: body.byteLength,
+        contentType: "image/webp",
+        uploadedAt: now(),
+      });
+    } catch (error) {
+      console.error(`Asset '${assetKey}' was stored but could not be indexed.`, error);
+    }
+  }
+
   return async function uploadAsset(
     input: UploadAssetInput,
   ): Promise<{ key: string; created: boolean }> {
@@ -263,6 +309,7 @@ export function createAssetUploader(deps: AssetUploadDeps) {
           "Nothing was overwritten; retrying will not replace the stored image.",
         );
       }
+      await recordStoredAsset(record.assetKey, body);
       return { key: record.assetKey, created: false };
     }
 
@@ -304,6 +351,7 @@ export function createAssetUploader(deps: AssetUploadDeps) {
         "Nothing was overwritten; retrying will not replace the stored image.",
       );
     }
+    await recordStoredAsset(assetKey, body);
     return { key: assetKey, created: true };
   };
 }

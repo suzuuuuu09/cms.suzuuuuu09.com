@@ -3,6 +3,7 @@ import type { CmsApiPrincipal, UploadAssetInput } from "@cms/api-contract/server
 import { describe, expect, it } from "vite-plus/test";
 import { createGitHubArticleHandlers } from "@/server/github/article-store";
 import { draftRefName } from "@/server/github/ref-names";
+import { createInMemoryAssetIndex } from "@/server/r2/asset-manager";
 import { FakeAssetBucket, fakeReserve, webpBytes } from "./fake-asset-bucket";
 import { FakeGitHub } from "./fake-github";
 
@@ -116,5 +117,113 @@ describe("downloading an image through the GitHub article store (ADR-069)", () =
 
     expect(error.status).toBe(503);
     expect(error.code).toBe("ASSET_STORAGE_UNAVAILABLE");
+  });
+});
+
+// Asset management through the GitHub store (ADR-072): the manager must read
+// main and every draft alike, so an image referenced only on main is in use.
+describe("managing assets through the GitHub article store (ADR-072)", () => {
+  const KEY_A = "assets/alpha-post-1000.webp";
+  const KEY_B = "assets/beta-post-2000.webp";
+  const KEY_C = "assets/gamma-post-3000.webp";
+  const ENTRY_A = {
+    key: KEY_A,
+    scope: "draft" as const,
+    size: 1,
+    contentType: "image/webp",
+    uploadedAt: 1000,
+  };
+  const ENTRY_B = {
+    key: KEY_B,
+    scope: "draft" as const,
+    size: 2,
+    contentType: "image/webp",
+    uploadedAt: 2000,
+  };
+  const ENTRY_C = {
+    key: KEY_C,
+    scope: "draft" as const,
+    size: 3,
+    contentType: "image/webp",
+    uploadedAt: 3000,
+  };
+
+  async function managementSetup() {
+    const mainFile = `---\ntitle: Hello\nslug: hello\n---\n![[alpha-post-1000.webp]]\n`;
+    const draftFile = `---\ntitle: Hello\nslug: hello\n---\n![[beta-post-2000.webp]]\n`;
+    const github = new FakeGitHub({ [ARTICLE_ID]: mainFile });
+    const draftOid = await github.createCommit({
+      parentOid: github.refs.get("refs/heads/main") ?? "",
+      message: "Edited by hand",
+      files: [{ path: ARTICLE_ID, text: draftFile }],
+    });
+    github.refs.set(draftRefName(ARTICLE_ID), draftOid);
+
+    const bucket = new FakeAssetBucket();
+    bucket.seed(KEY_A, "a", undefined, "image/webp", new Date(1000));
+    bucket.seed(KEY_B, "bb", undefined, "image/webp", new Date(2000));
+    bucket.seed(KEY_C, "ccc", undefined, "image/webp", new Date(3000));
+
+    const assetIndex = createInMemoryAssetIndex();
+    await assetIndex.record(ENTRY_A);
+    await assetIndex.record(ENTRY_B);
+    await assetIndex.record(ENTRY_C);
+
+    const reserve = fakeReserve();
+    const handlers = createGitHubArticleHandlers(github, {
+      now: () => new Date(NOW),
+      assetUpload: { bucket, reserveR2Write: reserve.reserveR2Write, assetIndex },
+    });
+    return { github, bucket, assetIndex, reserve, handlers };
+  }
+
+  it("excludes images referenced only on main or only in the draft from orphans, and guards their deletion", async () => {
+    const { bucket, handlers } = await managementSetup();
+
+    // A is referenced only by main, B only by the draft: neither is an orphan.
+    expect(await handlers.listOrphanAssets(web)).toEqual([ENTRY_C]);
+
+    const error = await rejectionOf(handlers.deleteAsset(web, { key: KEY_A }));
+    expect(error.status).toBe(409);
+    expect(error.code).toBe("ASSET_IN_USE");
+    expect(error.details).toEqual({ referencedBy: [ARTICLE_ID] });
+    expect(bucket.objects.has(KEY_A)).toBe(true);
+    expect(bucket.deletes).toEqual([]);
+
+    expect(await handlers.deleteAsset(web, { key: KEY_C })).toEqual({ deleted: true, key: KEY_C });
+    expect(bucket.objects.has(KEY_C)).toBe(false);
+    expect(bucket.deletes).toEqual([KEY_C]);
+    expect((await handlers.listAssets(web, {})).map((item) => item.key)).toEqual([KEY_B, KEY_A]);
+  });
+
+  it("lists from the index and rebuilds it through the GitHub store handlers", async () => {
+    const { bucket, assetIndex, reserve, handlers } = await managementSetup();
+    await assetIndex.record({
+      key: "assets/stale-post-9000.webp",
+      scope: "draft",
+      size: 9,
+      contentType: "image/webp",
+      uploadedAt: 9000,
+    });
+
+    expect(await handlers.listAssets(web, {})).toEqual([
+      {
+        key: "assets/stale-post-9000.webp",
+        scope: "draft",
+        size: 9,
+        contentType: "image/webp",
+        uploadedAt: 9000,
+      },
+      ENTRY_C,
+      ENTRY_B,
+      ENTRY_A,
+    ]);
+
+    const rebuilt = await handlers.rebuildAssetIndex(web);
+
+    expect(rebuilt).toEqual({ scope: "draft", count: 3, pages: 1 });
+    expect(reserve.calls).toEqual([{ bytes: 0, classAOperations: 1 }]);
+    expect(bucket.listCalls).toEqual([{ prefix: "assets/", cursor: undefined }]);
+    expect(await handlers.listAssets(web, {})).toEqual([ENTRY_C, ENTRY_B, ENTRY_A]);
   });
 });

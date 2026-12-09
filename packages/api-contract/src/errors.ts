@@ -15,6 +15,8 @@ export const CMS_ERROR_CODES = [
   "UNSUPPORTED_MEDIA_TYPE",
   "PAYLOAD_TOO_LARGE",
   "ASSET_CONFLICT",
+  // Deleting an asset still referenced by a current article (ADR-072).
+  "ASSET_IN_USE",
   // The private bucket binding or the R2 write reservation is unavailable.
   "ASSET_STORAGE_UNAVAILABLE",
   "NOT_FOUND",

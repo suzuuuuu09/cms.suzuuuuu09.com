@@ -6,6 +6,12 @@ import {
   type R2Write,
   type ReservationResult,
 } from "./write-ledger";
+import {
+  createAssetIndex,
+  type AssetIndexListFilter,
+  type AssetScope,
+  type IndexedAsset,
+} from "./asset-index";
 
 interface CoordinatorEnv {
   R2_USAGE_ACCOUNT_ID?: string;
@@ -19,6 +25,9 @@ interface CoordinatorEnv {
  */
 export class WriteCoordinatorObject extends DurableObject<CoordinatorEnv> {
   private readonly ledger = createWriteLedger(this.ctx.storage.sql);
+  // The draft-asset index shares this SQLite store (ADR-072), so a new table
+  // needs no Durable Object migration: `createAssetIndex` only adds a table.
+  private readonly assetIndex = createAssetIndex(this.ctx.storage.sql);
 
   async reserve(write: R2Write): Promise<ReservationResult> {
     assertValidR2Write(write);
@@ -38,5 +47,21 @@ export class WriteCoordinatorObject extends DurableObject<CoordinatorEnv> {
     }
 
     return this.ledger.reserve(write, usage, Date.now());
+  }
+
+  async recordIndexedAsset(entry: IndexedAsset): Promise<void> {
+    this.assetIndex.record(entry);
+  }
+
+  async deleteIndexedAsset(key: string): Promise<void> {
+    this.assetIndex.remove(key);
+  }
+
+  async listIndexedAssets(filter: AssetIndexListFilter = {}): Promise<IndexedAsset[]> {
+    return this.assetIndex.list(filter);
+  }
+
+  async replaceIndexedScopeAssets(scope: AssetScope, entries: IndexedAsset[]): Promise<void> {
+    this.assetIndex.replaceScope(scope, entries);
   }
 }
