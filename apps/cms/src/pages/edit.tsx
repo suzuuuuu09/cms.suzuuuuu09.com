@@ -166,24 +166,36 @@ export default function EditPage({
         if (!res.ok) {
           const parsed = await parseApiErrorResponse(res);
           if (!cancelled) {
-            setSyncedSettings({
-              status: "error",
-              message: parsed.message ?? `設定を取得できません（${res.status}）。`,
-            });
+            // The dialog may already have applied newer settings; this slow
+            // first read must not overwrite them with its older snapshot.
+            setSyncedSettings((previous) =>
+              previous.status === "ready"
+                ? previous
+                : {
+                    status: "error",
+                    message: parsed.message ?? `設定を取得できません（${res.status}）。`,
+                  },
+            );
           }
           return;
         }
         const document = (await res.json()).data;
         if (!cancelled) {
-          setSyncedSettings({ status: "ready", document });
+          setSyncedSettings((previous) =>
+            previous.status === "ready" ? previous : { status: "ready", document },
+          );
         }
       })
       .catch((error: unknown) => {
         if (!cancelled) {
-          setSyncedSettings({
-            status: "error",
-            message: error instanceof Error ? error.message : String(error),
-          });
+          setSyncedSettings((previous) =>
+            previous.status === "ready"
+              ? previous
+              : {
+                  status: "error",
+                  message: error instanceof Error ? error.message : String(error),
+                },
+          );
         }
       });
     return () => {
