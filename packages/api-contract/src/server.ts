@@ -24,6 +24,8 @@ import {
   createHealthResponse,
   type GetArticleQuery,
   getArticleQuerySchema,
+  type GetAssetQuery,
+  getAssetQuerySchema,
   type GetHistoryQuery,
   getHistoryQuerySchema,
   type GetVersionQuery,
@@ -68,6 +70,17 @@ export interface CmsApiAuthHooks {
   requireActor: (allowed: readonly CmsActorType[]) => MiddlewareHandler<CmsApiEnv>;
 }
 
+/**
+ * One private asset read back for streaming to the client (ADR-069).
+ * Cache and safety headers are the route's to set; the store only reports
+ * what was stored.
+ */
+export interface AssetDownload {
+  body: ReadableStream<Uint8Array>;
+  contentType: string;
+  etag?: string;
+}
+
 /** A raw upload: the headers arrive unvalidated so the store can reject them itself (ADR-068). */
 export interface UploadAssetInput {
   articleId: string;
@@ -110,6 +123,11 @@ export interface CmsApiHandlers {
     principal: CmsApiPrincipal,
     input: UploadAssetInput,
   ): Promise<AssetUploadResult & { created: boolean }>;
+  /**
+   * Reads one private asset back as a stream (ADR-069).
+   * The store rejects keys no upload created, so records never leave the bucket.
+   */
+  getAsset(principal: CmsApiPrincipal, query: GetAssetQuery): Promise<AssetDownload>;
 }
 
 export interface CreateCmsApiAppOptions {
@@ -400,6 +418,33 @@ export function createCmsApiApp({ hooks, handlers }: CreateCmsApiAppOptions) {
           body,
         });
         return c.json({ data: { key: result.key } }, result.created ? 201 : 200);
+      },
+    )
+    // Web and CLI alike, through the same checks as every other endpoint,
+    // with no exception for downloads (ADR-069). A same-origin <img> still
+    // loads through those checks — the Access cookie authenticates it and
+    // the Origin check only applies to mutating methods — so how the Web UI
+    // displays an asset is its own choice to make in the UI PR.
+    .get(
+      "/assets",
+      authenticate,
+      enforceOrigin,
+      requireActor(["web", "cli"]),
+      zValidator("query", getAssetQuerySchema, validationHook),
+      async (c) => {
+        const asset = await handlers.getAsset(c.get("principal"), c.req.valid("query"));
+        return c.body(asset.body, 200, {
+          "Content-Type": asset.contentType,
+          ...(asset.etag ? { ETag: asset.etag } : {}),
+          // Uploads never overwrite a key, so the bytes behind one cannot
+          // change; private keeps shared caches out of it (ADR-069).
+          "Cache-Control": "private, max-age=31536000, immutable",
+          "X-Content-Type-Options": "nosniff",
+          "Content-Security-Policy": "default-src 'none'; sandbox",
+          // The cookie would authenticate a cross-site <img> too; this stops
+          // other origins from embedding a private asset (ADR-069).
+          "Cross-Origin-Resource-Policy": "same-origin",
+        });
       },
     )
     .notFound((c) => {

@@ -161,6 +161,22 @@ function createTestApiApp(hookOverrides: Partial<CmsApiAuthHooks> = {}) {
     async uploadAsset(_principal, input) {
       return { key: `assets/${input.articleId}.webp`, created: true };
     },
+    async getAsset(_principal, query) {
+      if (query.key !== "assets/sample-1700000000000.webp") {
+        throw new CmsApiHttpError(404, "NOT_FOUND", "Not found");
+      }
+      const bytes = new TextEncoder().encode("RIFF----WEBPimage");
+      return {
+        body: new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(bytes);
+            controller.close();
+          },
+        }),
+        contentType: "image/webp",
+        etag: '"rpc-etag"',
+      };
+    },
     async restoreVersion(_principal, input) {
       const found = discarded.get(input.id);
       if (!found || input.commit !== VERSION.commit || input.revision !== null) {
@@ -283,6 +299,29 @@ describe("@cms/api-contract Hono RPC client and contract", () => {
       json: { id: "blog/sample.md", revision: null, commit: VERSION.commit },
     });
     expect((await restoreRes.json()).data.body).toBe("Hello");
+  });
+
+  it("streams a private asset through the RPC client without breaking its types (ADR-069)", async () => {
+    const app = createTestApiApp();
+    const client = createCmsRpcClient("http://cms.local", {
+      fetch: (input: RequestInfo | URL, init?: RequestInit) => app.fetch(new Request(input, init)),
+    });
+
+    const res = await client.api.assets.$get({
+      query: { key: "assets/sample-1700000000000.webp" },
+    });
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toBe("image/webp");
+    expect(res.headers.get("etag")).toBe('"rpc-etag"');
+    expect(res.headers.get("cache-control")).toBe("private, max-age=31536000, immutable");
+    expect(new Uint8Array(await res.arrayBuffer())).toEqual(
+      new TextEncoder().encode("RIFF----WEBPimage"),
+    );
+
+    const missing = await client.api.assets.$get({
+      query: { key: "assets/missing-1700000000000.webp" },
+    });
+    expect(missing.status).toBe(404);
   });
 
   it("refuses removed articles when the actor check answers instead of throwing", async () => {

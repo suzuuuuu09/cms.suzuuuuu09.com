@@ -13,6 +13,7 @@ import {
   type DiscardDraftResult,
   type DuplicateArticleInput,
   type GetArticleQuery,
+  type GetAssetQuery,
   type GetHistoryQuery,
   type GetVersionQuery,
   type LifecycleSummary,
@@ -71,6 +72,7 @@ import {
   ZERO_OID,
 } from "./ref-names";
 import { createAssetUploader, type AssetUploadDeps } from "../r2/asset-upload";
+import { createAssetDownloader } from "../r2/asset-download";
 
 export const ACTOR_TRAILER = "CMS-Actor";
 
@@ -99,8 +101,9 @@ export interface GitHubArticleStoreOptions {
   now?: () => Date;
   sleep?: (ms: number) => Promise<void>;
   /**
-   * Where image uploads go (ADR-068). Without a bucket the upload answers 503
-   * and stores nothing, which is also what an unconfigured deployment does.
+   * Where image uploads go (ADR-068) and downloads read from (ADR-069).
+   * Without a bucket both answer 503, which is also what an unconfigured
+   * deployment does.
    */
   assetUpload?: Pick<AssetUploadDeps, "bucket" | "reserveR2Write">;
 }
@@ -327,6 +330,8 @@ export function createGitHubArticleHandlers(
       return doc?.frontmatterRaw ?? null;
     },
   });
+
+  const getAsset = createAssetDownloader({ bucket: options.assetUpload?.bucket });
 
   function currentDocuments(articles: Map<string, StoredArticle>): ArticleDocument[] {
     return Array.from(articles.values())
@@ -823,6 +828,10 @@ export function createGitHubArticleHandlers(
 
     uploadAsset(_principal: CmsApiPrincipal, input: UploadAssetInput) {
       return translateErrors(() => uploadAsset(input));
+    },
+
+    getAsset(_principal: CmsApiPrincipal, query: GetAssetQuery) {
+      return translateErrors(() => getAsset(query));
     },
 
     async publishArticle(): Promise<PublishResult> {

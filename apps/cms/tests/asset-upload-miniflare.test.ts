@@ -122,6 +122,35 @@ describe("uploading through a local workerd bucket binding (ADR-068)", () => {
     expect(replay.headers.get("x-reserve-calls")).toBe("1");
   });
 
+  it("reads a stored body back through the downloader with its content type and etag (ADR-069)", async () => {
+    const started = await startWorker();
+    const created = await uploadTo(started, "local-download-1");
+    expect(created.status).toBe(201);
+
+    const res = await started.dispatchFetch(
+      `http://localhost/download?key=${encodeURIComponent(EXPECTED_KEY)}`,
+    );
+    expect(res.status).toBe(200);
+    const downloaded = (await res.json()) as {
+      contentType: string;
+      etag: string | null;
+      text: string;
+    };
+    expect(downloaded.contentType).toBe("image/webp");
+    expect(downloaded.etag).toMatch(/^".*"$/);
+    expect(downloaded.text).toBe(new TextDecoder().decode(BODY));
+
+    const missing = await started.dispatchFetch(
+      `http://localhost/download?key=${encodeURIComponent("assets/never-stored-1700000000000.webp")}`,
+    );
+    expect(missing.status).toBe(404);
+
+    const record = await started.dispatchFetch(
+      `http://localhost/download?key=${encodeURIComponent(`idempotency/assets/${"a".repeat(64)}.json`)}`,
+    );
+    expect(record.status).toBe(400);
+  });
+
   it("does not overwrite a body already stored under the generated key", async () => {
     const started = await startWorker();
     const existing = webpBytes("already here");
