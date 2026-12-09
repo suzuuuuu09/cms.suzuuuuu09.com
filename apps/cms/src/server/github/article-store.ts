@@ -27,7 +27,7 @@ import {
   validateArticleId,
   type VersionSummary,
 } from "@cms/api-contract/schemas";
-import type { CmsApiHandlers, CmsApiPrincipal } from "@cms/api-contract/server";
+import type { CmsApiHandlers, CmsApiPrincipal, UploadAssetInput } from "@cms/api-contract/server";
 import {
   applyUpdate,
   assertCreatable,
@@ -70,6 +70,7 @@ import {
   trailerOf,
   ZERO_OID,
 } from "./ref-names";
+import { createAssetUploader, type AssetUploadDeps } from "../r2/asset-upload";
 
 export const ACTOR_TRAILER = "CMS-Actor";
 
@@ -97,6 +98,11 @@ interface DraftCommit {
 export interface GitHubArticleStoreOptions {
   now?: () => Date;
   sleep?: (ms: number) => Promise<void>;
+  /**
+   * Where image uploads go (ADR-068). Without a bucket the upload answers 503
+   * and stores nothing, which is also what an unconfigured deployment does.
+   */
+  assetUpload?: Pick<AssetUploadDeps, "bucket" | "reserveR2Write">;
 }
 
 function mainRevision(blobOid: string) {
@@ -211,11 +217,9 @@ async function translateErrors<T>(run: () => Promise<T>): Promise<T> {
 
 export function createGitHubArticleHandlers(
   gateway: GitHubGateway,
-  {
-    now = () => new Date(),
-    sleep = (ms) => new Promise((r) => setTimeout(r, ms)),
-  }: GitHubArticleStoreOptions = {},
+  options: GitHubArticleStoreOptions = {},
 ): CmsApiHandlers {
+  const { now = () => new Date(), sleep = (ms) => new Promise((r) => setTimeout(r, ms)) } = options;
   function mainEntry(id: string, file: ArticleFile, commitOid: string, committedDate: string) {
     const doc = documentFromFile(id, file, (frontmatterRaw) => ({
       status: statusFromMain(frontmatterRaw),
@@ -305,6 +309,24 @@ export function createGitHubArticleHandlers(
     }
     return { article, mainOid };
   }
+
+  // The asset key is named from the frontmatter the editor would see, draft
+  // first, so a slug edited in the draft is the one the image is named by.
+  const uploadAsset = createAssetUploader({
+    bucket: options.assetUpload?.bucket,
+    // Fail closed: without a reservation function a configured bucket still stores nothing.
+    reserveR2Write:
+      options.assetUpload?.reserveR2Write ??
+      (async () => {
+        throw new Error("No R2 write reservation is configured.");
+      }),
+    now: () => now().getTime(),
+    loadArticleFrontmatterRaw: async (articleId) => {
+      const { article } = await loadOne(articleId);
+      const doc = article.draft?.doc ?? article.main?.doc;
+      return doc?.frontmatterRaw ?? null;
+    },
+  });
 
   function currentDocuments(articles: Map<string, StoredArticle>): ArticleDocument[] {
     return Array.from(articles.values())
@@ -797,6 +819,10 @@ export function createGitHubArticleHandlers(
         });
         return { ...restored, revision: draftRevision(headOid) };
       });
+    },
+
+    uploadAsset(_principal: CmsApiPrincipal, input: UploadAssetInput) {
+      return translateErrors(() => uploadAsset(input));
     },
 
     async publishArticle(): Promise<PublishResult> {

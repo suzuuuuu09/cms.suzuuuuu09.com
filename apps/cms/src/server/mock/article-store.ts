@@ -45,6 +45,15 @@ import {
   summaryFields,
 } from "../articles";
 import { createLifecycleId, lifecycleStartedAt } from "../github/ref-names";
+import { createAssetUploader, type AssetUploadDeps } from "../r2/asset-upload";
+
+export interface MockArticleStoreOptions {
+  /**
+   * Where image uploads go (ADR-068). Without a bucket the upload answers 503
+   * and stores nothing, which is also what an unconfigured deployment does.
+   */
+  assetUpload?: Pick<AssetUploadDeps, "bucket" | "reserveR2Write" | "now">;
+}
 
 interface MockLifecycle {
   lifecycleId: string;
@@ -225,7 +234,7 @@ function buildSeedHistory(): Map<string, MockLifecycle[]> {
   ]);
 }
 
-export function createMockArticleHandlers(): CmsApiHandlers {
+export function createMockArticleHandlers(options: MockArticleStoreOptions = {}): CmsApiHandlers {
   const records = buildSeedRecords();
   /** Discarded lifecycles per article ID, oldest first. Kept after the record is gone. */
   const history = buildSeedHistory();
@@ -299,6 +308,21 @@ export function createMockArticleHandlers(): CmsApiHandlers {
     records.set(article.id, entry);
     return cloneDocument(doc);
   }
+
+  const uploadAsset = createAssetUploader({
+    bucket: options.assetUpload?.bucket,
+    // Fail closed: without a reservation function a configured bucket still stores nothing.
+    reserveR2Write:
+      options.assetUpload?.reserveR2Write ??
+      (async () => {
+        throw new Error("No R2 write reservation is configured.");
+      }),
+    now: options.assetUpload?.now,
+    loadArticleFrontmatterRaw: async (articleId) => {
+      const entry = records.get(articleId);
+      return entry?.draft?.frontmatterRaw ?? entry?.main?.frontmatterRaw ?? null;
+    },
+  });
 
   return {
     async listArticles(
@@ -600,6 +624,10 @@ export function createMockArticleHandlers(): CmsApiHandlers {
         publishedAt: now,
         commitSha: `mocksha-${nextVersion.toString(16).padStart(8, "0")}`,
       };
+    },
+
+    async uploadAsset(_principal: CmsApiPrincipal, input) {
+      return uploadAsset(input);
     },
   };
 }

@@ -1,0 +1,271 @@
+import { CmsApiHttpError, type CmsErrorCode } from "@cms/api-contract/schemas";
+import { describe, expect, it } from "vite-plus/test";
+import { createAssetUploader, type AssetUploadDeps } from "@/server/r2/asset-upload";
+import { FakeAssetBucket, fakeReserve, webpBytes, type FakeReserve } from "./fake-asset-bucket";
+
+const NOW = 1_700_000_000_000;
+const ARTICLE_ID = "blog/my-post.md";
+const SLUG = "my-post";
+const EXPECTED_KEY = `assets/${SLUG}-${NOW}.webp`;
+const BODY = webpBytes("one");
+
+const FRONTMATTER: Record<string, string> = {
+  [ARTICLE_ID]: `title: My Post\nslug: ${SLUG}\n`,
+  "blog/no-slug.md": "title: No Slug\n",
+  "blog/bad-slug.md": "title: Bad\nslug: Bad_Slug!\n",
+};
+
+function sha256Hex(bytes: Uint8Array): Promise<string> {
+  return crypto.subtle
+    .digest("SHA-256", bytes as BufferSource)
+    .then((digest) =>
+      [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join(""),
+    );
+}
+
+function setup(overrides: Partial<AssetUploadDeps> & { reserve?: FakeReserve } = {}) {
+  const bucket = overrides.bucket ?? new FakeAssetBucket();
+  const reserve = overrides.reserve ?? fakeReserve();
+  const upload = createAssetUploader({
+    bucket,
+    reserveR2Write: reserve.reserveR2Write,
+    loadArticleFrontmatterRaw: async (id) => FRONTMATTER[id] ?? null,
+    now: () => NOW,
+    ...overrides,
+  });
+  return { bucket: bucket as FakeAssetBucket, reserve, upload };
+}
+
+function input(overrides: Partial<Parameters<ReturnType<typeof setup>["upload"]>[0]> = {}) {
+  return {
+    articleId: ARTICLE_ID,
+    contentType: "image/webp",
+    idempotencyKey: "upload-1",
+    body: BODY,
+    ...overrides,
+  };
+}
+
+async function errorOf(promise: Promise<unknown>): Promise<CmsApiHttpError> {
+  try {
+    await promise;
+  } catch (error) {
+    return error as CmsApiHttpError;
+  }
+  throw new Error("Expected the upload to fail.");
+}
+
+function expectError(error: CmsApiHttpError, status: number, code: CmsErrorCode): void {
+  expect(error.status).toBe(status);
+  expect(error.code).toBe(code);
+}
+
+describe("uploading one WebP image to the private bucket (ADR-068)", () => {
+  it("stores the record and the body, names the key from the frontmatter slug, and reserves both writes", async () => {
+    const { bucket, reserve, upload } = setup();
+
+    const result = await upload(input());
+
+    expect(result).toEqual({ key: EXPECTED_KEY, created: true });
+    expect(result.key).toMatch(/^assets\/[a-z0-9]+(?:-[a-z0-9]+)*-\d+\.webp$/);
+
+    const recordKey = [...bucket.objects.keys()].find((k) => k.startsWith("idempotency/assets/"));
+    expect(recordKey).toMatch(/^idempotency\/assets\/[0-9a-f]{64}\.json$/);
+    const recordText = bucket.bodyText(recordKey ?? "");
+    const record = JSON.parse(recordText ?? "{}") as { inputSha256: string; assetKey: string };
+    expect(record.assetKey).toBe(EXPECTED_KEY);
+    expect(record.inputSha256).toMatch(/^[0-9a-f]{64}$/);
+    expect(Object.keys(record).sort()).toEqual(["assetKey", "inputSha256"]);
+
+    // The stored body carries the hash a retry needs to recognise its own write.
+    expect(bucket.customMetadataOf(EXPECTED_KEY)).toEqual({
+      sha256: await sha256Hex(BODY),
+    });
+    expect(bucket.objects.get(EXPECTED_KEY)?.body).toEqual(BODY);
+
+    // The record is written first, so a lost body write can be completed by a retry.
+    expect(bucket.puts.map((put) => put.key)).toEqual([recordKey, EXPECTED_KEY]);
+    expect(bucket.puts.every((put) => put.options.onlyIf.etagDoesNotMatch === "*")).toBe(true);
+
+    const recordBytes = new TextEncoder().encode(recordText).byteLength;
+    expect(reserve.calls).toEqual([{ bytes: BODY.byteLength + recordBytes, classAOperations: 2 }]);
+  });
+
+  it("replaying the same key and input stores nothing and reserves nothing", async () => {
+    const { bucket, reserve, upload } = setup();
+    const first = await upload(input());
+    bucket.puts.length = 0;
+    reserve.calls.length = 0;
+
+    const replay = await upload(input());
+
+    expect(replay).toEqual({ key: first.key, created: false });
+    expect(reserve.calls).toEqual([]);
+    expect(bucket.puts).toEqual([]);
+  });
+
+  it("completes a record-only upload by reserving the body alone and keeping the key", async () => {
+    const { bucket, reserve, upload } = setup();
+    const first = await upload(input());
+    // The first attempt died between the record and the body.
+    bucket.objects.delete(first.key);
+    bucket.puts.length = 0;
+    reserve.calls.length = 0;
+
+    const retry = await upload(input());
+
+    expect(retry).toEqual({ key: first.key, created: false });
+    expect(reserve.calls).toEqual([{ bytes: BODY.byteLength, classAOperations: 1 }]);
+    expect(bucket.puts.map((put) => put.key)).toEqual([first.key]);
+    expect(bucket.objects.get(first.key)?.body).toEqual(BODY);
+  });
+
+  it("refuses the same key with a different input and stores nothing", async () => {
+    const { bucket, reserve, upload } = setup();
+    await upload(input());
+    bucket.puts.length = 0;
+    reserve.calls.length = 0;
+
+    const error = await errorOf(upload(input({ body: webpBytes("two") })));
+
+    expectError(error, 409, "ASSET_CONFLICT");
+    expect(reserve.calls).toEqual([]);
+    expect(bucket.puts).toEqual([]);
+  });
+
+  it("refuses to overwrite a body that already holds the generated key", async () => {
+    const { bucket, reserve, upload } = setup();
+    const existing = webpBytes("someone elses image");
+    bucket.seed(EXPECTED_KEY, existing, { sha256: await sha256Hex(existing) });
+
+    const error = await errorOf(upload(input()));
+
+    expectError(error, 409, "ASSET_CONFLICT");
+    expect(bucket.objects.get(EXPECTED_KEY)?.body).toEqual(existing);
+    // The reservation was made and kept, but no further write followed the lost one.
+    expect(reserve.calls).toHaveLength(1);
+    expect(bucket.puts.map((put) => put.key)).toEqual([
+      expect.stringMatching(/^idempotency\/assets\//),
+      EXPECTED_KEY,
+    ]);
+  });
+
+  it("refuses a retry whose stored body does not match the input hash", async () => {
+    const { bucket, reserve, upload } = setup();
+    const first = await upload(input());
+    const other = webpBytes("tampered");
+    bucket.seed(first.key, other, { sha256: await sha256Hex(other) });
+    bucket.puts.length = 0;
+    reserve.calls.length = 0;
+
+    const error = await errorOf(upload(input()));
+
+    expectError(error, 409, "ASSET_CONFLICT");
+    expect(reserve.calls).toEqual([]);
+    expect(bucket.puts).toEqual([]);
+    expect(bucket.objects.get(first.key)?.body).toEqual(other);
+  });
+
+  it("stops at the record when a parallel upload with the same key wins the race", async () => {
+    const { bucket, reserve, upload } = setup();
+    bucket.onGetMiss = (key) => {
+      if (key.startsWith("idempotency/assets/")) {
+        bucket.seed(key, JSON.stringify({ inputSha256: "0".repeat(64), assetKey: EXPECTED_KEY }));
+      }
+    };
+
+    const error = await errorOf(upload(input()));
+
+    expectError(error, 409, "ASSET_CONFLICT");
+    expect(reserve.calls).toHaveLength(1);
+    expect(bucket.puts).toHaveLength(1);
+    expect(bucket.puts[0]?.key).toMatch(/^idempotency\/assets\//);
+    expect(bucket.objects.has(EXPECTED_KEY)).toBe(false);
+  });
+
+  it("stores nothing and answers 503 when the reservation is refused", async () => {
+    const reserve = fakeReserve({ ok: false, reason: "storage-limit" });
+    const { bucket, upload } = setup({ reserve });
+
+    const error = await errorOf(upload(input()));
+
+    expectError(error, 503, "ASSET_STORAGE_UNAVAILABLE");
+    expect(error.details).toEqual({ reason: "storage-limit" });
+    expect(bucket.objects.size).toBe(0);
+    expect(bucket.puts).toEqual([]);
+  });
+
+  it("stores nothing and answers 503 when the reservation itself fails", async () => {
+    const reserve = fakeReserve(new Error("ledger unreadable"));
+    const { bucket, upload } = setup({ reserve });
+
+    const error = await errorOf(upload(input()));
+
+    expectError(error, 503, "ASSET_STORAGE_UNAVAILABLE");
+    expect(error.details).toEqual({ reason: "usage-unavailable" });
+    expect(bucket.objects.size).toBe(0);
+    expect(bucket.puts).toEqual([]);
+  });
+
+  it("answers 503 and reserves nothing when the bucket binding is not configured", async () => {
+    const reserve = fakeReserve();
+    const upload = createAssetUploader({
+      reserveR2Write: reserve.reserveR2Write,
+      loadArticleFrontmatterRaw: async () => FRONTMATTER[ARTICLE_ID] ?? null,
+      now: () => NOW,
+    });
+
+    const error = await errorOf(upload(input()));
+
+    expectError(error, 503, "ASSET_STORAGE_UNAVAILABLE");
+    expect(reserve.calls).toEqual([]);
+  });
+
+  it.each([
+    ["a non-WebP content type", { contentType: "image/png" }, 415, "UNSUPPORTED_MEDIA_TYPE"],
+    ["a missing content type", { contentType: null }, 415, "UNSUPPORTED_MEDIA_TYPE"],
+    [
+      "bytes without the WebP signature",
+      { body: new TextEncoder().encode("RIFF----JUNKpayload") },
+      415,
+      "UNSUPPORTED_MEDIA_TYPE",
+    ],
+    ["an empty body", { body: new Uint8Array() }, 400, "VALIDATION_ERROR"],
+    ["a missing idempotency key", { idempotencyKey: null }, 400, "VALIDATION_ERROR"],
+    ["an idempotency key with spaces", { idempotencyKey: "not a key" }, 400, "VALIDATION_ERROR"],
+    ["an overlong idempotency key", { idempotencyKey: "k".repeat(129) }, 400, "VALIDATION_ERROR"],
+    ["an article without a slug", { articleId: "blog/no-slug.md" }, 422, "INVALID_FRONTMATTER"],
+    [
+      "an article with an unusable slug",
+      { articleId: "blog/bad-slug.md" },
+      422,
+      "INVALID_FRONTMATTER",
+    ],
+    ["a missing article", { articleId: "blog/missing.md" }, 404, "NOT_FOUND"],
+  ] as const)(
+    "rejects %s before reserving or writing anything",
+    async (_label, patch, status, code) => {
+      const { bucket, reserve, upload } = setup();
+
+      const error = await errorOf(upload(input(patch)));
+
+      expectError(error, status, code);
+      expect(reserve.calls).toEqual([]);
+      expect(bucket.puts).toEqual([]);
+      expect(bucket.objects.size).toBe(0);
+    },
+  );
+
+  it("rejects a body larger than the limit with 413 and writes nothing", async () => {
+    const { bucket, reserve, upload } = setup();
+    const big = new Uint8Array(10_000_001);
+    big.set(webpBytes(""));
+
+    const error = await errorOf(upload(input({ body: big })));
+
+    expectError(error, 413, "PAYLOAD_TOO_LARGE");
+    expect(reserve.calls).toEqual([]);
+    expect(bucket.puts).toEqual([]);
+    expect(bucket.objects.size).toBe(0);
+  });
+});

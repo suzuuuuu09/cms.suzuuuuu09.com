@@ -158,6 +158,9 @@ function createTestApiApp(hookOverrides: Partial<CmsApiAuthHooks> = {}) {
       }
       return { ...source, id: `blog/${input.slug}.md`, slug: input.slug };
     },
+    async uploadAsset(_principal, input) {
+      return { key: `assets/${input.articleId}.webp`, created: true };
+    },
     async restoreVersion(_principal, input) {
       const found = discarded.get(input.id);
       if (!found || input.commit !== VERSION.commit || input.revision !== null) {
