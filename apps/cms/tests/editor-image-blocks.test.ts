@@ -286,6 +286,58 @@ describe("wikiImageBlocks rendering", () => {
     expect(widgetImages(view)).toHaveLength(0);
   });
 
+  it("removes the widget as soon as the leading ! of the embed is deleted", () => {
+    const view = openEditor(`![[${DRAFT_BASENAME}]]`);
+    expect(widgetImages(view)).toHaveLength(1);
+
+    // The widget sits at line.to, so deleting the `!` at position 0 does
+    // not overlap it, and the post-change line keeps no `![[` either:
+    // only checking the pre-change line drops the stale widget.
+    view.dispatch({ changes: { from: 0, to: 1, insert: "" } });
+
+    expect(view.state.doc.toString()).toBe(`[[${DRAFT_BASENAME}]]`);
+    expect(widgetImages(view)).toHaveLength(0);
+    expect(widgetWraps(view)).toHaveLength(0);
+  });
+
+  it("sets referrerPolicy before assigning a public src", () => {
+    // Observe the policy at the moment `src` is assigned, not just after:
+    // a policy set afterwards would already have missed the load.
+    let owner: object | null = HTMLImageElement.prototype;
+    let descriptor: PropertyDescriptor | undefined;
+    while (owner && !descriptor) {
+      descriptor = Object.getOwnPropertyDescriptor(owner, "src");
+      if (!descriptor) {
+        owner = Object.getPrototypeOf(owner);
+      }
+    }
+    const originalSet = descriptor?.set;
+    expect(originalSet).toBeTypeOf("function");
+
+    const policiesAtAssignment: string[] = [];
+    Object.defineProperty(HTMLImageElement.prototype, "src", {
+      configurable: true,
+      enumerable: descriptor?.enumerable,
+      get: descriptor?.get,
+      set(this: HTMLImageElement, value: string) {
+        policiesAtAssignment.push(this.referrerPolicy);
+        originalSet?.call(this, value);
+      },
+    });
+
+    try {
+      const view = openEditor("![[photo.png]]");
+      expect(widgetImages(view)).toHaveLength(1);
+      expect(policiesAtAssignment).toContain("no-referrer");
+    } finally {
+      if (owner === HTMLImageElement.prototype && descriptor) {
+        Object.defineProperty(HTMLImageElement.prototype, "src", descriptor);
+      } else {
+        Reflect.deleteProperty(HTMLImageElement.prototype, "src");
+      }
+    }
+  });
+
   it("keeps the widget when unrelated text is typed", () => {
     const view = openEditor("本文\n![[photo.png]]\n後文");
 

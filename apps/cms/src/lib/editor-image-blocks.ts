@@ -163,13 +163,15 @@ class WikiImageWidget extends WidgetType {
         const src = sources[index] as string;
         const element = document.createElement("img");
         img = element;
-        element.src = src;
         element.alt = this.alt;
         element.loading = "lazy";
         // Public (cross-origin) URLs must not leak the CMS page as referrer.
+        // Set it before `src` so the policy is already in place when the
+        // load starts.
         if (src.startsWith(PUBLIC_ASSET_BASE_URL)) {
           element.referrerPolicy = "no-referrer";
         }
+        element.src = src;
         const dimensions = dimensionCache.get(src);
         if (dimensions) {
           element.width = dimensions.w;
@@ -307,8 +309,9 @@ function changeAffectsWikiImages(
     text.includes("`") || text.includes("~~~") || text.includes("|");
 
   // Removing a fence (or table row) on a neighbouring line can put a
-  // previously excluded embed back into prose, so the pre-change lines
-  // must be checked too, not only the post-change ones.
+  // previously excluded embed back into prose, and breaking an embed
+  // itself (deleting its leading `!`) leaves no `![[` behind, so the
+  // pre-change lines must be checked too, not only the post-change ones.
   tr.changes.iterChanges((fromA, toA) => {
     if (affected) {
       return;
@@ -316,7 +319,8 @@ function changeAffectsWikiImages(
     const startLine = tr.startState.doc.lineAt(fromA);
     const endLine = toA > startLine.to ? tr.startState.doc.lineAt(toA) : startLine;
     for (let n = startLine.number; n <= endLine.number; n++) {
-      if (hasBoundaryMarker(tr.startState.doc.line(n).text)) {
+      const text = tr.startState.doc.line(n).text;
+      if (text.includes("![[") || hasBoundaryMarker(text)) {
         affected = true;
         break;
       }
