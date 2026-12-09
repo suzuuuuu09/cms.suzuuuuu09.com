@@ -118,6 +118,8 @@ Cloudflare の Workers & Pages > `cms-web` > Settings > Variables and Secrets �
 
 画像アップロード API（[ADR-068](decisions/068-r2-image-upload.md)）が使う非公開バケットの準備手順。バインディング `DRAFT_ASSETS`（バケット名 `cms-draft-assets`）は `void.config.ts` の `r2_buckets` に追加済みである。実バケットの作成と、実バケット・実トークンでの疎通確認はまだ実施していない。
 
+**手順1〜3は、この設定を含む変更を `main` へマージする（自動デプロイが走る）前に完了させる。** `void.config.ts` は具体的な `bucket_name`（`cms-draft-assets`）を固定しており、自動デプロイではバケットは自動作成されない。バケットがまだ無いままマージすると、自動デプロイが失敗する。手順1〜3を終えられない場合はマージせず、やむを得ずマージする場合は先にリポジトリ変数 `DEPLOY_ENABLED` を `false` にして自動デプロイを止め、手順1〜3の完了後に `true` へ戻す。
+
 1. Cloudflare ダッシュボードの R2 でバケット `cms-draft-assets` を作る。ストレージクラスは Standard にする。**公開設定（r2.dev とカスタムドメイン配信）は有効にしない。**
 2. API トークンを作る。権限は「アカウント分析：読み取り」（Account Analytics: Read）だけを付け、他の権限は付けない。トークンの値はリポジトリ・チャット・Issue に貼らない。
 3. Workers & Pages > `cms-web` > Settings > Variables and Secrets で、次の2つを Secret として追加し、1回のデプロイでまとめて反映する。
