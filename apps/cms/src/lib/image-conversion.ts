@@ -9,11 +9,33 @@ export const MAX_IMAGE_LONG_EDGE_PX = 1200;
 // Matches the server-side limit in ADR-068.
 export const MAX_ASSET_UPLOAD_BYTES = 10_000_000;
 
+/**
+ * Why a conversion failed. `unsupported-webp` and `too-large` repeat
+ * identically for the same input file, so retrying them cannot help; the
+ * editor offers a retry only for the other kinds (ADR-070).
+ */
+export type ImageConversionErrorKind =
+  | "unsupported-webp"
+  | "too-large"
+  | "unreadable"
+  | "conversion-failed";
+
 export class ImageConversionError extends Error {
-  constructor(message: string) {
+  readonly kind: ImageConversionErrorKind;
+
+  constructor(message: string, kind: ImageConversionErrorKind) {
     super(message);
     this.name = "ImageConversionError";
+    this.kind = kind;
   }
+}
+
+/** True when the same file would fail the same way every time. */
+export function isDeterministicConversionError(error: unknown): boolean {
+  return (
+    error instanceof ImageConversionError &&
+    (error.kind === "unsupported-webp" || error.kind === "too-large")
+  );
 }
 
 /** The target size: shrink a long edge over the limit, never enlarge. */
@@ -58,6 +80,7 @@ export function assertUploadSize(bytes: number): void {
   if (bytes > MAX_ASSET_UPLOAD_BYTES) {
     throw new ImageConversionError(
       "変換後の画像が大きすぎます（10 MB を超えているため送れません）。",
+      "too-large",
     );
   }
 }
@@ -169,6 +192,7 @@ async function canvasToWebPBlob(canvas: ConversionCanvas): Promise<Blob> {
   if (!blob || blob.type !== "image/webp") {
     throw new ImageConversionError(
       "このブラウザは WebP 形式の画像を出力できないため、アップロードできません。",
+      "unsupported-webp",
     );
   }
   return blob;
@@ -184,6 +208,7 @@ export async function convertImageFile(
   } catch {
     throw new ImageConversionError(
       "画像を読み込めませんでした。対応していない形式の可能性があります。",
+      "unreadable",
     );
   }
 
@@ -200,7 +225,7 @@ export async function convertImageFile(
     const canvas = env.createCanvas(target.width, target.height);
     const context = canvas.getContext("2d");
     if (!context) {
-      throw new ImageConversionError("画像を変換できませんでした。");
+      throw new ImageConversionError("画像を変換できませんでした。", "conversion-failed");
     }
     context.drawImage(bitmap, 0, 0, target.width, target.height);
 

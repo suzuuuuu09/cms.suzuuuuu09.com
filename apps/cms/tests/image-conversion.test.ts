@@ -8,6 +8,7 @@ import {
   imageFilesFromClipboard,
   imageFilesFromDrop,
   imageReferenceForKey,
+  isDeterministicConversionError,
   MAX_ASSET_UPLOAD_BYTES,
   scaledSize,
 } from "@/lib/image-conversion";
@@ -46,6 +47,16 @@ describe("assertUploadSize", () => {
     expect(() => assertUploadSize(MAX_ASSET_UPLOAD_BYTES)).not.toThrow();
     expect(() => assertUploadSize(MAX_ASSET_UPLOAD_BYTES + 1)).toThrow(ImageConversionError);
     expect(() => assertUploadSize(MAX_ASSET_UPLOAD_BYTES + 1)).toThrow(/大きすぎます/);
+  });
+
+  it("marks an oversized result as a deterministic failure", async () => {
+    const error = await Promise.resolve()
+      .then(() => assertUploadSize(MAX_ASSET_UPLOAD_BYTES + 1))
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(ImageConversionError);
+    expect((error as ImageConversionError).kind).toBe("too-large");
+    expect(isDeterministicConversionError(error)).toBe(true);
   });
 });
 
@@ -181,9 +192,13 @@ describe("convertImageFile", () => {
     const file = new File(["tiny"], "icon.png", { type: "image/png" });
     const fake = fakeEnv({ width: 100, height: 100, blobType: "image/png" });
 
-    await expect(convertImageFile(file, fake.env)).rejects.toThrow(ImageConversionError);
-    await expect(convertImageFile(file, fake.env)).rejects.toThrow(/WebP 形式の画像を出力できない/);
-    expect(fake.closed()).toBe(2);
+    const error: unknown = await convertImageFile(file, fake.env).catch((caught) => caught);
+
+    expect(error).toBeInstanceOf(ImageConversionError);
+    expect((error as Error).message).toMatch(/WebP 形式の画像を出力できない/);
+    expect((error as ImageConversionError).kind).toBe("unsupported-webp");
+    expect(isDeterministicConversionError(error)).toBe(true);
+    expect(fake.closed()).toBe(1);
   });
 
   it("refuses a converted image over the server limit without sending it", async () => {
@@ -194,7 +209,11 @@ describe("convertImageFile", () => {
       blobSize: MAX_ASSET_UPLOAD_BYTES + 1,
     });
 
-    await expect(convertImageFile(file, fake.env)).rejects.toThrow(/大きすぎます/);
+    const error: unknown = await convertImageFile(file, fake.env).catch((caught) => caught);
+
+    expect((error as Error).message).toMatch(/大きすぎます/);
+    expect((error as ImageConversionError).kind).toBe("too-large");
+    expect(isDeterministicConversionError(error)).toBe(true);
   });
 
   it("reports an undecodable image instead of leaking the decoder error", async () => {
@@ -208,6 +227,29 @@ describe("convertImageFile", () => {
       },
     };
 
-    await expect(convertImageFile(file, env)).rejects.toThrow(/画像を読み込めませんでした/);
+    const error: unknown = await convertImageFile(file, env).catch((caught) => caught);
+
+    expect((error as Error).message).toMatch(/画像を読み込めませんでした/);
+    expect((error as ImageConversionError).kind).toBe("unreadable");
+    expect(isDeterministicConversionError(error)).toBe(false);
+  });
+
+  it("marks a missing canvas context as a retryable conversion failure", async () => {
+    const file = new File(["tiny"], "icon.png", { type: "image/png" });
+    const env: ImageConversionEnv = {
+      createImageBitmap: async () => ({ width: 100, height: 100, close() {} }),
+      createCanvas: (width, height) => ({
+        width,
+        height,
+        getContext: () => null,
+        convertToBlob: async () => new Blob(["x"], { type: "image/webp" }),
+      }),
+    };
+
+    const error: unknown = await convertImageFile(file, env).catch((caught) => caught);
+
+    expect(error).toBeInstanceOf(ImageConversionError);
+    expect((error as ImageConversionError).kind).toBe("conversion-failed");
+    expect(isDeterministicConversionError(error)).toBe(false);
   });
 });

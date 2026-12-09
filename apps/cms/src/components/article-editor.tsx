@@ -48,7 +48,11 @@ import {
 import { articleReferenceCompletion } from "@/lib/article-reference-completion";
 import { hardBreakMarks } from "@/lib/hard-break-marks";
 import { AssetUploader, AssetUploadError } from "@/lib/asset-upload-client";
-import { convertImageFile, ImageConversionError } from "@/lib/image-conversion";
+import {
+  convertImageFile,
+  ImageConversionError,
+  isDeterministicConversionError,
+} from "@/lib/image-conversion";
 import {
   hardBreakKeymap,
   imageInsertTrackerExtension,
@@ -121,10 +125,16 @@ type SyncBlock =
 /** One editor image upload's retry state, kept out of React state (ADR-070). */
 interface InternalImageJob {
   tracker: ImageInsertTracker;
+  /** The picked file, kept so a failed conversion can retry from scratch. */
+  file: File;
   blob: Blob | null;
   idempotencyKey: string | null;
   abort: (() => void) | null;
   cancelled: boolean;
+  /** In the queue, waiting for the jobs ahead of it. */
+  queued: boolean;
+  /** Converting or sending right now. */
+  active: boolean;
 }
 
 const SIDE_TABS = [
@@ -365,8 +375,9 @@ export function ArticleEditor({
   const [imageJobs, setImageJobs] = useState<ImageUploadJobView[]>([]);
   const imageJobInternalsRef = useRef(new Map<string, InternalImageJob>());
   const imageTrackersRef = useRef<ImageInsertTracker[]>([]);
-  const imageQueueRef = useRef<Array<{ file: File; tracker: ImageInsertTracker }>>([]);
+  const imageQueueRef = useRef<string[]>([]);
   const imageProcessingRef = useRef(false);
+  const imageUnmountedRef = useRef(false);
   const enqueueImageFilesRef = useRef<(files: File[], pos?: number) => void>(() => {});
   const sendImageJobRef = useRef<(jobId: string) => Promise<void>>(async () => {});
   const processImageQueueRef = useRef<() => Promise<void>>(async () => {});
@@ -1242,10 +1253,9 @@ export function ArticleEditor({
 
   sendImageJobRef.current = async (jobId: string) => {
     const internal = imageJobInternalsRef.current.get(jobId);
-    if (!internal?.blob) {
+    if (!internal?.blob || imageUnmountedRef.current) {
       return;
     }
-    internal.cancelled = false;
     // Same origin the RPC client was created with (edit page), which is
     // what its cookie auth relies on.
     const baseUrl = typeof window !== "undefined" ? window.location.origin : "";
@@ -1268,6 +1278,9 @@ export function ArticleEditor({
     try {
       const { key } = await promise;
       internal.abort = null;
+      if (imageUnmountedRef.current) {
+        return;
+      }
       const view = getEditorView();
       let message: string | null = null;
       if (!view || internal.tracker.pos === null) {
@@ -1282,17 +1295,22 @@ export function ArticleEditor({
       updateImageJob(jobId, { phase: "done", progressPercent: null, message });
     } catch (error) {
       internal.abort = null;
+      if (imageUnmountedRef.current) {
+        return;
+      }
       if (error instanceof AssetUploadError && error.kind === "aborted") {
         updateImageJob(jobId, {
           phase: "cancelled",
           progressPercent: null,
           message: "キャンセルしました。",
+          canRetry: true,
         });
       } else {
         updateImageJob(jobId, {
           phase: "failed",
           progressPercent: null,
           message: error instanceof Error ? error.message : "アップロードに失敗しました。",
+          canRetry: true,
         });
       }
     }
@@ -1305,53 +1323,88 @@ export function ArticleEditor({
     imageProcessingRef.current = true;
     try {
       while (imageQueueRef.current.length > 0) {
-        const item = imageQueueRef.current.shift() as { file: File; tracker: ImageInsertTracker };
-        const jobId = crypto.randomUUID();
-        const internal: InternalImageJob = {
-          tracker: item.tracker,
-          blob: null,
-          idempotencyKey: null,
-          abort: null,
-          cancelled: false,
-        };
-        imageJobInternalsRef.current.set(jobId, internal);
-        setImageJobs((previous) => [
-          ...previous,
-          {
-            id: jobId,
-            fileName: item.file.name || "画像ファイル",
-            phase: "converting",
-            progressPercent: null,
-            message: null,
-            canRetry: false,
-          },
-        ]);
+        // Unmounting (switching articles remounts the editor) empties the
+        // queue and stops the loop here, so nothing converts or uploads
+        // under the previous article's id.
+        if (imageUnmountedRef.current) {
+          return;
+        }
+        const jobId = imageQueueRef.current.shift() as string;
+        const internal = imageJobInternalsRef.current.get(jobId);
+        if (!internal) {
+          continue;
+        }
+        internal.queued = false;
 
-        try {
-          const converted = await convertImageFile(item.file);
-          if (internal.cancelled) {
-            updateImageJob(jobId, {
-              phase: "cancelled",
-              message: "キャンセルしました。",
-              canRetry: false,
-            });
-            continue;
-          }
-          internal.blob = converted.blob;
-          await sendImageJobRef.current(jobId);
-        } catch (error) {
-          internal.tracker.pos = null;
-          imageTrackersRef.current = imageTrackersRef.current.filter(
-            (tracker) => tracker !== internal.tracker,
-          );
+        if (internal.cancelled) {
           updateImageJob(jobId, {
-            phase: "failed",
-            message:
-              error instanceof ImageConversionError
-                ? error.message
-                : "画像を変換できませんでした。",
-            canRetry: false,
+            phase: "cancelled",
+            progressPercent: null,
+            message: "キャンセルしました。",
+            canRetry: true,
           });
+          continue;
+        }
+
+        internal.active = true;
+        try {
+          if (!internal.blob) {
+            updateImageJob(jobId, {
+              phase: "converting",
+              progressPercent: null,
+              message: null,
+            });
+            let converted: Awaited<ReturnType<typeof convertImageFile>>;
+            try {
+              converted = await convertImageFile(internal.file);
+            } catch (error) {
+              if (imageUnmountedRef.current) {
+                return;
+              }
+              if (internal.cancelled) {
+                updateImageJob(jobId, {
+                  phase: "cancelled",
+                  message: "キャンセルしました。",
+                  canRetry: true,
+                });
+                continue;
+              }
+              // The tracker stays mapped so a retry still inserts where the
+              // file was originally pasted or dropped. A failure the same
+              // file would repeat identically gets no retry (ADR-070).
+              updateImageJob(jobId, {
+                phase: "failed",
+                progressPercent: null,
+                message:
+                  error instanceof ImageConversionError
+                    ? error.message
+                    : "画像を変換できませんでした。",
+                canRetry: !isDeterministicConversionError(error),
+              });
+              continue;
+            }
+            if (imageUnmountedRef.current) {
+              return;
+            }
+            internal.blob = converted.blob;
+            if (internal.cancelled) {
+              // Conversion itself cannot be stopped, but a file cancelled
+              // while converting is never sent.
+              updateImageJob(jobId, {
+                phase: "cancelled",
+                message: "キャンセルしました。",
+                canRetry: true,
+              });
+              continue;
+            }
+          }
+          if (imageUnmountedRef.current) {
+            return;
+          }
+          await sendImageJobRef.current(jobId);
+        } finally {
+          internal.active = false;
+          internal.abort = null;
         }
       }
     } finally {
@@ -1360,16 +1413,39 @@ export function ArticleEditor({
   };
 
   enqueueImageFilesRef.current = (files: File[], pos?: number) => {
-    if (files.length === 0) {
+    if (files.length === 0 || imageUnmountedRef.current) {
       return;
     }
     const view = getEditorView();
     const startPos = pos ?? view?.state.selection.main.head ?? latestContent.current.body.length;
+    const newJobs: ImageUploadJobView[] = [];
     for (const file of files) {
+      const jobId = crypto.randomUUID();
       const tracker: ImageInsertTracker = { pos: startPos };
       imageTrackersRef.current.push(tracker);
-      imageQueueRef.current.push({ file, tracker });
+      imageJobInternalsRef.current.set(jobId, {
+        tracker,
+        file,
+        blob: null,
+        idempotencyKey: null,
+        abort: null,
+        cancelled: false,
+        queued: true,
+        active: false,
+      });
+      imageQueueRef.current.push(jobId);
+      newJobs.push({
+        id: jobId,
+        fileName: file.name || "画像ファイル",
+        phase: "waiting",
+        progressPercent: null,
+        message: null,
+        canRetry: false,
+      });
     }
+    // The row exists from enqueue time, so a waiting file is visible and can
+    // be cancelled before its conversion even starts.
+    setImageJobs((previous) => [...previous, ...newJobs]);
     void processImageQueueRef.current();
   };
 
@@ -1379,19 +1455,48 @@ export function ArticleEditor({
       return;
     }
     internal.cancelled = true;
+    if (internal.queued) {
+      // Still waiting: drop it from the queue so it is never converted, and
+      // say so right away instead of when the loop reaches it.
+      internal.queued = false;
+      imageQueueRef.current = imageQueueRef.current.filter((queuedId) => queuedId !== jobId);
+      updateImageJob(jobId, {
+        phase: "cancelled",
+        progressPercent: null,
+        message: "キャンセルしました。",
+        canRetry: true,
+      });
+      return;
+    }
+    // Converting: the loop sees the flag once conversion settles and never
+    // sends. Uploading: aborting rejects the send as cancelled.
     internal.abort?.();
   };
 
   const handleRetryImageJob = (jobId: string) => {
     const internal = imageJobInternalsRef.current.get(jobId);
-    if (internal?.blob) {
-      void sendImageJobRef.current(jobId);
+    // A job already queued or being processed ignores retries, so a second
+    // click cannot send the same file twice or jump ahead of a job that is
+    // already running (ADR-070).
+    if (!internal || internal.queued || internal.active) {
+      return;
     }
+    internal.cancelled = false;
+    internal.queued = true;
+    imageQueueRef.current.push(jobId);
+    updateImageJob(jobId, {
+      phase: "waiting",
+      progressPercent: null,
+      message: null,
+    });
+    void processImageQueueRef.current();
   };
 
   const handleCloseImageJob = (jobId: string) => {
     const internal = imageJobInternalsRef.current.get(jobId);
     if (internal) {
+      internal.queued = false;
+      imageQueueRef.current = imageQueueRef.current.filter((queuedId) => queuedId !== jobId);
       internal.tracker.pos = null;
       imageTrackersRef.current = imageTrackersRef.current.filter(
         (tracker) => tracker !== internal.tracker,
@@ -1402,7 +1507,12 @@ export function ArticleEditor({
   };
 
   useEffect(() => {
+    imageUnmountedRef.current = false;
     return () => {
+      // Switching articles remounts the editor under a new key, so anything
+      // still queued here must stop instead of uploading under the old id.
+      imageUnmountedRef.current = true;
+      imageQueueRef.current = [];
       for (const internal of imageJobInternalsRef.current.values()) {
         internal.cancelled = true;
         internal.abort?.();

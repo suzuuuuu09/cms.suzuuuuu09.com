@@ -1,6 +1,12 @@
 import { Button } from "@/components/ui/button";
 
-export type ImageUploadPhase = "converting" | "uploading" | "done" | "failed" | "cancelled";
+export type ImageUploadPhase =
+  | "waiting"
+  | "converting"
+  | "uploading"
+  | "done"
+  | "failed"
+  | "cancelled";
 
 export interface ImageUploadJobView {
   id: string;
@@ -8,7 +14,10 @@ export interface ImageUploadJobView {
   phase: ImageUploadPhase;
   progressPercent: number | null;
   message: string | null;
-  /** False for conversion failures, where no converted bytes exist to retry with. */
+  /**
+   * False only when retrying cannot help: a conversion failure that the same
+   * input file would repeat identically (no WebP output, over the size limit).
+   */
   canRetry: boolean;
 }
 
@@ -34,7 +43,22 @@ export function ImageUploadStatus({ jobs, onCancel, onRetry, onClose }: ImageUpl
       {jobs.map((job) => (
         <div key={job.id} className="flex flex-wrap items-center gap-2">
           <span className="max-w-full truncate font-medium">{job.fileName}</span>
-          {job.phase === "converting" && <span className="text-muted-foreground">変換中…</span>}
+          {job.phase === "waiting" && (
+            <>
+              <span className="text-muted-foreground">待機中…</span>
+              <Button size="sm" variant="outline" className="h-6" onClick={() => onCancel(job.id)}>
+                キャンセル
+              </Button>
+            </>
+          )}
+          {job.phase === "converting" && (
+            <>
+              <span className="text-muted-foreground">変換中…</span>
+              <Button size="sm" variant="outline" className="h-6" onClick={() => onCancel(job.id)}>
+                キャンセル
+              </Button>
+            </>
+          )}
           {job.phase === "uploading" && (
             <>
               <span className="text-muted-foreground">
