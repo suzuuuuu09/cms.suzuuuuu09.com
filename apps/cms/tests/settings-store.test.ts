@@ -149,6 +149,45 @@ describe("settings on GitHub (ADR-073)", () => {
     expect(error.details).toEqual({ latest: first });
   });
 
+  it("answers 409 with the latest settings for a nonexistent revision without creating a commit", async () => {
+    const { github, handlers } = setup();
+    const first = await handlers.updateSettings(web, {
+      revision: null,
+      settings: customSettings(80),
+    });
+
+    for (const revision of ["does-not-exist", ""]) {
+      const commitsBefore = github.createdCommits;
+
+      const conflict = await rejectionOf(
+        handlers.updateSettings(web, { revision, settings: customSettings(70) }),
+      );
+
+      expect(conflict.status).toBe(409);
+      expect(conflict.code).toBe("REVISION_CONFLICT");
+      expect(conflict.details).toEqual({ latest: first });
+      expect(github.createdCommits).toBe(commitsBefore);
+    }
+  });
+
+  it("answers 503 instead of 409 when updateRefs is rejected but the ref did not move", async () => {
+    const { github, handlers } = setup();
+    const first = await handlers.updateSettings(web, {
+      revision: null,
+      settings: customSettings(80),
+    });
+    // `refuse` rejects without moving any ref: a rule/transient refusal, not
+    // another device's save racing this one.
+    github.faults.push("refuse");
+
+    const error = await rejectionOf(
+      handlers.updateSettings(web, { revision: first.revision, settings: customSettings(90) }),
+    );
+
+    expect(error.status).toBe(503);
+    expect(error.code).toBe("UPSTREAM_UNAVAILABLE");
+  });
+
   it("refuses broken JSON and an unsupported schemaVersion with 422", async () => {
     const { github, handlers } = setup();
 
@@ -164,6 +203,46 @@ describe("settings on GitHub (ADR-073)", () => {
       expect(error.status).toBe(422);
       expect(error.code).toBe("INVALID_SETTINGS");
     }
+  });
+
+  it("refuses settings.json with unknown keys with 422", async () => {
+    const { github, handlers } = setup();
+    const withUnknownImageKey = customSettings();
+    const texts = [
+      JSON.stringify({ ...customSettings(), unknownKey: true }),
+      JSON.stringify({
+        ...customSettings(),
+        image: { ...withUnknownImageKey.image, unknownKey: true },
+      }),
+    ];
+
+    for (const text of texts) {
+      const oid = await github.createCommit({
+        parentOid: null,
+        message: "Settings with an unknown key",
+        files: [{ path: SETTINGS_FILE_PATH, text }],
+      });
+      github.refs.set(SETTINGS_BRANCH_REF, oid);
+
+      const error = await rejectionOf(handlers.getSettings(web));
+      expect(error.status).toBe(422);
+      expect(error.code).toBe("INVALID_SETTINGS");
+    }
+  });
+
+  it("refuses unknown keys on update with 400", async () => {
+    const { handlers } = setup();
+    const settingsWithUnknownKey = { ...customSettings(), unknownKey: true };
+
+    const error = await rejectionOf(
+      handlers.updateSettings(web, {
+        revision: null,
+        settings: settingsWithUnknownKey as never,
+      }),
+    );
+
+    expect(error.status).toBe(400);
+    expect(error.code).toBe("VALIDATION_ERROR");
   });
 
   it("still answers 409 when the latest settings cannot be read", async () => {

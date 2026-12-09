@@ -58,6 +58,18 @@ export function createGitHubSettingsStore(gateway: GitHubGateway): GitHubSetting
     return { revision: oid, settings: validated.data };
   }
 
+  // ADR-066: surface the latest settings so the UI can show the difference
+  // and let the user choose. Even an unreadable latest still conflicts.
+  async function conflictWithLatest(): Promise<CmsApiHttpError> {
+    let latest: SettingsDocument | undefined;
+    try {
+      latest = await getSettings();
+    } catch {
+      latest = undefined;
+    }
+    return revisionConflict(latest);
+  }
+
   async function updateSettings(input: UpdateSettingsInput): Promise<SettingsDocument> {
     const validated = cmsSettingsSchema.safeParse(input.settings);
     if (!validated.success) {
@@ -72,6 +84,15 @@ export function createGitHubSettingsStore(gateway: GitHubGateway): GitHubSetting
       });
     }
     const settings: CmsSettings = validated.data;
+
+    // Check before creating a commit: a revision that does not exist (or a
+    // deleted branch) would make createCommit fail upstream, while the mock
+    // store answers 409 for any mismatched revision. Match the mock.
+    const currentOid = await gateway.readRef(SETTINGS_BRANCH_REF);
+    if (currentOid !== input.revision) {
+      throw await conflictWithLatest();
+    }
+
     const beforeOid = input.revision ?? ZERO_OID;
 
     const afterOid = await gateway.createCommit({
@@ -86,15 +107,15 @@ export function createGitHubSettingsStore(gateway: GitHubGateway): GitHubSetting
       if (!(error instanceof GitHubError) || error.kind !== "rejected") {
         throw error;
       }
-      // ADR-066: surface the latest settings so the UI can show the difference
-      // and let the user choose. Even an unreadable latest still conflicts.
-      let latest: SettingsDocument | undefined;
-      try {
-        latest = await getSettings();
-      } catch {
-        latest = undefined;
+
+      // `rejected` does not say why (ADR-055): only a moved ref is a conflict.
+      // An unchanged ref means a rule or transient refusal, not another
+      // device's save, so surface it as unavailable (503) instead of 409.
+      const currentOidAfterRejection = await gateway.readRef(SETTINGS_BRANCH_REF);
+      if (currentOidAfterRejection !== input.revision) {
+        throw await conflictWithLatest();
       }
-      throw revisionConflict(latest);
+      throw new GitHubError("unavailable", error.message, error.retryAfterSeconds);
     }
 
     return { revision: afterOid, settings };

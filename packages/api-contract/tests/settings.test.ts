@@ -96,6 +96,23 @@ describe("cmsSettingsSchema", () => {
     ).toBe(false);
   });
 
+  it("rejects unknown keys at the top level and in image, video, and textlint", () => {
+    const unknownKeyCases: unknown[] = [
+      { ...defaultCmsSettings(), unknownKey: true },
+      withImage({ unknownKey: true }),
+      withVideo({ unknownKey: true }),
+      { ...defaultCmsSettings(), textlint: { rules: {}, unknownKey: true } },
+    ];
+    for (const value of unknownKeyCases) {
+      expect(cmsSettingsSchema.safeParse(value).success, JSON.stringify(value)).toBe(false);
+    }
+
+    // Rule names under `textlint.rules` are dynamic keys, not unknown keys.
+    const withRules = defaultCmsSettings();
+    withRules.textlint.rules["custom-rule"] = { mode: "strict" };
+    expect(cmsSettingsSchema.safeParse(withRules).success).toBe(true);
+  });
+
   it("accepts textlint rules as booleans or option records only", () => {
     const ok = defaultCmsSettings();
     ok.textlint.rules = {
