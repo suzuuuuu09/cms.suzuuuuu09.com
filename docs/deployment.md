@@ -116,11 +116,11 @@ Cloudflare の Workers & Pages > `cms-web` > Settings > Variables and Secrets �
 
 ## 書き込み調整役を初めてデプロイする
 
-未実施。R2 の書き込み調整役（[ADR-067](decisions/067-r2-write-reservations.md)）は Durable Object のクラスを追加するので、Void のドキュメントによると、最初の1回は通常のデプロイではできない。**実行すると、それより前の版には戻せない。** Atomic Deploy の workflow を追加した #35 は `main` へマージ済みであり、現在の `main` の CI の `deploy` ジョブは `--atomic` なしでは失敗する状態にある。利用者の承認を得て、次のどちらか（推奨は A）で実施する。
+2026-12-09に方法 A（GitHub Actions の `Atomic Deploy`）で初回デプロイを実施した。R2 の書き込み調整役（[ADR-067](decisions/067-r2-write-reservations.md)）は Durable Object のクラスを追加するので、Void のドキュメントによると、最初の1回は通常のデプロイではできない。**実行すると、それより前の版には戻せない。** 1 回目は同時に走っていた通常 CI の deploy と重なり `another Cloudflare operation superseded this deployment` で失敗し、Void が元の版のトリガーに戻した。同じ run を再実行して成功した。`Check non-secret void.lock.json changes` は `no non-account_id structural changes`（warning なし）であった。CI 用 `CLOUDFLARE_API_TOKEN` で Durable Object のクラス追加が通ることを確認できた。その後 `DEPLOY_ENABLED` を `true` に戻し、main の CI を再実行して check・deploy とも成功した。今後 Durable Object のクラスを追加・移行するときは、利用者の承認を得て、次のどちらか（推奨は A）の手順で実施する。
 
 - **方法 A（GitHub Actions から手動実行）：**
-  1. GitHub リポジトリの変数 `DEPLOY_ENABLED` を `false` にする（`true` のままでは、通常の CI 自動デプロイが `--atomic` なしで失敗し続ける）。
-  2. GitHub リポジトリの Actions > `Atomic Deploy`（[`.github/workflows/atomic-deploy.yml`](../.github/workflows/atomic-deploy.yml)）で `Use workflow from: Branch: main` を選び、`confirm_atomic` にチェックを入れて 1 回だけ実行する（`production` 環境の既存 Secrets を使用。CI 用 `CLOUDFLARE_API_TOKEN` で Durable Object クラス追加が通るかは未検証のため、権限不足で失敗する場合は下の方法 B へ切り替える）。
+  1. GitHub リポジトリの変数 `DEPLOY_ENABLED` を `false` にする（`true` のままでは、通常の CI 自動デプロイが `--atomic` なしで失敗し続ける）。通常の CI deploy と同時に走ると superseded で失敗するため、`DEPLOY_ENABLED=false` にした後、実行中の CI deploy が終わってから Atomic Deploy を実行する。
+  2. GitHub リポジトリの Actions > `Atomic Deploy`（[`.github/workflows/atomic-deploy.yml`](../.github/workflows/atomic-deploy.yml)）で `Use workflow from: Branch: main` を選び、`confirm_atomic` にチェックを入れて 1 回だけ実行する（`production` 環境の既存 Secrets を使用。CI 用 `CLOUDFLARE_API_TOKEN` で Durable Object クラス追加が通ることは確認済み）。
   3. 実行後に `Check non-secret void.lock.json changes` ステップの結果を確認する。`::warning::` が出た場合は手元で `account_id` 以外の差分を確認・コミットする（デプロイ後は `void.lock.json` の `migrations` を消したり並べ替えたりしない）。
   4. 動作確認後に `DEPLOY_ENABLED` を `true` へ戻し、GitHub Actions で `main` の最新 CI を「Re-run all jobs」で再実行して通常の自動デプロイが通ることを確かめる。
 - **方法 B（端末から実行）：**
