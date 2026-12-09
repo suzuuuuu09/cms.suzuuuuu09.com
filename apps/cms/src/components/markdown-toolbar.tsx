@@ -5,13 +5,15 @@ import {
   Brackets,
   CornerDownLeft,
   Heading2,
+  ImagePlus,
   Link,
   List,
   ListTodo,
   Redo2,
   Undo2,
 } from "lucide-react";
-import type { RefObject } from "react";
+import { type ReactNode, type RefObject, useRef } from "react";
+import { Button, type ButtonProps } from "@/components/ui/button";
 import {
   HEADING_MARKER,
   insertHardBreak,
@@ -24,6 +26,69 @@ import {
 
 interface MarkdownToolbarProps {
   editorHandleRef: RefObject<AtomicCodeMirrorEditorHandle | null>;
+  /** ADR-070: image files chosen from the phone toolbar. */
+  onImagesSelected?: (files: File[]) => void;
+}
+
+interface ImageUploadButtonProps {
+  onImagesSelected: (files: File[]) => void;
+  ariaLabel: string;
+  variant?: ButtonProps["variant"];
+  size?: ButtonProps["size"];
+  className?: string;
+  /** Keeps the on-screen keyboard open on the phone (the other toolbar buttons do). */
+  keepKeyboardOpen?: boolean;
+  children: ReactNode;
+}
+
+/**
+ * ADR-070: picks image files for upload. Used both in the phone's bottom
+ * toolbar and in the editor header on wider screens, so the hidden input
+ * and its clearing live in one place.
+ */
+export function ImageUploadButton({
+  onImagesSelected,
+  ariaLabel,
+  variant,
+  size,
+  className,
+  keepKeyboardOpen = false,
+  children,
+}: ImageUploadButtonProps) {
+  const inputRef = useRef<HTMLInputElement | null>(null);
+
+  return (
+    <>
+      <input
+        ref={inputRef}
+        type="file"
+        accept="image/*"
+        multiple
+        hidden
+        aria-label={ariaLabel}
+        onChange={(event) => {
+          const files = [...(event.target.files ?? [])];
+          // Clearing lets the same file be picked again after a failure.
+          event.target.value = "";
+          if (files.length > 0) {
+            onImagesSelected(files);
+          }
+        }}
+      />
+      <Button
+        type="button"
+        variant={variant}
+        size={size}
+        className={className}
+        aria-label={ariaLabel}
+        title={ariaLabel}
+        onPointerDown={keepKeyboardOpen ? (event) => event.preventDefault() : undefined}
+        onClick={() => inputRef.current?.click()}
+      >
+        {children}
+      </Button>
+    </>
+  );
 }
 
 /**
@@ -32,7 +97,7 @@ interface MarkdownToolbarProps {
  * (`interactive-widget=resizes-content` in void.config.ts), which keeps it just
  * above the keyboard without tracking the keyboard in script.
  */
-export function MarkdownToolbar({ editorHandleRef }: MarkdownToolbarProps) {
+export function MarkdownToolbar({ editorHandleRef, onImagesSelected }: MarkdownToolbarProps) {
   const run = (command: (view: EditorView) => boolean) => {
     const dom = editorHandleRef.current?.getContentDOM();
     const view = dom ? EditorView.findFromDOM(dom) : null;
@@ -86,6 +151,18 @@ export function MarkdownToolbar({ editorHandleRef }: MarkdownToolbarProps) {
           <Icon className="h-4 w-4" />
         </button>
       ))}
+      {onImagesSelected && (
+        <ImageUploadButton
+          onImagesSelected={onImagesSelected}
+          ariaLabel="画像を挿入"
+          variant="ghost"
+          size="icon"
+          keepKeyboardOpen
+          className="min-w-9 hover:bg-muted"
+        >
+          <ImagePlus className="h-4 w-4" />
+        </ImageUploadButton>
+      )}
     </div>
   );
 }

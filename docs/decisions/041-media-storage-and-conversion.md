@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Accepted（画像の大きさの扱いは[ADR-070](070-browser-image-upload-ui.md)で置き換え）
 
 ## Date
 

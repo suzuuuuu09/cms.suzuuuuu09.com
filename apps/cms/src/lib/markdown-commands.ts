@@ -1,7 +1,12 @@
 import { startCompletion } from "@codemirror/autocomplete";
 import { syntaxTree } from "@codemirror/language";
-import { EditorSelection, type EditorState, Prec } from "@codemirror/state";
-import { type EditorView, keymap } from "@codemirror/view";
+import { type Extension, EditorSelection, type EditorState, Prec } from "@codemirror/state";
+import { EditorView, keymap, ViewPlugin } from "@codemirror/view";
+import {
+  imageFilesFromClipboard,
+  imageFilesFromDrop,
+  imageReferenceForKey,
+} from "@/lib/image-conversion";
 
 const CODE_NODES = new Set(["FencedCode", "CodeBlock", "InlineCode"]);
 
@@ -120,4 +125,98 @@ export function startArticleReference(view: EditorView): boolean {
   view.dispatch(view.state.replaceSelection("[["), { userEvent: "input" });
   startCompletion(view);
   return true;
+}
+
+/**
+ * Inserts the uploaded image's reference at `pos` (ADR-070). Inside code
+ * the brackets would be literal text, so nothing is inserted there. A cursor
+ * that is empty and already at the insert point moves behind the reference;
+ * a cursor anywhere else keeps its mapped position, so finishing an upload
+ * never pulls the caret away from where the user has been typing since.
+ */
+export function insertImageReference(view: EditorView, pos: number, key: string): boolean {
+  const { state } = view;
+  const clamped = Math.max(0, Math.min(pos, state.doc.length));
+  if (isInCode(state, clamped)) {
+    return false;
+  }
+  const text = imageReferenceForKey(key);
+  const main = state.selection.main;
+  const moveCursor = main.empty && main.head === clamped;
+  view.dispatch({
+    changes: { from: clamped, to: clamped, insert: text },
+    ...(moveCursor ? { selection: { anchor: clamped + text.length } } : {}),
+    userEvent: "input",
+  });
+  return true;
+}
+
+/** A pending insert position, mapped through edits while an upload runs. */
+export interface ImageInsertTracker {
+  pos: number | null;
+}
+
+/**
+ * Keeps every pending insert position at the text it started next to:
+ * CodeMirror's `mapPos` carries it through unrelated typing during the
+ * upload, so the reference lands where the paste or drop began (ADR-070).
+ */
+export function imageInsertTrackerExtension(
+  getTrackers: () => readonly ImageInsertTracker[],
+): Extension {
+  return ViewPlugin.define(() => ({
+    update(update) {
+      if (update.changes.empty) {
+        return;
+      }
+      for (const tracker of getTrackers()) {
+        if (tracker.pos !== null) {
+          tracker.pos = update.changes.mapPos(tracker.pos, 1);
+        }
+      }
+    },
+  }));
+}
+
+export type ImageFilesHandler = (files: File[], pos: number) => void;
+
+/**
+ * Paste and drop of image files go to the upload flow instead of the
+ * editor's default handling (ADR-070). Anything without an image file
+ * falls through untouched, so text paste and link-title drop (R-16) keep
+ * working as before.
+ */
+export function imagePasteDropExtension(onImageFiles: ImageFilesHandler): Extension {
+  return Prec.highest(
+    EditorView.domEventHandlers({
+      paste(event, view) {
+        const files = imageFilesFromClipboard(event.clipboardData);
+        if (files.length === 0) {
+          return false;
+        }
+        event.preventDefault();
+        onImageFiles(files, view.state.selection.main.head);
+        return true;
+      },
+      drop(event, view) {
+        const files = imageFilesFromDrop(event.dataTransfer);
+        if (files.length === 0) {
+          return false;
+        }
+        event.preventDefault();
+        const pos =
+          view.posAtCoords({ x: event.clientX, y: event.clientY }) ??
+          view.state.selection.main.head;
+        onImageFiles(files, pos);
+        return true;
+      },
+      dragover(event) {
+        if (imageFilesFromDrop(event.dataTransfer).length === 0) {
+          return false;
+        }
+        event.preventDefault();
+        return true;
+      },
+    }),
+  );
 }
