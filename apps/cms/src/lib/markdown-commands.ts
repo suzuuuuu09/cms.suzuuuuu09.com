@@ -129,7 +129,10 @@ export function startArticleReference(view: EditorView): boolean {
 
 /**
  * Inserts the uploaded image's reference at `pos` (ADR-070). Inside code
- * the brackets would be literal text, so nothing is inserted there.
+ * the brackets would be literal text, so nothing is inserted there. A cursor
+ * that is empty and already at the insert point moves behind the reference;
+ * a cursor anywhere else keeps its mapped position, so finishing an upload
+ * never pulls the caret away from where the user has been typing since.
  */
 export function insertImageReference(view: EditorView, pos: number, key: string): boolean {
   const { state } = view;
@@ -138,9 +141,11 @@ export function insertImageReference(view: EditorView, pos: number, key: string)
     return false;
   }
   const text = imageReferenceForKey(key);
+  const main = state.selection.main;
+  const moveCursor = main.empty && main.head === clamped;
   view.dispatch({
     changes: { from: clamped, to: clamped, insert: text },
-    selection: { anchor: clamped + text.length },
+    ...(moveCursor ? { selection: { anchor: clamped + text.length } } : {}),
     userEvent: "input",
   });
   return true;

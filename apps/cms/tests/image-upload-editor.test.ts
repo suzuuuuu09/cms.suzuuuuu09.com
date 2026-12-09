@@ -159,6 +159,9 @@ describe("editor image upload (ADR-070)", () => {
     await act(() => wait(30));
 
     expect(view.state.doc.toString()).toBe("前：# 見出し\n\n本文![[autosync-123.webp]]\n");
+    // The caret stayed where the typing left it instead of jumping to the
+    // insert point when the upload finished.
+    expect(view.state.selection.main.head).toBe(2);
     expect(host.textContent).toContain("完了");
   });
 

@@ -52,6 +52,23 @@ describe("insertImageReference (ADR-070)", () => {
     expect(view.state.selection.main.head).toBe("前![[my-article-1795748400000.webp]]".length);
   });
 
+  it("leaves a cursor before the insert point where it is", () => {
+    const view = openEditor("本|文です");
+
+    expect(insertImageReference(view, 3, "assets/a-1.webp")).toBe(true);
+    expect(view.state.doc.toString()).toBe("本文で![[a-1.webp]]す");
+    expect(view.state.selection.main.head).toBe(1);
+  });
+
+  it("keeps a cursor after the insert point at its mapped position", () => {
+    // Cursor after で; the reference inserted at 1 pushes it 13 chars right.
+    const view = openEditor("本文で|す");
+
+    expect(insertImageReference(view, 1, "assets/a-1.webp")).toBe(true);
+    expect(view.state.doc.toString()).toBe("本![[a-1.webp]]文です");
+    expect(view.state.selection.main.head).toBe(3 + "![[a-1.webp]]".length);
+  });
+
   it("inserts nothing inside a code block", () => {
     const view = openEditor("```\nconst a = 1;|\n```");
 
