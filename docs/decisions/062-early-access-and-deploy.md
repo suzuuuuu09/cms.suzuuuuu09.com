@@ -84,6 +84,12 @@ Void は、ドメインに変更がなくてもデプロイのたびにドメイ
 
 トークンに Workers Routes の書き込みを付ける案は、漏れたときに公開サイトの経路まで変えられるため採用しなかった。
 
+### 追記（2026-12-09）：r2_buckets 利用時の CI トークン権限
+
+`void.config.ts` に `r2_buckets` を設定すると、Void 1.12.2 がデプロイ前にバケットの存在確認（`GET /accounts/<id>/r2/buckets/<name>`）を行うため、CI 用トークンに `Account > Workers R2 Storage: Read`（読み取りのみ）を追加した。
+
+R2 への書き込み権限や Workers Routes 権限は引き続き付けない（最小権限を維持する）。
+
 ## Alternatives Considered
 
 - **復元より先に行う**：実機確認を早く始められるが、実環境がなくても進められる復元が、Zero Trust の準備を待つことになる。

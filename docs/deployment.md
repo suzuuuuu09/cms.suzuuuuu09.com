@@ -108,7 +108,7 @@ Cloudflare の Workers & Pages > `cms-web` > Settings > Variables and Secrets �
 
 ## 6. 自動デプロイを有効にする（約10分）
 
-1. Cloudflare で API トークンを作る。権限は Workers の Editor だけにし、対象を `cms-web` に絞る。Workers Routes の権限は付けない。
+1. Cloudflare で API トークンを作る。基本権限は `Workers` の Editor（対象は `cms-web` に絞る）とし、Workers Routes の権限は付けない。`r2_buckets` を設定している場合は、Void 1.12.2 がデプロイ前にバケット存在確認（`GET /accounts/<id>/r2/buckets/<name>`）を行うため、追加で `Account > Workers R2 Storage: Read`（読み取りのみ）を許可する（[ADR-062](decisions/062-early-access-and-deploy.md) の追記）。
 2. GitHub の Settings > Environments で `production` を作り、Deployment branches を `main` だけにする。
 3. `production` の Environment secrets に `CLOUDFLARE_API_TOKEN`・`CLOUDFLARE_ACCOUNT_ID`・`CF_ACCESS_CLIENT_ID`・`CF_ACCESS_CLIENT_SECRET` を登録する。
 4. Settings > Secrets and variables > Actions > Variables で、リポジトリの変数 `DEPLOY_ENABLED` を `true` にする。
@@ -116,7 +116,7 @@ Cloudflare の Workers & Pages > `cms-web` > Settings > Variables and Secrets �
 
 ## 非公開 R2 バケット `cms-draft-assets` を準備する
 
-画像アップロード API（[ADR-068](decisions/068-r2-image-upload.md)）が使う非公開バケットの準備手順。バインディング `DRAFT_ASSETS`（バケット名 `cms-draft-assets`）は `void.config.ts` の `r2_buckets` に追加済みである。実バケットの作成と、実バケット・実トークンでの疎通確認はまだ実施していない。
+画像アップロード API（[ADR-068](decisions/068-r2-image-upload.md)）が使う非公開バケットの準備手順。バインディング `DRAFT_ASSETS`（バケット名 `cms-draft-assets`）は `void.config.ts` の `r2_buckets` に追加済みである。2026-12-09 に実バケットの作成・Secret の設定・CI デプロイ・実ブラウザからの画像アップロードと `GET /api/assets` による表示まで確認済みである。
 
 **手順1〜3は、この設定を含む変更を `main` へマージする（自動デプロイが走る）前に完了させる。** `void.config.ts` は具体的な `bucket_name`（`cms-draft-assets`）を固定しており、自動デプロイではバケットは自動作成されない。バケットがまだ無いままマージすると、自動デプロイが失敗する。手順1〜3を終えられない場合はマージせず、やむを得ずマージする場合は先にリポジトリ変数 `DEPLOY_ENABLED` を `false` にして自動デプロイを止め、手順1〜3の完了後に `true` へ戻す。
 
@@ -128,6 +128,8 @@ Cloudflare の Workers & Pages > `cms-web` > Settings > Variables and Secrets �
    | --- | --- |
    | `R2_USAGE_ACCOUNT_ID` | Cloudflare アカウント ID |
    | `R2_USAGE_API_TOKEN` | 手順2で作ったトークン |
+
+   Secret の追加・更新後は `"preserve":true` が外れるため、「ドメイン設定を引き継ぐ状態に戻す」を行ってから自動デプロイを走らせる。
 
 4. バケットと Secret の準備ができたら、バインディング付きでデプロイし、アップロード API への疎通を確認する。
 
@@ -146,14 +148,14 @@ Cloudflare の Workers & Pages > `cms-web` > Settings > Variables and Secrets �
   3. デプロイ直後に `git diff void.lock.json` を確かめる。アカウント ID は公開リポジトリに載せないため、差分がアカウント ID だけなら `git restore void.lock.json` で戻し、ほかの差分（`migrations` など）も含まれる場合はアカウント ID を除いたうえでその差分だけをコミットする。デプロイした後は、`void.lock.json` の `migrations` を消したり並べ替えたりしない。
   4. 動作確認後に `DEPLOY_ENABLED` を `true` へ戻し、GitHub Actions で `main` の最新 CI を「Re-run all jobs」で再実行して通常の自動デプロイが通ることを確かめる。
 
-- R2 の書き込み調整役に必要な `R2_USAGE_ACCOUNT_ID` と `R2_USAGE_API_TOKEN`（Account Analytics: Read のみ）の設定手順は「非公開 R2 バケット `cms-draft-assets` を準備する」を参照する。この権限の API トークンで取得できるかは、まだ試していない（OAuth の分析の読み取り権限では取得できた）。ないと、書き込みをすべて拒否する。
+- R2 の書き込み調整役に必要な `R2_USAGE_ACCOUNT_ID` と `R2_USAGE_API_TOKEN`（Account Analytics: Read のみ）の設定手順は「非公開 R2 バケット `cms-draft-assets` を準備する」を参照する。2026-12-09 に、`Account Analytics: Read` のみの API トークンで実アカウントの R2 使用量を取得できることを確認済みである。ないと、書き込みをすべて拒否する。
 
 ## 困ったとき
 
 - **自動デプロイを止める**：`DEPLOY_ENABLED` を `false` にする。公開中の CMS は止まらない。
 - **前の版に戻す**：`apps/cms` で `pnpm exec void project rollback` を実行する。戻した版の `workers/message` に `"preserve":true` がなければ、次の自動デプロイは `10084` で失敗する。そのときは「ドメイン設定を引き継ぐ状態に戻す」を行う。
 - **ドメインを変える**：先に Access を設定し、`DEPLOY_ENABLED` を `false` にする。`void.config.ts` の `routes` を変え、`preview_urls: false` を一時的に足して、手順3と同じ方法で端末からデプロイする。その後「ドメイン設定を引き継ぐ状態に戻す」を行う。`routes` だけを変えると、Void はデプロイを拒否する。Access で保護していないホスト名を足さない。
-- **ドメイン設定を引き継ぐ状態に戻す**：自動デプロイのトークンはドメイン設定を書き直せないため、稼働中の版に `"preserve":true` の記録が要る（[ADR-062](decisions/062-early-access-and-deploy.md)）。`DEPLOY_ENABLED` を `false` にし、手順3のシェルの `apps/cms` で行う。
+- **ドメイン設定を引き継ぐ状態に戻す**：自動デプロイのトークンはドメイン設定を書き直せないため、稼働中の版に `"preserve":true` の記録が要る（[ADR-062](decisions/062-early-access-and-deploy.md)）。Secret の追加・ローテーション直後にも `"preserve":true` が外れて次回自動デプロイが失敗することがある。`DEPLOY_ENABLED` を `false` にし、手順3のシェルの `apps/cms` で行う。
   1. `void.config.ts` に `preview_urls` がないことを確かめ、`.void/project.json` があれば消す。
   2. 最新の版が稼働中の版でなければ、手順3と同じ方法で一度デプロイする。
   3. `pnpm exec void deploy` を実行し、既存の Worker へのリンクに「Yes」と答える。`last updated via the script API` で止まったら、次へ進む。
