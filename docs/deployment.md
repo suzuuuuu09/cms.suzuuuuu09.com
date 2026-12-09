@@ -116,12 +116,16 @@ Cloudflare の Workers & Pages > `cms-web` > Settings > Variables and Secrets �
 
 ## 書き込み調整役を初めてデプロイする
 
-未実施。R2 の書き込み調整役（[ADR-067](decisions/067-r2-write-reservations.md)）は Durable Object のクラスを追加するので、Void のドキュメントによると、最初の1回は通常のデプロイではできない。**実行すると、それより前の版には戻せない。** `main` にマージする前に、利用者の承認を得て次のどちらか（推奨は A）で実施する。
+未実施。R2 の書き込み調整役（[ADR-067](decisions/067-r2-write-reservations.md)）は Durable Object のクラスを追加するので、Void のドキュメントによると、最初の1回は通常のデプロイではできない。**実行すると、それより前の版には戻せない。** Atomic Deploy の workflow を追加した #35 は `main` へマージ済みであり、現在の `main` の CI の `deploy` ジョブは `--atomic` なしでは失敗する状態にある。利用者の承認を得て、次のどちらか（推奨は A）で実施する。
 
-- **方法 A（GitHub Actions から手動実行）：** GitHub リポジトリの Actions > `Atomic Deploy`（[`.github/workflows/atomic-deploy.yml`](../.github/workflows/atomic-deploy.yml)）で `Use workflow from: Branch: main` を選び、`confirm_atomic` にチェックを入れて 1 回だけ実行する。`production` 環境の既存 Secrets を使うが、CI 用 `CLOUDFLARE_API_TOKEN` で Durable Object クラス追加が通るかは未検証のため、権限不足で失敗する場合は下の方法 B へ切り替える。
+- **方法 A（GitHub Actions から手動実行）：**
+  1. GitHub リポジトリの変数 `DEPLOY_ENABLED` を `false` にする（`true` のままでは、通常の CI 自動デプロイが `--atomic` なしで失敗し続ける）。
+  2. GitHub リポジトリの Actions > `Atomic Deploy`（[`.github/workflows/atomic-deploy.yml`](../.github/workflows/atomic-deploy.yml)）で `Use workflow from: Branch: main` を選び、`confirm_atomic` にチェックを入れて 1 回だけ実行する（`production` 環境の既存 Secrets を使用。CI 用 `CLOUDFLARE_API_TOKEN` で Durable Object クラス追加が通るかは未検証のため、権限不足で失敗する場合は下の方法 B へ切り替える）。
+  3. 実行後に `Check non-secret void.lock.json changes` ステップの結果を確認する。`::warning::` が出た場合は手元で `account_id` 以外の差分を確認・コミットする（デプロイ後は `void.lock.json` の `migrations` を消したり並べ替えたりしない）。
+  4. 動作確認後に `DEPLOY_ENABLED` を `true` へ戻し、GitHub Actions で `main` の最新 CI を「Re-run all jobs」で再実行して通常の自動デプロイが通ることを確かめる。
 - **方法 B（端末から実行）：**
-  1. マージする前に、GitHub リポジトリの変数 `DEPLOY_ENABLED` を `false` にする（`true` のままマージすると、通常の CI 自動デプロイが `--atomic` なしでクラス追加を拒否して失敗する）。
-  2. PR を `main` へマージして端末で最新の `main` を取得し、手順 3 と同じシェル（`apps/cms` で `CLOUDFLARE_ACCOUNT_ID`・`CF_ACCESS_CLIENT_ID`・`CF_ACCESS_CLIENT_SECRET`・`CF_ACCESS_READINESS_ORIGIN` を設定）で 1 回だけ `pnpm exec void deploy --platform cloudflare --atomic` を実行する（動作確認前に新しい版へ切り替わる）。
+  1. GitHub リポジトリの変数 `DEPLOY_ENABLED` を `false` にする（`true` のままでは、通常の CI 自動デプロイが `--atomic` なしでクラス追加を拒否して失敗し続ける）。
+  2. 端末で最新の `main` を取得し、手順 3 と同じシェル（`apps/cms` で `CLOUDFLARE_ACCOUNT_ID`・`CF_ACCESS_CLIENT_ID`・`CF_ACCESS_CLIENT_SECRET`・`CF_ACCESS_READINESS_ORIGIN` を設定）で 1 回だけ `pnpm exec void deploy --platform cloudflare --atomic` を実行する（動作確認前に新しい版へ切り替わる）。
   3. デプロイ直後に `git diff void.lock.json` を確かめる。アカウント ID は公開リポジトリに載せないため、差分がアカウント ID だけなら `git restore void.lock.json` で戻し、ほかの差分（`migrations` など）も含まれる場合はアカウント ID を除いたうえでその差分だけをコミットする。デプロイした後は、`void.lock.json` の `migrations` を消したり並べ替えたりしない。
   4. 動作確認後に `DEPLOY_ENABLED` を `true` へ戻し、GitHub Actions で `main` の最新 CI を「Re-run all jobs」で再実行して通常の自動デプロイが通ることを確かめる。
 
