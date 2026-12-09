@@ -1,0 +1,481 @@
+// @vitest-environment happy-dom
+import { createCmsRpcClient, type CmsRpcClient } from "@cms/api-contract/client";
+import {
+  type CmsSettings,
+  DEFAULT_CMS_SETTINGS,
+  type SettingsDocument,
+} from "@cms/api-contract/schemas";
+import { act, createElement } from "react";
+import { createRoot } from "react-dom/client";
+import { describe, expect, it, vi } from "vite-plus/test";
+import { SettingsDialog } from "@/components/settings-dialog";
+import { cleanups, jsonErr, jsonOk, wait } from "./editor-harness";
+
+interface RecordedRequest {
+  method: string;
+  url: URL;
+  body?: Record<string, unknown>;
+}
+
+interface FakeHandlers {
+  get?: () => Promise<Response> | Response;
+  put?: (body: Record<string, unknown>) => Promise<Response> | Response;
+}
+
+function createSettingsFakeClient(handlers: FakeHandlers) {
+  const requests: RecordedRequest[] = [];
+  const client: CmsRpcClient = createCmsRpcClient("http://cms.local", {
+    fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(typeof input === "string" ? input : input.toString());
+      const method = init?.method ?? "GET";
+      if (url.pathname !== "/api/settings") {
+        throw new Error(`Unexpected request: ${method} ${url.pathname}`);
+      }
+      if (method === "GET" && handlers.get) {
+        requests.push({ method, url });
+        return handlers.get();
+      }
+      if (method === "PUT" && handlers.put) {
+        const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+        requests.push({ method, url, body });
+        return handlers.put(body);
+      }
+      throw new Error(`Unexpected request: ${method} ${url.pathname}`);
+    },
+  });
+  return { client, requests };
+}
+
+function makeSettings(overrides: Partial<CmsSettings> = {}): CmsSettings {
+  return {
+    ...(JSON.parse(JSON.stringify(DEFAULT_CMS_SETTINGS)) as CmsSettings),
+    video: {
+      format: "mp4",
+      videoBitrateKbps: 3000,
+      audioBitrateKbps: 64,
+      maxEdgePx: 1920,
+      maxFps: 30,
+    },
+    textlint: { rules: { "some-rule": true } },
+    ...overrides,
+  };
+}
+
+function makeDocument(overrides: Partial<SettingsDocument> = {}): SettingsDocument {
+  return {
+    revision: "rev-1",
+    settings: makeSettings({
+      image: { format: "webp", quality: 80, maxLongEdgePx: 2000, allowLargerOutput: true },
+    }),
+    ...overrides,
+  };
+}
+
+async function mountDialog(client: CmsRpcClient, onSettingsChange = vi.fn()) {
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  await act(async () => {
+    root.render(createElement(SettingsDialog, { client, onSettingsChange }));
+  });
+  cleanups.push(async () => {
+    await act(async () => root.unmount());
+    host.remove();
+  });
+  return { host, onSettingsChange };
+}
+
+function dialogOf(host: HTMLElement): HTMLDialogElement {
+  const dialog = host.querySelector<HTMLDialogElement>("dialog");
+  if (!dialog) {
+    throw new Error("dialog not found");
+  }
+  return dialog;
+}
+
+function buttonByText(scope: HTMLElement, label: string): HTMLButtonElement {
+  const found = [...scope.querySelectorAll("button")].find(
+    (button) => button.textContent?.trim() === label,
+  );
+  if (!found) {
+    throw new Error(`no button "${label}"`);
+  }
+  return found;
+}
+
+function fieldByLabel(scope: HTMLElement, labelPart: string): HTMLInputElement {
+  const label = [...scope.querySelectorAll("label")].find((item) =>
+    item.textContent?.includes(labelPart),
+  );
+  const control = label?.control as HTMLInputElement | undefined;
+  if (!control) {
+    throw new Error(`no field "${labelPart}"`);
+  }
+  return control;
+}
+
+async function waitFor(check: () => boolean, description: string): Promise<void> {
+  for (let attempt = 0; attempt < 100; attempt += 1) {
+    if (check()) {
+      return;
+    }
+    await act(() => wait(10));
+  }
+  throw new Error(`${description} never happened`);
+}
+
+async function openDialog(host: HTMLElement) {
+  const gear = host.querySelector<HTMLButtonElement>('button[aria-label="設定"]');
+  if (!gear) {
+    throw new Error("settings button not found");
+  }
+  await act(async () => {
+    gear.click();
+  });
+}
+
+async function fillField(host: HTMLElement, labelPart: string, value: string) {
+  const input = fieldByLabel(dialogOf(host), labelPart);
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+
+async function setCheckbox(host: HTMLElement, labelPart: string, checked: boolean) {
+  const input = fieldByLabel(dialogOf(host), labelPart);
+  if (input.checked === checked) {
+    return;
+  }
+  await act(async () => {
+    input.click();
+  });
+  if (input.checked !== checked) {
+    // Some DOM implementations only fire change on the property flip.
+    await act(async () => {
+      input.checked = checked;
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  }
+}
+
+async function clickInDialog(host: HTMLElement, label: string) {
+  await act(async () => {
+    buttonByText(dialogOf(host), label).click();
+    await wait(30);
+  });
+}
+
+function puts(requests: RecordedRequest[]) {
+  return requests.filter((request) => request.method === "PUT");
+}
+
+function gets(requests: RecordedRequest[]) {
+  return requests.filter((request) => request.method === "GET");
+}
+
+describe("settings dialog (ADR-073 PR 2)", () => {
+  it("blocks saving when settings cannot be loaded, then recovers on reload", async () => {
+    const document = makeDocument();
+    let getCalls = 0;
+    const { client, requests } = createSettingsFakeClient({
+      get: () => {
+        getCalls += 1;
+        return getCalls === 1
+          ? jsonErr(422, "INVALID_SETTINGS", "settings.json is broken")
+          : jsonOk(document);
+      },
+    });
+    const { host, onSettingsChange } = await mountDialog(client);
+
+    await openDialog(host);
+    await waitFor(
+      () => dialogOf(host).querySelector('[role="alert"]') !== null,
+      "load failure alert",
+    );
+
+    const dialog = dialogOf(host);
+    expect(dialog.querySelector('[role="alert"]')?.textContent).toContain(
+      "設定を読み込めませんでした",
+    );
+    expect(buttonByText(dialog, "保存").disabled).toBe(true);
+
+    await clickInDialog(host, "再読込");
+    await waitFor(() => fieldByLabel(dialogOf(host), "画質").value === "80", "reloaded quality");
+
+    expect(gets(requests)).toHaveLength(2);
+    expect(buttonByText(dialogOf(host), "保存").disabled).toBe(false);
+    expect(dialogOf(host).querySelector('[role="alert"]')).toBeNull();
+    expect(onSettingsChange).toHaveBeenCalledWith(document);
+  });
+
+  it("saves the edited image settings with the loaded revision, keeping video and textlint", async () => {
+    const loaded = makeDocument();
+    const { client, requests } = createSettingsFakeClient({
+      get: () => jsonOk(loaded),
+      put: (body) => jsonOk({ revision: "rev-2", settings: body.settings }),
+    });
+    const { host, onSettingsChange } = await mountDialog(client);
+
+    await openDialog(host);
+    await waitFor(() => fieldByLabel(dialogOf(host), "画質").value === "80", "loaded form");
+
+    await fillField(host, "画質", "90");
+    await fillField(host, "長辺の上限", "900");
+    await setCheckbox(host, "元より大きくなっても変換後を送る", false);
+    await clickInDialog(host, "保存");
+
+    await waitFor(
+      () => dialogOf(host).textContent?.includes("保存しました。") ?? false,
+      "saved notice",
+    );
+
+    expect(puts(requests)).toHaveLength(1);
+    const sent = puts(requests)[0]?.body as { revision: string; settings: CmsSettings };
+    expect(sent.revision).toBe("rev-1");
+    expect(sent.settings.image).toEqual({
+      format: "webp",
+      quality: 90,
+      maxLongEdgePx: 900,
+      allowLargerOutput: false,
+    });
+    expect(sent.settings.video).toEqual(loaded.settings.video);
+    expect(sent.settings.textlint).toEqual(loaded.settings.textlint);
+    expect(onSettingsChange).toHaveBeenLastCalledWith({
+      revision: "rev-2",
+      settings: sent.settings,
+    });
+  });
+
+  it("does not send out-of-range values and shows the error by the field", async () => {
+    const { client, requests } = createSettingsFakeClient({
+      get: () => jsonOk(makeDocument()),
+      put: () => expect.unreachable("invalid settings must not be sent"),
+    });
+    const { host } = await mountDialog(client);
+
+    await openDialog(host);
+    await waitFor(() => fieldByLabel(dialogOf(host), "画質").value === "80", "loaded form");
+
+    await fillField(host, "画質", "0");
+    await clickInDialog(host, "保存");
+
+    const dialog = dialogOf(host);
+    expect(dialog.textContent).toContain("画質は1〜100の整数で入力してください。");
+    expect(dialog.textContent).not.toContain("保存しました。");
+    expect(puts(requests)).toHaveLength(0);
+  });
+
+  it("resets the form to the defaults without saving", async () => {
+    const { client, requests } = createSettingsFakeClient({
+      get: () => jsonOk(makeDocument()),
+      put: () => expect.unreachable("reset must not save"),
+    });
+    const { host } = await mountDialog(client);
+
+    await openDialog(host);
+    await waitFor(() => fieldByLabel(dialogOf(host), "画質").value === "80", "loaded form");
+
+    await fillField(host, "画質", "33");
+    await fillField(host, "長辺の上限", "500");
+    await clickInDialog(host, "初期値に戻す");
+
+    expect(fieldByLabel(dialogOf(host), "画質").value).toBe("75");
+    expect(fieldByLabel(dialogOf(host), "長辺の上限").value).toBe("1200");
+    expect(fieldByLabel(dialogOf(host), "元より大きくなっても変換後を送る").checked).toBe(true);
+    expect(puts(requests)).toHaveLength(0);
+  });
+
+  it("shows each differing image field on conflict, then adopting the latest replaces the form without saving", async () => {
+    const loaded = makeDocument({
+      settings: makeSettings({
+        image: { format: "webp", quality: 75, maxLongEdgePx: 1200, allowLargerOutput: true },
+      }),
+    });
+    const latest: SettingsDocument = {
+      revision: "rev-9",
+      settings: makeSettings({
+        image: { format: "webp", quality: 90, maxLongEdgePx: 1500, allowLargerOutput: true },
+      }),
+    };
+    let putCalls = 0;
+    const { client, requests } = createSettingsFakeClient({
+      get: () => jsonOk(loaded),
+      put: (body) => {
+        putCalls += 1;
+        return putCalls === 1
+          ? jsonErr(409, "REVISION_CONFLICT", "changed elsewhere", { latest })
+          : jsonOk({ revision: "rev-10", settings: body.settings });
+      },
+    });
+    const { host, onSettingsChange } = await mountDialog(client);
+
+    await openDialog(host);
+    await waitFor(() => fieldByLabel(dialogOf(host), "画質").value === "75", "loaded form");
+
+    await fillField(host, "画質", "80");
+    await clickInDialog(host, "保存");
+    await waitFor(
+      () => dialogOf(host).textContent?.includes("最新の設定を使う") ?? false,
+      "conflict choices",
+    );
+
+    const dialog = dialogOf(host);
+    expect(dialog.textContent).toContain("画質: 最新 90 / 自分 80");
+    expect(dialog.textContent).toContain("長辺の上限: 最新 1500 / 自分 1200");
+    // My edit is left untouched while the choice is pending.
+    expect(fieldByLabel(dialog, "画質").value).toBe("80");
+
+    await clickInDialog(host, "最新の設定を使う");
+
+    expect(fieldByLabel(dialogOf(host), "画質").value).toBe("90");
+    expect(fieldByLabel(dialogOf(host), "長辺の上限").value).toBe("1500");
+    expect(dialogOf(host).textContent).not.toContain("ほかの端末で先に設定が変更されました");
+    expect(puts(requests)).toHaveLength(1);
+    expect(onSettingsChange).toHaveBeenLastCalledWith(latest);
+
+    // The adopted revision is the base of the next save.
+    await fillField(host, "画質", "85");
+    await clickInDialog(host, "保存");
+    await waitFor(
+      () => dialogOf(host).textContent?.includes("保存しました。") ?? false,
+      "saved after adopting latest",
+    );
+    const secondPut = puts(requests)[1]?.body as { revision: string; settings: CmsSettings };
+    expect(secondPut.revision).toBe("rev-9");
+    expect(secondPut.settings.image.quality).toBe(85);
+  });
+
+  it("overwrites with the latest revision on conflict, and repeats the conflict display if it loses again", async () => {
+    const loaded = makeDocument({
+      settings: makeSettings({
+        image: { format: "webp", quality: 75, maxLongEdgePx: 1200, allowLargerOutput: true },
+      }),
+    });
+    const latest1: SettingsDocument = {
+      revision: "rev-9",
+      settings: makeSettings({
+        image: { format: "webp", quality: 90, maxLongEdgePx: 1200, allowLargerOutput: true },
+      }),
+    };
+    const latest2: SettingsDocument = {
+      revision: "rev-11",
+      settings: makeSettings({
+        image: { format: "webp", quality: 95, maxLongEdgePx: 1200, allowLargerOutput: true },
+      }),
+    };
+    let putCalls = 0;
+    const { client, requests } = createSettingsFakeClient({
+      get: () => jsonOk(loaded),
+      put: (body) => {
+        putCalls += 1;
+        if (putCalls === 1) {
+          return jsonErr(409, "REVISION_CONFLICT", "changed elsewhere", { latest: latest1 });
+        }
+        if (putCalls === 2) {
+          return jsonErr(409, "REVISION_CONFLICT", "changed again", { latest: latest2 });
+        }
+        return jsonOk({ revision: "rev-12", settings: body.settings });
+      },
+    });
+    const { host, onSettingsChange } = await mountDialog(client);
+
+    await openDialog(host);
+    await waitFor(() => fieldByLabel(dialogOf(host), "画質").value === "75", "loaded form");
+
+    await fillField(host, "画質", "80");
+    await clickInDialog(host, "保存");
+    await waitFor(
+      () => dialogOf(host).textContent?.includes("画質: 最新 90 / 自分 80") ?? false,
+      "first conflict",
+    );
+
+    await clickInDialog(host, "自分の設定で上書きする");
+    await waitFor(
+      () => dialogOf(host).textContent?.includes("画質: 最新 95 / 自分 80") ?? false,
+      "second conflict",
+    );
+    const overwritePut = puts(requests)[1]?.body as { revision: string } | undefined;
+    expect(overwritePut?.revision).toBe("rev-9");
+
+    await clickInDialog(host, "自分の設定で上書きする");
+    await waitFor(
+      () => dialogOf(host).textContent?.includes("保存しました。") ?? false,
+      "saved after overwrite",
+    );
+
+    expect(puts(requests)).toHaveLength(3);
+    const thirdPut = puts(requests)[2]?.body as { revision: string; settings: CmsSettings };
+    expect(thirdPut.revision).toBe("rev-11");
+    expect(thirdPut.settings.image.quality).toBe(80);
+    expect(onSettingsChange).toHaveBeenLastCalledWith({
+      revision: "rev-12",
+      settings: thirdPut.settings,
+    });
+  });
+
+  it("keeps the latest video and textlint when overwriting, sending only my image settings", async () => {
+    const loaded = makeDocument({
+      settings: makeSettings({
+        image: { format: "webp", quality: 75, maxLongEdgePx: 1200, allowLargerOutput: true },
+      }),
+    });
+    const latest: SettingsDocument = {
+      revision: "rev-9",
+      settings: makeSettings({
+        image: { format: "webp", quality: 90, maxLongEdgePx: 1200, allowLargerOutput: true },
+        video: {
+          format: "mp4",
+          videoBitrateKbps: 5000,
+          audioBitrateKbps: 96,
+          maxEdgePx: 2560,
+          maxFps: 24,
+        },
+        textlint: { rules: { "some-rule": false, "new-rule": true } },
+      }),
+    };
+    let putCalls = 0;
+    const { client, requests } = createSettingsFakeClient({
+      get: () => jsonOk(loaded),
+      put: (body) => {
+        putCalls += 1;
+        return putCalls === 1
+          ? jsonErr(409, "REVISION_CONFLICT", "changed elsewhere", { latest })
+          : jsonOk({ revision: "rev-10", settings: body.settings });
+      },
+    });
+    const { host } = await mountDialog(client);
+
+    await openDialog(host);
+    await waitFor(() => fieldByLabel(dialogOf(host), "画質").value === "75", "loaded form");
+
+    await fillField(host, "画質", "80");
+    await clickInDialog(host, "保存");
+    await waitFor(
+      () => dialogOf(host).textContent?.includes("画質: 最新 90 / 自分 80") ?? false,
+      "conflict",
+    );
+
+    await clickInDialog(host, "自分の設定で上書きする");
+    await waitFor(
+      () => dialogOf(host).textContent?.includes("保存しました。") ?? false,
+      "saved after overwrite",
+    );
+
+    expect(puts(requests)).toHaveLength(2);
+    const overwritePut = puts(requests)[1]?.body as { revision: string; settings: CmsSettings };
+    expect(overwritePut.revision).toBe("rev-9");
+    expect(overwritePut.settings.image).toEqual({
+      format: "webp",
+      quality: 80,
+      maxLongEdgePx: 1200,
+      allowLargerOutput: true,
+    });
+    // The other device's video/textlint changes survive my overwrite.
+    expect(overwritePut.settings.video).toEqual(latest.settings.video);
+    expect(overwritePut.settings.textlint).toEqual(latest.settings.textlint);
+    expect(overwritePut.settings.video).not.toEqual(loaded.settings.video);
+    expect(overwritePut.settings.textlint).not.toEqual(loaded.settings.textlint);
+  });
+});

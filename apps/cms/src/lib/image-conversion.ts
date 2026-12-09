@@ -1,11 +1,8 @@
 // Browser-side image conversion for editor uploads (ADR-070). No new
 // dependency: only standard browser APIs are used, and the size decisions
 // are kept pure so they can be tested without a real canvas.
+import { type CmsSettings, DEFAULT_CMS_SETTINGS } from "@cms/api-contract/schemas";
 
-export const IMAGE_WEBP_QUALITY = 0.75;
-// ADR-041's initial values, held as constants until the settings screen
-// lands in a later PR.
-export const MAX_IMAGE_LONG_EDGE_PX = 1200;
 // Matches the server-side limit in ADR-068.
 export const MAX_ASSET_UPLOAD_BYTES = 10_000_000;
 
@@ -42,7 +39,7 @@ export function isDeterministicConversionError(error: unknown): boolean {
 export function scaledSize(
   width: number,
   height: number,
-  maxLongEdgePx = MAX_IMAGE_LONG_EDGE_PX,
+  maxLongEdgePx = DEFAULT_CMS_SETTINGS.image.maxLongEdgePx,
 ): { width: number; height: number } {
   const longEdge = Math.max(width, height);
   if (longEdge <= maxLongEdgePx || longEdge <= 0) {
@@ -59,18 +56,18 @@ export type UploadSourceDecision = "original" | "convert";
 
 /**
  * ADR-070: an original WebP that needs no shrink goes up unchanged; every
- * other image is converted, even when the result is larger than the
- * original (the server accepts nothing but WebP).
+ * other image is converted, even when the result would be larger than the
+ * original (the server accepts nothing but WebP). `allowLargerOutput` is
+ * applied by the caller once the converted size is known (ADR-073).
  */
 export function decideUploadSource(input: {
   type: string;
   width: number;
   height: number;
+  maxLongEdgePx?: number;
 }): UploadSourceDecision {
-  if (
-    input.type === "image/webp" &&
-    Math.max(input.width, input.height) <= MAX_IMAGE_LONG_EDGE_PX
-  ) {
+  const maxLongEdgePx = input.maxLongEdgePx ?? DEFAULT_CMS_SETTINGS.image.maxLongEdgePx;
+  if (input.type === "image/webp" && Math.max(input.width, input.height) <= maxLongEdgePx) {
     return "original";
   }
   return "convert";
@@ -178,13 +175,13 @@ export interface ConvertedImage {
   converted: boolean;
 }
 
-async function canvasToWebPBlob(canvas: ConversionCanvas): Promise<Blob> {
+async function canvasToWebPBlob(canvas: ConversionCanvas, quality: number): Promise<Blob> {
   let blob: Blob | null = null;
   if (canvas.convertToBlob) {
-    blob = await canvas.convertToBlob({ type: "image/webp", quality: IMAGE_WEBP_QUALITY });
+    blob = await canvas.convertToBlob({ type: "image/webp", quality });
   } else if (canvas.toBlob) {
     blob = await new Promise<Blob | null>((resolve) => {
-      canvas.toBlob?.(resolve, "image/webp", IMAGE_WEBP_QUALITY);
+      canvas.toBlob?.(resolve, "image/webp", quality);
     });
   }
   // Some browsers silently fall back to PNG here (Safari cannot encode
@@ -201,6 +198,7 @@ async function canvasToWebPBlob(canvas: ConversionCanvas): Promise<Blob> {
 export async function convertImageFile(
   file: File,
   env: ImageConversionEnv = defaultImageConversionEnv(),
+  image: CmsSettings["image"] = DEFAULT_CMS_SETTINGS.image,
 ): Promise<ConvertedImage> {
   let bitmap: ConversionBitmap;
   try {
@@ -214,14 +212,18 @@ export async function convertImageFile(
 
   try {
     if (
-      decideUploadSource({ type: file.type, width: bitmap.width, height: bitmap.height }) ===
-      "original"
+      decideUploadSource({
+        type: file.type,
+        width: bitmap.width,
+        height: bitmap.height,
+        maxLongEdgePx: image.maxLongEdgePx,
+      }) === "original"
     ) {
       assertUploadSize(file.size);
       return { blob: file, converted: false };
     }
 
-    const target = scaledSize(bitmap.width, bitmap.height);
+    const target = scaledSize(bitmap.width, bitmap.height, image.maxLongEdgePx);
     const canvas = env.createCanvas(target.width, target.height);
     const context = canvas.getContext("2d");
     if (!context) {
@@ -229,7 +231,14 @@ export async function convertImageFile(
     }
     context.drawImage(bitmap, 0, 0, target.width, target.height);
 
-    const blob = await canvasToWebPBlob(canvas);
+    const blob = await canvasToWebPBlob(canvas, image.quality / 100);
+    // ADR-073: with larger output disallowed, an original WebP whose
+    // conversion would grow stays as the original file, even over the
+    // long-edge limit. Non-WebP originals cannot go up unchanged.
+    if (!image.allowLargerOutput && file.type === "image/webp" && blob.size > file.size) {
+      assertUploadSize(file.size);
+      return { blob: file, converted: false };
+    }
     assertUploadSize(blob.size);
     return { blob, converted: true };
   } finally {

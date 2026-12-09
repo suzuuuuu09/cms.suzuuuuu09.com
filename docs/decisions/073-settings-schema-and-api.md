@@ -58,6 +58,15 @@ Accepted
 - PR 1は設定スキーマ、GitHubストア、モックストア、設定API、単体・HTTP・認証境界テストとこのADRまでとし、Web UI（設定画面）と`convertImageFile`への反映は作らない。
 - PR 2では設定画面のUIと`convertImageFile`への設定反映を実装する。
 
+### PR 2の設定画面と画像変換への反映
+
+- 開き方：編集画面（`edit`）のヘッダーで、テーマ切り替え（`ThemeToggle`）の隣に歯車ボタン（lucide-reactの`Settings`アイコン、`aria-label="設定"`）を置く。RPCクライアントがあるときだけ表示し、押すと設定ダイアログ（`settings-dialog.tsx`、`<dialog>`）を開く。
+- 編集範囲：画像だけとする。`quality`（整数1〜100）、`maxLongEdgePx`（整数100〜4096）、`allowLargerOutput`（チェックボックス「元より大きくなっても変換後を送る」）を編集する。`format`は`webp`固定で表示しない。動画とtextlintの設定は画面に出さず、保存時は読み込んだ値をそのまま送る（`{ ...loaded.settings, image: form }`）。
+- `allowLargerOutput=false`の意味：元が`image/webp`で変換後のblobが元ファイルより大きいときだけ、元ファイルをそのまま送る（長辺上限を超えていてもよい）。元を送る場合もアップロードサイズの上限（10 MB）を検証する。WebP以外は従来どおり変換後を送る。`allowLargerOutput=true`（初期値）は[ADR-070](070-browser-image-upload-ui.md)の挙動と同一である。
+- 取得失敗時の変換フォールバック：編集画面はクライアントが用意できたら`GET /api/settings`を1回取得し、状態を保持する。読み込み済み（ready）のときだけその画像設定をエディターへ渡し、読み込み中・取得失敗のときは渡さない。渡されないときは初期値（品質75・長辺1200px・`allowLargerOutput=true`）で変換する。設定ダイアログで保存・最新採用されたらこの状態を更新し、以後の変換に反映する。キュー処理はリファレンス経由で最新の画像設定を読むため、古い値を掴まない。
+- ダイアログの取得・保存：開くたびに`GET /api/settings`を取り直し、取得結果は親（編集画面）へも通知する。取得失敗（`422 INVALID_SETTINGS`やネットワークエラー）のときは理由を`role="alert"`で表示し、「再読込」ボタンを出し、「保存」を無効化する。初期値で黙って上書きしない。「初期値に戻す」はフォームを`DEFAULT_CMS_SETTINGS.image`にするだけで保存しない。「保存」は`cmsSettingsSchema`で検証し（範囲外ならフィールド横にエラーを表示して送らない）、`PUT { revision: 読み込んだrevision, settings }`を送る。成功したら親へ通知し保存済みを表示する。保存中はボタンを無効化する。
+- 競合時（`409 REVISION_CONFLICT`）：`details.latest`（`{ revision, settings }`）を使い、画像の各項目で値が違うものを「項目名: 最新 X / 自分 Y」で一覧表示し、「最新の設定を使う」と「自分の設定で上書きする」の2ボタンを出す。「最新の設定を使う」は最新をフォームと親の状態に採用するだけで保存しない。「自分の設定で上書きする」は最新の設定に自分の画像設定だけを重ねて`PUT { revision: latest.revision, settings }`を送り（画面に出ない動画・textlintはほかの端末の最新値を保ち、黙って戻さない）、これも409なら再び同じ競合表示をする。その他のエラーはメッセージを表示する。
+
 ## Alternatives Considered
 
 - **`main`にコミットする**：設定を変えるたびにサイトの再ビルドが動く。専用ブランチに分けることで避ける（[ADR-066](066-settings-storage.md)）。
@@ -70,5 +79,6 @@ Accepted
 
 - **PR 1の実装と検証の範囲**：設定スキーマ（`settings.json`形式・許容値・初期値）、GitHub専用ブランチへの条件付き読み書き、モックストア、`GET /api/settings`（Web・CLI）と`PUT /api/settings`（Web限定・リビジョン検証・409時最新設定返却）、単体・HTTP・認証境界テストを実装した。ブランチ未作成時の`revision: null`＋初期値、初回PUTでのorphanコミット作成と`main`への影響なし、2回目以降の親コミット継承、古いリビジョンや並行初回作成での409と`details.latest`、壊れたJSONや未知`schemaVersion`での422を確認した。
 - **未検証のまま残ること**：実GitHubでのorphanコミット作成・条件付きref更新の通し確認、orphanツリー作成時の`base_tree`なし・`parents: []`の実APIでの確認は未検証である。PR 2のWeb UI設定画面、`convertImageFile`への反映、取得失敗時の画面動作と実ブラウザでの保存・競合選択も未検証であり、後続のPRで扱う。
+- **PR 2の実装と検証の範囲（追記）**：設定画面UI（編集画面ヘッダーの歯車ボタンから開くダイアログ。画像設定だけを編集し、取得失敗時は保存を止めて再読込でき、範囲外は送らず、初期値に戻す操作と409競合時の差分表示・「最新の設定を使う」・「自分の設定で上書きする」を備える）と、`convertImageFile`への設定反映（品質・長辺上限・`allowLargerOutput`）を実装し、DOMテスト済みである。実GitHub・実ブラウザでの設定の作成・保存・2端末競合・変換反映は未検証であり、本番確認待ちである。
 - **設定の変更履歴がGitに残る**：保存にはGitHubへの書き込みが要り、数秒かかる見込みである（[ADR-066](066-settings-storage.md)）。
 - **保存先を本番に切り替えるときの設定**：本番の`portfolio-content`に切り替えると、テスト用リポジトリの設定は引き継がれない。必要なら設定し直す（[ADR-066](066-settings-storage.md)）。

@@ -4,6 +4,7 @@ import {
   type ArticleSummary,
   type ArticleSyncState,
   type ArticleType,
+  type SettingsDocument,
   readFrontmatter,
   validateArticleId,
 } from "@cms/api-contract/schemas";
@@ -14,6 +15,7 @@ import { ArticleList } from "@/components/article-list";
 import { HistoryView } from "@/components/history-view";
 import { NewArticleDialog } from "@/components/new-article-dialog";
 import { ResponsivePane, usePane } from "@/components/responsive-pane";
+import { SettingsDialog } from "@/components/settings-dialog";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Button } from "@/components/ui/button";
 import { listAllArticles } from "@/lib/list-all-articles";
@@ -55,6 +57,14 @@ type PollNotice =
   | { kind: "auth"; message: string }
   | { kind: "unavailable"; message: string }
   | { kind: "fatal"; message: string };
+
+// Synced settings drive image conversion (ADR-073). Until they load — or if
+// loading fails — the editor falls back to the schema defaults, while the
+// settings dialog itself refuses to save over unread settings.
+type SyncedSettingsState =
+  | { status: "loading" }
+  | { status: "ready"; document: SettingsDocument }
+  | { status: "error"; message: string };
 
 export interface EditPageProps {
   client?: CmsRpcClient;
@@ -108,6 +118,7 @@ export default function EditPage({
     failed: boolean;
   }>({ articles: null, failed: false });
   const [pollNotice, setPollNotice] = useState<PollNotice | null>(null);
+  const [syncedSettings, setSyncedSettings] = useState<SyncedSettingsState>({ status: "loading" });
   const navPane = usePane("cms.pane.nav");
 
   // Created after mount, not during render: the page is server-rendered, and a
@@ -137,6 +148,52 @@ export default function EditPage({
     setClient(() => injectedClient ?? createCmsRpcClient(window.location.origin));
     setActiveArticleId(initialArticleId !== undefined ? initialArticleId : readArticleIdFromUrl());
   }, [injectedClient, initialArticleId]);
+
+  // Read the synced settings once per client (ADR-073). A failure only means
+  // conversion keeps the defaults; the dialog reports and blocks saving itself.
+  useEffect(() => {
+    if (!client) {
+      return;
+    }
+    let cancelled = false;
+    setSyncedSettings({ status: "loading" });
+    void client.api.settings
+      .$get()
+      .then(async (res) => {
+        if (cancelled) {
+          return;
+        }
+        if (!res.ok) {
+          const parsed = await parseApiErrorResponse(res);
+          if (!cancelled) {
+            setSyncedSettings({
+              status: "error",
+              message: parsed.message ?? `設定を取得できません（${res.status}）。`,
+            });
+          }
+          return;
+        }
+        const document = (await res.json()).data;
+        if (!cancelled) {
+          setSyncedSettings({ status: "ready", document });
+        }
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) {
+          setSyncedSettings({
+            status: "error",
+            message: error instanceof Error ? error.message : String(error),
+          });
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [client]);
+
+  const handleSettingsChange = useCallback((document: SettingsDocument) => {
+    setSyncedSettings({ status: "ready", document });
+  }, []);
 
   const fetchBacklinks = useCallback(async (activeClient: CmsRpcClient, id: string) => {
     try {
@@ -615,6 +672,7 @@ export default function EditPage({
           <span className="min-w-0 flex-1 truncate text-sm font-medium">
             {openArticle.status === "ready" ? openArticle.title || "（無題）" : "記事を選択"}
           </span>
+          {client && <SettingsDialog client={client} onSettingsChange={handleSettingsChange} />}
           <ThemeToggle />
         </header>
 
@@ -704,6 +762,11 @@ export default function EditPage({
               articles={articles}
               backlinks={backlinks}
               client={client ?? undefined}
+              imageSettings={
+                syncedSettings.status === "ready"
+                  ? syncedSettings.document.settings.image
+                  : undefined
+              }
               syncTimings={syncTimings}
               onUnsyncedChange={handleUnsyncedChange}
               onRemoteSynced={handleRemoteSynced}
