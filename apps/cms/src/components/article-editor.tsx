@@ -179,6 +179,13 @@ interface ArticleEditorProps {
   ) => void;
   onRefreshBacklinks?: () => void;
   onOpenList?: () => void;
+  /**
+   * True only while the resumed body is on screen (ADR-074). Until then the
+   * editor shows its loading placeholder and holds no handle, so a caller
+   * reading the body (the preview) must wait instead of falling back to the
+   * remote text and losing unsynced edits.
+   */
+  onEditorReadyChange?: (ready: boolean) => void;
 }
 
 function defaultSlugOf(articleId: string, frontmatterRaw: string): string {
@@ -285,6 +292,7 @@ export function ArticleEditor({
   onFatalSyncError,
   onRefreshBacklinks,
   onOpenList,
+  onEditorReadyChange,
 }: ArticleEditorProps) {
   const timings = useMemo<SyncTimings>(
     () => ({ ...DEFAULT_SYNC_TIMINGS, ...syncTimings }),
@@ -379,6 +387,15 @@ export function ArticleEditor({
   const { count, extension: countExtension } = useDocumentCount(resumed?.body ?? "");
   const ownEditorHandleRef = useRef<AtomicCodeMirrorEditorHandle | null>(null);
   const handleRef = editorHandleRef ?? ownEditorHandleRef;
+
+  // Reports readiness with the resumed body (ADR-074): false while the
+  // loading placeholder is shown and again on unmount or article switch
+  // (the remount under a new key runs this cleanup first).
+  const editorReady = resumed !== null;
+  useEffect(() => {
+    onEditorReadyChange?.(editorReady);
+    return () => onEditorReadyChange?.(false);
+  }, [editorReady, onEditorReadyChange]);
 
   // ADR-070 image uploads: files queue behind one another, and every queued
   // file carries the insert position it started from until it is inserted.

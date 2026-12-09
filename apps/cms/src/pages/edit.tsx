@@ -8,9 +8,11 @@ import {
   readFrontmatter,
   validateArticleId,
 } from "@cms/api-contract/schemas";
-import { Menu, X } from "lucide-react";
+import type { AtomicCodeMirrorEditorHandle } from "@atomic-editor/editor";
+import { Eye, Menu, Pencil, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ArticleEditor, type SyncTimings } from "@/components/article-editor";
+import { ArticlePreview, type PreviewHtmlRenderer } from "@/components/article-preview";
 import { ArticleList } from "@/components/article-list";
 import { HistoryView } from "@/components/history-view";
 import { NewArticleDialog } from "@/components/new-article-dialog";
@@ -71,6 +73,8 @@ export interface EditPageProps {
   initialArticleId?: string | null;
   pollIntervalMs?: number;
   syncTimings?: Partial<SyncTimings>;
+  /** Test seam: defaults to the shared preview renderer (ADR-074). */
+  renderPreviewHtml?: PreviewHtmlRenderer;
 }
 
 function readArticleIdFromUrl(): string | null {
@@ -104,6 +108,7 @@ export default function EditPage({
   initialArticleId,
   pollIntervalMs = POLL_INTERVAL_MS,
   syncTimings,
+  renderPreviewHtml,
 }: EditPageProps) {
   const backoffInitialMs = syncTimings?.backoffInitialMs ?? BACKOFF_INITIAL_MS;
   const backoffMaxMs = syncTimings?.backoffMaxMs ?? BACKOFF_MAX_MS;
@@ -120,6 +125,17 @@ export default function EditPage({
   const [pollNotice, setPollNotice] = useState<PollNotice | null>(null);
   const [syncedSettings, setSyncedSettings] = useState<SyncedSettingsState>({ status: "loading" });
   const navPane = usePane("cms.pane.nav");
+  // The preview renders the body captured when it opens (ADR-074); the
+  // editor behind it stays mounted so its undo history and caret survive.
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const [previewMarkdown, setPreviewMarkdown] = useState("");
+  const editorHandleRef = useRef<AtomicCodeMirrorEditorHandle | null>(null);
+  // True only once the editor shows the resumed body. Before that there is
+  // no handle to read, and the remote body would miss unsynced edits.
+  const [editorReady, setEditorReady] = useState(false);
+  const handleEditorReadyChange = useCallback((ready: boolean) => {
+    setEditorReady(ready);
+  }, []);
 
   // Created after mount, not during render: the page is server-rendered, and a
   // client-only value in the first render would not match the server HTML.
@@ -620,6 +636,28 @@ export default function EditPage({
     [client],
   );
 
+  useEffect(() => {
+    setPreviewOpen(false);
+    setEditorReady(false);
+  }, [activeArticleId]);
+
+  const togglePreview = useCallback(() => {
+    if (previewOpen) {
+      setPreviewOpen(false);
+      return;
+    }
+    // The editor's body is frontmatter-free by construction (ADR-053), so
+    // what it holds now is exactly what the preview renders, once. The
+    // button stays disabled until the resumed body is editable, and there
+    // is deliberately no remote-body fallback: it would drop unsynced edits.
+    const handle = editorHandleRef.current;
+    if (!handle) {
+      return;
+    }
+    setPreviewMarkdown(handle.getMarkdown());
+    setPreviewOpen(true);
+  }, [previewOpen]);
+
   const currentId =
     openArticle.status === "ready" || openArticle.status === "missing" ? openArticle.id : null;
   const syncPausedReason =
@@ -684,6 +722,18 @@ export default function EditPage({
           <span className="min-w-0 flex-1 truncate text-sm font-medium">
             {openArticle.status === "ready" ? openArticle.title || "（無題）" : "記事を選択"}
           </span>
+          {openArticle.status === "ready" && (
+            <Button
+              size="sm"
+              variant={previewOpen ? "secondary" : "ghost"}
+              aria-pressed={previewOpen}
+              disabled={!editorReady && !previewOpen}
+              onClick={togglePreview}
+            >
+              {previewOpen ? <Pencil className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+              {previewOpen ? "編集" : "プレビュー"}
+            </Button>
+          )}
           {client && <SettingsDialog client={client} onSettingsChange={handleSettingsChange} />}
           <ThemeToggle />
         </header>
@@ -761,52 +811,63 @@ export default function EditPage({
               {openArticle.message}
             </p>
           )}
-          {openArticle.status === "ready" && (
-            <ArticleEditor
-              key={openArticle.id}
-              articleId={openArticle.id}
-              articleType={openArticle.type}
-              remote={openArticle.remote}
-              remoteMissing={openArticle.remoteMissing}
-              hasDraft={openArticle.hasDraft}
-              isPublishedOnMain={openArticle.isPublishedOnMain}
-              syncPausedReason={syncPausedReason}
-              articles={articles}
-              backlinks={backlinks}
-              client={client ?? undefined}
-              imageSettings={
-                syncedSettings.status === "ready"
-                  ? syncedSettings.document.settings.image
-                  : undefined
-              }
-              syncTimings={syncTimings}
-              onUnsyncedChange={handleUnsyncedChange}
-              onRemoteSynced={handleRemoteSynced}
-              onArticleRecreated={handleArticleRecreated}
-              onArticleDuplicated={(doc) => openArticlePage(doc.id)}
-              onDraftDiscarded={(article) => {
-                // A fresh load is the one path that starts the editor from main;
-                // it keeps the discarded text in refs and is keyed by article ID.
-                if (article) {
-                  openArticlePage(article.id);
-                } else {
-                  window.location.href = "/edit";
-                }
-              }}
-              onAuthExpired={() =>
-                handleStopPolling({
-                  kind: "auth",
-                  message: "認証が切れています。再ログインしてください。",
-                })
-              }
-              onFatalSyncError={(_code, message) => handleStopPolling({ kind: "fatal", message })}
-              onRefreshBacklinks={() => {
-                if (client) {
-                  void fetchBacklinks(client, openArticle.id);
-                }
-              }}
-              onOpenList={() => navPane.setOpen(true)}
+          {openArticle.status === "ready" && previewOpen && (
+            <ArticlePreview
+              markdown={previewMarkdown}
+              {...(renderPreviewHtml ? { renderPreviewHtml } : {})}
             />
+          )}
+          {openArticle.status === "ready" && (
+            /* Hidden under the preview, not unmounted: undo history and caret survive (ADR-074). */
+            <div className={previewOpen ? "hidden h-full" : "h-full"}>
+              <ArticleEditor
+                key={openArticle.id}
+                editorHandleRef={editorHandleRef}
+                articleId={openArticle.id}
+                articleType={openArticle.type}
+                remote={openArticle.remote}
+                remoteMissing={openArticle.remoteMissing}
+                hasDraft={openArticle.hasDraft}
+                isPublishedOnMain={openArticle.isPublishedOnMain}
+                syncPausedReason={syncPausedReason}
+                articles={articles}
+                backlinks={backlinks}
+                client={client ?? undefined}
+                imageSettings={
+                  syncedSettings.status === "ready"
+                    ? syncedSettings.document.settings.image
+                    : undefined
+                }
+                syncTimings={syncTimings}
+                onUnsyncedChange={handleUnsyncedChange}
+                onRemoteSynced={handleRemoteSynced}
+                onArticleRecreated={handleArticleRecreated}
+                onArticleDuplicated={(doc) => openArticlePage(doc.id)}
+                onDraftDiscarded={(article) => {
+                  // A fresh load is the one path that starts the editor from main;
+                  // it keeps the discarded text in refs and is keyed by article ID.
+                  if (article) {
+                    openArticlePage(article.id);
+                  } else {
+                    window.location.href = "/edit";
+                  }
+                }}
+                onAuthExpired={() =>
+                  handleStopPolling({
+                    kind: "auth",
+                    message: "認証が切れています。再ログインしてください。",
+                  })
+                }
+                onFatalSyncError={(_code, message) => handleStopPolling({ kind: "fatal", message })}
+                onRefreshBacklinks={() => {
+                  if (client) {
+                    void fetchBacklinks(client, openArticle.id);
+                  }
+                }}
+                onOpenList={() => navPane.setOpen(true)}
+                onEditorReadyChange={handleEditorReadyChange}
+              />
+            </div>
           )}
         </div>
       </main>
