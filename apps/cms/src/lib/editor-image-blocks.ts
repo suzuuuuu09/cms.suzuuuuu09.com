@@ -1,0 +1,364 @@
+import { ensureSyntaxTree, syntaxTree } from "@codemirror/language";
+import { type EditorState, type Extension, RangeSetBuilder, StateField } from "@codemirror/state";
+import { Decoration, type DecorationSet, EditorView, WidgetType } from "@codemirror/view";
+import { isInCode } from "@/lib/markdown-commands";
+
+/**
+ * Editor display of Obsidian wiki image embeds `![[<file>]]` (ADR-071).
+ *
+ * This is a decoration only: the source text `![[...]]` is never rewritten.
+ * Show the widget below the line that carries the embed, like Atomic
+ * Editor's built-in `imageBlocks()` does for `![alt](url)`.
+ */
+
+export const PUBLIC_ASSET_BASE_URL = "https://content.suzuuuuu09.com/assets/";
+
+// Same shape the server accepts for a private draft asset key
+// (ADR-068/069). Deliberately duplicated here instead of importing a
+// server module, which must not reach the browser bundle.
+export const DRAFT_ASSET_KEY_RE = /^assets\/[a-z0-9]+(?:-[a-z0-9]+)*-[0-9]+\.webp$/;
+
+const IMAGE_EXTENSIONS = new Set(["webp", "png", "jpg", "jpeg", "gif", "avif"]);
+
+const FULL_PARSE_BUDGET_MS = 200;
+
+const EXCLUDED_NODES = new Set(["FencedCode", "CodeBlock", "InlineCode", "Table"]);
+
+export interface ParsedWikiImage {
+  basename: string;
+  alt: string;
+}
+
+/**
+ * Parses a wiki image embed. Accepts either the full `![[<target>]]` text
+ * or the inner `<target>[|<caption-or-width>]` content.
+ *
+ * A leading `assets/` prefix is stripped to the basename; any other path
+ * (`/`, `..`, backslash) is rejected so an embed can never point outside
+ * the flat asset namespace. Only image extensions are accepted.
+ */
+export function parseWikiImageTarget(input: string): ParsedWikiImage | null {
+  // An embed never spans lines; a line break anywhere in the input means
+  // the `![[...]]` was split across lines and is not an image embed.
+  if (/[\r\n]/.test(input)) {
+    return null;
+  }
+  let raw = input.trim();
+
+  if (raw.startsWith("![[")) {
+    if (!raw.endsWith("]]")) {
+      return null;
+    }
+    raw = raw.slice(3, -2);
+  }
+
+  const pipe = raw.indexOf("|");
+  let targetPart = (pipe === -1 ? raw : raw.slice(0, pipe)).trim();
+  const suffix = pipe === -1 ? undefined : raw.slice(pipe + 1);
+
+  if (targetPart.startsWith("assets/")) {
+    targetPart = targetPart.slice("assets/".length);
+  }
+
+  if (
+    !targetPart ||
+    targetPart.includes("/") ||
+    targetPart.includes("\\") ||
+    targetPart.includes("..")
+  ) {
+    return null;
+  }
+
+  const dot = targetPart.lastIndexOf(".");
+  if (dot <= 0) {
+    return null;
+  }
+  const extension = targetPart.slice(dot + 1).toLowerCase();
+  if (!IMAGE_EXTENSIONS.has(extension)) {
+    return null;
+  }
+
+  const basename = targetPart;
+  let alt = basename;
+  if (suffix !== undefined) {
+    const trimmed = suffix.trim();
+    // A positive integer alone is Obsidian's width form (`![[photo.png|300]]`),
+    // not a caption. Anything else non-empty is the alt text as written.
+    const isPositiveInteger = /^\d+$/.test(trimmed) && Number(trimmed) > 0;
+    if (trimmed && !isPositiveInteger) {
+      alt = trimmed;
+    }
+  }
+
+  return { basename, alt };
+}
+
+/**
+ * Ordered candidate URLs for a basename. A draft-shaped basename (ADR-068)
+ * is tried through the authenticated same-origin API first and falls back
+ * once to the public URL; any other basename never touches `/api/assets`.
+ */
+export function resolveEditorImageSources(basenameOrParsed: string | ParsedWikiImage): string[] {
+  const basename =
+    typeof basenameOrParsed === "string" ? basenameOrParsed : basenameOrParsed.basename;
+  const publicUrl = `${PUBLIC_ASSET_BASE_URL}${encodeURIComponent(basename)}`;
+  if (DRAFT_ASSET_KEY_RE.test(`assets/${basename}`)) {
+    return [`/api/assets?key=${encodeURIComponent(`assets/${basename}`)}`, publicUrl];
+  }
+  return [publicUrl];
+}
+
+/** Success URL per basename, or `null` when every candidate failed. */
+export const resolvedSourceCache = new Map<string, string | null>();
+
+/** Natural dimensions per source URL, recorded on `load` to pin remounts. */
+export const dimensionCache = new Map<string, { w: number; h: number }>();
+
+export function resetEditorImageCachesForTest(): void {
+  resolvedSourceCache.clear();
+  dimensionCache.clear();
+}
+
+class WikiImageWidget extends WidgetType {
+  constructor(
+    readonly basename: string,
+    readonly alt: string,
+  ) {
+    super();
+  }
+
+  eq(other: WikiImageWidget): boolean {
+    return other.basename === this.basename && other.alt === this.alt;
+  }
+
+  toDOM(view: EditorView): HTMLElement {
+    const wrap = document.createElement("div");
+    wrap.className = "cm-wiki-image";
+
+    const showPlaceholder = () => {
+      wrap.replaceChildren();
+      const placeholder = document.createElement("div");
+      placeholder.className = "cm-wiki-image-placeholder";
+      placeholder.textContent = `画像を読み込めません: ${this.basename}`;
+      wrap.append(placeholder);
+    };
+
+    const cached = resolvedSourceCache.get(this.basename);
+    if (cached === null) {
+      // Every candidate already failed this session. Remounting (virtual
+      // scroll) must not re-request `/api/assets` for a known failure.
+      showPlaceholder();
+    } else {
+      const sources = cached ? [cached] : resolveEditorImageSources(this.basename);
+      let currentIndex = -1;
+      let img: HTMLImageElement | null = null;
+
+      const trySource = (index: number) => {
+        if (index >= sources.length) {
+          resolvedSourceCache.set(this.basename, null);
+          showPlaceholder();
+          return;
+        }
+        currentIndex = index;
+        const src = sources[index] as string;
+        const element = document.createElement("img");
+        img = element;
+        element.src = src;
+        element.alt = this.alt;
+        element.loading = "lazy";
+        // Public (cross-origin) URLs must not leak the CMS page as referrer.
+        if (src.startsWith(PUBLIC_ASSET_BASE_URL)) {
+          element.referrerPolicy = "no-referrer";
+        }
+        const dimensions = dimensionCache.get(src);
+        if (dimensions) {
+          element.width = dimensions.w;
+          element.height = dimensions.h;
+        } else {
+          element.addEventListener("load", () => {
+            if (element.naturalWidth > 0 && element.naturalHeight > 0) {
+              dimensionCache.set(src, { w: element.naturalWidth, h: element.naturalHeight });
+            }
+          });
+        }
+        element.addEventListener("error", () => {
+          // Ignore stale errors from a superseded attempt.
+          if (currentIndex !== index || img !== element) {
+            return;
+          }
+          wrap.replaceChildren();
+          trySource(index + 1);
+        });
+        element.addEventListener("load", () => {
+          if (currentIndex !== index || img !== element) {
+            return;
+          }
+          resolvedSourceCache.set(this.basename, src);
+        });
+        wrap.replaceChildren(element);
+      };
+
+      trySource(0);
+    }
+
+    // Clicking the rendered image lands the caret on its source line, like
+    // Atomic Editor's image widgets, instead of CM6's nearest-edge default.
+    const onPointer = (event: MouseEvent) => {
+      event.preventDefault();
+      event.stopPropagation();
+      const pos = view.posAtDOM(wrap);
+      if (pos < 0) {
+        return;
+      }
+      const target = Math.max(0, pos - 1);
+      // Dispatch first: focusing first re-enters the view through its
+      // selection observer while this mousedown is being handled.
+      view.dispatch({ selection: { anchor: target }, scrollIntoView: false });
+      view.focus();
+    };
+    wrap.addEventListener("mousedown", onPointer);
+
+    return wrap;
+  }
+
+  ignoreEvent(event: Event): boolean {
+    return event.type === "mousedown" || event.type === "click";
+  }
+}
+
+function buildWikiImageBlocks(state: EditorState): DecorationSet {
+  const builder = new RangeSetBuilder<Decoration>();
+  const tree = ensureSyntaxTree(state, state.doc.length, FULL_PARSE_BUDGET_MS) ?? syntaxTree(state);
+
+  // Ranges where `![[...]]` is literal text (code) or owned by another
+  // widget (tables), collected from the tree so a match starting inside
+  // one is skipped even if `isInCode` would only see its interior.
+  const excluded: Array<{ from: number; to: number }> = [];
+  tree.iterate({
+    enter(node) {
+      if (EXCLUDED_NODES.has(node.name)) {
+        excluded.push({ from: node.from, to: node.to });
+        return false;
+      }
+    },
+  });
+  const isExcluded = (pos: number) => excluded.some((range) => range.from <= pos && pos < range.to);
+
+  const text = state.doc.toString();
+  const pattern = /!\[\[([^\]\r\n]+)\]\]/g;
+  let match: RegExpExecArray | null;
+  while ((match = pattern.exec(text)) !== null) {
+    const parsed = parseWikiImageTarget(match[1] as string);
+    if (!parsed) {
+      continue;
+    }
+    const from = match.index;
+    if (isExcluded(from) || isInCode(state, from)) {
+      continue;
+    }
+    const line = state.doc.lineAt(from);
+    builder.add(
+      line.to,
+      line.to,
+      Decoration.widget({
+        widget: new WikiImageWidget(parsed.basename, parsed.alt),
+        block: true,
+        // side: 1 places the block widget after the line's content.
+        side: 1,
+      }),
+    );
+  }
+
+  return builder.finish();
+}
+
+/**
+ * Whether a transaction could have added, removed, or moved a wiki image:
+ * it overlaps an existing widget, a touched line now contains `![[`, or a
+ * touched line (before or after the change) carries a boundary marker
+ * (backtick, `~~~`, or `|`) that can open or close a code fence, inline
+ * code, or table around an existing embed. Plain typing elsewhere maps
+ * the existing decorations instead of a full-document rescan (IME /
+ * long-document protection).
+ */
+function changeAffectsWikiImages(
+  tr: {
+    state: EditorState;
+    startState: EditorState;
+    changes: import("@codemirror/state").ChangeSet;
+  },
+  deco: DecorationSet,
+): boolean {
+  let affected = false;
+  tr.changes.iterChanges((fromA, toA) => {
+    if (affected) {
+      return;
+    }
+    deco.between(fromA, toA, () => {
+      affected = true;
+      return false;
+    });
+  });
+  if (affected) {
+    return true;
+  }
+
+  const hasBoundaryMarker = (text: string) =>
+    text.includes("`") || text.includes("~~~") || text.includes("|");
+
+  // Removing a fence (or table row) on a neighbouring line can put a
+  // previously excluded embed back into prose, so the pre-change lines
+  // must be checked too, not only the post-change ones.
+  tr.changes.iterChanges((fromA, toA) => {
+    if (affected) {
+      return;
+    }
+    const startLine = tr.startState.doc.lineAt(fromA);
+    const endLine = toA > startLine.to ? tr.startState.doc.lineAt(toA) : startLine;
+    for (let n = startLine.number; n <= endLine.number; n++) {
+      if (hasBoundaryMarker(tr.startState.doc.line(n).text)) {
+        affected = true;
+        break;
+      }
+    }
+  });
+  if (affected) {
+    return true;
+  }
+
+  const state = tr.state;
+  tr.changes.iterChanges((_fromA, _toA, fromB, toB) => {
+    if (affected) {
+      return;
+    }
+    const startLine = state.doc.lineAt(fromB);
+    const endLine = toB > startLine.to ? state.doc.lineAt(toB) : startLine;
+    for (let n = startLine.number; n <= endLine.number; n++) {
+      const text = state.doc.line(n).text;
+      if (text.includes("![[") || hasBoundaryMarker(text)) {
+        affected = true;
+        break;
+      }
+    }
+  });
+  return affected;
+}
+
+const wikiImageBlocksField = StateField.define<DecorationSet>({
+  create: (state) => buildWikiImageBlocks(state),
+  update(deco, tr) {
+    if (!tr.docChanged) {
+      return deco;
+    }
+    if (!changeAffectsWikiImages(tr, deco)) {
+      return deco.map(tr.changes);
+    }
+    return buildWikiImageBlocks(tr.state);
+  },
+  provide: (field) => EditorView.decorations.from(field),
+});
+
+/** CodeMirror extension rendering wiki image embeds as block widgets. */
+export function wikiImageBlocks(): Extension {
+  return wikiImageBlocksField;
+}

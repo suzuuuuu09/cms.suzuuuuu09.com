@@ -60,6 +60,7 @@ import {
   type ImageInsertTracker,
   insertImageReference,
 } from "@/lib/markdown-commands";
+import { wikiImageBlocks } from "@/lib/editor-image-blocks";
 import { useRemoteEditorSync } from "@/lib/remote-editor-sync";
 import { requestRestore } from "@/lib/restore-version";
 import {
@@ -418,6 +419,10 @@ export function ArticleEditor({
     [],
   );
 
+  // ADR-071: wiki image embeds render below their source line. The
+  // extension is a module-level StateField, so this reference is stable.
+  const wikiImageExtension = useMemo(() => wikiImageBlocks(), []);
+
   const editorExtensions = useMemo(
     () => [
       countExtension,
@@ -428,6 +433,7 @@ export function ArticleEditor({
       referenceCompletion,
       imageInsertExtension,
       imagePasteDropExt,
+      wikiImageExtension,
     ],
     [
       countExtension,
@@ -436,6 +442,7 @@ export function ArticleEditor({
       referenceCompletion,
       imageInsertExtension,
       imagePasteDropExt,
+      wikiImageExtension,
     ],
   );
 

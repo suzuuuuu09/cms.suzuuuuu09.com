@@ -95,6 +95,29 @@
   color: oklch(0.68 0.12 230);
 }
 
+/* Wiki image widgets (ADR-071): rendered below the source line, sized like
+   Atomic Editor's image blocks. The placeholder uses the theme variables so
+   it stays readable in light and dark mode. */
+.cm-wiki-image {
+  padding: 0.35em 0;
+}
+
+.cm-wiki-image img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  border-radius: 0.4em;
+}
+
+.cm-wiki-image-placeholder {
+  border: 1px solid var(--border);
+  background-color: var(--muted);
+  color: var(--muted-foreground);
+  border-radius: 0.4em;
+  padding: 0.35em 0.6em;
+  font-size: 0.85em;
+}
+
 /* Phone fonts draw ↵ from a symbol font with small metrics, so it is enlarged
    there; line-height 1 keeps the line from growing taller. */
 @media (pointer: coarse) {
