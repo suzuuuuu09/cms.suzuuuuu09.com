@@ -41,7 +41,7 @@
 | [070](070-browser-image-upload-ui.md) | エディターからの画像アップロードUI（選択・貼り付け・ドロップ、ブラウザ変換、参照挿入） | Accepted |
 | [071](071-editor-image-display.md) | エディター内画像表示（Obsidian形式の埋め込みをブロックウィジェットで表示し、認証付き取得から公開URLへフォールバックする） | Accepted |
 | [072](072-r2-asset-index-and-orphan-cleanup.md) | R2アセットの索引・一覧・孤立判定・削除・再構築（PR 1 は API、Web UI は PR 2） | Accepted |
-| [073](073-settings-schema-and-api.md) | 設定スキーマと設定API（専用ブランチへの条件付き保存、PR 1 はストア・API、Web UI は PR 2） | Accepted |
+| [073](073-settings-schema-and-api.md) | 設定スキーマ・設定API・設定画面UI（専用ブランチへの条件付き保存、PR 2 で画像変換へ反映） | Accepted |
 
 ## 過去のADR（統合済み）
 

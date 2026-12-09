@@ -76,3 +76,4 @@ Phase 4の3つ目のPRとして、エディターから画像を選ぶ・貼り�
 
 - 非公開バケット `cms-draft-assets` の作成、`DRAFT_ASSETS` バインディングと Secret の本番反映、および本番 `cms-web` での通常画像の実ブラウザアップロード（WebP 変換）と `GET /api/assets` による表示を確認済み。
 - WebP を出力できないブラウザ、透過・アニメーション画像の変換結果、実ブラウザでのキャンセル・再試行の個別確認、実 R2 での条件付き書き込みの競合エッジケースは引き続き未検証である。
+- `allowLargerOutput=false` 時の扱いは [ADR-073](073-settings-schema-and-api.md) で追加。

@@ -6,7 +6,9 @@ import {
   type ArticleSummary,
   type ArticleType,
   type ArticleVersion,
+  type CmsSettings,
   checkDraftFrontmatter,
+  DEFAULT_CMS_SETTINGS,
   editFrontmatterField,
   readFrontmatter,
   slugSchema,
@@ -157,6 +159,8 @@ interface ArticleEditorProps {
   onUnsyncedChange?: (articleId: string, hasUnsyncedChange: boolean) => void;
   editorHandleRef?: RefObject<AtomicCodeMirrorEditorHandle | null>;
   client?: CmsRpcClient;
+  /** Synced image settings (ADR-073); the defaults apply until they load. */
+  imageSettings?: CmsSettings["image"];
   syncTimings?: Partial<SyncTimings>;
   remoteMissing?: boolean;
   /** Whether the remote is a draft, which is what a discard can close. */
@@ -267,6 +271,7 @@ export function ArticleEditor({
   onUnsyncedChange,
   editorHandleRef,
   client,
+  imageSettings,
   syncTimings,
   remoteMissing = false,
   hasDraft = false,
@@ -290,6 +295,10 @@ export function ArticleEditor({
 
   const clientRef = useRef(client);
   clientRef.current = client;
+  // The image queue runs from a ref-held loop, so it reads the latest
+  // settings through here rather than the render that started it.
+  const imageSettingsRef = useRef(imageSettings);
+  imageSettingsRef.current = imageSettings;
   const remoteMissingRef = useRef(remoteMissing);
   remoteMissingRef.current = remoteMissing;
   const isPublishedOnMainRef = useRef(isPublishedOnMain);
@@ -1370,7 +1379,11 @@ export function ArticleEditor({
             });
             let converted: Awaited<ReturnType<typeof convertImageFile>>;
             try {
-              converted = await convertImageFile(internal.file);
+              converted = await convertImageFile(
+                internal.file,
+                undefined,
+                imageSettingsRef.current ?? DEFAULT_CMS_SETTINGS.image,
+              );
             } catch (error) {
               if (imageUnmountedRef.current) {
                 return;

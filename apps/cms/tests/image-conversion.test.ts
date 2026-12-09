@@ -1,3 +1,4 @@
+import { type CmsSettings, DEFAULT_CMS_SETTINGS } from "@cms/api-contract/schemas";
 import { describe, expect, it } from "vite-plus/test";
 import {
   assertUploadSize,
@@ -13,6 +14,10 @@ import {
   scaledSize,
 } from "@/lib/image-conversion";
 
+function imageSettings(overrides: Partial<CmsSettings["image"]> = {}): CmsSettings["image"] {
+  return { ...DEFAULT_CMS_SETTINGS.image, ...overrides };
+}
+
 describe("scaledSize (ADR-070)", () => {
   it("shrinks only the long edge over 1200px, keeping the ratio", () => {
     expect(scaledSize(2400, 1200)).toEqual({ width: 1200, height: 600 });
@@ -23,6 +28,12 @@ describe("scaledSize (ADR-070)", () => {
   it("never enlarges an image that already fits", () => {
     expect(scaledSize(1200, 900)).toEqual({ width: 1200, height: 900 });
     expect(scaledSize(100, 50)).toEqual({ width: 100, height: 50 });
+  });
+
+  it("shrinks to the configured long edge instead of the default (ADR-073)", () => {
+    expect(scaledSize(2400, 1200, 800)).toEqual({ width: 800, height: 400 });
+    expect(scaledSize(2400, 1200, 3000)).toEqual({ width: 2400, height: 1200 });
+    expect(scaledSize(1000, 500, 600)).toEqual({ width: 600, height: 300 });
   });
 });
 
@@ -39,6 +50,15 @@ describe("decideUploadSource (ADR-070)", () => {
   it("converts non-WebP images even when they fit, whatever the size outcome", () => {
     expect(decideUploadSource({ type: "image/png", width: 100, height: 100 })).toBe("convert");
     expect(decideUploadSource({ type: "image/jpeg", width: 4000, height: 3000 })).toBe("convert");
+  });
+
+  it("uses the configured long edge for the keep-original decision (ADR-073)", () => {
+    expect(
+      decideUploadSource({ type: "image/webp", width: 1000, height: 500, maxLongEdgePx: 600 }),
+    ).toBe("convert");
+    expect(
+      decideUploadSource({ type: "image/webp", width: 2000, height: 1000, maxLongEdgePx: 3000 }),
+    ).toBe("original");
   });
 });
 
@@ -90,6 +110,7 @@ interface FakeConversion {
   env: ImageConversionEnv;
   canvases: Array<{ width: number; height: number }>;
   drawn: Array<{ width: number; height: number }>;
+  qualities: number[];
   closed: () => number;
 }
 
@@ -102,6 +123,7 @@ function fakeEnv(options: {
 }): FakeConversion {
   const canvases: FakeConversion["canvases"] = [];
   const drawn: FakeConversion["drawn"] = [];
+  const qualities: FakeConversion["qualities"] = [];
   let closes = 0;
   const blobType = options.blobType ?? "image/webp";
   const blobSize = options.blobSize ?? 100;
@@ -133,14 +155,26 @@ function fakeEnv(options: {
           },
         }),
         ...(options.useToBlob
-          ? { toBlob: (callback: (blob: Blob | null) => void) => callback(makeBlob()) }
-          : { convertToBlob: async () => makeBlob() }),
+          ? {
+              toBlob: (callback: (blob: Blob | null) => void, _type?: string, quality?: number) => {
+                if (quality !== undefined) {
+                  qualities.push(quality);
+                }
+                callback(makeBlob());
+              },
+            }
+          : {
+              convertToBlob: async (optionsArg: { type: string; quality: number }) => {
+                qualities.push(optionsArg.quality);
+                return makeBlob();
+              },
+            }),
       };
       return canvas;
     },
   };
 
-  return { env, canvases, drawn, closed: () => closes };
+  return { env, canvases, drawn, qualities, closed: () => closes };
 }
 
 describe("convertImageFile", () => {
@@ -177,6 +211,97 @@ describe("convertImageFile", () => {
 
     expect(result.converted).toBe(true);
     expect(result.blob.size).toBeGreaterThan(file.size);
+  });
+
+  it("passes the configured quality to the canvas (ADR-073)", async () => {
+    const file = new File(["tiny"], "icon.png", { type: "image/png" });
+    const fake = fakeEnv({ width: 100, height: 100 });
+
+    await convertImageFile(file, fake.env, imageSettings({ quality: 40 }));
+
+    expect(fake.qualities).toEqual([0.4]);
+  });
+
+  it("shrinks and keeps originals according to the configured long edge (ADR-073)", async () => {
+    const webp = new File(["original"], "photo.webp", { type: "image/webp" });
+
+    const shrinkFake = fakeEnv({ width: 1000, height: 500 });
+    const shrunk = await convertImageFile(
+      webp,
+      shrinkFake.env,
+      imageSettings({ maxLongEdgePx: 600 }),
+    );
+    expect(shrunk.converted).toBe(true);
+    expect(shrinkFake.canvases).toEqual([{ width: 600, height: 300 }]);
+
+    const keepFake = fakeEnv({ width: 2000, height: 1000 });
+    const kept = await convertImageFile(webp, keepFake.env, imageSettings({ maxLongEdgePx: 3000 }));
+    expect(kept.converted).toBe(false);
+    expect(kept.blob).toBe(webp);
+    expect(keepFake.canvases).toEqual([]);
+  });
+
+  it("sends the original WebP when conversion would grow it and larger output is disallowed (ADR-073)", async () => {
+    const file = new File(["tiny"], "photo.webp", { type: "image/webp" });
+    const fake = fakeEnv({ width: 2400, height: 1200, blobSize: 50_000 });
+
+    const result = await convertImageFile(
+      file,
+      fake.env,
+      imageSettings({ allowLargerOutput: false }),
+    );
+
+    expect(result.converted).toBe(false);
+    expect(result.blob).toBe(file);
+  });
+
+  it("still sends the converted non-WebP when larger output is disallowed (ADR-073)", async () => {
+    const file = new File(["tiny"], "icon.png", { type: "image/png" });
+    const fake = fakeEnv({ width: 100, height: 100, blobSize: 50_000 });
+
+    const result = await convertImageFile(
+      file,
+      fake.env,
+      imageSettings({ allowLargerOutput: false }),
+    );
+
+    expect(result.converted).toBe(true);
+    expect(result.blob).not.toBe(file);
+    expect(result.blob.size).toBeGreaterThan(file.size);
+  });
+
+  it("sends the larger converted WebP when larger output is allowed, as before (ADR-073)", async () => {
+    const file = new File(["tiny"], "photo.webp", { type: "image/webp" });
+    const fake = fakeEnv({ width: 2400, height: 1200, blobSize: 50_000 });
+
+    const result = await convertImageFile(
+      file,
+      fake.env,
+      imageSettings({ allowLargerOutput: true }),
+    );
+
+    expect(result.converted).toBe(true);
+    expect(result.blob.size).toBeGreaterThan(file.size);
+  });
+
+  it("refuses the original WebP over the server limit even when keeping it (ADR-073)", async () => {
+    const file = new File([new Uint8Array(MAX_ASSET_UPLOAD_BYTES + 1)], "photo.webp", {
+      type: "image/webp",
+    });
+    const fake = fakeEnv({
+      width: 2400,
+      height: 1200,
+      blobSize: MAX_ASSET_UPLOAD_BYTES + 2,
+    });
+
+    const error: unknown = await convertImageFile(
+      file,
+      fake.env,
+      imageSettings({ allowLargerOutput: false }),
+    ).catch((caught) => caught);
+
+    expect((error as Error).message).toMatch(/大きすぎます/);
+    expect((error as ImageConversionError).kind).toBe("too-large");
   });
 
   it("also works through toBlob when convertToBlob is unavailable", async () => {
