@@ -276,6 +276,16 @@ export const articleVersionSchema = versionSummarySchema.extend({
 });
 export type ArticleVersion = z.infer<typeof articleVersionSchema>;
 
+export const uploadAssetQuerySchema = z.object({
+  articleId: articleIdSchema,
+});
+export type UploadAssetQuery = z.infer<typeof uploadAssetQuerySchema>;
+
+export const assetUploadResultSchema = z.object({
+  key: z.string().min(1),
+});
+export type AssetUploadResult = z.infer<typeof assetUploadResultSchema>;
+
 export const restoreVersionInputSchema = z.object({
   id: articleIdSchema,
   /** What the user compared the version with; `null` when no article has this ID (ADR-061). */

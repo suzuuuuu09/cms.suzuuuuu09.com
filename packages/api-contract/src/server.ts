@@ -40,7 +40,9 @@ import {
   publishArticleInputSchema,
   type RestoreVersionInput,
   restoreVersionInputSchema,
+  type AssetUploadResult,
   type PublishResult,
+  uploadAssetQuerySchema,
   type UpdateArticleInput,
   updateArticleInputSchema,
   type VersionSummary,
@@ -64,6 +66,14 @@ export interface CmsApiAuthHooks {
   authenticate: MiddlewareHandler<CmsApiEnv>;
   enforceOrigin: MiddlewareHandler<CmsApiEnv>;
   requireActor: (allowed: readonly CmsActorType[]) => MiddlewareHandler<CmsApiEnv>;
+}
+
+/** A raw upload: the headers arrive unvalidated so the store can reject them itself (ADR-068). */
+export interface UploadAssetInput {
+  articleId: string;
+  contentType: string | null;
+  idempotencyKey: string | null;
+  body: Uint8Array;
 }
 
 export interface CmsApiHandlers {
@@ -92,6 +102,14 @@ export interface CmsApiHandlers {
   getVersion(principal: CmsApiPrincipal, query: GetVersionQuery): Promise<ArticleVersion>;
   /** Saves a past version onto the draft as a new version (ADR-061). */
   restoreVersion(principal: CmsApiPrincipal, input: RestoreVersionInput): Promise<ArticleDocument>;
+  /**
+   * Stores one converted image in the private bucket (ADR-068).
+   * `created` is false when the same operation was already stored, or is completed by this call.
+   */
+  uploadAsset(
+    principal: CmsApiPrincipal,
+    input: UploadAssetInput,
+  ): Promise<AssetUploadResult & { created: boolean }>;
 }
 
 export interface CreateCmsApiAppOptions {
@@ -110,7 +128,9 @@ const validationHook = (
     return;
   }
   const issues = result.error?.issues ?? [];
-  const hasInvalidArticleId = issues.some((issue) => issue.path.includes("id"));
+  const hasInvalidArticleId = issues.some(
+    (issue) => issue.path.includes("id") || issue.path.includes("articleId"),
+  );
   const firstMessage = issues[0]?.message ?? "Request validation failed.";
   const code = hasInvalidArticleId ? "INVALID_ARTICLE_ID" : "VALIDATION_ERROR";
   const hint = hasInvalidArticleId
@@ -359,6 +379,27 @@ export function createCmsApiApp({ hooks, handlers }: CreateCmsApiAppOptions) {
       async (c) => {
         const article = await handlers.restoreVersion(c.get("principal"), c.req.valid("json"));
         return c.json({ data: article }, 200);
+      },
+    )
+    // Web and CLI alike: the CLI may upload private assets (ADR-047, ADR-068).
+    .post(
+      "/assets",
+      authenticate,
+      enforceOrigin,
+      requireActor(["web", "cli"]),
+      zValidator("query", uploadAssetQuerySchema, validationHook),
+      async (c) => {
+        const { articleId } = c.req.valid("query");
+        // The body is the converted image itself, not JSON, so it is read raw and
+        // the size and format checks stay with the store that reserves the R2 write.
+        const body = new Uint8Array(await c.req.raw.arrayBuffer());
+        const result = await handlers.uploadAsset(c.get("principal"), {
+          articleId,
+          contentType: c.req.header("content-type") ?? null,
+          idempotencyKey: c.req.header("idempotency-key") ?? null,
+          body,
+        });
+        return c.json({ data: { key: result.key } }, result.created ? 201 : 200);
       },
     )
     .notFound((c) => {

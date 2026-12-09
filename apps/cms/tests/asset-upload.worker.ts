@@ -1,0 +1,93 @@
+// Test-only worker (ADR-068): runs the real uploader against a real local
+// bucket binding, so the conditional-put behaviour is exercised by workerd
+// itself rather than by the fake in fake-asset-bucket.ts.
+import { CmsApiHttpError } from "@cms/api-contract/schemas";
+import { createAssetUploader, type AssetBucket } from "../src/server/r2/asset-upload";
+import type { R2Write } from "../src/server/r2/write-ledger";
+
+interface Env {
+  BUCKET: AssetBucket & {
+    put(
+      key: string,
+      value: Uint8Array | string,
+      options?: { customMetadata?: Record<string, string> },
+    ): Promise<unknown>;
+  };
+}
+
+const NOW = 1_700_000_000_000;
+const reserveCalls: R2Write[] = [];
+
+function uploaderFor(env: Env) {
+  // Built per request because the bucket only exists on the request environment.
+  return createAssetUploader({
+    bucket: env.BUCKET,
+    reserveR2Write: async (write) => {
+      reserveCalls.push(write);
+      return { ok: true as const };
+    },
+    loadArticleFrontmatterRaw: async (articleId) =>
+      articleId === "blog/local.md" ? "title: Local\nslug: local-post\n" : null,
+    now: () => NOW,
+  });
+}
+
+export default {
+  async fetch(request: Request, env: Env): Promise<Response> {
+    const url = new URL(request.url);
+    const headers = { "x-reserve-calls": String(reserveCalls.length) };
+
+    if (url.pathname === "/state") {
+      return Response.json({ reserveCalls }, { headers });
+    }
+
+    if (url.pathname === "/seed" && request.method === "POST") {
+      const { key, text, sha256 } = (await request.json()) as {
+        key: string;
+        text: string;
+        sha256: string;
+      };
+      await env.BUCKET.put(key, text, { customMetadata: { sha256 } });
+      return Response.json({ ok: true }, { headers });
+    }
+
+    if (url.pathname === "/inspect") {
+      const key = url.searchParams.get("key") ?? "";
+      const head = await env.BUCKET.head(key);
+      const object = await env.BUCKET.get(key);
+      return Response.json(
+        {
+          exists: head !== null,
+          customMetadata: head?.customMetadata ?? null,
+          text: object ? await object.text() : null,
+        },
+        { headers },
+      );
+    }
+
+    if (url.pathname === "/upload" && request.method === "POST") {
+      try {
+        const result = await uploaderFor(env)({
+          articleId: url.searchParams.get("articleId") ?? "",
+          contentType: request.headers.get("content-type"),
+          idempotencyKey: request.headers.get("idempotency-key"),
+          body: new Uint8Array(await request.arrayBuffer()),
+        });
+        return Response.json(result, {
+          status: result.created ? 201 : 200,
+          headers: { "x-reserve-calls": String(reserveCalls.length) },
+        });
+      } catch (error) {
+        if (error instanceof CmsApiHttpError) {
+          return Response.json(error.toBody(), {
+            status: error.status,
+            headers: { "x-reserve-calls": String(reserveCalls.length) },
+          });
+        }
+        throw error;
+      }
+    }
+
+    return Response.json({ error: "not found" }, { status: 404, headers });
+  },
+};

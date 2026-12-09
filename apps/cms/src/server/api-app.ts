@@ -7,6 +7,10 @@ import {
 import { createGitHubArticleHandlers } from "./github/article-store";
 import { createHttpGitHubGateway, loadGitHubAppConfigFromEnv } from "./github/http-gateway";
 import { createMockArticleHandlers } from "./mock/article-store";
+import type { AssetBucket } from "./r2/asset-upload";
+// The one way to ask for an R2 write reservation (ADR-056, ADR-067). Node-side
+// tests mock this module, since its Durable Object binding only exists in a Worker.
+import { reserveR2Write } from "../../durable-objects/write-coordinator";
 
 export interface CreateCmsServerApiOptions {
   resolveConfig: AccessAuthConfigResolver;
@@ -22,6 +26,24 @@ export function createCmsServerApi({ resolveConfig, handlers }: CreateCmsServerA
 }
 
 let workerApiApp: ReturnType<typeof createCmsServerApi> | undefined;
+
+/**
+ * The private draft-asset bucket (ADR-068), read by binding name.
+ * An absent or misshapen binding stays undefined so uploads answer 503
+ * instead of storing anywhere else; no bucket is created here.
+ */
+export function assetBucketFromEnv(env: Record<string, unknown>): AssetBucket | undefined {
+  const bucket = env["DRAFT_ASSETS"];
+  if (typeof bucket !== "object" || bucket === null) {
+    return undefined;
+  }
+  const candidate = bucket as Partial<AssetBucket>;
+  return typeof candidate.put === "function" &&
+    typeof candidate.head === "function" &&
+    typeof candidate.get === "function"
+    ? (bucket as AssetBucket)
+    : undefined;
+}
 
 /** GitHub when its variables are set, the mock store when none are (ADR-059). */
 function createHandlersFromEnv(env: Record<string, unknown>): CmsApiHandlers {
@@ -47,12 +69,14 @@ function createHandlersFromEnv(env: Record<string, unknown>): CmsApiHandlers {
       listVersions: fail,
       getVersion: fail,
       restoreVersion: fail,
+      uploadAsset: fail,
     };
   }
 
+  const assetUpload = { bucket: assetBucketFromEnv(env), reserveR2Write };
   return config
-    ? createGitHubArticleHandlers(createHttpGitHubGateway(config))
-    : createMockArticleHandlers();
+    ? createGitHubArticleHandlers(createHttpGitHubGateway(config), { assetUpload })
+    : createMockArticleHandlers({ assetUpload });
 }
 
 function getWorkerApiApp(env: Record<string, unknown>) {

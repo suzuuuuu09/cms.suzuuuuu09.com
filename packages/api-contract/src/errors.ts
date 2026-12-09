@@ -11,6 +11,12 @@ export const CMS_ERROR_CODES = [
   "INCOMPATIBLE_API_VERSION",
   "VALIDATION_ERROR",
   "INVALID_ARTICLE_ID",
+  // Asset uploads (ADR-068): the body or its key cannot be accepted as sent.
+  "UNSUPPORTED_MEDIA_TYPE",
+  "PAYLOAD_TOO_LARGE",
+  "ASSET_CONFLICT",
+  // The private bucket binding or the R2 write reservation is unavailable.
+  "ASSET_STORAGE_UNAVAILABLE",
   "NOT_FOUND",
   "ARTICLE_ALREADY_EXISTS",
   "SLUG_ALREADY_USED",

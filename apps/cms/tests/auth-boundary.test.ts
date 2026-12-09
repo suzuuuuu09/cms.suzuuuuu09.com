@@ -1,7 +1,13 @@
 import { exportJWK, generateKeyPair, SignJWT, type JSONWebKeySet } from "jose";
-import { beforeAll, describe, expect, it } from "vite-plus/test";
+import { beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import { createCmsServerApi } from "../src/server/api-app";
 import { type AccessAuthConfig, loadAccessAuthConfigFromEnv } from "../src/server/auth/access-jwt";
+
+// The reservation binding exists only inside a Worker (ADR-067); these tests
+// never upload, so a permissive stand-in is enough to load the module.
+vi.mock("../durable-objects/write-coordinator", () => ({
+  reserveR2Write: async () => ({ ok: true as const }),
+}));
 
 const TEST_ISSUER = "https://example-team.cloudflareaccess.com";
 const TEST_WEB_AUD = "web-aud-123";
