@@ -14,6 +14,7 @@ export default defineConfig({
       { pattern: "cms.suzuuuuu09.com", custom_domain: true },
       { pattern: "cms-cli.suzuuuuu09.com", custom_domain: true },
     ],
+    r2_buckets: [{ binding: "DRAFT_ASSETS", bucket_name: "cms-draft-assets" }],
   },
   head: {
     title: "cms.suzuuuuu09.com",
