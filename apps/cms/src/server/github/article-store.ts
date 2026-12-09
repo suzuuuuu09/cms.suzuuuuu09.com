@@ -71,6 +71,7 @@ import {
   trailerOf,
   ZERO_OID,
 } from "./ref-names";
+import { createGitHubSettingsStore } from "./settings-store";
 import { createAssetUploader, type AssetUploadDeps } from "../r2/asset-upload";
 import { createAssetDownloader } from "../r2/asset-download";
 import {
@@ -356,6 +357,8 @@ export function createGitHubArticleHandlers(
       return allDocuments(articles);
     },
   });
+
+  const settingsStore = createGitHubSettingsStore(gateway);
 
   function currentDocuments(articles: Map<string, StoredArticle>): ArticleDocument[] {
     return Array.from(articles.values())
@@ -872,6 +875,17 @@ export function createGitHubArticleHandlers(
 
     rebuildAssetIndex(_principal: CmsApiPrincipal) {
       return assetManager.rebuildAssetIndex();
+    },
+
+    getSettings(_principal: CmsApiPrincipal) {
+      return translateErrors(() => settingsStore.getSettings());
+    },
+
+    updateSettings(
+      _principal: CmsApiPrincipal,
+      input: Parameters<typeof settingsStore.updateSettings>[0],
+    ) {
+      return translateErrors(() => settingsStore.updateSettings(input));
     },
 
     async publishArticle(): Promise<PublishResult> {

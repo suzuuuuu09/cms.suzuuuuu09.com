@@ -51,6 +51,9 @@ import {
   listAssetsQuerySchema,
   type PublishResult,
   type RebuildAssetIndexResult,
+  type SettingsDocument,
+  type UpdateSettingsInput,
+  updateSettingsInputSchema,
   uploadAssetQuerySchema,
   type UpdateArticleInput,
   updateArticleInputSchema,
@@ -143,6 +146,10 @@ export interface CmsApiHandlers {
   deleteAsset(principal: CmsApiPrincipal, query: DeleteAssetQuery): Promise<DeleteAssetResult>;
   /** Rebuilds the draft index scope from R2 (ADR-072). Web only. */
   rebuildAssetIndex(principal: CmsApiPrincipal): Promise<RebuildAssetIndexResult>;
+  /** Reads the synced settings (ADR-066, ADR-073). */
+  getSettings(principal: CmsApiPrincipal): Promise<SettingsDocument>;
+  /** Saves the synced settings. Web only (ADR-066, ADR-073). */
+  updateSettings(principal: CmsApiPrincipal, input: UpdateSettingsInput): Promise<SettingsDocument>;
 }
 
 export interface CreateCmsApiAppOptions {
@@ -498,6 +505,23 @@ export function createCmsApiApp({ hooks, handlers }: CreateCmsApiAppOptions) {
       async (c) => {
         const result = await handlers.rebuildAssetIndex(c.get("principal"));
         return c.json({ data: result }, 200);
+      },
+    )
+    // Web and CLI alike: the CLI may read settings (ADR-066, ADR-073).
+    .get("/settings", authenticate, enforceOrigin, requireActor(["web", "cli"]), async (c) => {
+      const settings = await handlers.getSettings(c.get("principal"));
+      return c.json({ data: settings }, 200);
+    })
+    // Web only: changing settings is beyond the CLI (ADR-066, ADR-073).
+    .put(
+      "/settings",
+      authenticate,
+      enforceOrigin,
+      requireActor(["web"]),
+      zValidator("json", updateSettingsInputSchema, validationHook),
+      async (c) => {
+        const settings = await handlers.updateSettings(c.get("principal"), c.req.valid("json"));
+        return c.json({ data: settings }, 200);
       },
     )
     .notFound((c) => {

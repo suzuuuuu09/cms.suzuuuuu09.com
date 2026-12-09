@@ -26,6 +26,8 @@ export const CMS_ERROR_CODES = [
   // Discarding needs a draft; the article only exists on main.
   "NO_DRAFT",
   "INVALID_FRONTMATTER",
+  // Stored settings cannot be parsed or use an unsupported schema version (ADR-073).
+  "INVALID_SETTINGS",
   "NOT_IMPLEMENTED",
   // Retrying later can succeed: GitHub was down, rate-limited, or kept refusing an unchanged ref.
   "UPSTREAM_UNAVAILABLE",

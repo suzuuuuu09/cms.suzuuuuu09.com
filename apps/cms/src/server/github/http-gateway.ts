@@ -502,14 +502,22 @@ export function createHttpGitHubGateway(
     },
 
     async createCommit({ parentOid, message, files }: NewCommit) {
-      const parent = await rest<{ tree: { sha: string } }>("GET", `/git/commits/${parentOid}`);
+      // An orphan commit (ADR-073) has no parent to inherit a tree from; its
+      // tree is built from `files` alone, without `base_tree`.
+      let tree: string | undefined;
+      let parents: string[] = [];
 
-      let tree = parent.tree.sha;
+      if (parentOid !== null) {
+        const parent = await rest<{ tree: { sha: string } }>("GET", `/git/commits/${parentOid}`);
+        tree = parent.tree.sha;
+        parents = [parentOid];
+      }
+
       if (files.length > 0) {
         // Inline content creates the blobs with the tree, saving a write per file.
         const created = await asWrite(() =>
           rest<{ sha: string }>("POST", "/git/trees", {
-            base_tree: tree,
+            ...(tree !== undefined ? { base_tree: tree } : {}),
             tree: files.map((file) => ({
               path: file.path,
               mode: "100644",
@@ -522,7 +530,7 @@ export function createHttpGitHubGateway(
       }
 
       const commit = await asWrite(() =>
-        rest<{ sha: string }>("POST", "/git/commits", { message, tree, parents: [parentOid] }),
+        rest<{ sha: string }>("POST", "/git/commits", { message, tree, parents }),
       );
       return commit.sha;
     },

@@ -199,6 +199,31 @@ function createTestApiApp(hookOverrides: Partial<CmsApiAuthHooks> = {}) {
     async rebuildAssetIndex() {
       return { scope: "draft" as const, count: 1, pages: 1 };
     },
+    async getSettings() {
+      return {
+        revision: null,
+        settings: {
+          schemaVersion: 1 as const,
+          image: {
+            format: "webp" as const,
+            quality: 75,
+            maxLongEdgePx: 1200,
+            allowLargerOutput: true,
+          },
+          video: {
+            format: "mp4" as const,
+            videoBitrateKbps: 2000,
+            audioBitrateKbps: 32,
+            maxEdgePx: 1200,
+            maxFps: 60,
+          },
+          textlint: { rules: {} },
+        },
+      };
+    },
+    async updateSettings(_principal, input) {
+      return { revision: "rev-settings-1", settings: input.settings };
+    },
     async restoreVersion(_principal, input) {
       const found = discarded.get(input.id);
       if (!found || input.commit !== VERSION.commit || input.revision !== null) {

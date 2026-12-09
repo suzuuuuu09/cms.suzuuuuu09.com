@@ -166,7 +166,8 @@ export class FakeGitHub implements GitHubGateway {
   }
 
   async createCommit({ parentOid, message, files }: NewCommit) {
-    const next = new Map(this.commit(parentOid).files);
+    // A null parent is an orphan: start from an empty tree, not main's (ADR-073).
+    const next = new Map(parentOid === null ? [] : this.commit(parentOid).files);
     for (const file of files) {
       next.set(file.path, file.text);
     }

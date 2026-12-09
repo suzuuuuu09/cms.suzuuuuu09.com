@@ -1,6 +1,6 @@
 # Architecture Decision Records
 
-現行の設計判断は35件。旧ADR-001〜036・046は判断履歴として保持する。文書整理は機能変更・実装完了を意味しない。
+現行の設計判断は36件。旧ADR-001〜036・046は判断履歴として保持する。文書整理は機能変更・実装完了を意味しない。
 
 ## 現行ADR
 
@@ -41,6 +41,7 @@
 | [070](070-browser-image-upload-ui.md) | エディターからの画像アップロードUI（選択・貼り付け・ドロップ、ブラウザ変換、参照挿入） | Accepted |
 | [071](071-editor-image-display.md) | エディター内画像表示（Obsidian形式の埋め込みをブロックウィジェットで表示し、認証付き取得から公開URLへフォールバックする） | Accepted |
 | [072](072-r2-asset-index-and-orphan-cleanup.md) | R2アセットの索引・一覧・孤立判定・削除・再構築（PR 1 は API、Web UI は PR 2） | Accepted |
+| [073](073-settings-schema-and-api.md) | 設定スキーマと設定API（専用ブランチへの条件付き保存、PR 1 はストア・API、Web UI は PR 2） | Accepted |
 
 ## 過去のADR（統合済み）
 
@@ -87,6 +88,6 @@
 ## 運用
 
 - `Proposed`、`Accepted`、`Superseded by ADR-XXX`、`Deprecated` を使用する。
-- 判断を変更する場合は新ADRを作り、旧ADRに統合先を記す。削除・番号再利用はしない。次の番号は073。
+- 判断を変更する場合は新ADRを作り、旧ADRに統合先を記す。削除・番号再利用はしない。次の番号は074。
 - 仕様は要件、判断と理由はADR、実装順序は実装計画、未検証事項は未決定事項に記録する。Acceptedは実装済みを意味しない。
 - [テンプレート](template.md)
