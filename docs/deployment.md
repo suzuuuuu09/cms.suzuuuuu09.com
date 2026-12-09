@@ -108,7 +108,7 @@ Cloudflare の Workers & Pages > `cms-web` > Settings > Variables and Secrets �
 
 ## 6. 自動デプロイを有効にする（約10分）
 
-1. Cloudflare で API トークンを作る。権限は Workers の Editor だけにし、対象を `cms-web` に絞る。Workers Routes の権限は付けない。`r2_buckets` を設定している場合は、CI 用トークンに `Account > Workers R2 Storage: Read`（読み取りのみ）も追加する。
+1. Cloudflare で API トークンを作る。基本権限は `Workers` の Editor（対象は `cms-web` に絞る）とし、Workers Routes の権限は付けない。`r2_buckets` を設定している場合は、Void 1.12.2 がデプロイ前にバケット存在確認（`GET /accounts/<id>/r2/buckets/<name>`）を行うため、追加で `Account > Workers R2 Storage: Read`（読み取りのみ）を許可する（[ADR-062](decisions/062-early-access-and-deploy.md) の追記）。
 2. GitHub の Settings > Environments で `production` を作り、Deployment branches を `main` だけにする。
 3. `production` の Environment secrets に `CLOUDFLARE_API_TOKEN`・`CLOUDFLARE_ACCOUNT_ID`・`CF_ACCESS_CLIENT_ID`・`CF_ACCESS_CLIENT_SECRET` を登録する。
 4. Settings > Secrets and variables > Actions > Variables で、リポジトリの変数 `DEPLOY_ENABLED` を `true` にする。
