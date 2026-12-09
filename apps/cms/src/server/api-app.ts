@@ -32,7 +32,7 @@ let workerApiApp: ReturnType<typeof createCmsServerApi> | undefined;
  * An absent or misshapen binding stays undefined so uploads answer 503
  * instead of storing anywhere else; no bucket is created here.
  */
-function assetBucketFromEnv(env: Record<string, unknown>): AssetBucket | undefined {
+export function assetBucketFromEnv(env: Record<string, unknown>): AssetBucket | undefined {
   const bucket = env["DRAFT_ASSETS"];
   if (typeof bucket !== "object" || bucket === null) {
     return undefined;
