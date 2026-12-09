@@ -114,6 +114,21 @@ Cloudflare の Workers & Pages > `cms-web` > Settings > Variables and Secrets �
 4. Settings > Secrets and variables > Actions > Variables で、リポジトリの変数 `DEPLOY_ENABLED` を `true` にする。
 5. Actions で main の最新の CI を「Re-run all jobs」で再実行し、`deploy` が成功することを確かめる。
 
+## 非公開 R2 バケット `cms-draft-assets` を準備する
+
+画像アップロード API（[ADR-068](decisions/068-r2-image-upload.md)）が使う非公開バケットの準備手順。バインディング `DRAFT_ASSETS`（バケット名 `cms-draft-assets`）は `void.config.ts` の `r2_buckets` に追加済みである。実バケットの作成と、実バケット・実トークンでの疎通確認はまだ実施していない。
+
+1. Cloudflare ダッシュボードの R2 でバケット `cms-draft-assets` を作る。ストレージクラスは Standard にする。**公開設定（r2.dev とカスタムドメイン配信）は有効にしない。**
+2. API トークンを作る。権限は「アカウント分析：読み取り」（Account Analytics: Read）だけを付け、他の権限は付けない。トークンの値はリポジトリ・チャット・Issue に貼らない。
+3. Workers & Pages > `cms-web` > Settings > Variables and Secrets で、次の2つを Secret として追加し、1回のデプロイでまとめて反映する。
+
+   | 名前 | 値 |
+   | --- | --- |
+   | `R2_USAGE_ACCOUNT_ID` | Cloudflare アカウント ID |
+   | `R2_USAGE_API_TOKEN` | 手順2で作ったトークン |
+
+4. バケットと Secret の準備ができたら、バインディング付きでデプロイし、アップロード API への疎通を確認する。
+
 ## 書き込み調整役を初めてデプロイする
 
 2026-12-09に方法 A（GitHub Actions の `Atomic Deploy`）で初回デプロイを実施した。R2 の書き込み調整役（[ADR-067](decisions/067-r2-write-reservations.md)）は Durable Object のクラスを追加するので、Void のドキュメントによると、最初の1回は通常のデプロイではできない。**実行すると、それより前の版には戻せない。** 1 回目は同時に走っていた通常 CI の deploy と重なり `another Cloudflare operation superseded this deployment` で失敗し、Void が元の版のトリガーに戻した。同じ run を再実行して成功した。`Check non-secret void.lock.json changes` は `no non-account_id structural changes`（warning なし）であった。CI 用 `CLOUDFLARE_API_TOKEN` で Durable Object のクラス追加が通ることを確認できた。その後 `DEPLOY_ENABLED` を `true` に戻し、main の CI を再実行して check・deploy とも成功した。今後 Durable Object のクラスを追加・移行するときは、利用者の承認を得て、次のどちらか（推奨は A）の手順で実施する。
@@ -129,7 +144,7 @@ Cloudflare の Workers & Pages > `cms-web` > Settings > Variables and Secrets �
   3. デプロイ直後に `git diff void.lock.json` を確かめる。アカウント ID は公開リポジトリに載せないため、差分がアカウント ID だけなら `git restore void.lock.json` で戻し、ほかの差分（`migrations` など）も含まれる場合はアカウント ID を除いたうえでその差分だけをコミットする。デプロイした後は、`void.lock.json` の `migrations` を消したり並べ替えたりしない。
   4. 動作確認後に `DEPLOY_ENABLED` を `true` へ戻し、GitHub Actions で `main` の最新 CI を「Re-run all jobs」で再実行して通常の自動デプロイが通ることを確かめる。
 
-- R2 に書き込むには、Worker の Secret に `R2_USAGE_ACCOUNT_ID` と、「アカウント分析：読み取り」（Account Analytics: Read）だけを付けた `R2_USAGE_API_TOKEN` が要る。この権限の API トークンで取得できるかは、まだ試していない（OAuth の分析の読み取り権限では取得できた）。ないと、書き込みをすべて拒否する。
+- R2 の書き込み調整役に必要な `R2_USAGE_ACCOUNT_ID` と `R2_USAGE_API_TOKEN`（Account Analytics: Read のみ）の設定手順は「非公開 R2 バケット `cms-draft-assets` を準備する」を参照する。この権限の API トークンで取得できるかは、まだ試していない（OAuth の分析の読み取り権限では取得できた）。ないと、書き込みをすべて拒否する。
 
 ## 困ったとき
 
