@@ -82,6 +82,8 @@ function createHandlersFromEnv(env: Record<string, unknown>): CmsApiHandlers {
       listOrphanAssets: fail,
       deleteAsset: fail,
       rebuildAssetIndex: fail,
+      getSettings: fail,
+      updateSettings: fail,
     };
   }
 

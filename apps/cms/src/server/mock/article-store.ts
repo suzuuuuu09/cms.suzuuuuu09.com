@@ -4,9 +4,11 @@ import {
   type ArticleSyncState,
   type ArticleVersion,
   buildNewArticle,
+  cmsSettingsSchema,
   type CmsActorType,
   CmsApiHttpError,
   type CreateArticleInput,
+  defaultCmsSettings,
   type DiscardDraftInput,
   type DiscardDraftResult,
   type DuplicateArticleInput,
@@ -23,6 +25,7 @@ import {
   type PublishResult,
   readFrontmatter,
   type RestoreVersionInput,
+  type SettingsDocument,
   type UpdateArticleInput,
   validateArticleId,
   type VersionSummary,
@@ -251,6 +254,9 @@ export function createMockArticleHandlers(options: MockArticleStoreOptions = {})
   /** Discarded lifecycles per article ID, oldest first. Kept after the record is gone. */
   const history = buildSeedHistory();
   let mainVersion = 1;
+  // Synced settings (ADR-073): null revision until first saved, like the GitHub branch.
+  let settingsState: SettingsDocument = { revision: null, settings: defaultCmsSettings() };
+  let settingsVersion = 0;
 
   function removedDocuments(): ArticleDocument[] {
     return [...history]
@@ -674,6 +680,54 @@ export function createMockArticleHandlers(options: MockArticleStoreOptions = {})
 
     async rebuildAssetIndex(_principal: CmsApiPrincipal) {
       return assetManager.rebuildAssetIndex();
+    },
+
+    async getSettings(_principal: CmsApiPrincipal): Promise<SettingsDocument> {
+      return {
+        revision: settingsState.revision,
+        settings: JSON.parse(
+          JSON.stringify(settingsState.settings),
+        ) as SettingsDocument["settings"],
+      };
+    },
+
+    async updateSettings(
+      _principal: CmsApiPrincipal,
+      input: { revision: string | null; settings: SettingsDocument["settings"] },
+    ): Promise<SettingsDocument> {
+      const parsed = cmsSettingsSchema.safeParse(input?.settings);
+      if (!parsed.success) {
+        throw new CmsApiHttpError(400, "VALIDATION_ERROR", "Settings do not match the schema.", {
+          hint: "Check the request parameters and payload schema.",
+        });
+      }
+      if (input.revision !== settingsState.revision) {
+        throw new CmsApiHttpError(
+          409,
+          "REVISION_CONFLICT",
+          "Settings were changed on another device.",
+          {
+            hint: "Reload the latest settings before saving again.",
+            details: {
+              latest: {
+                revision: settingsState.revision,
+                settings: JSON.parse(JSON.stringify(settingsState.settings)),
+              },
+            },
+          },
+        );
+      }
+      settingsVersion += 1;
+      settingsState = {
+        revision: `mock-settings:v${settingsVersion}`,
+        settings: JSON.parse(JSON.stringify(parsed.data)) as SettingsDocument["settings"],
+      };
+      return {
+        revision: settingsState.revision,
+        settings: JSON.parse(
+          JSON.stringify(settingsState.settings),
+        ) as SettingsDocument["settings"],
+      };
     },
   };
 }

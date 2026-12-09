@@ -18,6 +18,7 @@ export * from "./article-template";
 export * from "./constants";
 export * from "./errors";
 export * from "./frontmatter";
+export * from "./settings";
 
 export const articleTypeSchema = z.enum(ARTICLE_TYPES);
 export const creatableArticleTypeSchema = z.enum(["blog", "product"]);
