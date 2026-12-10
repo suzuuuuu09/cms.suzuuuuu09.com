@@ -73,7 +73,7 @@ CLIが変えるのは下書きだけで、公開・削除・改名・履歴の�
 ## ワークスペース構成
 
 - `apps/cms`（`@cms/web`）：Void + `@void/react` + Tailwind CSS v4 + shadcn/ui + Workers API（`/api/*`）
-- `apps/public-assets`（`@cms/public-assets`）：公開アセット配信Worker（[ADR-084](docs/decisions/084-public-asset-worker.md)）。公開バケット（バインディング `PUBLIC_ASSETS`）のオブジェクトをCache API経由で配信し、1リクエストあたりのR2読み取りを `get` 1回までに抑える。デプロイは手動で `pnpm --filter @cms/public-assets deploy`（Wrangler、`wrangler.jsonc`）を実行する。Worker のドメインは Workers Custom Domain `content.suzuuuuu09.com`、接続先バケットは `portfolio-content` である。
+- `apps/public-assets`（`@cms/public-assets`）：公開アセット配信Worker（[ADR-084](docs/decisions/084-public-asset-worker.md)）。公開バケット（バインディング `PUBLIC_ASSETS`）のオブジェクトをCache API経由で配信し、1リクエストあたりのR2読み取りを `get` 1回までに抑える。デプロイは手動で `pnpm --filter @cms/public-assets run deploy`（Wrangler、`wrangler.jsonc`）を実行する。Worker のドメインは Workers Custom Domain `content.suzuuuuu09.com`、接続先バケットは `portfolio-content` である。
 - `packages/api-contract`（`@cms/api-contract`）：Zodスキーマ・記事ID検証・Honoルートビルダー・型専用Hono RPCクライアント
 - `packages/cli`（`@cms/cli`）：記事を検索・取得し、下書きを作成・更新するCLI
 - `scripts/dev-auth.mjs`：ローカル検証用ES256鍵ペア生成・テストJWT発行スクリプト

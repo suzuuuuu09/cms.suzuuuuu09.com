@@ -196,7 +196,7 @@ Cloudflare の Workers & Pages > `cms-web` > Settings > Variables and Secrets �
 
 1. Wrangler にログインし（`pnpm --filter @cms/public-assets exec wrangler login`）、`pnpm --filter @cms/public-assets exec wrangler deploy --dry-run` が通ることを確かめる。
 2. 公開バケットのカスタムドメイン `content.suzuuuuu09.com` を外す（R2 の画面の Settings > Custom Domains、または Cloudflare の API）。
-3. すぐに `pnpm --filter @cms/public-assets deploy` を実行する。Worker のデプロイと、カスタムドメイン `content.suzuuuuu09.com` の割り当てが行われる。
+3. すぐに `pnpm --filter @cms/public-assets run deploy` を実行する。Worker のデプロイと、カスタムドメイン `content.suzuuuuu09.com` の割り当てが行われる。
 4. 戻すときは、Worker からカスタムドメインを外し、公開バケットのカスタムドメインに `content.suzuuuuu09.com` を付け直す。
 
 切り替えた後、次のすべてを確かめる。
