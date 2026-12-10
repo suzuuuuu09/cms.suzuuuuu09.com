@@ -19,6 +19,10 @@
     "./formatting": {
       "types": "./src/formatting.ts",
       "default": "./src/formatting.ts"
+    },
+    "./assets": {
+      "types": "./src/assets.ts",
+      "default": "./src/assets.ts"
     }
   },
   "scripts": {
