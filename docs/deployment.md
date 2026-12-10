@@ -192,7 +192,7 @@ Cloudflare の Workers & Pages > `cms-web` > Settings > Variables and Secrets �
 
 ### 4. 公開アセットの配信を Worker に切り替える（承認が必要）
 
-[ADR-084](decisions/084-public-asset-worker.md) の「切り替え」の順に行う。既存サイトの画像の配信が変わる。`content.suzuuuuu09.com` は公開バケットのカスタムドメインなので、外してから Worker のカスタムドメインに付ける。その間（数十秒〜数分）は既存サイトの画像が表示されない。
+[ADR-084](decisions/084-public-asset-worker.md) の2026-12-11の追記の順に行う（「切り替え」の節の元の順序では、カスタムドメインを付けられない）。既存サイトの画像の配信が変わる。`content.suzuuuuu09.com` は公開バケットのカスタムドメインなので、外してから Worker のカスタムドメインに付ける。その間（数十秒〜数分）は既存サイトの画像が表示されない。
 
 1. Wrangler にログインし（`pnpm --filter @cms/public-assets exec wrangler login`）、`pnpm --filter @cms/public-assets exec wrangler deploy --dry-run` が通ることを確かめる。
 2. 公開バケットのカスタムドメイン `content.suzuuuuu09.com` を外す（R2 の画面の Settings > Custom Domains、または Cloudflare の API）。
