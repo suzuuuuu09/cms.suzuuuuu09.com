@@ -362,6 +362,22 @@ describe("publishing on GitHub", () => {
     return handlers.updateArticle(web, { id: PUBLISHED_ID, revision: main.revision, body });
   }
 
+  // A CLI save that lands while a Web operation is between its read and its
+  // updateRefs: the commit is built beforehand, and the fault only moves the
+  // draft ref onto it at the moment GitHub would apply the Web update.
+  async function cliSaveCommit(github: FakeGitHub, body: string) {
+    const draftHead = github.refs.get(draftRefName(PUBLISHED_ID)) ?? "";
+    const { frontmatterRaw } = splitArticleFile(
+      github.fileAt(draftRefName(PUBLISHED_ID), PUBLISHED_ID) ?? "",
+    );
+    const lifecycleId = github.messageAt(draftHead).match(/CMS-Lifecycle: (\S+)/)?.[1] ?? "";
+    return github.createCommit({
+      parentOid: draftHead,
+      message: `Update ${PUBLISHED_ID}\n\nCMS-Actor: cli\nCMS-Lifecycle: ${lifecycleId}\n`,
+      files: [{ path: PUBLISHED_ID, text: joinArticleFile(frontmatterRaw, body) }],
+    });
+  }
+
   it("publishes a draft as one main commit, closes its lifecycle into history and deletes the draft ref", async () => {
     const { github, handlers } = setup();
     const draft = await editPublished(handlers, "Edited body.\n");
@@ -455,6 +471,115 @@ describe("publishing on GitHub", () => {
     expect(github.refs.get("refs/heads/main")).toBe(movedMain);
     expect(github.refs.get(draftRefName(PUBLISHED_ID))).toBe(draftHead);
     expect(await github.listRefs(historyRefPrefix(PUBLISHED_ID))).toEqual([]);
+  });
+
+  it("treats a publish whose answer was lost as published when GitHub applied it", async () => {
+    const { github, handlers } = setup();
+    const draft = await editPublished(handlers, "Edited body.\n");
+    const draftHead = github.refs.get(draftRefName(PUBLISHED_ID)) ?? "";
+    github.faults.push("lose-response");
+
+    const result = await handlers.publishArticle(web, {
+      id: PUBLISHED_ID,
+      revision: draft.revision,
+    });
+
+    expect(result.commitSha).toBe(github.refs.get("refs/heads/main"));
+    expect(github.fileAt("refs/heads/main", PUBLISHED_ID)).toContain("Edited body.\n");
+    expect(github.fileAt("refs/heads/main", PUBLISHED_ID)).toContain("isPublish: true\n");
+    expect(github.refs.has(draftRefName(PUBLISHED_ID))).toBe(false);
+    const historyRefs = await github.listRefs(historyRefPrefix(PUBLISHED_ID));
+    expect(historyRefs).toHaveLength(1);
+    expect(historyRefs[0]?.oid).toBe(draftHead);
+  });
+
+  it("reports 503 and changes no ref when GitHub keeps refusing a publish", async () => {
+    const { github, handlers, sleeps } = setup();
+    const draft = await editPublished(handlers, "Mine.\n");
+    const draftHead = github.refs.get(draftRefName(PUBLISHED_ID)) ?? "";
+    const oldMain = github.refs.get("refs/heads/main") ?? "";
+    github.faults.push("refuse", "refuse", "refuse");
+
+    const error = await rejectionOf(
+      handlers.publishArticle(web, { id: PUBLISHED_ID, revision: draft.revision }),
+    );
+
+    expect(error.status).toBe(503);
+    expect(error.code).toBe("UPSTREAM_UNAVAILABLE");
+    expect(sleeps).toEqual([1000, 2000]);
+    expect(github.refs.get("refs/heads/main")).toBe(oldMain);
+    expect(github.fileAt("refs/heads/main", PUBLISHED_ID)).toBe(PUBLISHED_FILE);
+    expect(github.refs.get(draftRefName(PUBLISHED_ID))).toBe(draftHead);
+    expect(await github.listRefs(historyRefPrefix(PUBLISHED_ID))).toEqual([]);
+  });
+
+  it("answers 409 when a CLI save lands during publishing, then publishes that text on retry", async () => {
+    const { github, handlers } = setup();
+    const draft = await editPublished(handlers, "Mine.\n");
+    const oldMain = github.refs.get("refs/heads/main") ?? "";
+    const cliOid = await cliSaveCommit(github, "CLI body.\n");
+    github.faults.push((fake) => {
+      fake.refs.set(draftRefName(PUBLISHED_ID), cliOid);
+    });
+
+    const error = await rejectionOf(
+      handlers.publishArticle(web, { id: PUBLISHED_ID, revision: draft.revision }),
+    );
+
+    expect(error.status).toBe(409);
+    expect(error.code).toBe("REVISION_CONFLICT");
+    expect(github.refs.get("refs/heads/main")).toBe(oldMain);
+    expect(github.fileAt("refs/heads/main", PUBLISHED_ID)).toBe(PUBLISHED_FILE);
+    expect(github.refs.get(draftRefName(PUBLISHED_ID))).toBe(cliOid);
+    expect(await github.listRefs(historyRefPrefix(PUBLISHED_ID))).toEqual([]);
+
+    // The CLI save is still the draft, so retrying with its revision publishes it.
+    const latest = await handlers.getArticle(web, { id: PUBLISHED_ID, ref: "draft" });
+    expect(latest).toMatchObject({
+      body: "CLI body.\n",
+      updatedBy: "cli",
+      revision: `v1:d:${cliOid}`,
+    });
+
+    const result = await handlers.publishArticle(web, {
+      id: PUBLISHED_ID,
+      revision: latest.revision,
+    });
+
+    expect(result.commitSha).toBe(github.refs.get("refs/heads/main"));
+    expect(github.fileAt("refs/heads/main", PUBLISHED_ID)).toContain("CLI body.\n");
+    expect(github.fileAt("refs/heads/main", PUBLISHED_ID)).not.toContain("Mine.\n");
+    expect(github.refs.has(draftRefName(PUBLISHED_ID))).toBe(false);
+    const historyRefs = await github.listRefs(historyRefPrefix(PUBLISHED_ID));
+    expect(historyRefs).toHaveLength(1);
+    expect(historyRefs[0]?.oid).toBe(cliOid);
+  });
+
+  it("keeps the pre-publish draft head in history and serves its versions after publishing", async () => {
+    const { github, handlers } = setup();
+    const draft = await editPublished(handlers, "History body.\n");
+    const draftHead = github.refs.get(draftRefName(PUBLISHED_ID)) ?? "";
+
+    await handlers.publishArticle(web, { id: PUBLISHED_ID, revision: draft.revision });
+
+    const historyRefs = await github.listRefs(historyRefPrefix(PUBLISHED_ID));
+    expect(historyRefs).toHaveLength(1);
+    expect(historyRefs[0]?.oid).toBe(draftHead);
+
+    const lifecycleId = historyRefs[0]?.name.split("/").at(-1) ?? "";
+    const lifecycles = await handlers.listHistory(web, { id: PUBLISHED_ID });
+    expect(lifecycles).toEqual([expect.objectContaining({ lifecycleId, state: "discarded" })]);
+
+    const versions = await handlers.listVersions(web, {
+      id: PUBLISHED_ID,
+      lifecycle: lifecycleId,
+    });
+    expect(versions[0]?.commit).toBe(draftHead);
+    const latest = await handlers.getVersion(web, {
+      id: PUBLISHED_ID,
+      commit: versions[0]?.commit ?? "",
+    });
+    expect(latest.body).toBe("History body.\n");
   });
 
   it("refuses to publish a draft that fails the publish check", async () => {
@@ -596,6 +721,27 @@ describe("publishing on GitHub", () => {
       commit: version?.commit ?? "",
     });
     expect(restored.body).toBe("Draft text.\n");
+  });
+
+  it("answers 409 and keeps the file on main when the draft moves during deletion", async () => {
+    const { github, handlers } = setup();
+    const draft = await editPublished(handlers, "Draft text.\n");
+    const oldMain = github.refs.get("refs/heads/main") ?? "";
+    const cliOid = await cliSaveCommit(github, "CLI text.\n");
+    github.faults.push((fake) => {
+      fake.refs.set(draftRefName(PUBLISHED_ID), cliOid);
+    });
+
+    const error = await rejectionOf(
+      handlers.deleteArticle(web, { id: PUBLISHED_ID, revision: draft.revision }),
+    );
+
+    expect(error.status).toBe(409);
+    expect(error.code).toBe("REVISION_CONFLICT");
+    expect(github.refs.get("refs/heads/main")).toBe(oldMain);
+    expect(github.fileAt("refs/heads/main", PUBLISHED_ID)).toBe(PUBLISHED_FILE);
+    expect(github.refs.get(draftRefName(PUBLISHED_ID))).toBe(cliOid);
+    expect(await github.listRefs(historyRefPrefix(PUBLISHED_ID))).toEqual([]);
   });
 
   it("answers NOT_ON_MAIN for a draft-only article", async () => {

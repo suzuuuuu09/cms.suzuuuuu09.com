@@ -132,4 +132,82 @@ describe.skipIf(!configured)("articles on a real GitHub test repository", () => 
       }
     }
   });
+
+  // The test repository's main advances by one article each run and never
+  // rewinds: publishing adds the file, deleting removes it again, and the
+  // history refs are the only thing left for the finally block to clean up.
+  it("publishes, unpublishes and deletes an article on main", { timeout: 240_000 }, async () => {
+    const gateway = connect();
+    const handlers = createGitHubArticleHandlers(gateway);
+    const slug = `cms-it-publish-${Date.now()}`;
+    const id = `blog/${slug}.md`;
+
+    try {
+      const created = await handlers.createArticle(web, {
+        type: "blog",
+        slug,
+        title: "Integration Post",
+        category: "tech",
+        body: "Published integration body.\n",
+      });
+
+      const check = await handlers.getPublicationCheck(web, { id });
+      expect(check).toMatchObject({
+        action: "publish",
+        frontmatterIssues: [],
+        referenceIssues: [],
+        assetsToCopy: [],
+        missingAssets: [],
+      });
+
+      const published = await handlers.publishArticle(web, { id, revision: created.revision });
+      expect(published).toMatchObject({ id, status: "published" });
+      expect(published.commitSha).toBe(await gateway.readRef("refs/heads/main"));
+
+      const [publishedFile] = await gateway.readFiles([
+        { commitOid: published.commitSha, path: id },
+      ]);
+      expect(publishedFile?.file?.text).toContain("isPublish: true\n");
+      expect(publishedFile?.file?.text).toContain("Published integration body.\n");
+      expect(await gateway.readRef(draftRefName(id))).toBeNull();
+      expect(await gateway.listRefs(historyRefPrefix(id))).toHaveLength(1);
+
+      const deploy = await handlers.getDeployStatus(web, { commitSha: published.commitSha });
+      // `unknown` until the App holds Actions: Read; counts only, like above.
+      console.info(`deploy status after publish: ${deploy.status}`);
+      expect(["unknown", "pending", "success"]).toContain(deploy.status);
+
+      const publishedCurrent = await handlers.getArticle(web, { id, ref: "draft" });
+      const unpublished = await handlers.unpublishArticle(web, {
+        id,
+        revision: publishedCurrent.revision,
+      });
+      expect(unpublished).toMatchObject({ id, status: "unpublished" });
+      const [unpublishedFile] = await gateway.readFiles([
+        { commitOid: unpublished.commitSha, path: id },
+      ]);
+      expect(unpublishedFile?.file?.text).toContain("isPublish: false\n");
+
+      const unpublishedCurrent = await handlers.getArticle(web, { id, ref: "draft" });
+      const deleted = await handlers.deleteArticle(web, {
+        id,
+        revision: unpublishedCurrent.revision,
+      });
+      const [deletedFile] = await gateway.readFiles([{ commitOid: deleted.commitSha, path: id }]);
+      expect(deletedFile?.file).toBeNull();
+
+      const removed = await handlers.listArticles(web, { removed: true, limit: 100 });
+      expect(removed.items.map((item) => item.id)).toContain(id);
+    } finally {
+      const refs = [
+        ...(await gateway.listRefs(historyRefPrefix(id))),
+        ...(await gateway.listRefs(draftRefName(id))),
+      ];
+      if (refs.length > 0) {
+        await gateway.updateRefs(
+          refs.map((ref) => ({ name: ref.name, beforeOid: ref.oid, afterOid: ZERO_OID })),
+        );
+      }
+    }
+  });
 });
