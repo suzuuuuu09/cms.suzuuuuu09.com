@@ -4,6 +4,7 @@ import type {
   ArticleStatus,
   ArticleType,
   DeleteArticleResult,
+  DeployStatusResult,
   PublishResult,
   UnpublishResult,
 } from "@cms/api-contract/schemas";
@@ -772,6 +773,113 @@ describe("deploy status polling in the publish dialog", () => {
       });
       host.remove();
       vi.useRealTimers();
+    }
+  });
+
+  type LoadDeployStatus = (commitSha: string) => Promise<DeployStatusResult>;
+
+  async function setupPublishedDialog(loadDeployStatus: LoadDeployStatus) {
+    vi.useFakeTimers();
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    await act(async () => {
+      root.render(
+        createElement(PublishArticleDialog, {
+          published: false,
+          disabled: false,
+          onPrepare: async () => ({
+            kind: "ready" as const,
+            check: {
+              action: "publish" as const,
+              frontmatterIssues: [],
+              referenceIssues: [],
+              assetsToCopy: [],
+              missingAssets: [],
+            },
+          }),
+          onPublish: async () => ({ kind: "success" as const, commitSha: COMMIT_SHA }),
+          onLoadDeployStatus: loadDeployStatus,
+        }),
+      );
+    });
+    await act(async () => {
+      buttonNamed(host, "公開")?.click();
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    const dialog = host.querySelector<HTMLDialogElement>("dialog[open]");
+    if (!dialog) {
+      throw new Error("publish dialog did not open");
+    }
+    await act(async () => {
+      dialogButton(dialog, "公開する")?.click();
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    return {
+      dialog,
+      teardown: async () => {
+        await act(async () => {
+          root.unmount();
+        });
+        host.remove();
+        vi.useRealTimers();
+      },
+    };
+  }
+
+  it("keeps watching after a transient failure and shows the success that follows", async () => {
+    const loadDeployStatus = vi
+      .fn<LoadDeployStatus>()
+      .mockRejectedValueOnce(new Error("一時的な失敗"))
+      .mockResolvedValue({ status: "success", runUrl: null });
+    const { dialog, teardown } = await setupPublishedDialog(loadDeployStatus);
+
+    try {
+      // The first attempt failed, but that is not the state: still checking.
+      expect(loadDeployStatus).toHaveBeenCalledTimes(1);
+      expect(dialog.textContent).toContain("デプロイの状態を確認中");
+      expect(dialog.textContent).not.toContain("デプロイの状態は取得できませんでした");
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(10_000);
+      });
+
+      expect(loadDeployStatus).toHaveBeenCalledTimes(2);
+      expect(dialog.textContent).toContain("デプロイが成功しました");
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(60_000);
+      });
+      expect(loadDeployStatus).toHaveBeenCalledTimes(2);
+    } finally {
+      await teardown();
+    }
+  });
+
+  it("shows unknown and stops when pending runs past the attempt limit", async () => {
+    const loadDeployStatus = vi
+      .fn<LoadDeployStatus>()
+      .mockResolvedValue({ status: "pending", runUrl: null });
+    const { dialog, teardown } = await setupPublishedDialog(loadDeployStatus);
+
+    try {
+      expect(loadDeployStatus).toHaveBeenCalledTimes(1);
+
+      // The immediate check plus one every ten seconds, sixty attempts in all.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(600_000);
+      });
+
+      expect(loadDeployStatus).toHaveBeenCalledTimes(60);
+      expect(dialog.textContent).toContain("デプロイの状態は取得できませんでした");
+      expect(dialog.textContent).not.toContain("デプロイの状態を確認中");
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(60_000);
+      });
+      expect(loadDeployStatus).toHaveBeenCalledTimes(60);
+    } finally {
+      await teardown();
     }
   });
 });

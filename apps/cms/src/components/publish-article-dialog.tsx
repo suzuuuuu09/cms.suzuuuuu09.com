@@ -74,20 +74,27 @@ export function PublishArticleDialog({
 
     const poll = async () => {
       attempts += 1;
-      let result: DeployStatusResult;
+      let result: DeployStatusResult | null = null;
       try {
         result = await loadDeployStatus(publishedSha);
       } catch {
-        if (!cancelled) {
-          setDeployStatus({ status: "unknown", runUrl: null });
-        }
-        return;
+        // A transient failure (5xx, dropped connection, token issuance) is
+        // not the state: keep watching until the attempt budget runs out.
+        result = null;
       }
       if (cancelled) {
         return;
       }
-      setDeployStatus(result);
-      if (result.status !== "pending" || attempts >= DEPLOY_POLL_MAX_ATTEMPTS) {
+      if (result !== null) {
+        setDeployStatus(result);
+      }
+      if (result !== null && result.status !== "pending") {
+        return;
+      }
+      if (attempts >= DEPLOY_POLL_MAX_ATTEMPTS) {
+        // Still unsettled after about ten minutes: say so instead of
+        // leaving the dialog claiming it is still checking.
+        setDeployStatus({ status: "unknown", runUrl: null });
         return;
       }
       timer = setTimeout(() => void poll(), DEPLOY_POLL_INTERVAL_MS);
