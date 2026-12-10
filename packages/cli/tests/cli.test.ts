@@ -158,6 +158,23 @@ describe("editing articles", () => {
     );
   });
 
+  it("saves the body with the Web's CJK spacing applied", async () => {
+    const input = new TextEncoder().encode("日本語API と `日本語API`");
+    const { data } = setup({ readStdin: async () => input });
+    const created = await data("article", "create", "--type", "blog", "--slug", "post");
+
+    const updated = await data(
+      "article",
+      "update",
+      created.id,
+      "--revision",
+      created.revision,
+      "--stdin",
+    );
+
+    expect(updated.body).toBe("日本語 API と `日本語API`");
+  });
+
   it("refuses a stale revision", async () => {
     const { data, errorCode } = setup();
     const created = await data("article", "create", "--type", "blog", "--slug", "post");

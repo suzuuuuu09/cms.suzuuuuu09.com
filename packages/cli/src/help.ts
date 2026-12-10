@@ -5,7 +5,8 @@ const COMMON = `共通オプション:
   -h, --help         使い方を表示する`;
 
 const BODY = `  --file <path>      本文の Markdown ファイル（Frontmatter は含めない）
-  --stdin            本文を標準入力から読む`;
+  --stdin            本文を標準入力から読む
+                     本文は日本語と英数字の間にスペースを入れて保存する（Web の保存と同じ）`;
 
 export const HELP = {
   "": `使い方: cms <コマンド> [オプション]
