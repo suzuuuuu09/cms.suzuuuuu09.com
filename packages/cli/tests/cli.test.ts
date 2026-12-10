@@ -383,7 +383,7 @@ describe("uploading an image", () => {
 
     expect(result).toEqual({
       exitCode: 0,
-      stdout: `![[phase0-hello-world-${NOW}.webp]]\nkey: ${EXPECTED_KEY}\nidempotency-key: cli-upload-1\n`,
+      stdout: `![[phase0-hello-world-${NOW}.webp]]\nkey: ${EXPECTED_KEY}\nidempotency-key: cli-upload-1\nconverted: yes\n`,
       stderr: "",
     });
     expect(storedKeys()).toEqual([EXPECTED_KEY]);
@@ -486,6 +486,33 @@ describe("uploading an image", () => {
     // Only the settings read went out; nothing was uploaded.
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(storedKeys()).toEqual([]);
+  });
+
+  it("names the idempotency key when a successful upload answers without a key", async () => {
+    const { cms, fetchMock, app } = setupImageUpload();
+    const file = await writeImage();
+    const passthrough: typeof fetch = async (input, init) => app.fetch(new Request(input, init));
+    fetchMock.mockImplementationOnce(passthrough);
+    fetchMock.mockResolvedValueOnce(Response.json({ data: {} }, { status: 201 }));
+
+    const result = await cms("image", "upload", file, "--article", ARTICLE_ID);
+    const key = /--idempotency-key (\S+)/.exec(result.stderr)?.[1];
+
+    expect(result.exitCode).toBe(1);
+    expect(result.stderr).toContain("UNEXPECTED_RESPONSE");
+    expect(key).toMatch(/^[0-9a-f-]{36}$/);
+  });
+
+  it("refuses unreadable settings without converting", async () => {
+    const { errorCode, fetchMock, received } = setupImageUpload();
+    const file = await writeImage();
+    fetchMock.mockResolvedValueOnce(new Response("not json", { status: 200 }));
+
+    expect(await errorCode("image", "upload", file, "--article", ARTICLE_ID)).toEqual({
+      exitCode: 1,
+      code: "SETTINGS_UNSUPPORTED",
+    });
+    expect(received).toEqual([]);
   });
 
   it("names the idempotency key when the upload result is unknown", async () => {

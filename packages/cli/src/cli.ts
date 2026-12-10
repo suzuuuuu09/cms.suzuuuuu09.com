@@ -315,8 +315,10 @@ async function uploadImage(args: string[], connect: () => Api, deps: CliDeps): P
   // The server's stored image settings drive every conversion (ADR-077).
   // Anything else would silently convert with rules the user did not choose.
   const settingsResponse = await connect().settings.$get();
-  const settingsBody = (await settingsResponse.json()) as { data?: { settings?: unknown } };
-  const settings = cmsSettingsSchema.safeParse(settingsBody.data?.settings);
+  const settingsBody = (await settingsResponse.json().catch(() => null)) as {
+    data?: { settings?: unknown };
+  } | null;
+  const settings = cmsSettingsSchema.safeParse(settingsBody?.data?.settings);
   if (!settings.success) {
     throw new CliError(
       "SETTINGS_UNSUPPORTED",
@@ -337,7 +339,13 @@ async function uploadImage(args: string[], connect: () => Api, deps: CliDeps): P
   }
 
   const idempotencyKey = values["idempotency-key"] ?? crypto.randomUUID();
-  let key: string;
+  const unknownResult = (code: string, message: string, cause?: unknown) =>
+    new CliError(code, message, {
+      hint: `保存されたかどうか不明です。同じ操作を --idempotency-key ${idempotencyKey} を付けて再実行すると、二重に保存されません。`,
+      cause,
+    });
+
+  let body: { data?: { key?: unknown } } | null;
   try {
     // The RPC client carries a raw body through `init`, past the JSON `args`
     // it builds itself; the converted WebP is the whole request body (ADR-068).
@@ -349,7 +357,7 @@ async function uploadImage(args: string[], connect: () => Api, deps: CliDeps): P
         init: { body: new Uint8Array(converted.bytes) },
       },
     );
-    key = (await response.json()).data.key;
+    body = await response.json().catch(() => null);
   } catch (error) {
     if (
       error instanceof CliError &&
@@ -357,25 +365,21 @@ async function uploadImage(args: string[], connect: () => Api, deps: CliDeps): P
         error.code === "NETWORK_ERROR" ||
         error.code === "UNEXPECTED_RESPONSE")
     ) {
-      throw new CliError(error.code, error.message, {
-        hint: `保存されたかどうか不明です。同じ操作を --idempotency-key ${idempotencyKey} を付けて再実行すると、二重に保存されません。`,
-        details: error.details,
-        cause: error,
-      });
-    }
-    if (error instanceof SyntaxError) {
-      throw new CliError("UNEXPECTED_RESPONSE", "API の応答が正しくありません。", {
-        hint: `保存されたかどうか不明です。同じ操作を --idempotency-key ${idempotencyKey} を付けて再実行すると、二重に保存されません。`,
-        cause: error,
-      });
+      throw unknownResult(error.code, error.message, error);
     }
     throw error;
+  }
+
+  // A 2xx without a key may still have stored the image, so the key to retry with must be shown.
+  const key = body?.data?.key;
+  if (typeof key !== "string") {
+    throw unknownResult("UNEXPECTED_RESPONSE", "API の応答が正しくありません。");
   }
 
   const markdown = imageReferenceForKey(key);
   return {
     data: { key, markdown, articleId, idempotencyKey, converted: converted.converted },
-    human: `${markdown}\nkey: ${key}\nidempotency-key: ${idempotencyKey}`,
+    human: `${markdown}\nkey: ${key}\nidempotency-key: ${idempotencyKey}\nconverted: ${converted.converted ? "yes" : "no"}`,
   };
 }
 
