@@ -6,11 +6,17 @@ import {
   DEFAULT_CMS_SETTINGS,
   type SettingsDocument,
   settingsDocumentSchema,
+  TEXTLINT_INITIAL_RULES,
+  textlintRulesSchema,
 } from "@cms/api-contract/schemas";
 import { Settings } from "lucide-react";
 import { type FormEvent, useId, useRef, useState } from "react";
+import type { ZodIssue } from "zod";
 import { Button } from "@/components/ui/button";
-import textlintrcJson from "../../textlint/textlintrc.json";
+
+// The initial rules never change at runtime, so the read-only display in
+// the textlint field stringifies them once here.
+const INITIAL_TEXTLINT_RULES_JSON = JSON.stringify(TEXTLINT_INITIAL_RULES, null, 2);
 
 interface SettingsDialogProps {
   client: CmsRpcClient;
@@ -36,17 +42,6 @@ type VideoField = "videoBitrateKbps" | "audioBitrateKbps" | "maxEdgePx" | "maxFp
 type TextlintField = "textlintRules";
 type Field = ImageField | VideoField | TextlintField;
 type FieldErrors = Partial<Record<Field, string>>;
-
-// The bundled textlint defaults (textlint/textlintrc.json, ADR-044) are the
-// only rules this build can apply, so they are also the only top-level keys
-// a synced override may name. Anything else would be silently ignored by
-// the generated worker's merge-config, which only maps over bundled rules.
-const INITIAL_TEXTLINT_RULES = textlintrcJson.rules as unknown as Record<
-  string,
-  boolean | Record<string, unknown>
->;
-const ALLOWED_TEXTLINT_RULE_KEYS = Object.keys(INITIAL_TEXTLINT_RULES);
-const textlintRulesSchema = cmsSettingsSchema.shape.textlint.shape.rules;
 
 const FIELD_MESSAGES: Record<Field, string> = {
   quality: "画質は1〜100の整数で入力してください。",
@@ -118,6 +113,25 @@ type TextlintRulesParseResult =
   | { rules: CmsSettings["textlint"]["rules"]; error: null }
   | { rules: null; error: string };
 
+// Field errors are built from the shared schema's issues (their params
+// name the kind of violation), so the dialog and the server reject exactly
+// the same overrides (ADR-073).
+function textlintIssueMessage(issue: ZodIssue): string {
+  const params = (issue as ZodIssue & { params?: Record<string, unknown> }).params;
+  switch (params?.kind) {
+    case "unknownRule":
+      return `初期設定にないルール・プリセット名です: ${String(params.name)}。バンドルにないルールは追加できません。`;
+    case "unknownPresetSubrule":
+      return `プリセット「${String(params.preset)}」にないサブルール名です: ${String(params.subrule)}。`;
+    case "invalidPresetSubruleValue":
+      return `プリセット「${String(params.preset)}」のサブルール「${String(params.subrule)}」はtrue / falseまたはオプションのオブジェクトで指定してください。`;
+    case "invalidOptionType":
+      return `「${String(params.rule)}」のオプション「${String(params.option)}」は初期設定と同じ型（${String(params.expected)}）で指定してください。`;
+    default:
+      return FIELD_MESSAGES.textlintRules;
+  }
+}
+
 // Parses the textarea before a candidate is built, so a bad override is
 // reported against the textlint field instead of failing the whole schema.
 function parseTextlintRules(text: string): TextlintRulesParseResult {
@@ -130,16 +144,10 @@ function parseTextlintRules(text: string): TextlintRulesParseResult {
 
   const checked = textlintRulesSchema.safeParse(parsed);
   if (!checked.success) {
-    return { rules: null, error: FIELD_MESSAGES.textlintRules };
-  }
-
-  const unknownKeys = Object.keys(checked.data).filter(
-    (key) => !ALLOWED_TEXTLINT_RULE_KEYS.includes(key),
-  );
-  if (unknownKeys.length > 0) {
+    const issue = checked.error.issues[0];
     return {
       rules: null,
-      error: `初期設定にないルール・プリセット名です: ${unknownKeys.join(", ")}。バンドルにないルールは追加できません。`,
+      error: issue ? textlintIssueMessage(issue) : FIELD_MESSAGES.textlintRules,
     };
   }
 
@@ -156,8 +164,12 @@ function validateSettings(
   const errors: FieldErrors = {};
   for (const issue of parsed.error.issues) {
     // Textlint issues sit at ["textlint", "rules", ...], so path[1] alone
-    // would not name a form field.
-    const field = issue.path[0] === "textlint" ? "textlintRules" : issue.path[1];
+    // would not name a form field; their message comes from the issue too.
+    if (issue.path[0] === "textlint") {
+      errors.textlintRules ??= textlintIssueMessage(issue);
+      continue;
+    }
+    const field = issue.path[1];
     if (typeof field === "string" && field in FIELD_MESSAGES) {
       errors[field as Field] = FIELD_MESSAGES[field as Field];
     }
@@ -200,8 +212,13 @@ function videoDiffLines(latest: CmsSettings["video"], mine: CmsSettings["video"]
 
 function textlintDiffLines(
   latest: CmsSettings["textlint"]["rules"],
-  mine: CmsSettings["textlint"]["rules"],
+  mine: CmsSettings["textlint"]["rules"] | null,
 ): string[] {
+  // An unreadable textarea (mid-edit or invalid) must not look like "no
+  // difference": say comparison is impossible instead of dropping the line.
+  if (!mine) {
+    return [`${FIELD_LABELS.textlintRules}: 入力が不正なため比較できません`];
+  }
   if (JSON.stringify(latest) === JSON.stringify(mine)) {
     return [];
   }
@@ -419,9 +436,7 @@ export function SettingsDialog({ client, onSettingsChange }: SettingsDialogProps
       ? [
           ...imageDiffLines(conflict.settings.image, mineImage),
           ...videoDiffLines(conflict.settings.video, mineVideo),
-          ...(mineTextlint
-            ? textlintDiffLines(conflict.settings.textlint.rules, mineTextlint)
-            : []),
+          ...textlintDiffLines(conflict.settings.textlint.rules, mineTextlint),
         ]
       : [];
   const settingsDisabled = !loaded || loading || saving;
@@ -682,7 +697,7 @@ export function SettingsDialog({ client, onSettingsChange }: SettingsDialogProps
                 aria-label="初期設定のtextlintルール"
                 readOnly
                 rows={8}
-                value={JSON.stringify(INITIAL_TEXTLINT_RULES, null, 2)}
+                value={INITIAL_TEXTLINT_RULES_JSON}
                 className="mt-1 w-full rounded-md border border-border bg-muted px-2 py-2 font-mono text-xs"
               />
             </details>

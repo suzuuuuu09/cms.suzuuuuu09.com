@@ -1,0 +1,42 @@
+{
+  "preset-ja-technical-writing": [
+    "arabic-kanji-numbers",
+    "ja-no-abusage",
+    "ja-no-mixed-period",
+    "ja-no-redundant-expression",
+    "ja-no-successive-word",
+    "ja-no-weak-phrase",
+    "ja-unnatural-alphabet",
+    "max-comma",
+    "max-kanji-continuous-len",
+    "max-ten",
+    "no-double-negative-ja",
+    "no-doubled-conjunction",
+    "no-doubled-conjunctive-particle-ga",
+    "no-doubled-joshi",
+    "no-dropping-the-ra",
+    "no-exclamation-question-mark",
+    "no-hankaku-kana",
+    "no-invalid-control-character",
+    "no-mix-dearu-desumasu",
+    "no-nfd",
+    "no-unmatched-pair",
+    "no-zero-width-spaces",
+    "sentence-length"
+  ],
+  "preset-japanese": [
+    "max-ten",
+    "no-double-negative-ja",
+    "no-doubled-conjunction",
+    "no-doubled-conjunctive-particle-ga",
+    "no-doubled-joshi",
+    "no-dropping-the-ra",
+    "no-invalid-control-character",
+    "no-kangxi-radicals",
+    "no-mix-dearu-desumasu",
+    "no-nfd",
+    "no-zero-width-spaces",
+    "sentence-length"
+  ],
+  "preset-ai-words-ja": ["no-ai-words", "no-short-topic-comma"]
+}

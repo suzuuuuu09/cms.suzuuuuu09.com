@@ -106,3 +106,13 @@ Accepted
 保存・409競合時の差分表示（「textlintのルール: 最新 … / 自分 …」の1行、JSONはコンパクトに表示）・「自分の設定で上書きする」・「初期値に戻す」にもtextlintを含めた。上書き時は自分の画像・動画・textlintを最新の上に重ねる。「初期値に戻す」はtextlintを`{}`にするだけで保存はしない。保存した設定は、編集画面の状態更新を通じて開いているエディターの次の校正から反映される（エディターは校正のたびに最新の同期ルールを読み、変わっていたらワーカーを作り直して重ね直す。既存のDOMテスト「recreates the worker when synced rules change, including back to empty」で確認済み）。
 
 この追記の範囲はDOMテストまでで、実ブラウザでは未検証である。
+
+### 追記（2026-12-10）：textlintの許可リストを共有スキーマで強制し、2階層目も検証するようにした（PR #64のレビュー指摘P2への対応）
+
+初期設定の`textlintrc.json`を`apps/cms/textlint/`から`packages/api-contract/src/textlint/`へ移し、共有スキーマ（`cmsSettingsSchema`）、Webの設定画面、ワーカー生成（Viteプラグインの`--textlintrc`）が同じファイルを参照するようにした。設定画面だけが許可リストを検証していたときは、`PUT /api/settings`を直接呼べばバンドルにないルールを保存できていたためである。
+
+`cmsSettingsSchema`の`textlint.rules`（`textlintRulesSchema`）に`superRefine`の検証を加えた。トップレベルのキーは初期設定の`rules`のキーだけとし、プリセットのオブジェクトの中のサブルール名はインストールされているプリセット（`textlint-rule-preset-*`の`rules`のキー）から生成した`packages/api-contract/src/textlint/textlint-presets.json`にあるものだけに限定し、サブルールの値は`true`/`false`またはオプションのオブジェクトだけを許す。初期設定にあるオプションについては、型が初期値と同じこと（数値なら数値、文字列なら文字列、真偽値なら真偽値、文字列の配列なら文字列の配列、オブジェクトならオブジェクト）だけを検証する。初期設定にないオプションの型は、ルールごとのスキーマがないため検証しない。これがこの検証の限界である。サブルール名の一覧は`scripts/generate-textlint-presets.mjs`（`pnpm generate:textlint-presets`）で生成し、`apps/cms`のテストでインストールされているプリセットと一致することを確かめる。プリセットの依存を更新してサブルールが変わったときは、このテストが失敗するので、スクリプトを再実行して一覧を更新する。
+
+このため、バンドルにないルールを含む`PUT /api/settings`は400で拒否される。サーバーにすでに保存されている設定に未知のキーが含まれると`getSettings`の検証で422（`INVALID_SETTINGS`）になり、設定画面は既存の扱いどおり理由を表示して「再読込」を出し、保存を止める（初期値では上書きしない）。設定画面のフィールドエラーは、共有スキーマのissue（違反の種別を表す`params`）から組み立てる。
+
+409の競合表示中に入力が不正（編集中のJSONや無効な上書き）な場合は、差分行を「textlintのルール: 入力が不正なため比較できません」の1行とし、「設定に違いはありません」とは表示しない。

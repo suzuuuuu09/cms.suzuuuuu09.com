@@ -157,7 +157,9 @@ function generateTextlintWorker(): void {
         "--cwd",
         import.meta.dirname,
         "--textlintrc",
-        "textlint/textlintrc.json",
+        // The initial settings live in @cms/api-contract so the shared
+        // settings schema and this worker generation read the same file.
+        resolve(import.meta.dirname, "../../packages/api-contract/src/textlint/textlintrc.json"),
         "--output-dir",
         "public/textlint",
         // apps/cms/package.json has no homepage/version, which the

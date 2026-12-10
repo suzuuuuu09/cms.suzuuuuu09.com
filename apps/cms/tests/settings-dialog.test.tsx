@@ -621,7 +621,7 @@ describe("settings dialog (ADR-073 PR 2)", () => {
 
     await fillTextlint(
       host,
-      '{"ja-no-abusage": false, "preset-japanese": {"ja-no-mixed-period": false}}',
+      '{"ja-no-abusage": false, "preset-ja-technical-writing": {"max-kanji-continuous-len": {"max": 10}}}',
     );
     await clickInDialog(host, "保存");
 
@@ -636,7 +636,7 @@ describe("settings dialog (ADR-073 PR 2)", () => {
     expect(sent.settings.textlint).toEqual({
       rules: {
         "ja-no-abusage": false,
-        "preset-japanese": { "ja-no-mixed-period": false },
+        "preset-ja-technical-writing": { "max-kanji-continuous-len": { max: 10 } },
       },
     });
     expect(sent.settings.image).toEqual(loaded.settings.image);
@@ -764,5 +764,93 @@ describe("settings dialog (ADR-073 PR 2)", () => {
 
     expect(textlintField(host).value).toBe("{}");
     expect(puts(requests)).toHaveLength(0);
+  });
+
+  it("does not send an unknown preset subrule and shows the error by the field", async () => {
+    const { client, requests } = createSettingsFakeClient({
+      get: () => jsonOk(makeDocument()),
+      put: () => expect.unreachable("unknown preset subrules must not be sent"),
+    });
+    const { host } = await mountDialog(client);
+
+    await openDialog(host);
+    await waitFor(
+      () => textlintField(host).value.includes("ja-no-abusage"),
+      "loaded textlint form",
+    );
+
+    await fillTextlint(host, '{"preset-japanese": {"made-up-rule": false}}');
+    await clickInDialog(host, "保存");
+
+    const dialog = dialogOf(host);
+    expect(dialog.textContent).toContain(
+      "プリセット「preset-japanese」にないサブルール名です: made-up-rule",
+    );
+    expect(dialog.textContent).not.toContain("保存しました。");
+    expect(puts(requests)).toHaveLength(0);
+  });
+
+  it("does not send an option whose type differs from the initial settings", async () => {
+    const { client, requests } = createSettingsFakeClient({
+      get: () => jsonOk(makeDocument()),
+      put: () => expect.unreachable("mistyped textlint options must not be sent"),
+    });
+    const { host } = await mountDialog(client);
+
+    await openDialog(host);
+    await waitFor(
+      () => textlintField(host).value.includes("ja-no-abusage"),
+      "loaded textlint form",
+    );
+
+    await fillTextlint(
+      host,
+      '{"preset-ja-technical-writing": {"max-kanji-continuous-len": {"max": "8"}}}',
+    );
+    await clickInDialog(host, "保存");
+
+    const dialog = dialogOf(host);
+    expect(dialog.textContent).toContain("オプション「max」");
+    expect(dialog.textContent).toContain("型（number）");
+    expect(dialog.textContent).not.toContain("保存しました。");
+    expect(puts(requests)).toHaveLength(0);
+  });
+
+  it("shows that textlint cannot be compared while its input is invalid on conflict", async () => {
+    const loaded = makeDocument();
+    const latest: SettingsDocument = {
+      revision: "rev-9",
+      settings: makeSettings({ textlint: { rules: { "ja-no-abusage": false } } }),
+    };
+    const { client, requests } = createSettingsFakeClient({
+      get: () => jsonOk(loaded),
+      put: () => jsonErr(409, "REVISION_CONFLICT", "changed elsewhere", { latest }),
+    });
+    const { host } = await mountDialog(client);
+
+    await openDialog(host);
+    await waitFor(
+      () => textlintField(host).value.includes("ja-no-abusage"),
+      "loaded textlint form",
+    );
+
+    await fillTextlint(host, '{"preset-ai-words-ja": false}');
+    await clickInDialog(host, "保存");
+    await waitFor(
+      () => dialogOf(host).textContent?.includes("textlintのルール: 最新") ?? false,
+      "textlint conflict diff",
+    );
+
+    // A mid-edit, unreadable textarea must not fall back to "no differences".
+    await fillTextlint(host, "{");
+    await waitFor(
+      () =>
+        dialogOf(host).textContent?.includes("textlintのルール: 入力が不正なため比較できません") ??
+        false,
+      "incomparable textlint diff",
+    );
+
+    expect(dialogOf(host).textContent).not.toContain("設定に違いはありません");
+    expect(puts(requests)).toHaveLength(1);
   });
 });

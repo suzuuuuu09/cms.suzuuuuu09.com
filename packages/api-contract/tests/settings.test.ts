@@ -107,24 +107,86 @@ describe("cmsSettingsSchema", () => {
       expect(cmsSettingsSchema.safeParse(value).success, JSON.stringify(value)).toBe(false);
     }
 
-    // Rule names under `textlint.rules` are dynamic keys, not unknown keys.
+    // Rule names under `textlint.rules` are keys, but only the bundled
+    // defaults (the initial settings' keys) may be overridden.
     const withRules = defaultCmsSettings();
-    withRules.textlint.rules["custom-rule"] = { mode: "strict" };
+    withRules.textlint.rules["ja-no-abusage"] = false;
     expect(cmsSettingsSchema.safeParse(withRules).success).toBe(true);
+
+    const withUnknownRule = defaultCmsSettings();
+    withUnknownRule.textlint.rules["custom-rule"] = { mode: "strict" };
+    expect(cmsSettingsSchema.safeParse(withUnknownRule).success).toBe(false);
   });
 
   it("accepts textlint rules as booleans or option records only", () => {
     const ok = defaultCmsSettings();
     ok.textlint.rules = {
-      "no-dead-link": true,
-      "no-exclamation-question-mark": false,
-      custom: { sev: "error" },
+      "ja-no-abusage": true,
+      "preset-ai-words-ja": false,
+      "preset-ja-technical-writing": { "max-kanji-continuous-len": { max: 10 } },
     };
     expect(cmsSettingsSchema.safeParse(ok).success).toBe(true);
 
     const bad = defaultCmsSettings();
-    bad.textlint.rules = { custom: "strict" } as never;
+    bad.textlint.rules = { "ja-no-abusage": "strict" } as never;
     expect(cmsSettingsSchema.safeParse(bad).success).toBe(false);
+  });
+
+  it("rejects textlint rule names outside the bundled defaults", () => {
+    const cases: Array<Record<string, boolean>> = [
+      { "unknown-rule": true },
+      // A bundled subrule name is still not a top-level rule.
+      { "ja-no-mixed-period": false },
+    ];
+    for (const rules of cases) {
+      const settings = defaultCmsSettings();
+      settings.textlint.rules = rules;
+      const parsed = cmsSettingsSchema.safeParse(settings);
+      expect(parsed.success, JSON.stringify(rules)).toBe(false);
+      if (!parsed.success) {
+        expect(parsed.error.issues[0]?.path).toEqual(["textlint", "rules", Object.keys(rules)[0]]);
+      }
+    }
+  });
+
+  it("rejects unknown subrules and non-boolean/non-object subrule values in presets", () => {
+    for (const rules of [
+      { "preset-japanese": { "made-up-rule": false } },
+      { "preset-japanese": { "max-ten": "false" } },
+      { "preset-japanese": { "max-ten": 42 } },
+      { "preset-japanese": { "max-ten": ["max"] } },
+    ]) {
+      const settings = defaultCmsSettings();
+      settings.textlint.rules = rules as never;
+      expect(cmsSettingsSchema.safeParse(settings).success, JSON.stringify(rules)).toBe(false);
+    }
+
+    const ok = defaultCmsSettings();
+    ok.textlint.rules = { "preset-japanese": { "max-ten": { max: 5 }, "no-nfd": false } };
+    expect(cmsSettingsSchema.safeParse(ok).success).toBe(true);
+  });
+
+  it("rejects options whose type differs from the initial settings", () => {
+    for (const rules of [
+      { "preset-ja-technical-writing": { "max-kanji-continuous-len": { max: "8" } } },
+      { "preset-ja-technical-writing": { "ja-no-successive-word": { allow: "〜" } } },
+      { "preset-ja-technical-writing": { "ja-no-successive-word": { allow: [1] } } },
+    ]) {
+      const settings = defaultCmsSettings();
+      settings.textlint.rules = rules as never;
+      expect(cmsSettingsSchema.safeParse(settings).success, JSON.stringify(rules)).toBe(false);
+    }
+  });
+
+  it("accepts options the initial settings do not set, whatever their type", () => {
+    // There is no per-rule schema to check unknown options against (ADR-073).
+    const settings = defaultCmsSettings();
+    settings.textlint.rules = {
+      "preset-ja-technical-writing": {
+        "max-kanji-continuous-len": { max: 10, unknownOption: "anything" },
+      },
+    };
+    expect(cmsSettingsSchema.safeParse(settings).success).toBe(true);
   });
 
   it("validates document and update inputs including a null revision", () => {
