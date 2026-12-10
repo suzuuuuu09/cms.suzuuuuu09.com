@@ -42,8 +42,11 @@ let workerApiApp: ReturnType<typeof createCmsServerApi> | undefined;
  * An absent or misshapen binding stays undefined so uploads answer 503
  * instead of storing anywhere else; no bucket is created here.
  */
-export function assetBucketFromEnv(env: Record<string, unknown>): AssetBucket | undefined {
-  const bucket = env["DRAFT_ASSETS"];
+function assetBucketNamedFromEnv(
+  env: Record<string, unknown>,
+  name: string,
+): AssetBucket | undefined {
+  const bucket = env[name];
   if (typeof bucket !== "object" || bucket === null) {
     return undefined;
   }
@@ -53,6 +56,20 @@ export function assetBucketFromEnv(env: Record<string, unknown>): AssetBucket | 
     typeof candidate.get === "function"
     ? (bucket as AssetBucket)
     : undefined;
+}
+
+export function assetBucketFromEnv(env: Record<string, unknown>): AssetBucket | undefined {
+  return assetBucketNamedFromEnv(env, "DRAFT_ASSETS");
+}
+
+/**
+ * The public bucket publishing copies into (ADR-083), read by binding name.
+ * Phase 5 declares no such binding, so this stays undefined until the
+ * deployment connects one (Phase 6); an absent binding is not an error by
+ * itself, only a publish that needs a copy answers 503.
+ */
+export function publicAssetBucketFromEnv(env: Record<string, unknown>): AssetBucket | undefined {
+  return assetBucketNamedFromEnv(env, "PUBLIC_ASSETS");
 }
 
 /** GitHub when its variables are set, the mock store when none are (ADR-059). */
@@ -75,6 +92,7 @@ function createHandlersFromEnv(env: Record<string, unknown>): CmsApiHandlers {
       updateArticle: fail,
       publishArticle: fail,
       getPublicationCheck: fail,
+      getDeployStatus: fail,
       unpublishArticle: fail,
       deleteArticle: fail,
       discardDraft: fail,
@@ -102,6 +120,7 @@ function createHandlersFromEnv(env: Record<string, unknown>): CmsApiHandlers {
   };
   const assetUpload = {
     bucket: assetBucketFromEnv(env),
+    publicBucket: publicAssetBucketFromEnv(env),
     reserveR2Write,
     recordAsset: recordIndexedAsset,
     assetIndex,

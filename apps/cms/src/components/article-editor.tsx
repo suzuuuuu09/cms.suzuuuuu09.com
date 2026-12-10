@@ -10,6 +10,7 @@ import {
   type ArticleVersion,
   type CmsSettings,
   type DeleteArticleResult,
+  type DeployStatusResult,
   type FrontmatterIssueInput,
   type PublishResult,
   type UnpublishResult,
@@ -2150,6 +2151,20 @@ export function ArticleEditor({
     }
   };
 
+  const loadDeployStatus = async (commitSha: string): Promise<DeployStatusResult> => {
+    const activeClient = clientRef.current;
+    if (!activeClient) {
+      throw new Error("CMS API に接続できませんでした。");
+    }
+    const res = await activeClient.api.articles["deploy-status"].$get({
+      query: { commitSha },
+    });
+    if (!res.ok) {
+      throw new Error("デプロイの状態を取得できませんでした。");
+    }
+    return (await res.json()).data;
+  };
+
   const handlePublishConfirmed = async (): Promise<PublishOutcome> => {
     const activeClient = clientRef.current;
     if (!activeClient) {
@@ -2511,6 +2526,7 @@ export function ArticleEditor({
             disabled={discarding || discarded || saveDisabled}
             onPrepare={preparePublish}
             onPublish={handlePublishConfirmed}
+            onLoadDeployStatus={loadDeployStatus}
           />
         )}
         {client && articleStatus === "published" && articleType !== "page" && !effectiveMissing && (

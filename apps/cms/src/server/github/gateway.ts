@@ -49,6 +49,15 @@ export interface SyncStateRefs {
   draftRefs: Array<{ name: string; oid: string }>;
 }
 
+/** One workflow run GitHub reports for a commit (ADR-083). */
+export interface WorkflowRunInfo {
+  /** `completed`, `in_progress`, `queued`, and so on, as GitHub spells them. */
+  status: string;
+  /** `success`, `failure`, and so on; `null` while the run has not completed. */
+  conclusion: string | null;
+  htmlUrl: string;
+}
+
 export interface GitHubGateway {
   /** Reads over REST, which also sees `refs/history/` (ADR-057). `null` when the ref is absent. */
   readRef(name: string): Promise<string | null>;
@@ -65,6 +74,12 @@ export interface GitHubGateway {
   createCommit(commit: NewCommit): Promise<string>;
   /** All updates apply or none do; each is conditional on its `beforeOid`. */
   updateRefs(updates: RefUpdate[]): Promise<void>;
+  /**
+   * The push runs for one commit, newest first. `null` when GitHub will not
+   * show them (403/404: the App has no Actions read permission), which the
+   * deploy status reports as `unknown` (ADR-083).
+   */
+  listRunsForCommit(commitSha: string): Promise<WorkflowRunInfo[] | null>;
 }
 
 /**

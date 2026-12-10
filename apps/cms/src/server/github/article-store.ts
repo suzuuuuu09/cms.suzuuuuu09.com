@@ -11,11 +11,13 @@ import {
   type CreateArticleInput,
   type DeleteArticleInput,
   type DeleteArticleResult,
+  type DeployStatusResult,
   type DiscardDraftInput,
   type DiscardDraftResult,
   type DuplicateArticleInput,
   type GetArticleQuery,
   type GetAssetQuery,
+  type GetDeployStatusQuery,
   type GetHistoryQuery,
   type GetPublicationCheckQuery,
   type GetVersionQuery,
@@ -81,6 +83,7 @@ import {
 } from "./ref-names";
 import {
   assertPublishable,
+  deployStatusFromRuns,
   type MainArticleText,
   notOnMain,
   notPublished,
@@ -88,9 +91,10 @@ import {
   prepareUnpublish,
 } from "../publication";
 import { createGitHubSettingsStore } from "./settings-store";
-import type { AssetUploadDeps } from "../r2/asset-upload";
+import type { AssetBucket, AssetUploadDeps } from "../r2/asset-upload";
 import type { AssetIndexStore } from "../r2/asset-manager";
 import { createAssetStack } from "../r2/asset-stack";
+import { referencedAssetKeys } from "../r2/publication-assets";
 
 const ACTOR_TRAILER = "CMS-Actor";
 
@@ -126,6 +130,8 @@ export interface GitHubArticleStoreOptions {
   assetUpload?: Pick<AssetUploadDeps, "bucket" | "reserveR2Write" | "recordAsset"> & {
     /** Index backing for list/orphan/delete/rebuild (ADR-072). */
     assetIndex?: AssetIndexStore;
+    /** Where publishing copies referenced assets (ADR-083); absent stays unconfigured. */
+    publicBucket?: AssetBucket;
   };
 }
 
@@ -332,23 +338,25 @@ export function createGitHubArticleHandlers(
 
   // The asset key is named from the frontmatter the editor would see, draft
   // first, so a slug edited in the draft is the one the image is named by.
-  const { uploadAsset, getAsset, assetManager } = createAssetStack({
-    bucket: options.assetUpload?.bucket,
-    reserveR2Write: options.assetUpload?.reserveR2Write,
-    recordAsset: options.assetUpload?.recordAsset,
-    assetIndex: options.assetUpload?.assetIndex,
-    now: () => now().getTime(),
-    loadArticleFrontmatterRaw: async (articleId) => {
-      const { article } = await loadOne(articleId);
-      const doc = article.draft?.doc ?? article.main?.doc;
-      return doc?.frontmatterRaw ?? null;
-    },
-    loadAllArticles: async () => {
-      const { articles } = await loadAll();
-      // Main and draft texts alike: a reference in either keeps the asset.
-      return allDocuments(articles);
-    },
-  });
+  const { uploadAsset, getAsset, assetManager, planPublicationAssets, copyPublicationAssets } =
+    createAssetStack({
+      bucket: options.assetUpload?.bucket,
+      publicBucket: options.assetUpload?.publicBucket,
+      reserveR2Write: options.assetUpload?.reserveR2Write,
+      recordAsset: options.assetUpload?.recordAsset,
+      assetIndex: options.assetUpload?.assetIndex,
+      now: () => now().getTime(),
+      loadArticleFrontmatterRaw: async (articleId) => {
+        const { article } = await loadOne(articleId);
+        const doc = article.draft?.doc ?? article.main?.doc;
+        return doc?.frontmatterRaw ?? null;
+      },
+      loadAllArticles: async () => {
+        const { articles } = await loadAll();
+        // Main and draft texts alike: a reference in either keeps the asset.
+        return allDocuments(articles);
+      },
+    });
 
   const settingsStore = createGitHubSettingsStore(gateway);
 
@@ -921,6 +929,16 @@ export function createGitHubArticleHandlers(
         });
         assertPublishable(preparation);
 
+        // Referenced assets go public before main moves, so the deploy never
+        // starts against images that are not public yet (ADR-083).
+        await copyPublicationAssets(
+          referencedAssetKeys({
+            id: input.id,
+            body: current.body,
+            frontmatterRaw: preparation.frontmatterRaw,
+          }),
+        );
+
         const text = joinArticleFile(preparation.frontmatterRaw, current.body);
         // Closing the lifecycle first gives the publish commit its trailer and
         // the history ref its head (ADR-055, ADR-082).
@@ -988,12 +1006,30 @@ export function createGitHubArticleHandlers(
           mainArticles: mainArticleTexts(articles),
           now: now(),
         });
+        const plan = await planPublicationAssets(
+          referencedAssetKeys({
+            id: query.id,
+            body: current.body,
+            frontmatterRaw: preparation.frontmatterRaw,
+          }),
+        );
         return {
           action: preparation.action,
           frontmatterIssues: preparation.frontmatterIssues,
           referenceIssues: preparation.referenceIssues,
+          assetsToCopy: plan.assetsToCopy,
+          missingAssets: plan.missingAssets,
         };
       });
+    },
+
+    getDeployStatus(
+      _principal: CmsApiPrincipal,
+      query: GetDeployStatusQuery,
+    ): Promise<DeployStatusResult> {
+      return translateErrors(async () =>
+        deployStatusFromRuns(await gateway.listRunsForCommit(query.commitSha)),
+      );
     },
 
     unpublishArticle(

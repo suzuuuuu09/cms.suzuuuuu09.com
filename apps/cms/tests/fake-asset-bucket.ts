@@ -144,7 +144,9 @@ export class FakeAssetBucket implements AssetBucket {
           controller.close();
         },
       }),
+      size: bytes.byteLength,
       httpMetadata: stored.contentType ? { contentType: stored.contentType } : undefined,
+      customMetadata: stored.customMetadata,
       httpEtag: stored.etag,
       text: async () => (typeof body === "string" ? body : new TextDecoder().decode(body)),
     };

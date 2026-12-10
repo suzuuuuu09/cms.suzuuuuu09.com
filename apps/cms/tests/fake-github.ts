@@ -9,6 +9,7 @@ import {
   type GitHubGateway,
   type NewCommit,
   type RefUpdate,
+  type WorkflowRunInfo,
 } from "@/server/github/gateway";
 import { ZERO_OID } from "@/server/github/ref-names";
 
@@ -31,6 +32,12 @@ export class FakeGitHub implements GitHubGateway {
   readonly commits = new Map<string, FakeCommit>();
   readonly faults: UpdateRefsFault[] = [];
   createdCommits = 0;
+  /** The push runs `listRunsForCommit` reports, whatever commit was asked about (ADR-083). */
+  workflowRuns: WorkflowRunInfo[] = [];
+  /** When set, runs read as unreadable, like a 403 without the Actions permission. */
+  workflowRunsHidden = false;
+  /** Every commit SHA `listRunsForCommit` was asked about, in call order. */
+  readonly runListCalls: string[] = [];
   commitPageReads = 0;
   /** Small so that tests cross page boundaries. */
   commitPageSize = 3;
@@ -177,6 +184,11 @@ export class FakeGitHub implements GitHubGateway {
     }
     this.createdCommits += 1;
     return this.store(message, next, parentOid);
+  }
+
+  async listRunsForCommit(commitSha: string): Promise<WorkflowRunInfo[] | null> {
+    this.runListCalls.push(commitSha);
+    return this.workflowRunsHidden ? null : [...this.workflowRuns];
   }
 
   async updateRefs(updates: RefUpdate[]) {

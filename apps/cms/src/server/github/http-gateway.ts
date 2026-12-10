@@ -9,6 +9,7 @@ import {
   type GitHubGateway,
   type NewCommit,
   type RefUpdate,
+  type WorkflowRunInfo,
 } from "./gateway";
 
 const API = "https://api.github.com";
@@ -182,6 +183,9 @@ export function createHttpGitHubGateway(
     const { id } = (await installation.json()) as { id: number };
 
     // Narrowed to ADR-038's permissions even if the App was granted more.
+    // Actions read is deliberately not asked for here: until the App is
+    // granted it, GitHub rejects a token request naming an ungranted
+    // permission, which would stop every article operation (ADR-083).
     const response = await send(
       `${API}/app/installations/${id}/access_tokens`,
       {
@@ -200,6 +204,47 @@ export function createHttpGitHubGateway(
     const body = (await response.json()) as { token: string; expires_at: string };
     token = { value: body.token, expiresAt: Date.parse(body.expires_at) };
     return token.value;
+  }
+
+  /**
+   * A token narrowed to Actions read, issued only for reading workflow runs
+   * (ADR-083). Kept apart from the main token above so that an App without
+   * the Actions permission cannot break article reads and writes: GitHub
+   * refusing this issuance (403/422) answers `null`, and the deploy status
+   * is then `unknown`. Issued per read, never cached with the main token.
+   */
+  async function actionsReadToken(): Promise<string | null> {
+    const headers = {
+      authorization: `Bearer ${await appJwt()}`,
+      accept: "application/vnd.github+json",
+    };
+
+    const installation = await send(`${API}${repoPath}/installation`, { headers }, "installation");
+    if (!installation.ok) {
+      throw await errorFor(installation, "GET installation");
+    }
+    const { id } = (await installation.json()) as { id: number };
+
+    const response = await send(
+      `${API}/app/installations/${id}/access_tokens`,
+      {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          repositories: [config.repo],
+          permissions: { actions: "read", metadata: "read" },
+        }),
+      },
+      "access token (actions read)",
+    );
+    if (response.status === 403 || response.status === 422) {
+      return null;
+    }
+    if (!response.ok) {
+      throw await errorFor(response, "POST access_tokens (actions read)");
+    }
+    const body = (await response.json()) as { token: string };
+    return body.token;
   }
 
   async function headers() {
@@ -533,6 +578,39 @@ export function createHttpGitHubGateway(
         rest<{ sha: string }>("POST", "/git/commits", { message, tree, parents }),
       );
       return commit.sha;
+    },
+
+    async listRunsForCommit(commitSha: string): Promise<WorkflowRunInfo[] | null> {
+      const actionsToken = await actionsReadToken();
+      if (actionsToken === null) {
+        return null;
+      }
+      const response = await send(
+        `${API}${repoPath}/actions/runs?head_sha=${encodeURIComponent(commitSha)}&event=push`,
+        {
+          headers: {
+            authorization: `Bearer ${actionsToken}`,
+            accept: "application/vnd.github+json",
+          },
+        },
+        "GET actions runs",
+      );
+      // Without the Actions read permission GitHub answers 403 (and 404 for a
+      // repository it cannot show); the deploy status is then unknown, not an error.
+      if (response.status === 403 || response.status === 404) {
+        return null;
+      }
+      if (!response.ok) {
+        throw await errorFor(response, "GET actions runs");
+      }
+      const body = (await response.json()) as {
+        workflow_runs?: Array<{ status: string; conclusion: string | null; html_url: string }>;
+      };
+      return (body.workflow_runs ?? []).map((run) => ({
+        status: run.status,
+        conclusion: run.conclusion ?? null,
+        htmlUrl: run.html_url,
+      }));
     },
 
     async updateRefs(updates: RefUpdate[]) {

@@ -28,7 +28,10 @@ export interface AssetObjectHead {
  */
 export interface AssetObjectBody {
   body: ReadableStream<Uint8Array>;
+  /** The stored body's byte length; a publication copy reserves from it without buffering (ADR-083). */
+  size: number;
   httpMetadata?: { contentType?: string };
+  customMetadata?: Record<string, string>;
   httpEtag?: string;
   text(): Promise<string>;
 }
