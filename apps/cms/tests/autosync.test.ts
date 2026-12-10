@@ -39,15 +39,29 @@ describe("ArticleEditor autosync and protections", () => {
       },
     });
 
-    await typeAtEnd(view, "1");
-    await act(() => wait(30));
-    await typeAtEnd(view, "2");
-    await act(() => wait(40));
+    // Fake timers: the real gap between the typings is the wait plus act
+    // flushing, and under parallel workers CPU contention inflated it past
+    // localSaveMaxWaitMs, so the first flush saved only "1". Advancing the
+    // clock keeps "2" inside the max-wait window (55ms) and stops at 60ms,
+    // before the debounce from "2" (60ms after it) could fire instead.
+    try {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      await typeAtEnd(view, "1");
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(30);
+      });
+      await typeAtEnd(view, "2");
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(30);
+      });
 
-    const saved = await loadUnsyncedChange(id);
-    expect(saved?.body).toBe(`${remote.body}12`);
-    expect(saved?.baseBody).toBe(remote.body);
-    expect(saved?.baseFrontmatterRaw).toBe(remote.frontmatterRaw);
+      const saved = await loadUnsyncedChange(id);
+      expect(saved?.body).toBe(`${remote.body}12`);
+      expect(saved?.baseBody).toBe(remote.body);
+      expect(saved?.baseFrontmatterRaw).toBe(remote.frontmatterRaw);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("auto-saves to GitHub after delay, clears IndexedDB, and notifies onRemoteSynced", async () => {
@@ -520,13 +534,24 @@ describe("ArticleEditor autosync and protections", () => {
       },
     });
 
-    await typeAtEnd(view, "1");
-    await act(() => wait(55));
-    await typeAtEnd(view, "2");
-    await act(() => wait(60));
+    // Fake timers, as in the local max-wait test above: advance to 95ms,
+    // past the 90ms max wait but before the debounce from "2" (at 175ms).
+    try {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      await typeAtEnd(view, "1");
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(55);
+      });
+      await typeAtEnd(view, "2");
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(40);
+      });
 
-    expect(patchCalls).toHaveLength(1);
-    expect(patchCalls[0]?.body).toBe(`${remote.body}12`);
+      expect(patchCalls).toHaveLength(1);
+      expect(patchCalls[0]?.body).toBe(`${remote.body}12`);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("stops retrying on 500 UPSTREAM_MISCONFIGURED and 426 INCOMPATIBLE_API_VERSION", async () => {
