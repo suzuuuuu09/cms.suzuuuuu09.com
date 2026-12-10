@@ -15,4 +15,7 @@ overrides:
   hono: "4.13.19"
   # micromark-extension-math pins katex ^0.16, which has advisories fixed only in 0.18.2.
   "micromark-extension-math>katex": "0.18.2"
+  # Dev-only tools (miniflare, drizzle-kit via void) pull versions with advisories.
+  "ws@>=8.0.0 <8.23.0": "8.23.1"
+  "@esbuild-kit/core-utils>esbuild": "0.25.12"
   vite: "npm:@voidzero-dev/vite-plus-core@8.3.8001"
