@@ -1,18 +1,31 @@
 import type { CmsRpcClient } from "@cms/api-contract/client";
 import {
-  type CmsErrorCode,
   type CmsSettings,
-  cmsSettingsSchema,
   DEFAULT_CMS_SETTINGS,
   type SettingsDocument,
   settingsDocumentSchema,
   TEXTLINT_INITIAL_RULES,
-  textlintRulesSchema,
 } from "@cms/api-contract/schemas";
 import { Settings } from "lucide-react";
 import { type FormEvent, useId, useRef, useState } from "react";
-import type { ZodIssue } from "zod";
 import { Button } from "@/components/ui/button";
+import {
+  type FieldErrors,
+  formFromImage,
+  formFromVideo,
+  type ImageForm,
+  imageDiffLines,
+  imageFromForm,
+  latestFromDetails,
+  parseTextlintRules,
+  textlintDiffLines,
+  textlintRulesTextFrom,
+  type VideoForm,
+  validateSettings,
+  videoDiffLines,
+  videoFromForm,
+} from "@/lib/settings-form";
+import { parseApiErrorResponse } from "@/lib/sync-polling";
 
 // The initial rules never change at runtime, so the read-only display in
 // the textlint field stringifies them once here.
@@ -22,210 +35,6 @@ interface SettingsDialogProps {
   client: CmsRpcClient;
   /** Called with the settings now in effect: on load, on save, on adopting the latest. */
   onSettingsChange?: (document: SettingsDocument) => void;
-}
-
-interface ImageForm {
-  quality: string;
-  maxLongEdgePx: string;
-  allowLargerOutput: boolean;
-}
-
-interface VideoForm {
-  videoBitrateKbps: string;
-  audioBitrateKbps: string;
-  maxEdgePx: string;
-  maxFps: string;
-}
-
-type ImageField = "quality" | "maxLongEdgePx" | "allowLargerOutput";
-type VideoField = "videoBitrateKbps" | "audioBitrateKbps" | "maxEdgePx" | "maxFps";
-type TextlintField = "textlintRules";
-type Field = ImageField | VideoField | TextlintField;
-type FieldErrors = Partial<Record<Field, string>>;
-
-const FIELD_MESSAGES: Record<Field, string> = {
-  quality: "画質は1〜100の整数で入力してください。",
-  maxLongEdgePx: "長辺の上限は100〜4096の整数で入力してください。",
-  allowLargerOutput: "設定に問題があります。",
-  videoBitrateKbps: "映像ビットレートは200〜20000の整数で入力してください。",
-  audioBitrateKbps: "音声ビットレートは16〜320の整数で入力してください。",
-  maxEdgePx: "幅・高さの上限は160〜3840の整数で入力してください。",
-  maxFps: "最大fpsは1〜120の整数で入力してください。",
-  textlintRules:
-    "textlintのルールは「ルール名: true / false またはオプションのオブジェクト」のJSONで入力してください。空の{}は初期設定のままです。",
-};
-
-const FIELD_LABELS: Record<Field, string> = {
-  quality: "画質",
-  maxLongEdgePx: "長辺の上限",
-  allowLargerOutput: "元より大きい変換後を送る",
-  videoBitrateKbps: "映像ビットレート",
-  audioBitrateKbps: "音声ビットレート",
-  maxEdgePx: "幅・高さの上限",
-  maxFps: "最大fps",
-  textlintRules: "textlintのルール",
-};
-
-const IMAGE_FIELDS: ImageField[] = ["quality", "maxLongEdgePx", "allowLargerOutput"];
-const VIDEO_FIELDS: VideoField[] = ["videoBitrateKbps", "audioBitrateKbps", "maxEdgePx", "maxFps"];
-
-function formFromImage(image: CmsSettings["image"]): ImageForm {
-  return {
-    quality: String(image.quality),
-    maxLongEdgePx: String(image.maxLongEdgePx),
-    allowLargerOutput: image.allowLargerOutput,
-  };
-}
-
-function imageFromForm(form: ImageForm, base: CmsSettings["image"]): CmsSettings["image"] {
-  return {
-    ...base,
-    quality: Number(form.quality),
-    maxLongEdgePx: Number(form.maxLongEdgePx),
-    allowLargerOutput: form.allowLargerOutput,
-  };
-}
-
-function formFromVideo(video: CmsSettings["video"]): VideoForm {
-  return {
-    videoBitrateKbps: String(video.videoBitrateKbps),
-    audioBitrateKbps: String(video.audioBitrateKbps),
-    maxEdgePx: String(video.maxEdgePx),
-    maxFps: String(video.maxFps),
-  };
-}
-
-function videoFromForm(form: VideoForm, base: CmsSettings["video"]): CmsSettings["video"] {
-  return {
-    ...base,
-    videoBitrateKbps: Number(form.videoBitrateKbps),
-    audioBitrateKbps: Number(form.audioBitrateKbps),
-    maxEdgePx: Number(form.maxEdgePx),
-    maxFps: Number(form.maxFps),
-  };
-}
-
-function textlintRulesTextFrom(rules: CmsSettings["textlint"]["rules"]): string {
-  return JSON.stringify(rules, null, 2);
-}
-
-type TextlintRulesParseResult =
-  | { rules: CmsSettings["textlint"]["rules"]; error: null }
-  | { rules: null; error: string };
-
-// Field errors are built from the shared schema's issues (their params
-// name the kind of violation), so the dialog and the server reject exactly
-// the same overrides (ADR-073).
-function textlintIssueMessage(issue: ZodIssue): string {
-  const params = (issue as ZodIssue & { params?: Record<string, unknown> }).params;
-  switch (params?.kind) {
-    case "unknownRule":
-      return `初期設定にないルール・プリセット名です: ${String(params.name)}。バンドルにないルールは追加できません。`;
-    case "unknownPresetSubrule":
-      return `プリセット「${String(params.preset)}」にないサブルール名です: ${String(params.subrule)}。`;
-    case "invalidPresetSubruleValue":
-      return `プリセット「${String(params.preset)}」のサブルール「${String(params.subrule)}」はtrue / falseまたはオプションのオブジェクトで指定してください。`;
-    case "invalidOptionType":
-      return `「${String(params.rule)}」のオプション「${String(params.option)}」は初期設定と同じ型（${String(params.expected)}）で指定してください。`;
-    default:
-      return FIELD_MESSAGES.textlintRules;
-  }
-}
-
-// Parses the textarea before a candidate is built, so a bad override is
-// reported against the textlint field instead of failing the whole schema.
-function parseTextlintRules(text: string): TextlintRulesParseResult {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(text);
-  } catch {
-    return { rules: null, error: "textlintのルールはJSONとして読み取れませんでした。" };
-  }
-
-  const checked = textlintRulesSchema.safeParse(parsed);
-  if (!checked.success) {
-    const issue = checked.error.issues[0];
-    return {
-      rules: null,
-      error: issue ? textlintIssueMessage(issue) : FIELD_MESSAGES.textlintRules,
-    };
-  }
-
-  return { rules: checked.data, error: null };
-}
-
-function validateSettings(
-  settings: CmsSettings,
-): { settings: CmsSettings; errors: null } | { settings: null; errors: FieldErrors } {
-  const parsed = cmsSettingsSchema.safeParse(settings);
-  if (parsed.success) {
-    return { settings: parsed.data, errors: null };
-  }
-  const errors: FieldErrors = {};
-  for (const issue of parsed.error.issues) {
-    // Textlint issues sit at ["textlint", "rules", ...], so path[1] alone
-    // would not name a form field; their message comes from the issue too.
-    if (issue.path[0] === "textlint") {
-      errors.textlintRules ??= textlintIssueMessage(issue);
-      continue;
-    }
-    const field = issue.path[1];
-    if (typeof field === "string" && field in FIELD_MESSAGES) {
-      errors[field as Field] = FIELD_MESSAGES[field as Field];
-    }
-  }
-  if (Object.keys(errors).length === 0) {
-    errors.quality = FIELD_MESSAGES.quality;
-  }
-  return { settings: null, errors };
-}
-
-interface ParsedErrorBody {
-  code?: CmsErrorCode;
-  message?: string;
-  details?: Record<string, unknown>;
-}
-
-async function parseErrorBody(res: Response): Promise<ParsedErrorBody | null> {
-  const body = (await res.json().catch(() => null)) as { error?: ParsedErrorBody } | null;
-  return body?.error ?? null;
-}
-
-function latestFromDetails(details: Record<string, unknown> | undefined): SettingsDocument | null {
-  const parsed = settingsDocumentSchema.safeParse(details?.latest);
-  return parsed.success ? parsed.data : null;
-}
-
-function imageDiffLines(latest: CmsSettings["image"], mine: CmsSettings["image"]): string[] {
-  return IMAGE_FIELDS.filter((field) => latest[field] !== mine[field]).map(
-    (field) =>
-      `${FIELD_LABELS[field]}: 最新 ${String(latest[field])} / 自分 ${String(mine[field])}`,
-  );
-}
-
-function videoDiffLines(latest: CmsSettings["video"], mine: CmsSettings["video"]): string[] {
-  return VIDEO_FIELDS.filter((field) => latest[field] !== mine[field]).map(
-    (field) =>
-      `${FIELD_LABELS[field]}: 最新 ${String(latest[field])} / 自分 ${String(mine[field])}`,
-  );
-}
-
-function textlintDiffLines(
-  latest: CmsSettings["textlint"]["rules"],
-  mine: CmsSettings["textlint"]["rules"] | null,
-): string[] {
-  // An unreadable textarea (mid-edit or invalid) must not look like "no
-  // difference": say comparison is impossible instead of dropping the line.
-  if (!mine) {
-    return [`${FIELD_LABELS.textlintRules}: 入力が不正なため比較できません`];
-  }
-  if (JSON.stringify(latest) === JSON.stringify(mine)) {
-    return [];
-  }
-  // Compact JSON keeps the whole override on the single diff line.
-  return [
-    `${FIELD_LABELS.textlintRules}: 最新 ${JSON.stringify(latest)} / 自分 ${JSON.stringify(mine)}`,
-  ];
 }
 
 export function SettingsDialog({ client, onSettingsChange }: SettingsDialogProps) {
@@ -266,7 +75,7 @@ export function SettingsDialog({ client, onSettingsChange }: SettingsDialogProps
     try {
       const res = await client.api.settings.$get();
       if (!res.ok) {
-        const error = await parseErrorBody(res);
+        const error = await parseApiErrorResponse(res);
         setLoaded(null);
         setLoadError(
           error?.code === "INVALID_SETTINGS"
@@ -328,7 +137,7 @@ export function SettingsDialog({ client, onSettingsChange }: SettingsDialogProps
       // code is what distinguishes a conflict from other failures.
       const status: number = res.status;
       if (!res.ok) {
-        const error = await parseErrorBody(res);
+        const error = await parseApiErrorResponse(res);
         if (status === 409 || error?.code === "REVISION_CONFLICT") {
           const latest = latestFromDetails(error?.details);
           if (latest) {
