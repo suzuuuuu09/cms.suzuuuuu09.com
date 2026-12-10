@@ -152,7 +152,7 @@ Cloudflare の Workers & Pages > `cms-web` > Settings > Variables and Secrets �
 
 ## Phase 6：本番接続
 
-記事の保存先を、テスト用リポジトリから `portfolio-content` に切り替えるまでの手順。**各手順は、その場で利用者の承認を得てから行う。** この節は2026-12-11に用意したもので、同日に手順1を行った（結果は [ADR-056](decisions/056-zero-cost-configuration.md) の2026-12-11の追記）。
+記事の保存先を、テスト用リポジトリから `portfolio-content` に切り替えるまでの手順。**各手順は、その場で利用者の承認を得てから行う。** この節は2026-12-11に用意したもので、同日に手順1を読み取りだけで行った（結果は [ADR-056](decisions/056-zero-cost-configuration.md) の2026-12-11の追記）。GitHub の支払い方法と予算0ドル・Stop usage は画面での確認が残り、Workers Builds が月の上限で止まることは確かめられていない。
 
 ### 着手前に確かめたこと（2026-12-11、読み取りのみ）
 
@@ -170,7 +170,7 @@ Cloudflare の Workers & Pages > `cms-web` > Settings > Variables and Secrets �
   - Workers Builds の利用状況で、月の上限に達したら止まる（追加課金がない）こと。
   - R2 の各バケットの Settings で、既定のストレージクラスが Standard で、Infrequent Access へ移すライフサイクルルールがないこと。マルチパートの中止の既定のルール（7日）は残す。
   - R2 の Settings にある公開バケットの「カスタムドメイン」と「r2.dev」の状態を書き留める。`content.suzuuuuu09.com` がそのバケットのカスタムドメインであることを確かめる（手順4で無効にする）。
-  - R2 の「API トークンの管理」と、アカウントの API トークンの一覧で、CMS と同じ用途で R2 に書き込めるトークンがないこと。別のプロジェクトのトークンは残す（ADR-056 の2026-12-11の追記）。CMS は R2 にバインディングで書くので、トークンは要らない。CI のトークンは `Workers R2 Storage: Read` だけである（手順6）。
+  - R2 の「API トークンの管理」と、アカウントの API トークンの一覧で、[ADR-085](decisions/085-other-project-r2-tokens.md) の基準を満たすこと（CMS のバケットに書き込む目的のトークンがない。別のプロジェクトのトークンは残す）。CMS は R2 にバインディングで書くので、トークンは要らない。CI のトークンは `Workers R2 Storage: Read` だけである（手順6）。
   - Zero Trust の Plan が Free で、Access のポリシーが自分のメールアドレスだけを許可していること。使われていない席を外す設定が1か月で有効なこと。
   - Billing で、Pay-as-you-go なら予算アラートを最も小さい金額で設定する（Pay-as-you-go でなければ設定できない）。
 - GitHub
