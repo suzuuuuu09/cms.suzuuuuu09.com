@@ -14,7 +14,11 @@ export default defineConfig({
       { pattern: "cms.suzuuuuu09.com", custom_domain: true },
       { pattern: "cms-cli.suzuuuuu09.com", custom_domain: true },
     ],
-    r2_buckets: [{ binding: "DRAFT_ASSETS", bucket_name: "cms-draft-assets" }],
+    r2_buckets: [
+      { binding: "DRAFT_ASSETS", bucket_name: "cms-draft-assets" },
+      // Publishing copies referenced assets from the private bucket into the public bucket served at content.suzuuuuu09.com (ADR-083, ADR-084).
+      { binding: "PUBLIC_ASSETS", bucket_name: "portfolio-content" },
+    ],
     // Link-title fetches (ADR-076) take user-given URLs; without this flag a URL on our own zone
     // goes straight to the origin and skips Access and the zone's security settings.
     compatibility_flags: ["nodejs_als", "global_fetch_strictly_public"],
