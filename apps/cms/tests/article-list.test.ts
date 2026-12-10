@@ -68,6 +68,7 @@ function renderList(
   });
 
   return {
+    host,
     titles: () =>
       Array.from(host.querySelectorAll("li a > span:first-child"), (el) => el.textContent),
     choose: (label: string) =>
@@ -201,6 +202,21 @@ describe("finding articles in the list", () => {
 
     list.choose("固定ページ");
     expect(list.options("公開状態")).toEqual(["すべての状態", "下書き", "公開済み"]);
+  });
+
+  it("shows each article's publication state as a badge", () => {
+    const { host } = renderList(null, blogPosts);
+    const rowsByTitle = new Map(
+      [...host.querySelectorAll("li")].map((row) => [
+        row.querySelector("li a > span:first-child")?.textContent ??
+          row.querySelector("a > span:first-child")?.textContent,
+        row.textContent ?? "",
+      ]),
+    );
+
+    expect(rowsByTitle.get("いろは")).toContain("公開中");
+    expect(rowsByTitle.get("かきく")).toContain("非公開");
+    expect(rowsByTitle.get("あいう")).toContain("下書き");
   });
 
   it("marks released articles that have unreleased edits", () => {

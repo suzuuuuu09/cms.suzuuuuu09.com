@@ -4,10 +4,15 @@ import type { CmsRpcClient } from "@cms/api-contract/client";
 import { formatCjkSpacing } from "@cms/api-contract/formatting";
 import {
   type ArticleDocument,
+  type ArticleStatus,
   type ArticleSummary,
   type ArticleType,
   type ArticleVersion,
   type CmsSettings,
+  type DeleteArticleResult,
+  type FrontmatterIssueInput,
+  type PublishResult,
+  type UnpublishResult,
   checkDraftFrontmatter,
   DEFAULT_CMS_SETTINGS,
   editFrontmatterField,
@@ -22,7 +27,18 @@ import { AssetPanel } from "@/components/asset-panel";
 import { BacklinksPanel } from "@/components/backlinks-panel";
 import { ConflictResolutionView } from "@/components/conflict-resolution-view";
 import { FrontmatterPanel } from "@/components/frontmatter-panel";
+import { DeleteArticleDialog, type DeleteArticleOutcome } from "@/components/delete-article-dialog";
 import { DuplicateArticleDialog } from "@/components/duplicate-article-dialog";
+import {
+  PublishArticleDialog,
+  type PublishOutcome,
+  type PublishPreparation,
+} from "@/components/publish-article-dialog";
+import {
+  UnpublishArticleDialog,
+  type UnpublishOutcome,
+} from "@/components/unpublish-article-dialog";
+import type { BacklinkPreparation } from "@/components/backlink-impact-list";
 import { fileText, HistoryView } from "@/components/history-view";
 import {
   ImageUploadButton,
@@ -196,6 +212,8 @@ interface ArticleEditorProps {
   remoteMissing?: boolean;
   /** Whether the remote is a draft, which is what a discard can close. */
   hasDraft?: boolean;
+  /** Publication state on main (ADR-082); decides the publish, unpublish, and delete actions. */
+  articleStatus?: ArticleStatus;
   isPublishedOnMain?: boolean;
   syncPausedReason?: "auth" | "fatal" | null;
   onRemoteSynced?: (doc: ArticleDocument) => void;
@@ -203,6 +221,9 @@ interface ArticleEditorProps {
   onArticleDuplicated?: (doc: ArticleDocument) => void;
   /** `article` is what remains on main, or `null` when the draft never reached it. */
   onDraftDiscarded?: (article: ArticleDocument | null) => void;
+  onArticlePublished?: (result: PublishResult) => void;
+  onArticleUnpublished?: (result: UnpublishResult) => void;
+  onArticleDeleted?: (result: DeleteArticleResult) => void;
   onAuthExpired?: () => void;
   onFatalSyncError?: (
     code: "UPSTREAM_MISCONFIGURED" | "INCOMPATIBLE_API_VERSION",
@@ -244,6 +265,25 @@ function formatFrontmatterIssue(
     return null;
   }
   return `${first.field ? first.field : "YAML"}：${first.message}`;
+}
+
+/** The `issues` a 422 publish refusal carries in its error details (ADR-082). */
+function frontmatterIssuesFromDetails(
+  details: Record<string, unknown> | undefined,
+): FrontmatterIssueInput[] | undefined {
+  const raw = details?.issues;
+  if (!Array.isArray(raw)) {
+    return undefined;
+  }
+  const issues = raw.filter(
+    (issue): issue is FrontmatterIssueInput =>
+      typeof issue === "object" &&
+      issue !== null &&
+      typeof (issue as { message?: unknown }).message === "string" &&
+      ((issue as { field?: unknown }).field === null ||
+        typeof (issue as { field?: unknown }).field === "string"),
+  );
+  return issues.length > 0 ? issues : undefined;
 }
 
 // Records saved before Phase 3 lack the base text (ADR-060).
@@ -317,12 +357,16 @@ export function ArticleEditor({
   syncTimings,
   remoteMissing = false,
   hasDraft = false,
+  articleStatus = "draft",
   isPublishedOnMain = false,
   syncPausedReason = null,
   onRemoteSynced,
   onArticleRecreated,
   onArticleDuplicated,
   onDraftDiscarded,
+  onArticlePublished,
+  onArticleUnpublished,
+  onArticleDeleted,
   onAuthExpired,
   onFatalSyncError,
   onRefreshBacklinks,
@@ -2028,6 +2072,212 @@ export function ArticleEditor({
     }
   };
 
+  // Publishing and deleting close the draft lifecycle into a history ref, so
+  // unsynced edits go to GitHub first or they would miss that history (ADR-061, ADR-082).
+  // Resolves to why `action` was aborted, or `null` when the remote now holds the screen text.
+  const saveUnsyncedChangesFirst = async (action: string): Promise<string | null> => {
+    if (!differsFromRemote(latestContent.current, remoteRef.current)) {
+      return null;
+    }
+    const issue = formatFrontmatterIssue(
+      articleType,
+      latestContent.current.frontmatterRaw,
+      remoteRef.current.frontmatterRaw,
+      isPublishedOnMainRef.current,
+    );
+    if (issue) {
+      return `Frontmatter に不備があるため、${action}を中止しました（${issue}）。`;
+    }
+    await saveToRemoteRef.current(true);
+    return differsFromRemote(latestContent.current, remoteRef.current)
+      ? `未同期の変更を GitHub へ保存できなかったため、${action}を中止しました。`
+      : null;
+  };
+
+  const reconcileWithLatestRemote = async (activeClient: CmsRpcClient) => {
+    const latest = await fetchRemote(activeClient, articleId);
+    if (latest) {
+      runWhenNotComposing(() => reconcileRef.current(latest));
+    }
+  };
+
+  const loadBacklinksForDialog = async (): Promise<BacklinkPreparation> => {
+    const activeClient = clientRef.current;
+    if (!activeClient) {
+      return { kind: "error", message: "CMS API に接続できませんでした。" };
+    }
+    try {
+      const res = await activeClient.api.articles.backlinks.$get({ query: { id: articleId } });
+      if (!res.ok) {
+        return {
+          kind: "error",
+          message: "バックリンクを取得できませんでした。影響を確認できないため、中止しました。",
+        };
+      }
+      return { kind: "ready", backlinks: (await res.json()).data };
+    } catch {
+      return { kind: "error", message: "CMS API に接続できませんでした。" };
+    }
+  };
+
+  const preparePublish = async (): Promise<PublishPreparation> => {
+    const activeClient = clientRef.current;
+    if (!activeClient) {
+      return { kind: "error", message: "CMS API に接続できませんでした。" };
+    }
+    const saveError = await saveUnsyncedChangesFirst("公開");
+    if (saveError) {
+      return { kind: "error", message: saveError };
+    }
+    try {
+      const res = await activeClient.api.articles["publication-check"].$get({
+        query: { id: articleId },
+      });
+      if (!res.ok) {
+        const parsed = await parseApiErrorResponse(res);
+        return { kind: "error", message: parsed.message ?? "公開前の確認を取得できませんでした。" };
+      }
+      return { kind: "ready", check: (await res.json()).data };
+    } catch {
+      return { kind: "error", message: "CMS API に接続できませんでした。" };
+    }
+  };
+
+  const handlePublishConfirmed = async (): Promise<PublishOutcome> => {
+    const activeClient = clientRef.current;
+    if (!activeClient) {
+      return { kind: "error", message: "CMS API に接続できませんでした。" };
+    }
+    try {
+      const res = await activeClient.api.articles.publish.$post({
+        json: { id: articleId, revision: remoteRef.current.revision },
+      });
+      if (res.ok) {
+        const result = (await res.json()).data;
+        onArticlePublished?.(result);
+        return { kind: "success", commitSha: result.commitSha };
+      }
+      const parsed = await parseApiErrorResponse(res);
+      if (parsed.code === "REVISION_CONFLICT") {
+        await reconcileWithLatestRemote(activeClient);
+        return {
+          kind: "error",
+          message:
+            "別の端末で更新されています。最新の内容を確認してから、もう一度公開してください。",
+        };
+      }
+      if (parsed.code === "INVALID_FRONTMATTER") {
+        return {
+          kind: "error",
+          message: parsed.message ?? "Frontmatter に不備があるため公開できませんでした。",
+          issues: frontmatterIssuesFromDetails(parsed.details),
+        };
+      }
+      return { kind: "error", message: parsed.message ?? "公開できませんでした。" };
+    } catch {
+      return { kind: "error", message: "CMS API に接続できませんでした。" };
+    }
+  };
+
+  const handleUnpublishConfirmed = async (): Promise<UnpublishOutcome> => {
+    const activeClient = clientRef.current;
+    if (!activeClient) {
+      return { kind: "error", message: "CMS API に接続できませんでした。" };
+    }
+    try {
+      const res = await activeClient.api.articles.unpublish.$post({
+        json: { id: articleId, revision: remoteRef.current.revision },
+      });
+      if (res.ok) {
+        const result = (await res.json()).data;
+        onArticleUnpublished?.(result);
+        return { kind: "success", commitSha: result.commitSha };
+      }
+      const parsed = await parseApiErrorResponse(res);
+      if (parsed.code === "NOT_PUBLISHED") {
+        return {
+          kind: "error",
+          message: "この記事は公開済みではありません。最新の状態を確認してください。",
+        };
+      }
+      if (parsed.code === "REVISION_CONFLICT") {
+        await reconcileWithLatestRemote(activeClient);
+        return {
+          kind: "error",
+          message:
+            "別の端末で更新されています。最新の内容を確認してから、もう一度非公開化してください。",
+        };
+      }
+      return { kind: "error", message: parsed.message ?? "非公開にできませんでした。" };
+    } catch {
+      return { kind: "error", message: "CMS API に接続できませんでした。" };
+    }
+  };
+
+  const prepareDelete = async (): Promise<BacklinkPreparation> => {
+    const saveError = await saveUnsyncedChangesFirst("削除");
+    if (saveError) {
+      return { kind: "error", message: saveError };
+    }
+    return loadBacklinksForDialog();
+  };
+
+  const handleDeleteConfirmed = async (): Promise<DeleteArticleOutcome> => {
+    const activeClient = clientRef.current;
+    if (!activeClient) {
+      return { kind: "error", message: "CMS API に接続できませんでした。" };
+    }
+    try {
+      const res = await activeClient.api.articles.delete.$post({
+        json: { id: articleId, revision: remoteRef.current.revision },
+      });
+      if (res.ok) {
+        const result = (await res.json()).data;
+        // The text on screen is no longer a current article (like a discard),
+        // so it is locked until the caller leaves this article.
+        setDiscarded(true);
+        pendingEdit.current = null;
+        clearLocalTimers();
+        clearRemoteTimers();
+        updateConflict(null);
+        void clearPendingConflict(articleId).catch(() => {});
+        await localWriteRef.current;
+        // The article is already deleted on GitHub, so a failed local clear
+        // must not turn the successful delete into a reported failure.
+        await clearUnsyncedChange(articleId).catch(() => {});
+        updateHasUnsynced(false);
+        tabSyncRef.current?.postCleared(articleId);
+        onUnsyncedChange?.(articleId, false);
+        onArticleDeleted?.(result);
+        return { kind: "success", commitSha: result.commitSha };
+      }
+      const parsed = await parseApiErrorResponse(res);
+      if (parsed.code === "NOT_ON_MAIN") {
+        return {
+          kind: "error",
+          message: "この記事は main にないため削除できません。下書きの破棄で扱ってください。",
+        };
+      }
+      if (parsed.code === "NOT_FOUND") {
+        return {
+          kind: "error",
+          message: "記事が見つかりませんでした。別の端末で削除された可能性があります。",
+        };
+      }
+      if (parsed.code === "REVISION_CONFLICT") {
+        await reconcileWithLatestRemote(activeClient);
+        return {
+          kind: "error",
+          message:
+            "別の端末で更新されています。最新の内容を確認してから、もう一度削除してください。",
+        };
+      }
+      return { kind: "error", message: parsed.message ?? "削除できませんでした。" };
+    } catch {
+      return { kind: "error", message: "CMS API に接続できませんでした。" };
+    }
+  };
+
   const handleRestoreVersion = async (version: ArticleVersion): Promise<string | null> => {
     const activeClient = clientRef.current;
     if (!activeClient) {
@@ -2244,6 +2494,30 @@ export function ArticleEditor({
             onDuplicate={handleDuplicate}
           />
         )}
+        {client && !effectiveMissing && (
+          <PublishArticleDialog
+            published={articleStatus === "published" && articleType !== "page"}
+            disabled={discarding || discarded || saveDisabled}
+            onPrepare={preparePublish}
+            onPublish={handlePublishConfirmed}
+          />
+        )}
+        {client && articleStatus === "published" && articleType !== "page" && !effectiveMissing && (
+          <UnpublishArticleDialog
+            disabled={discarding || discarded || saveDisabled}
+            onPrepare={loadBacklinksForDialog}
+            onUnpublish={handleUnpublishConfirmed}
+          />
+        )}
+        {client &&
+          (articleStatus === "published" || articleStatus === "unpublished") &&
+          !effectiveMissing && (
+            <DeleteArticleDialog
+              disabled={discarding || discarded || saveDisabled}
+              onPrepare={prepareDelete}
+              onDelete={handleDeleteConfirmed}
+            />
+          )}
         {discardError && (
           <span role="alert" className="text-destructive">
             {discardError}
