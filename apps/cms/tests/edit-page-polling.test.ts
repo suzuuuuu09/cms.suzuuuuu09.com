@@ -13,6 +13,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 import { clearUnsyncedChange, loadUnsyncedChange, recordEdit } from "@/lib/unsynced-changes";
 import EditPage from "@/pages/edit";
+import { wait } from "./test-utils";
 import { typeText } from "./type-text";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -25,10 +26,6 @@ afterEach(async () => {
     await cleanup();
   }
 });
-
-function wait(ms: number) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
 
 function jsonOk<T>(data: T, extra?: Record<string, unknown>, status = 200) {
   return new Response(JSON.stringify({ data, ...extra }), {

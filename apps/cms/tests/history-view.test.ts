@@ -17,8 +17,8 @@ import {
   makeDoc,
   mountEditor,
   typeAtEnd,
-  wait,
 } from "./editor-harness";
+import { wait } from "./test-utils";
 
 const ID = "blog/history.md";
 const COMMIT = "a".repeat(40);

@@ -6,14 +6,20 @@ import {
   SETTINGS_FILE_PATH,
 } from "@cms/api-contract/schemas";
 import type { CmsApiPrincipal } from "@cms/api-contract/server";
-import { exportJWK, generateKeyPair, SignJWT } from "jose";
-import { beforeAll, describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { createCmsServerApi } from "../src/server/api-app";
-import type { AccessAuthConfig } from "../src/server/auth/access-jwt";
 import { createGitHubArticleHandlers } from "../src/server/github/article-store";
 import { createHttpGitHubGateway } from "../src/server/github/http-gateway";
 import { createMockArticleHandlers } from "../src/server/mock/article-store";
 import { FakeGitHub } from "./fake-github";
+import {
+  TEST_CLI_AUD,
+  TEST_CLI_HOST,
+  TEST_WEB_AUD,
+  TEST_WEB_HOST,
+  TEST_WEB_ORIGIN,
+  useTestAuth,
+} from "./test-auth";
 
 // The reservation binding exists only inside a Worker (ADR-067); settings
 // routes never upload, so a permissive stand-in is enough to load the module.
@@ -322,49 +328,11 @@ describe("http gateway orphan commits (ADR-073)", () => {
 
 // -- HTTP / auth boundary through the mock store --
 
-const TEST_ISSUER = "https://example-team.cloudflareaccess.com";
-const TEST_WEB_AUD = "web-aud-123";
-const TEST_CLI_AUD = "cli-aud-456";
-const TEST_EMAIL = "owner@example.com";
-const TEST_WEB_HOST = "cms.suzuuuuu09.com";
-const TEST_CLI_HOST = "cms-cli.suzuuuuu09.com";
-const TEST_WEB_ORIGIN = `https://${TEST_WEB_HOST}`;
-
-let signingPrivateKey: CryptoKey;
-let authConfig: AccessAuthConfig;
-
-async function signAccessJwt(aud: string): Promise<string> {
-  return new SignJWT({ email: TEST_EMAIL })
-    .setProtectedHeader({ alg: "ES256", kid: "test-key-1", typ: "JWT" })
-    .setIssuer(TEST_ISSUER)
-    .setIssuedAt()
-    .setExpirationTime("1h")
-    .setAudience(aud)
-    .sign(signingPrivateKey);
-}
-
-beforeAll(async () => {
-  const { privateKey, publicKey } = await generateKeyPair("ES256", { extractable: true });
-  signingPrivateKey = privateKey;
-  const publicJwk = await exportJWK(publicKey);
-  publicJwk.kid = "test-key-1";
-  publicJwk.alg = "ES256";
-  publicJwk.use = "sig";
-  authConfig = {
-    issuer: TEST_ISSUER,
-    webAud: TEST_WEB_AUD,
-    cliAud: TEST_CLI_AUD,
-    allowedEmail: TEST_EMAIL,
-    webOrigin: TEST_WEB_ORIGIN,
-    webAllowedHost: TEST_WEB_HOST,
-    cliAllowedHost: TEST_CLI_HOST,
-    jwks: { kind: "local", jwks: { keys: [publicJwk] } },
-  };
-});
+const testAuth = useTestAuth();
 
 function createApp() {
   return createCmsServerApi({
-    resolveConfig: () => authConfig,
+    resolveConfig: () => testAuth.authConfig,
     handlers: createMockArticleHandlers(),
   });
 }
@@ -372,8 +340,8 @@ function createApp() {
 describe("settings endpoints over HTTP", () => {
   it("serves GET to web and cli, and PUT to web only", async () => {
     const app = createApp();
-    const webToken = await signAccessJwt(TEST_WEB_AUD);
-    const cliToken = await signAccessJwt(TEST_CLI_AUD);
+    const webToken = await testAuth.signAccessJwt(TEST_WEB_AUD);
+    const cliToken = await testAuth.signAccessJwt(TEST_CLI_AUD);
     const settings = customSettings(88);
 
     const fromCli = await app.request(`https://${TEST_CLI_HOST}/api/settings`, {
@@ -428,7 +396,7 @@ describe("settings endpoints over HTTP", () => {
 
   it("rejects a PUT whose textlint rules name an unbundled rule", async () => {
     const app = createApp();
-    const webToken = await signAccessJwt(TEST_WEB_AUD);
+    const webToken = await testAuth.signAccessJwt(TEST_WEB_AUD);
     const settings = customSettings(88);
     settings.textlint.rules = { "unknown-rule": true };
 
@@ -457,7 +425,7 @@ describe("settings endpoints over HTTP", () => {
 
   it("answers 409 with the latest settings through the mock store", async () => {
     const app = createApp();
-    const webToken = await signAccessJwt(TEST_WEB_AUD);
+    const webToken = await testAuth.signAccessJwt(TEST_WEB_AUD);
     const headers = {
       cookie: `CF_Authorization=${webToken}`,
       origin: TEST_WEB_ORIGIN,

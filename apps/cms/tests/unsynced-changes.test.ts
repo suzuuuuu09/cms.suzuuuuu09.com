@@ -14,6 +14,7 @@ import {
   recordEdit,
   resumeArticle,
 } from "@/lib/unsynced-changes";
+import { wait } from "./test-utils";
 import { typeText } from "./type-text";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -31,10 +32,6 @@ afterEach(() => {
     cleanup();
   }
 });
-
-function wait(ms: number) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
 
 // IndexedDB requests settle on later macrotasks, so the editor is polled
 // instead of being expected right after the first render.

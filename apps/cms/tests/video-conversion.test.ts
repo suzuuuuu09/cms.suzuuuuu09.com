@@ -10,14 +10,10 @@ import {
   type VideoConversionEnv,
   VideoConversionError,
 } from "@/lib/video-conversion";
+import { sha256Hex } from "./test-utils";
 
 function videoSettings(overrides: Partial<CmsSettings["video"]> = {}): CmsSettings["video"] {
   return { ...DEFAULT_CMS_SETTINGS.video, ...overrides };
-}
-
-async function sha256Hex(bytes: Uint8Array): Promise<string> {
-  const digest = await crypto.subtle.digest("SHA-256", bytes as BufferSource);
-  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
 describe("planVideoConversion (ADR-080)", () => {

@@ -13,7 +13,8 @@ import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { clearUnsyncedChange } from "@/lib/unsynced-changes";
 import EditPage from "@/pages/edit";
-import { cleanups, jsonOk, makeDoc, wait } from "./editor-harness";
+import { cleanups, jsonOk, makeDoc } from "./editor-harness";
+import { wait, waitFor } from "./test-utils";
 
 const ARTICLE_ID = "blog/edit-page-settings.md";
 
@@ -193,16 +194,6 @@ async function mountEditPage(client: CmsRpcClient) {
     await wait(20);
   });
   return { host };
-}
-
-async function waitFor(check: () => boolean, description: string): Promise<void> {
-  for (let attempt = 0; attempt < 100; attempt += 1) {
-    if (check()) {
-      return;
-    }
-    await act(() => wait(10));
-  }
-  throw new Error(`${description} never happened`);
 }
 
 function dialogOf(host: HTMLElement): HTMLDialogElement {

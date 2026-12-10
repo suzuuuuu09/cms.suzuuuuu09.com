@@ -5,6 +5,7 @@ import { convertV4MiniflareOptions, Miniflare } from "miniflare";
 import { build } from "vite-plus";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vite-plus/test";
 import { webpBytes } from "./fake-asset-bucket";
+import { sha256Hex } from "./test-utils";
 
 const NOW = 1_700_000_000_000;
 const ARTICLE_ID = "blog/local.md";
@@ -45,14 +46,6 @@ afterEach(async () => {
   worker = undefined;
   rmSync(storageDir, { recursive: true, force: true });
 });
-
-async function sha256Hex(bytes: Uint8Array): Promise<string> {
-  return crypto.subtle
-    .digest("SHA-256", bytes as BufferSource)
-    .then((digest) =>
-      [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join(""),
-    );
-}
 
 async function startWorker() {
   await worker?.dispose();

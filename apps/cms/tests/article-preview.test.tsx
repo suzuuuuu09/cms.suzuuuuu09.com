@@ -11,7 +11,8 @@ import type { PreviewHtmlRenderer } from "@/components/article-preview";
 import { PUBLIC_ASSET_BASE_URL } from "@/lib/editor-image-blocks";
 import { clearUnsyncedChange, recordEdit } from "@/lib/unsynced-changes";
 import EditPage from "@/pages/edit";
-import { cleanups, jsonOk, makeDoc, typeAtEnd, wait } from "./editor-harness";
+import { cleanups, jsonOk, makeDoc, typeAtEnd } from "./editor-harness";
+import { wait, waitFor as sharedWaitFor } from "./test-utils";
 
 const ARTICLE_ID = "blog/article-preview.md";
 const SECOND_ARTICLE_ID = "blog/article-preview-second.md";
@@ -146,16 +147,11 @@ async function mountEditPage(
   return { host, rerender: renderPage };
 }
 
+// The first preview open dynamically imports the shared renderer, which is
+// slower than the editor's own mount, so it gets more attempts than the
+// shared default.
 async function waitFor(check: () => boolean, description: string): Promise<void> {
-  // The first preview open dynamically imports the shared renderer, which is
-  // slower than the editor's own mount.
-  for (let attempt = 0; attempt < 1_000; attempt += 1) {
-    if (check()) {
-      return;
-    }
-    await act(() => wait(10));
-  }
-  throw new Error(`${description} never happened`);
+  return sharedWaitFor(check, description, { attempts: 1_000 });
 }
 
 function previewToggle(host: HTMLElement): HTMLButtonElement {

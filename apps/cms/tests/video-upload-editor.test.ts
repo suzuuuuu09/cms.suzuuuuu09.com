@@ -9,14 +9,8 @@ import {
   type VideoConversionEnv,
   VideoConversionError,
 } from "@/lib/video-conversion";
-import {
-  createFakeClient,
-  FAST_TIMINGS,
-  jsonOk,
-  makeDoc,
-  mountEditor,
-  wait,
-} from "./editor-harness";
+import { createFakeClient, FAST_TIMINGS, jsonOk, makeDoc, mountEditor } from "./editor-harness";
+import { sha256Hex, wait, waitFor } from "./test-utils";
 
 // The DOM environment has no WebCodecs encoder, so the conversion is
 // replaced with a fake behind VideoConversionEnv, and the upload transport
@@ -139,16 +133,6 @@ async function waitForXhr(index: number): Promise<FakeXhr> {
   throw new Error(`upload request ${index} never started`);
 }
 
-async function waitUntil(check: () => boolean, description: string): Promise<void> {
-  for (let attempt = 0; attempt < 100; attempt += 1) {
-    if (check()) {
-      return;
-    }
-    await act(() => wait(10));
-  }
-  throw new Error(`${description} never happened`);
-}
-
 function jobRow(host: HTMLElement, fileName: string): HTMLDivElement {
   const row = [...host.querySelectorAll("span")]
     .find((span) => span.textContent === fileName)
@@ -167,11 +151,6 @@ function buttonInRow(row: HTMLElement, text: string): HTMLButtonElement {
     throw new Error(`"${text}" button never appeared in the row`);
   }
   return button;
-}
-
-async function sha256Hex(bytes: Uint8Array): Promise<string> {
-  const digest = await crypto.subtle.digest("SHA-256", bytes as BufferSource);
-  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
 async function mountWithFakeVideo(id: string, converter: FakeVideoConverter) {
@@ -230,7 +209,7 @@ describe("editor video upload (ADR-080)", () => {
     await act(async () => {
       selectVideoFile(host, new File(["source"], "clip.mov", { type: "video/quicktime" }));
     });
-    await waitUntil(
+    await waitFor(
       () => jobRow(host, "clip.mov").textContent?.includes("変換中…50%") ?? false,
       "converting row with progress",
     );
@@ -291,7 +270,7 @@ describe("editor video upload (ADR-080)", () => {
     await act(async () => {
       selectVideoFile(host, new File(["source"], "slow.mp4", { type: "video/mp4" }));
     });
-    await waitUntil(
+    await waitFor(
       () => jobRow(host, "slow.mp4").textContent?.includes("変換中") ?? false,
       "converting row",
     );
@@ -320,7 +299,7 @@ describe("editor video upload (ADR-080)", () => {
     await act(async () => {
       selectVideoFile(host, new File(["source"], "clip.mp4", { type: "video/mp4" }));
     });
-    await waitUntil(
+    await waitFor(
       () => jobRow(host, "clip.mp4").textContent?.includes("符号化できない") ?? false,
       "unsupported-encoder row",
     );
@@ -343,7 +322,7 @@ describe("editor video upload (ADR-080)", () => {
     await act(async () => {
       selectVideoFile(host, new File(["source"], "big.mp4", { type: "video/mp4" }));
     });
-    await waitUntil(
+    await waitFor(
       () => jobRow(host, "big.mp4").textContent?.includes("大きすぎます") ?? false,
       "too-large row",
     );

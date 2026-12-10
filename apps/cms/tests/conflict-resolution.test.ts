@@ -13,8 +13,8 @@ import {
   makeDoc,
   mountEditor,
   typeAtEnd,
-  wait,
 } from "./editor-harness";
+import { wait } from "./test-utils";
 
 const BASE_BODY = "# 見出し\n\n本文\n";
 

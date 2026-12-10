@@ -1,9 +1,15 @@
-import { exportJWK, generateKeyPair, SignJWT, type JSONWebKeySet } from "jose";
-import { beforeAll, describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { createCmsServerApi } from "../src/server/api-app";
-import type { AccessAuthConfig } from "../src/server/auth/access-jwt";
 import { createMockArticleHandlers } from "../src/server/mock/article-store";
 import { FakeAssetBucket, fakeReserve, webpBytes, type FakeReserve } from "./fake-asset-bucket";
+import {
+  TEST_CLI_AUD,
+  TEST_CLI_HOST,
+  TEST_WEB_AUD,
+  TEST_WEB_HOST,
+  TEST_WEB_ORIGIN,
+  useTestAuth,
+} from "./test-auth";
 
 // The reservation binding exists only inside a Worker (ADR-067); these tests
 // inject their own reservation through the mock store instead of using it.
@@ -11,55 +17,17 @@ vi.mock("../durable-objects/write-coordinator", () => ({
   reserveR2Write: async () => ({ ok: true as const }),
 }));
 
-const TEST_ISSUER = "https://example-team.cloudflareaccess.com";
-const TEST_WEB_AUD = "web-aud-123";
-const TEST_CLI_AUD = "cli-aud-456";
-const TEST_EMAIL = "owner@example.com";
-const TEST_WEB_HOST = "cms.suzuuuuu09.com";
-const TEST_CLI_HOST = "cms-cli.suzuuuuu09.com";
-const TEST_WEB_ORIGIN = `https://${TEST_WEB_HOST}`;
 // The mock draft's frontmatter slug (apps/cms/src/server/mock/article-store.ts).
 const ARTICLE_ID = "blog/phase0-hello-world.md";
 const NOW = 1_700_000_000_000;
 const KEY = `assets/phase0-hello-world-${NOW}.webp`;
 const BODY = webpBytes("stored image");
 
-let signingPrivateKey: CryptoKey;
-let authConfig: AccessAuthConfig;
-
-async function signAccessJwt(aud: string): Promise<string> {
-  return new SignJWT({ email: TEST_EMAIL })
-    .setProtectedHeader({ alg: "ES256", kid: "test-key-1", typ: "JWT" })
-    .setIssuer(TEST_ISSUER)
-    .setIssuedAt()
-    .setExpirationTime("1h")
-    .setAudience(aud)
-    .sign(signingPrivateKey);
-}
-
-beforeAll(async () => {
-  const { privateKey, publicKey } = await generateKeyPair("ES256", { extractable: true });
-  signingPrivateKey = privateKey;
-  const publicJwk = await exportJWK(publicKey);
-  publicJwk.kid = "test-key-1";
-  publicJwk.alg = "ES256";
-  publicJwk.use = "sig";
-  const jwks: JSONWebKeySet = { keys: [publicJwk] };
-  authConfig = {
-    issuer: TEST_ISSUER,
-    webAud: TEST_WEB_AUD,
-    cliAud: TEST_CLI_AUD,
-    allowedEmail: TEST_EMAIL,
-    webOrigin: TEST_WEB_ORIGIN,
-    webAllowedHost: TEST_WEB_HOST,
-    cliAllowedHost: TEST_CLI_HOST,
-    jwks: { kind: "local", jwks },
-  };
-});
+const testAuth = useTestAuth();
 
 function createApp(bucket?: FakeAssetBucket, reserve?: FakeReserve) {
   return createCmsServerApi({
-    resolveConfig: () => authConfig,
+    resolveConfig: () => testAuth.authConfig,
     handlers: createMockArticleHandlers({
       assetUpload: {
         bucket,
@@ -99,7 +67,7 @@ describe("GET /api/assets over HTTP (ADR-069)", () => {
     const bucket = new FakeAssetBucket();
     bucket.seed(KEY, BODY, undefined, "image/webp");
     const app = createApp(bucket);
-    const token = await signAccessJwt(TEST_WEB_AUD);
+    const token = await testAuth.signAccessJwt(TEST_WEB_AUD);
 
     const res = await webGet(app, KEY, token);
 
@@ -119,7 +87,7 @@ describe("GET /api/assets over HTTP (ADR-069)", () => {
     const bucket = new FakeAssetBucket();
     bucket.seed(KEY, BODY);
     const app = createApp(bucket);
-    const token = await signAccessJwt(TEST_WEB_AUD);
+    const token = await testAuth.signAccessJwt(TEST_WEB_AUD);
 
     const res = await webGet(app, KEY, token);
 
@@ -130,7 +98,7 @@ describe("GET /api/assets over HTTP (ADR-069)", () => {
   it("returns the bytes a preceding upload stored, under the uploaded key", async () => {
     const bucket = new FakeAssetBucket();
     const app = createApp(bucket);
-    const token = await signAccessJwt(TEST_WEB_AUD);
+    const token = await testAuth.signAccessJwt(TEST_WEB_AUD);
     const body = webpBytes("uploaded then downloaded");
 
     const created = await app.request(
@@ -165,7 +133,7 @@ describe("GET /api/assets over HTTP (ADR-069)", () => {
     const bucket = new FakeAssetBucket();
     bucket.seed(KEY, BODY, undefined, "image/webp");
     const app = createApp(bucket);
-    const token = await signAccessJwt(TEST_CLI_AUD);
+    const token = await testAuth.signAccessJwt(TEST_CLI_AUD);
 
     const res = await cliGet(app, KEY, token);
 
@@ -178,7 +146,7 @@ describe("GET /api/assets over HTTP (ADR-069)", () => {
     const bucket = new FakeAssetBucket();
     bucket.seed(KEY, BODY, undefined, "image/webp");
     const app = createApp(bucket);
-    const token = await signAccessJwt(TEST_WEB_AUD);
+    const token = await testAuth.signAccessJwt(TEST_WEB_AUD);
 
     const anonymous = await webGet(app, KEY);
     expect(anonymous.status).toBe(401);
@@ -199,7 +167,7 @@ describe("GET /api/assets over HTTP (ADR-069)", () => {
     const bucket = new FakeAssetBucket();
     bucket.seed(KEY, BODY, undefined, "image/webp");
     const app = createApp(bucket);
-    const token = await signAccessJwt(TEST_WEB_AUD);
+    const token = await testAuth.signAccessJwt(TEST_WEB_AUD);
 
     const missing = await webGet(app, "assets/never-stored-1700000000000.webp", token);
     expect(missing.status).toBe(404);
@@ -235,8 +203,8 @@ describe("GET /api/assets over HTTP (ADR-069)", () => {
   });
 
   it("answers 503 when no bucket is configured, and reads nothing", async () => {
-    const app = createCmsServerApi({ resolveConfig: () => authConfig });
-    const token = await signAccessJwt(TEST_CLI_AUD);
+    const app = createCmsServerApi({ resolveConfig: () => testAuth.authConfig });
+    const token = await testAuth.signAccessJwt(TEST_CLI_AUD);
 
     const res = await cliGet(app, KEY, token);
 

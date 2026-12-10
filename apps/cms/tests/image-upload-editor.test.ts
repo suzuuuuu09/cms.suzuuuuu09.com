@@ -10,8 +10,8 @@ import {
   jsonOk,
   makeDoc,
   mountEditor,
-  wait,
 } from "./editor-harness";
+import { wait, waitFor } from "./test-utils";
 
 // The DOM environment has no real image decoding or canvas, so the
 // conversion inputs and the upload transport are replaced with fakes
@@ -143,16 +143,6 @@ function buttonInRow(row: HTMLElement, text: string): HTMLButtonElement {
     throw new Error(`"${text}" button never appeared in the row`);
   }
   return button;
-}
-
-async function waitUntil(check: () => boolean, description: string): Promise<void> {
-  for (let attempt = 0; attempt < 100; attempt += 1) {
-    if (check()) {
-      return;
-    }
-    await act(() => wait(10));
-  }
-  throw new Error(`${description} never happened`);
 }
 
 async function mountWithFakeUpload(id: string, stubOptions: StubImagePlatformOptions = {}) {
@@ -312,7 +302,7 @@ describe("editor image upload (ADR-070)", () => {
     await act(async () => {
       pastePng(view, "slow.png");
     });
-    await waitUntil(
+    await waitFor(
       () => jobRow(host, "slow.png").textContent?.includes("変換中") ?? false,
       "converting row",
     );
@@ -346,7 +336,7 @@ describe("editor image upload (ADR-070)", () => {
     await act(async () => {
       pastePng(view, "flaky.png");
     });
-    await waitUntil(
+    await waitFor(
       () =>
         [...jobRow(host, "flaky.png").querySelectorAll("button")].some(
           (button) => button.textContent === "再試行",
@@ -378,7 +368,7 @@ describe("editor image upload (ADR-070)", () => {
     await act(async () => {
       pastePng(view, "safari.png");
     });
-    await waitUntil(
+    await waitFor(
       () =>
         jobRow(host, "safari.png").textContent?.includes("WebP 形式の画像を出力できない") ?? false,
       "WebP failure row",

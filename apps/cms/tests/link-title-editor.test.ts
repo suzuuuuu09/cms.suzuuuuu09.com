@@ -4,14 +4,8 @@ import { act } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { markdownLink } from "@/lib/link-title";
 import { clearUnsyncedChange } from "@/lib/unsynced-changes";
-import {
-  createFakeClient,
-  FAST_TIMINGS,
-  jsonOk,
-  makeDoc,
-  mountEditor,
-  wait,
-} from "./editor-harness";
+import { createFakeClient, FAST_TIMINGS, jsonOk, makeDoc, mountEditor } from "./editor-harness";
+import { wait } from "./test-utils";
 
 const URL_TEXT = "https://example.com/page";
 

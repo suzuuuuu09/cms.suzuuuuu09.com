@@ -15,8 +15,8 @@ import {
   makeDoc,
   mountEditor,
   typeAtEnd,
-  wait,
 } from "./editor-harness";
+import { wait } from "./test-utils";
 describe("ArticleEditor autosync and protections", () => {
   it("flushes to IndexedDB within localSaveMaxWaitMs even during continuous typing", async () => {
     const id = "blog/maxwait-local.md";
