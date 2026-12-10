@@ -58,3 +58,7 @@ Worker上の取得は次の条件をすべて満たすときだけ行う。
 - Shift_JISなどUTF-8以外のページの文字コード対応は、Workersの `TextDecoder` の対応状況に依存し、本番では確かめていない。
 - 既存URLのタイトルを後から取得するコマンド（Auto Link Titleの手動コマンド）は作らない。
 - 同じゾーンのURLが公開経路（Access・ゾーンの設定）を通ることは、本番で確かめていない。
+
+## 本番での確認（2026-12-10）
+
+`https://cms.suzuuuuu09.com/edit` で、`https://github.com` の貼り付けがタイトルつきのMarkdownリンクに置き換わること、Ctrl+Shift+VではURLのまま貼り付けられること、`global_fetch_strictly_public` を加えた後も記事の保存と画像の表示が動くことを確かめた。ドロップ、UTF-8以外のページ、同じゾーンのURLは確かめていない。
