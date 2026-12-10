@@ -66,7 +66,7 @@ cms article get blog/example.md --raw > body.md  # 本文だけを書き出す
 cms article update blog/example.md --revision <値> --file body.md
 ```
 
-CLIが変えるのは下書きだけで、公開・削除・改名・履歴の操作はできない。ほかのコマンドとオプションは `cms --help` と `cms article update --help` などで確認する。
+CLIが変えるのは下書きだけで、公開・削除・改名・履歴の操作はできない。ほかのコマンドとオプションは `cms --help` と `cms article update --help` などで確認する。詳しい説明は同梱ドキュメント（`cms docs list` / `cms docs show <topic>`）にあります。共通の Agent Skill は `packages/cli/skill/cms/SKILL.md` に置いてあり、利用しているエージェントの skill ディレクトリへの配置は利用者が行います（CLI からグローバルな skill ディレクトリへは配置しません）。
 
 ## ワークスペース構成
 
