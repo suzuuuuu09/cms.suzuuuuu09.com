@@ -248,6 +248,71 @@ describe("settings dialog (ADR-073 PR 2)", () => {
     });
   });
 
+  it("saves the edited video settings, keeping the loaded image and textlint", async () => {
+    const loaded = makeDocument();
+    const { client, requests } = createSettingsFakeClient({
+      get: () => jsonOk(loaded),
+      put: (body) => jsonOk({ revision: "rev-2", settings: body.settings }),
+    });
+    const { host, onSettingsChange } = await mountDialog(client);
+
+    await openDialog(host);
+    await waitFor(
+      () => fieldByLabel(dialogOf(host), "映像ビットレート").value === "3000",
+      "loaded video form",
+    );
+
+    await fillField(host, "映像ビットレート", "4000");
+    await fillField(host, "音声ビットレート", "128");
+    await fillField(host, "幅・高さの上限", "1280");
+    await fillField(host, "最大 fps", "24");
+    await clickInDialog(host, "保存");
+
+    await waitFor(
+      () => dialogOf(host).textContent?.includes("保存しました。") ?? false,
+      "saved notice",
+    );
+
+    expect(puts(requests)).toHaveLength(1);
+    const sent = puts(requests)[0]?.body as { revision: string; settings: CmsSettings };
+    expect(sent.revision).toBe("rev-1");
+    expect(sent.settings.video).toEqual({
+      format: "mp4",
+      videoBitrateKbps: 4000,
+      audioBitrateKbps: 128,
+      maxEdgePx: 1280,
+      maxFps: 24,
+    });
+    expect(sent.settings.image).toEqual(loaded.settings.image);
+    expect(sent.settings.textlint).toEqual(loaded.settings.textlint);
+    expect(onSettingsChange).toHaveBeenLastCalledWith({
+      revision: "rev-2",
+      settings: sent.settings,
+    });
+  });
+
+  it("does not send out-of-range video values and shows the error by the field", async () => {
+    const { client, requests } = createSettingsFakeClient({
+      get: () => jsonOk(makeDocument()),
+      put: () => expect.unreachable("invalid video settings must not be sent"),
+    });
+    const { host } = await mountDialog(client);
+
+    await openDialog(host);
+    await waitFor(
+      () => fieldByLabel(dialogOf(host), "映像ビットレート").value === "3000",
+      "loaded video form",
+    );
+
+    await fillField(host, "映像ビットレート", "199");
+    await clickInDialog(host, "保存");
+
+    const dialog = dialogOf(host);
+    expect(dialog.textContent).toContain("映像ビットレートは200〜20000の整数で入力してください。");
+    expect(dialog.textContent).not.toContain("保存しました。");
+    expect(puts(requests)).toHaveLength(0);
+  });
+
   it("does not send out-of-range values and shows the error by the field", async () => {
     const { client, requests } = createSettingsFakeClient({
       get: () => jsonOk(makeDocument()),
@@ -279,11 +344,17 @@ describe("settings dialog (ADR-073 PR 2)", () => {
 
     await fillField(host, "画質", "33");
     await fillField(host, "長辺の上限", "500");
+    await fillField(host, "映像ビットレート", "9000");
+    await fillField(host, "最大 fps", "15");
     await clickInDialog(host, "初期値に戻す");
 
     expect(fieldByLabel(dialogOf(host), "画質").value).toBe("75");
     expect(fieldByLabel(dialogOf(host), "長辺の上限").value).toBe("1200");
     expect(fieldByLabel(dialogOf(host), "元より大きくなっても変換後を送る").checked).toBe(true);
+    expect(fieldByLabel(dialogOf(host), "映像ビットレート").value).toBe("2000");
+    expect(fieldByLabel(dialogOf(host), "音声ビットレート").value).toBe("32");
+    expect(fieldByLabel(dialogOf(host), "幅・高さの上限").value).toBe("1200");
+    expect(fieldByLabel(dialogOf(host), "最大 fps").value).toBe("60");
     expect(puts(requests)).toHaveLength(0);
   });
 
@@ -297,6 +368,13 @@ describe("settings dialog (ADR-073 PR 2)", () => {
       revision: "rev-9",
       settings: makeSettings({
         image: { format: "webp", quality: 90, maxLongEdgePx: 1500, allowLargerOutput: true },
+        video: {
+          format: "mp4",
+          videoBitrateKbps: 5000,
+          audioBitrateKbps: 64,
+          maxEdgePx: 1920,
+          maxFps: 30,
+        },
       }),
     };
     let putCalls = 0;
@@ -324,6 +402,7 @@ describe("settings dialog (ADR-073 PR 2)", () => {
     const dialog = dialogOf(host);
     expect(dialog.textContent).toContain("画質: 最新 90 / 自分 80");
     expect(dialog.textContent).toContain("長辺の上限: 最新 1500 / 自分 1200");
+    expect(dialog.textContent).toContain("映像ビットレート: 最新 5000 / 自分 3000");
     // My edit is left untouched while the choice is pending.
     expect(fieldByLabel(dialog, "画質").value).toBe("80");
 
@@ -331,6 +410,7 @@ describe("settings dialog (ADR-073 PR 2)", () => {
 
     expect(fieldByLabel(dialogOf(host), "画質").value).toBe("90");
     expect(fieldByLabel(dialogOf(host), "長辺の上限").value).toBe("1500");
+    expect(fieldByLabel(dialogOf(host), "映像ビットレート").value).toBe("5000");
     expect(dialogOf(host).textContent).not.toContain("ほかの端末で先に設定が変更されました");
     expect(puts(requests)).toHaveLength(1);
     expect(onSettingsChange).toHaveBeenLastCalledWith(latest);
@@ -345,6 +425,7 @@ describe("settings dialog (ADR-073 PR 2)", () => {
     const secondPut = puts(requests)[1]?.body as { revision: string; settings: CmsSettings };
     expect(secondPut.revision).toBe("rev-9");
     expect(secondPut.settings.image.quality).toBe(85);
+    expect(secondPut.settings.video.videoBitrateKbps).toBe(5000);
   });
 
   it("overwrites with the latest revision on conflict, and repeats the conflict display if it loses again", async () => {
@@ -415,7 +496,7 @@ describe("settings dialog (ADR-073 PR 2)", () => {
     });
   });
 
-  it("keeps the latest video and textlint when overwriting, sending only my image settings", async () => {
+  it("overwrites with my image and video settings on conflict, keeping the latest textlint", async () => {
     const loaded = makeDocument({
       settings: makeSettings({
         image: { format: "webp", quality: 75, maxLongEdgePx: 1200, allowLargerOutput: true },
@@ -451,11 +532,18 @@ describe("settings dialog (ADR-073 PR 2)", () => {
     await waitFor(() => fieldByLabel(dialogOf(host), "画質").value === "75", "loaded form");
 
     await fillField(host, "画質", "80");
+    await fillField(host, "映像ビットレート", "4000");
     await clickInDialog(host, "保存");
     await waitFor(
       () => dialogOf(host).textContent?.includes("画質: 最新 90 / 自分 80") ?? false,
       "conflict",
     );
+
+    const dialog = dialogOf(host);
+    expect(dialog.textContent).toContain("映像ビットレート: 最新 5000 / 自分 4000");
+    expect(dialog.textContent).toContain("音声ビットレート: 最新 96 / 自分 64");
+    expect(dialog.textContent).toContain("幅・高さの上限: 最新 2560 / 自分 1920");
+    expect(dialog.textContent).toContain("最大fps: 最新 24 / 自分 30");
 
     await clickInDialog(host, "自分の設定で上書きする");
     await waitFor(
@@ -472,10 +560,13 @@ describe("settings dialog (ADR-073 PR 2)", () => {
       maxLongEdgePx: 1200,
       allowLargerOutput: true,
     });
-    // The other device's video/textlint changes survive my overwrite.
-    expect(overwritePut.settings.video).toEqual(latest.settings.video);
+    // My video settings layer over the latest; the latest textlint survives.
+    expect(overwritePut.settings.video).toEqual({
+      ...loaded.settings.video,
+      videoBitrateKbps: 4000,
+    });
+    expect(overwritePut.settings.video).not.toEqual(latest.settings.video);
     expect(overwritePut.settings.textlint).toEqual(latest.settings.textlint);
-    expect(overwritePut.settings.video).not.toEqual(loaded.settings.video);
     expect(overwritePut.settings.textlint).not.toEqual(loaded.settings.textlint);
   });
 });

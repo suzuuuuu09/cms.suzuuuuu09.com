@@ -23,22 +23,40 @@ interface ImageForm {
   allowLargerOutput: boolean;
 }
 
-type ImageField = "quality" | "maxLongEdgePx" | "allowLargerOutput";
-type FieldErrors = Partial<Record<ImageField, string>>;
+interface VideoForm {
+  videoBitrateKbps: string;
+  audioBitrateKbps: string;
+  maxEdgePx: string;
+  maxFps: string;
+}
 
-const FIELD_MESSAGES: Record<ImageField, string> = {
+type ImageField = "quality" | "maxLongEdgePx" | "allowLargerOutput";
+type VideoField = "videoBitrateKbps" | "audioBitrateKbps" | "maxEdgePx" | "maxFps";
+type Field = ImageField | VideoField;
+type FieldErrors = Partial<Record<Field, string>>;
+
+const FIELD_MESSAGES: Record<Field, string> = {
   quality: "画質は1〜100の整数で入力してください。",
   maxLongEdgePx: "長辺の上限は100〜4096の整数で入力してください。",
   allowLargerOutput: "設定に問題があります。",
+  videoBitrateKbps: "映像ビットレートは200〜20000の整数で入力してください。",
+  audioBitrateKbps: "音声ビットレートは16〜320の整数で入力してください。",
+  maxEdgePx: "幅・高さの上限は160〜3840の整数で入力してください。",
+  maxFps: "最大fpsは1〜120の整数で入力してください。",
 };
 
-const FIELD_LABELS: Record<ImageField, string> = {
+const FIELD_LABELS: Record<Field, string> = {
   quality: "画質",
   maxLongEdgePx: "長辺の上限",
   allowLargerOutput: "元より大きい変換後を送る",
+  videoBitrateKbps: "映像ビットレート",
+  audioBitrateKbps: "音声ビットレート",
+  maxEdgePx: "幅・高さの上限",
+  maxFps: "最大fps",
 };
 
 const IMAGE_FIELDS: ImageField[] = ["quality", "maxLongEdgePx", "allowLargerOutput"];
+const VIDEO_FIELDS: VideoField[] = ["videoBitrateKbps", "audioBitrateKbps", "maxEdgePx", "maxFps"];
 
 function formFromImage(image: CmsSettings["image"]): ImageForm {
   return {
@@ -57,6 +75,25 @@ function imageFromForm(form: ImageForm, base: CmsSettings["image"]): CmsSettings
   };
 }
 
+function formFromVideo(video: CmsSettings["video"]): VideoForm {
+  return {
+    videoBitrateKbps: String(video.videoBitrateKbps),
+    audioBitrateKbps: String(video.audioBitrateKbps),
+    maxEdgePx: String(video.maxEdgePx),
+    maxFps: String(video.maxFps),
+  };
+}
+
+function videoFromForm(form: VideoForm, base: CmsSettings["video"]): CmsSettings["video"] {
+  return {
+    ...base,
+    videoBitrateKbps: Number(form.videoBitrateKbps),
+    audioBitrateKbps: Number(form.audioBitrateKbps),
+    maxEdgePx: Number(form.maxEdgePx),
+    maxFps: Number(form.maxFps),
+  };
+}
+
 function validateSettings(
   settings: CmsSettings,
 ): { settings: CmsSettings; errors: null } | { settings: null; errors: FieldErrors } {
@@ -67,8 +104,8 @@ function validateSettings(
   const errors: FieldErrors = {};
   for (const issue of parsed.error.issues) {
     const field = issue.path[1];
-    if (field === "quality" || field === "maxLongEdgePx" || field === "allowLargerOutput") {
-      errors[field] = FIELD_MESSAGES[field];
+    if (typeof field === "string" && field in FIELD_MESSAGES) {
+      errors[field as Field] = FIELD_MESSAGES[field as Field];
     }
   }
   if (Object.keys(errors).length === 0) {
@@ -100,15 +137,29 @@ function imageDiffLines(latest: CmsSettings["image"], mine: CmsSettings["image"]
   );
 }
 
+function videoDiffLines(latest: CmsSettings["video"], mine: CmsSettings["video"]): string[] {
+  return VIDEO_FIELDS.filter((field) => latest[field] !== mine[field]).map(
+    (field) =>
+      `${FIELD_LABELS[field]}: 最新 ${String(latest[field])} / 自分 ${String(mine[field])}`,
+  );
+}
+
 export function SettingsDialog({ client, onSettingsChange }: SettingsDialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const uid = useId().replace(/:/g, "");
   const qualityId = `${uid}-quality`;
   const maxLongEdgeId = `${uid}-max-long-edge`;
   const allowLargerId = `${uid}-allow-larger-output`;
+  const videoBitrateId = `${uid}-video-bitrate`;
+  const audioBitrateId = `${uid}-audio-bitrate`;
+  const maxEdgeId = `${uid}-max-edge`;
+  const maxFpsId = `${uid}-max-fps`;
 
   const [loaded, setLoaded] = useState<SettingsDocument | null>(null);
   const [form, setForm] = useState<ImageForm>(() => formFromImage(DEFAULT_CMS_SETTINGS.image));
+  const [videoForm, setVideoForm] = useState<VideoForm>(() =>
+    formFromVideo(DEFAULT_CMS_SETTINGS.video),
+  );
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -147,6 +198,7 @@ export function SettingsDialog({ client, onSettingsChange }: SettingsDialogProps
       }
       setLoaded(parsed.data);
       setForm(formFromImage(parsed.data.settings.image));
+      setVideoForm(formFromVideo(parsed.data.settings.video));
       onSettingsChange?.(parsed.data);
     } catch {
       setLoaded(null);
@@ -164,9 +216,14 @@ export function SettingsDialog({ client, onSettingsChange }: SettingsDialogProps
   };
 
   const buildCandidate = (base: CmsSettings): CmsSettings => {
-    // Only the image fields are edited here; video and textlint ride along
-    // exactly as in the base (loaded, or the latest on overwrite) (ADR-066, ADR-073).
-    return { ...base, image: imageFromForm(form, base.image) };
+    // textlint is not edited here, so it rides along exactly as in the base
+    // (loaded, or the latest on overwrite) instead of reverting another
+    // device's change (ADR-066, ADR-073).
+    return {
+      ...base,
+      image: imageFromForm(form, base.image),
+      video: videoFromForm(videoForm, base.video),
+    };
   };
 
   const saveWith = async (revision: string | null, settings: CmsSettings) => {
@@ -201,6 +258,7 @@ export function SettingsDialog({ client, onSettingsChange }: SettingsDialogProps
       const document = (await res.json()).data;
       setLoaded(document);
       setForm(formFromImage(document.settings.image));
+      setVideoForm(formFromVideo(document.settings.video));
       setConflict(null);
       setFieldErrors({});
       setSaved(true);
@@ -239,8 +297,8 @@ export function SettingsDialog({ client, onSettingsChange }: SettingsDialogProps
     if (!conflict) {
       return;
     }
-    // The screen edits and diffs only the image settings, so overwriting must
-    // keep the latest video/textlint instead of silently reverting them.
+    // Overwriting layers my image/video settings over the latest, so the
+    // latest textlint (not edited here) is kept instead of being reverted.
     const settings = checkedCandidate(conflict.settings);
     if (!settings) {
       return;
@@ -255,6 +313,7 @@ export function SettingsDialog({ client, onSettingsChange }: SettingsDialogProps
     const latest = conflict;
     setLoaded(latest);
     setForm(formFromImage(latest.settings.image));
+    setVideoForm(formFromVideo(latest.settings.video));
     setConflict(null);
     setFieldErrors({});
     setSaveError(null);
@@ -264,12 +323,20 @@ export function SettingsDialog({ client, onSettingsChange }: SettingsDialogProps
 
   const handleReset = () => {
     setForm(formFromImage(DEFAULT_CMS_SETTINGS.image));
+    setVideoForm(formFromVideo(DEFAULT_CMS_SETTINGS.video));
     setFieldErrors({});
     setSaved(false);
   };
 
-  const mine = loaded ? imageFromForm(form, loaded.settings.image) : null;
-  const diffLines = conflict && mine ? imageDiffLines(conflict.settings.image, mine) : [];
+  const mineImage = loaded ? imageFromForm(form, loaded.settings.image) : null;
+  const mineVideo = loaded ? videoFromForm(videoForm, loaded.settings.video) : null;
+  const diffLines =
+    conflict && mineImage && mineVideo
+      ? [
+          ...imageDiffLines(conflict.settings.image, mineImage),
+          ...videoDiffLines(conflict.settings.video, mineVideo),
+        ]
+      : [];
   const settingsDisabled = !loaded || loading || saving;
 
   return (
@@ -386,6 +453,112 @@ export function SettingsDialog({ client, onSettingsChange }: SettingsDialogProps
             )}
           </div>
 
+          <h3 className="text-sm font-semibold">動画</h3>
+
+          <div className="flex flex-col gap-1">
+            <label htmlFor={videoBitrateId} className="text-sm font-medium">
+              映像ビットレート（200〜20000 kbps）
+            </label>
+            <input
+              id={videoBitrateId}
+              type="number"
+              min={200}
+              max={20000}
+              step={1}
+              value={videoForm.videoBitrateKbps}
+              disabled={settingsDisabled}
+              aria-describedby={
+                fieldErrors.videoBitrateKbps ? `${videoBitrateId}-error` : undefined
+              }
+              onChange={(event) =>
+                setVideoForm((previous) => ({ ...previous, videoBitrateKbps: event.target.value }))
+              }
+              className="h-9 rounded-md border border-border bg-background px-2 text-sm"
+            />
+            {fieldErrors.videoBitrateKbps && (
+              <p id={`${videoBitrateId}-error`} className="text-sm text-destructive">
+                {fieldErrors.videoBitrateKbps}
+              </p>
+            )}
+          </div>
+
+          <div className="flex flex-col gap-1">
+            <label htmlFor={audioBitrateId} className="text-sm font-medium">
+              音声ビットレート（16〜320 kbps）
+            </label>
+            <input
+              id={audioBitrateId}
+              type="number"
+              min={16}
+              max={320}
+              step={1}
+              value={videoForm.audioBitrateKbps}
+              disabled={settingsDisabled}
+              aria-describedby={
+                fieldErrors.audioBitrateKbps ? `${audioBitrateId}-error` : undefined
+              }
+              onChange={(event) =>
+                setVideoForm((previous) => ({ ...previous, audioBitrateKbps: event.target.value }))
+              }
+              className="h-9 rounded-md border border-border bg-background px-2 text-sm"
+            />
+            {fieldErrors.audioBitrateKbps && (
+              <p id={`${audioBitrateId}-error`} className="text-sm text-destructive">
+                {fieldErrors.audioBitrateKbps}
+              </p>
+            )}
+          </div>
+
+          <div className="flex flex-col gap-1">
+            <label htmlFor={maxEdgeId} className="text-sm font-medium">
+              幅・高さの上限（160〜3840 px）
+            </label>
+            <input
+              id={maxEdgeId}
+              type="number"
+              min={160}
+              max={3840}
+              step={1}
+              value={videoForm.maxEdgePx}
+              disabled={settingsDisabled}
+              aria-describedby={fieldErrors.maxEdgePx ? `${maxEdgeId}-error` : undefined}
+              onChange={(event) =>
+                setVideoForm((previous) => ({ ...previous, maxEdgePx: event.target.value }))
+              }
+              className="h-9 rounded-md border border-border bg-background px-2 text-sm"
+            />
+            {fieldErrors.maxEdgePx && (
+              <p id={`${maxEdgeId}-error`} className="text-sm text-destructive">
+                {fieldErrors.maxEdgePx}
+              </p>
+            )}
+          </div>
+
+          <div className="flex flex-col gap-1">
+            <label htmlFor={maxFpsId} className="text-sm font-medium">
+              最大 fps（1〜120）
+            </label>
+            <input
+              id={maxFpsId}
+              type="number"
+              min={1}
+              max={120}
+              step={1}
+              value={videoForm.maxFps}
+              disabled={settingsDisabled}
+              aria-describedby={fieldErrors.maxFps ? `${maxFpsId}-error` : undefined}
+              onChange={(event) =>
+                setVideoForm((previous) => ({ ...previous, maxFps: event.target.value }))
+              }
+              className="h-9 rounded-md border border-border bg-background px-2 text-sm"
+            />
+            {fieldErrors.maxFps && (
+              <p id={`${maxFpsId}-error`} className="text-sm text-destructive">
+                {fieldErrors.maxFps}
+              </p>
+            )}
+          </div>
+
           {conflict && (
             <div role="alert" className="flex flex-col gap-2 rounded-md border border-border p-3">
               <p className="text-sm">
@@ -398,7 +571,7 @@ export function SettingsDialog({ client, onSettingsChange }: SettingsDialogProps
                   ))}
                 </ul>
               ) : (
-                <p className="text-sm">画像の設定に違いはありません。</p>
+                <p className="text-sm">画像・動画の設定に違いはありません。</p>
               )}
               <div className="flex flex-wrap gap-2">
                 <Button
