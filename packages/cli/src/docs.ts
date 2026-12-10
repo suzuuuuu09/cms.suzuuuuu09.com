@@ -72,6 +72,15 @@ cms article get blog/example.md --main
 - \`--raw\` は本文だけを出力します。\`--json\` とは併用できません。
 - 取得結果には、更新時に使う \`revision\` が含まれます。
 
+続きを読むときは、前の応答の \`meta.nextCursor\` をそのまま \`--cursor\` に渡します。\`nextCursor\` が \`null\` なら続きはありません。
+
+\`\`\`bash
+cms article list --limit 2 --json   # meta.nextCursor を控える
+cms article list --limit 2 --cursor <nextCursor> --json
+\`\`\`
+
+人間向け出力では、続きがあるときに件数の行（\`2 / 6 件\` の形）に続いて \`続き: --cursor <値>\` が出ます。
+
 ## 作成
 
 \`\`\`bash
@@ -105,6 +114,23 @@ CLI で変えられる項目は、本文、title、slug、tags、description と
 取得と更新の間にほかの場所で記事が変わると、更新は \`REVISION_CONFLICT\`（409）で拒否されます。
 
 CLI は自動でマージしたり、古いリビジョンを最新の値に置き換えたり、競合を強制的に回避したりしません。ローカルの作業コピーを保持し、最新の記事を取得して差分を確認し、再編集してください。保存に成功したら、出力された新しい \`revision\` を次の更新に使います。
+
+競合は、自分で作った下書きで安全に再現できます。既存の記事は使わず、時刻を含む slug で新しい下書きを作ります。同じ slug では作り直せないため、再実行するときは slug を変えてください。
+
+\`\`\`bash
+slug="conflict-example-$(date +%Y%m%d%H%M%S)"
+cms article create --type blog --slug "$slug" --title "競合の例" --file v1.md --json
+cms article get "blog/$slug.md" --json    # revision を控える（1つ目）
+cms article update "blog/$slug.md" --revision <1つ目のrevision> --file v2.md
+cms article update "blog/$slug.md" --revision <1つ目のrevision> --file v3.md
+cms article get "blog/$slug.md" --raw     # v2 のままであることを確認
+cms article get "blog/$slug.md" --json    # 最新の本文と revision を取得し、差分を確認する
+cms article update "blog/$slug.md" --revision <最新のrevision> --file v3.md
+\`\`\`
+
+古い \`revision\` での2回目の更新は \`REVISION_CONFLICT\`（終了コード1）で拒否され、v3 は保存されません。\`--raw\` で保存されていないことを確認し、最新の内容との差分を見てから、最新の \`revision\` で変更を反映し直します。
+
+この手順で作った下書きはCLIからは削除できません。終わったらWeb UIで下書きを破棄してください。
 
 ## 本文の整形
 
@@ -262,6 +288,17 @@ Frontmatter の汎用更新などを使って公開状態などを変える試�
 ## 一時ファイルの置き場所
 
 記事などの一時作業ファイルは、プロジェクトの作業ディレクトリには置きません。OS の一時ディレクトリの中に専用の領域を作って置き、アクセス権を制限してください。これにより、ほかのプロジェクトへの混入や誤コミットを防ぎます。
+
+\`\`\`bash
+workdir=$(mktemp -d "\${TMPDIR:-/tmp}/cms-XXXXXX")
+chmod 700 "$workdir"
+body="$workdir/body.md"
+# 本文を "$body" に書く
+chmod 600 "$body"
+cms article update <id> --revision <revision> --file "$body"
+\`\`\`
+
+ディレクトリは \`chmod 700\`、ファイルは \`chmod 600\` で、所有者だけが読み書きできます。保存結果を確認できたら \`rm -rf "$workdir"\` で専用領域ごと削除します。
 
 - 保存結果を確認できたら、不要になった一時ファイルは削除します。
 - 未保存の場合や、保存されたかどうか分からない場合は、削除せずに残し、復旧できる場所を利用者に案内してください。
