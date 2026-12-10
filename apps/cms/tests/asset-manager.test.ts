@@ -14,6 +14,11 @@ import { FakeAssetBucket, fakeReserve, type FakeReserve } from "./fake-asset-buc
 const KEY_A = "assets/alpha-post-1000.webp";
 const KEY_B = "assets/beta-post-2000.webp";
 const KEY_C = "assets/gamma-post-3000.webp";
+const VIDEO_KEY = "assets/video-post-4000.mp4";
+
+function videoEntry(key: string, uploadedAt: number): IndexedAsset {
+  return { key, scope: "draft", size: 456, contentType: "video/mp4", uploadedAt };
+}
 
 function entry(key: string, uploadedAt: number): IndexedAsset {
   return { key, scope: "draft", size: 123, contentType: "image/webp", uploadedAt };
@@ -277,6 +282,50 @@ describe("asset manager over the index (ADR-072)", () => {
     expect(error.details).toEqual({ reason: "usage-unavailable" });
     expect(bucket.listCalls).toEqual([]);
     expect(await index.list()).toEqual([entry("assets/stale-post-9000.webp", 9000)]);
+  });
+
+  it("treats a referenced .mp4 as in use and an unreferenced one as an orphan (ADR-080)", async () => {
+    const referenced = setup({
+      articles: [
+        {
+          id: "blog/one.md",
+          body: `![[video-post-4000.mp4]]`,
+          frontmatterRaw: "title: One\n",
+        },
+      ],
+    });
+    referenced.bucket.seed(VIDEO_KEY, "video");
+    await referenced.index.record(videoEntry(VIDEO_KEY, 4000));
+
+    expect(await referenced.manager.listOrphanAssets()).toEqual([]);
+    const error = await errorOf(referenced.manager.deleteAsset({ key: VIDEO_KEY }));
+    expectError(error, 409, "ASSET_IN_USE");
+    expect(error.details).toEqual({ referencedBy: ["blog/one.md"] });
+    expect(referenced.bucket.deletes).toEqual([]);
+
+    const unreferenced = setup({ articles: [] });
+    unreferenced.bucket.seed(VIDEO_KEY, "video");
+    await unreferenced.index.record(videoEntry(VIDEO_KEY, 4000));
+
+    expect(await unreferenced.manager.listOrphanAssets()).toEqual([videoEntry(VIDEO_KEY, 4000)]);
+    expect(await unreferenced.manager.deleteAsset({ key: VIDEO_KEY })).toEqual({
+      deleted: true,
+      key: VIDEO_KEY,
+    });
+    expect(unreferenced.bucket.deletes).toEqual([VIDEO_KEY]);
+  });
+
+  it("rebuilds an .mp4 into the index with a video content type (ADR-080)", async () => {
+    const { bucket, index, manager } = setup();
+    // Stored without metadata: the type falls back to what the key promises.
+    bucket.seed(VIDEO_KEY, "video-bytes", undefined, undefined, new Date(4000));
+
+    const result = await manager.rebuildAssetIndex();
+
+    expect(result).toEqual({ scope: "draft", count: 1, pages: 1 });
+    expect(await index.list({ scope: "draft" })).toEqual([
+      { key: VIDEO_KEY, scope: "draft", size: 11, contentType: "video/mp4", uploadedAt: 4000 },
+    ]);
   });
 
   it("answers 503 when the bucket has no list", async () => {

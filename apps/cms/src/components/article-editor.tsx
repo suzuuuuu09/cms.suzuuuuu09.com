@@ -16,7 +16,7 @@ import {
 } from "@cms/api-contract/schemas";
 import { isolateHistory } from "@codemirror/commands";
 import { EditorView } from "@codemirror/view";
-import { ImagePlus, X } from "lucide-react";
+import { ImagePlus, Video, X } from "lucide-react";
 import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AssetPanel } from "@/components/asset-panel";
 import { BacklinksPanel } from "@/components/backlinks-panel";
@@ -24,7 +24,11 @@ import { ConflictResolutionView } from "@/components/conflict-resolution-view";
 import { FrontmatterPanel } from "@/components/frontmatter-panel";
 import { DuplicateArticleDialog } from "@/components/duplicate-article-dialog";
 import { fileText, HistoryView } from "@/components/history-view";
-import { ImageUploadButton, MarkdownToolbar } from "@/components/markdown-toolbar";
+import {
+  ImageUploadButton,
+  MarkdownToolbar,
+  VIDEO_FILE_ACCEPT,
+} from "@/components/markdown-toolbar";
 import { ImageUploadStatus, type ImageUploadJobView } from "@/components/image-upload-status";
 import { MissingArticleBanner } from "@/components/missing-article-banner";
 import { OutlinePanel, useOutline } from "@/components/outline-panel";
@@ -58,6 +62,13 @@ import {
   ImageConversionError,
   isDeterministicConversionError,
 } from "@/lib/image-conversion";
+import {
+  convertVideoFile,
+  isDeterministicVideoConversionError,
+  isVideoFile,
+  type VideoConversionEnv,
+  VideoConversionError,
+} from "@/lib/video-conversion";
 import {
   hardBreakKeymap,
   imageInsertTrackerExtension,
@@ -130,14 +141,19 @@ type SyncBlock =
   | { kind: "invalid-frontmatter"; message: string }
   | { kind: "fatal"; code: "UPSTREAM_MISCONFIGURED" | "INCOMPATIBLE_API_VERSION"; message: string };
 
-/** One editor image upload's retry state, kept out of React state (ADR-070). */
+/** One editor image or video upload's retry state, kept out of React state (ADR-070, ADR-080). */
 interface InternalImageJob {
   tracker: ImageInsertTracker;
   /** The picked file, kept so a failed conversion can retry from scratch. */
   file: File;
+  kind: "image" | "video";
   blob: Blob | null;
+  /** The converted video's SHA-256, computed once conversion succeeds (ADR-080). */
+  sha256: string | null;
   idempotencyKey: string | null;
   abort: (() => void) | null;
+  /** Cancels an in-flight video conversion; images convert too fast to cancel (ADR-080). */
+  cancelConversion: (() => void) | null;
   cancelled: boolean;
   /** In the queue, waiting for the jobs ahead of it. */
   queued: boolean;
@@ -169,6 +185,13 @@ interface ArticleEditorProps {
   textlintRules?: CmsSettings["textlint"]["rules"];
   /** Worker factory for textlint (ADR-078); tests inject a fake, production uses the generated worker. */
   textlintCreateWorker?: () => TextlintWorkerLike;
+  /** Synced video settings (ADR-073, ADR-080); the defaults apply until they load. */
+  videoSettings?: CmsSettings["video"];
+  /**
+   * The video converter to use (ADR-080). Production leaves this unset so
+   * `mediabunny` loads on demand; DOM tests inject a fake conversion.
+   */
+  videoConversionEnv?: VideoConversionEnv;
   syncTimings?: Partial<SyncTimings>;
   remoteMissing?: boolean;
   /** Whether the remote is a draft, which is what a discard can close. */
@@ -289,6 +312,8 @@ export function ArticleEditor({
   imageSettings,
   textlintRules,
   textlintCreateWorker,
+  videoSettings,
+  videoConversionEnv,
   syncTimings,
   remoteMissing = false,
   hasDraft = false,
@@ -323,6 +348,11 @@ export function ArticleEditor({
   textlintRulesRef.current = textlintRules;
   const textlintCreateWorkerRef = useRef(textlintCreateWorker);
   textlintCreateWorkerRef.current = textlintCreateWorker;
+  // The video queue reads its settings and converter the same way (ADR-080).
+  const videoSettingsRef = useRef(videoSettings);
+  videoSettingsRef.current = videoSettings;
+  const videoConversionEnvRef = useRef(videoConversionEnv);
+  videoConversionEnvRef.current = videoConversionEnv;
   const remoteMissingRef = useRef(remoteMissing);
   remoteMissingRef.current = remoteMissing;
   const isPublishedOnMainRef = useRef(isPublishedOnMain);
@@ -1368,6 +1398,15 @@ export function ArticleEditor({
     const baseUrl = typeof window !== "undefined" ? window.location.origin : "";
     const prepared = new AssetUploader({ baseUrl }).prepare(internal.blob, articleIdRef.current, {
       idempotencyKey: internal.idempotencyKey ?? undefined,
+      // A video goes up as MP4 with the hash R2 checks it against (ADR-080);
+      // an image keeps the ADR-070 defaults.
+      ...(internal.kind === "video"
+        ? {
+            contentType: "video/mp4",
+            media: "video" as const,
+            contentSha256: internal.sha256 ?? undefined,
+          }
+        : {}),
     });
     internal.idempotencyKey = prepared.idempotencyKey;
     updateImageJob(jobId, {
@@ -1394,9 +1433,15 @@ export function ArticleEditor({
       const view = getEditorView();
       let message: string | null = null;
       if (!view || internal.tracker.pos === null) {
-        message = "エディターが開いていないため、画像の参照を挿入できませんでした。";
+        message =
+          internal.kind === "video"
+            ? "エディターが開いていないため、動画の参照を挿入できませんでした。"
+            : "エディターが開いていないため、画像の参照を挿入できませんでした。";
       } else if (!insertImageReference(view, internal.tracker.pos, key)) {
-        message = "コードブロックの中のため、画像の参照を挿入できませんでした。";
+        message =
+          internal.kind === "video"
+            ? "コードブロックの中のため、動画の参照を挿入できませんでした。"
+            : "コードブロックの中のため、画像の参照を挿入できませんでした。";
       }
       internal.tracker.pos = null;
       imageTrackersRef.current = imageTrackersRef.current.filter(
@@ -1464,14 +1509,34 @@ export function ArticleEditor({
               progressPercent: null,
               message: null,
             });
-            let converted: Awaited<ReturnType<typeof convertImageFile>>;
             try {
-              converted = await convertImageFile(
-                internal.file,
-                undefined,
-                imageSettingsRef.current ?? DEFAULT_CMS_SETTINGS.image,
-              );
+              if (internal.kind === "video") {
+                const convertedVideo = await convertVideoFile(
+                  internal.file,
+                  videoConversionEnvRef.current,
+                  videoSettingsRef.current ?? DEFAULT_CMS_SETTINGS.video,
+                  {
+                    onProgress: (percent) => updateImageJob(jobId, { progressPercent: percent }),
+                    registerCancel: (cancel) => {
+                      internal.cancelConversion = cancel;
+                      if (internal.cancelled) {
+                        cancel();
+                      }
+                    },
+                  },
+                );
+                internal.blob = convertedVideo.blob;
+                internal.sha256 = convertedVideo.sha256;
+              } else {
+                const converted = await convertImageFile(
+                  internal.file,
+                  undefined,
+                  imageSettingsRef.current ?? DEFAULT_CMS_SETTINGS.image,
+                );
+                internal.blob = converted.blob;
+              }
             } catch (error) {
+              internal.cancelConversion = null;
               if (imageUnmountedRef.current) {
                 return;
               }
@@ -1490,17 +1555,21 @@ export function ArticleEditor({
                 phase: "failed",
                 progressPercent: null,
                 message:
-                  error instanceof ImageConversionError
+                  error instanceof ImageConversionError || error instanceof VideoConversionError
                     ? error.message
-                    : "画像を変換できませんでした。",
-                canRetry: !isDeterministicConversionError(error),
+                    : internal.kind === "video"
+                      ? "動画を変換できませんでした。"
+                      : "画像を変換できませんでした。",
+                canRetry:
+                  !isDeterministicConversionError(error) &&
+                  !isDeterministicVideoConversionError(error),
               });
               continue;
             }
+            internal.cancelConversion = null;
             if (imageUnmountedRef.current) {
               return;
             }
-            internal.blob = converted.blob;
             if (internal.cancelled) {
               // Conversion itself cannot be stopped, but a file cancelled
               // while converting is never sent.
@@ -1519,6 +1588,7 @@ export function ArticleEditor({
         } finally {
           internal.active = false;
           internal.abort = null;
+          internal.cancelConversion = null;
         }
       }
     } finally {
@@ -1537,12 +1607,16 @@ export function ArticleEditor({
       const jobId = crypto.randomUUID();
       const tracker: ImageInsertTracker = { pos: startPos };
       imageTrackersRef.current.push(tracker);
+      const kind = isVideoFile(file) ? "video" : "image";
       imageJobInternalsRef.current.set(jobId, {
         tracker,
         file,
+        kind,
         blob: null,
+        sha256: null,
         idempotencyKey: null,
         abort: null,
+        cancelConversion: null,
         cancelled: false,
         queued: true,
         active: false,
@@ -1550,7 +1624,7 @@ export function ArticleEditor({
       imageQueueRef.current.push(jobId);
       newJobs.push({
         id: jobId,
-        fileName: file.name || "画像ファイル",
+        fileName: file.name || (kind === "video" ? "動画ファイル" : "画像ファイル"),
         phase: "waiting",
         progressPercent: null,
         message: null,
@@ -1582,8 +1656,11 @@ export function ArticleEditor({
       });
       return;
     }
-    // Converting: the loop sees the flag once conversion settles and never
-    // sends. Uploading: aborting rejects the send as cancelled.
+    // Converting a video: cancel the conversion itself, whose rejection the
+    // loop reads as cancelled. Converting an image: the loop sees the flag
+    // once conversion settles and never sends. Uploading: aborting rejects
+    // the send as cancelled.
+    internal.cancelConversion?.();
     internal.abort?.();
   };
 
@@ -1629,6 +1706,7 @@ export function ArticleEditor({
       imageQueueRef.current = [];
       for (const internal of imageJobInternalsRef.current.values()) {
         internal.cancelled = true;
+        internal.cancelConversion?.();
         internal.abort?.();
       }
     };
@@ -2142,6 +2220,19 @@ export function ArticleEditor({
             画像
           </ImageUploadButton>
         )}
+        {client && (
+          <ImageUploadButton
+            ariaLabel="動画をアップロード"
+            accept={VIDEO_FILE_ACCEPT}
+            variant="outline"
+            size="sm"
+            className="h-6"
+            onImagesSelected={(files) => enqueueImageFilesRef.current(files)}
+          >
+            <Video className="h-4 w-4" />
+            動画
+          </ImageUploadButton>
+        )}
         {client && articleType !== "page" && !effectiveMissing && (
           <DuplicateArticleDialog
             type={articleType}
@@ -2404,6 +2495,7 @@ export function ArticleEditor({
         <MarkdownToolbar
           editorHandleRef={handleRef}
           onImagesSelected={client ? (files) => enqueueImageFilesRef.current(files) : undefined}
+          onVideosSelected={client ? (files) => enqueueImageFilesRef.current(files) : undefined}
         />
       </div>
 

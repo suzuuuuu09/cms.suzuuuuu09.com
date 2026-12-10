@@ -369,6 +369,26 @@ describe("restoring a version from the editor", () => {
     expect(button(host, "この版を復元").disabled).toBe(false);
   });
 
+  it("warns about a draft video the shown version references but the index no longer has (ADR-080)", async () => {
+    const { host, server } = await mountWithVersion({
+      version: { ...VERSION, body: "![[a-1700000000000.mp4]]\n" },
+      assets: () => jsonOk([]),
+    });
+    await settle();
+
+    const region = host.querySelector('[role="region"][aria-label="変更履歴"]');
+    const status = region?.querySelector('[role="status"]');
+    expect(status).not.toBeNull();
+    expect(
+      [...(status?.querySelectorAll("li") ?? [])].some(
+        (item) => item.textContent === "a-1700000000000.mp4",
+      ),
+    ).toBe(true);
+    expect(server.requests.filter((request) => request.startsWith("/api/assets/list"))).toEqual([
+      "/api/assets/list?scope=draft",
+    ]);
+  });
+
   it("shows no warning when the referenced draft image is still in the index", async () => {
     const { host } = await mountWithVersion({
       version: { ...VERSION, body: "![[a-1700000000000.webp]]\n" },

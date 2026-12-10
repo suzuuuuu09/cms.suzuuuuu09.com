@@ -6,6 +6,10 @@ import { DEFAULT_CMS_SETTINGS } from "./settings";
 // Matches the server-side limit in ADR-068.
 export const MAX_ASSET_UPLOAD_BYTES = 10_000_000;
 
+// The video limit (ADR-080): 95 MB stays under the Workers Free 100 MB
+// request limit while the body is streamed to R2 without buffering.
+export const MAX_VIDEO_UPLOAD_BYTES = 95_000_000;
+
 /** The target size: shrink a long edge over the limit, never enlarge. */
 export function scaledSize(
   width: number,
@@ -50,8 +54,11 @@ export function imageReferenceForKey(key: string): string {
   return `![[${basename}]]`;
 }
 
-/** The only key shape an upload creates, and so the only one a download may serve (ADR-068, ADR-069). */
-export const ASSET_KEY_RE = /^assets\/[a-z0-9]+(?:-[a-z0-9]+)*-[0-9]+\.webp$/;
+/**
+ * The only key shapes an upload creates, and so the only ones a download may
+ * serve (ADR-068, ADR-069; `.mp4` added by ADR-080).
+ */
+export const ASSET_KEY_RE = /^assets\/[a-z0-9]+(?:-[a-z0-9]+)*-[0-9]+\.(?:webp|mp4)$/;
 
 export interface ReferencingArticle {
   id: string;

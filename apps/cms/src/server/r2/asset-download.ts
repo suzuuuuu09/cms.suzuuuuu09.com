@@ -21,7 +21,7 @@ export function createAssetDownloader(deps: AssetDownloadDeps) {
         "VALIDATION_ERROR",
         "The asset key is not one an upload created.",
         {
-          hint: "Use the key returned by an upload, such as assets/<slug>-<timestamp>.webp.",
+          hint: "Use the key returned by an upload, such as assets/<slug>-<timestamp>.webp or .mp4.",
         },
       );
     }

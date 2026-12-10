@@ -2,11 +2,8 @@ import { startCompletion } from "@codemirror/autocomplete";
 import { syntaxTree } from "@codemirror/language";
 import { type Extension, EditorSelection, type EditorState, Prec } from "@codemirror/state";
 import { EditorView, keymap, ViewPlugin } from "@codemirror/view";
-import {
-  imageFilesFromClipboard,
-  imageFilesFromDrop,
-  imageReferenceForKey,
-} from "@/lib/image-conversion";
+import { imageReferenceForKey, isImageFile } from "@/lib/image-conversion";
+import { isVideoFile } from "@/lib/video-conversion";
 
 const CODE_NODES = new Set(["FencedCode", "CodeBlock", "InlineCode"]);
 
@@ -180,17 +177,32 @@ export function imageInsertTrackerExtension(
 
 export type ImageFilesHandler = (files: File[], pos: number) => void;
 
+/** Image and video files of a paste or drop, in the order they were given (ADR-070, ADR-080). */
+function mediaFilesIn(data: { files: ArrayLike<{ type: string; name?: string }> } | null): File[] {
+  if (!data) {
+    return [];
+  }
+  const files: File[] = [];
+  for (let index = 0; index < data.files.length; index += 1) {
+    const file = data.files[index];
+    if (file && (isImageFile(file) || isVideoFile(file))) {
+      files.push(file as File);
+    }
+  }
+  return files;
+}
+
 /**
- * Paste and drop of image files go to the upload flow instead of the
- * editor's default handling (ADR-070). Anything without an image file
- * falls through untouched, so text paste and link-title drop (R-16) keep
- * working as before.
+ * Paste and drop of image or video files go to the upload flow instead of
+ * the editor's default handling (ADR-070, ADR-080). Anything without a
+ * media file falls through untouched, so text paste and link-title drop
+ * (R-16) keep working as before.
  */
 export function imagePasteDropExtension(onImageFiles: ImageFilesHandler): Extension {
   return Prec.highest(
     EditorView.domEventHandlers({
       paste(event, view) {
-        const files = imageFilesFromClipboard(event.clipboardData);
+        const files = mediaFilesIn(event.clipboardData);
         if (files.length === 0) {
           return false;
         }
@@ -199,7 +211,7 @@ export function imagePasteDropExtension(onImageFiles: ImageFilesHandler): Extens
         return true;
       },
       drop(event, view) {
-        const files = imageFilesFromDrop(event.dataTransfer);
+        const files = mediaFilesIn(event.dataTransfer);
         if (files.length === 0) {
           return false;
         }
@@ -211,7 +223,7 @@ export function imagePasteDropExtension(onImageFiles: ImageFilesHandler): Extens
         return true;
       },
       dragover(event) {
-        if (imageFilesFromDrop(event.dataTransfer).length === 0) {
+        if (mediaFilesIn(event.dataTransfer).length === 0) {
           return false;
         }
         event.preventDefault();

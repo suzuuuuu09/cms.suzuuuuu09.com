@@ -2,7 +2,13 @@ import { CmsApiHttpError, type CmsErrorCode } from "@cms/api-contract/schemas";
 import { describe, expect, it } from "vite-plus/test";
 import { createAssetUploader, type AssetUploadDeps } from "@/server/r2/asset-upload";
 import type { IndexedAsset } from "@/server/r2/asset-index";
-import { FakeAssetBucket, fakeReserve, webpBytes, type FakeReserve } from "./fake-asset-bucket";
+import {
+  FakeAssetBucket,
+  fakeReserve,
+  streamOfBytes,
+  webpBytes,
+  type FakeReserve,
+} from "./fake-asset-bucket";
 
 const NOW = 1_700_000_000_000;
 const ARTICLE_ID = "blog/my-post.md";
@@ -378,5 +384,252 @@ describe("uploading one WebP image to the private bucket (ADR-068)", () => {
     expect(reserve.calls).toEqual([]);
     expect(bucket.puts).toEqual([]);
     expect(bucket.objects.size).toBe(0);
+  });
+});
+
+// A video is streamed to R2 with the browser's declared SHA-256, which R2
+// checks itself; the Worker never buffers the body (ADR-080).
+const VIDEO_BODY = new TextEncoder().encode("fake-mp4-bytes-for-streaming");
+const VIDEO_KEY = `assets/${SLUG}-${NOW}.mp4`;
+
+async function videoInput(
+  overrides: Partial<Parameters<ReturnType<typeof setup>["upload"]>[0]> = {},
+  sha256?: string,
+) {
+  return {
+    articleId: ARTICLE_ID,
+    contentType: "video/mp4",
+    idempotencyKey: "video-1",
+    stream: streamOfBytes(VIDEO_BODY),
+    contentLength: VIDEO_BODY.byteLength,
+    contentSha256: sha256 ?? (await sha256Hex(VIDEO_BODY)),
+    ...overrides,
+  };
+}
+
+describe("uploading one MP4 video as a stream (ADR-080)", () => {
+  it("streams the body to R2 under an .mp4 key with the declared sha256 passed to put", async () => {
+    const recorded: IndexedAsset[] = [];
+    const { bucket, reserve, upload } = setup({
+      recordAsset: async (entry) => {
+        recorded.push(entry);
+      },
+    });
+    const declared = await sha256Hex(VIDEO_BODY);
+
+    const result = await upload(await videoInput({}, declared));
+
+    expect(result).toEqual({ key: VIDEO_KEY, created: true });
+    expect(bucket.objects.get(VIDEO_KEY)?.body).toEqual(VIDEO_BODY);
+    expect(bucket.objects.get(VIDEO_KEY)?.contentType).toBe("video/mp4");
+    expect(bucket.customMetadataOf(VIDEO_KEY)).toEqual({ sha256: declared });
+
+    const bodyPut = bucket.puts.find((put) => put.key === VIDEO_KEY);
+    expect(bodyPut?.options.sha256).toBe(declared);
+    expect(bodyPut?.options.httpMetadata?.contentType).toBe("video/mp4");
+    expect(bodyPut?.value).toBeInstanceOf(ReadableStream);
+
+    const recordKey = [...bucket.objects.keys()].find((k) => k.startsWith("idempotency/assets/"));
+    const record = JSON.parse(bucket.bodyText(recordKey ?? "") ?? "{}") as {
+      inputSha256: string;
+      assetKey: string;
+    };
+    expect(record.assetKey).toBe(VIDEO_KEY);
+    expect(record.inputSha256).toMatch(/^[0-9a-f]{64}$/);
+
+    const recordBytes = new TextEncoder().encode(bucket.bodyText(recordKey ?? "")).byteLength;
+    expect(reserve.calls).toEqual([
+      { bytes: VIDEO_BODY.byteLength + recordBytes, classAOperations: 2 },
+    ]);
+    expect(recorded).toEqual([
+      {
+        key: VIDEO_KEY,
+        scope: "draft",
+        size: VIDEO_BODY.byteLength,
+        contentType: "video/mp4",
+        uploadedAt: NOW,
+      },
+    ]);
+  });
+
+  it("replaying the same key and declared hash returns the same .mp4 key without writing", async () => {
+    const { bucket, reserve, upload } = setup();
+    const first = await upload(await videoInput());
+    bucket.puts.length = 0;
+    reserve.calls.length = 0;
+
+    const replay = await upload(await videoInput());
+
+    expect(replay).toEqual({ key: first.key, created: false });
+    expect(reserve.calls).toEqual([]);
+    expect(bucket.puts).toEqual([]);
+  });
+
+  it("completes a record-only video upload by streaming the body alone under the same key", async () => {
+    const { bucket, reserve, upload } = setup();
+    const first = await upload(await videoInput());
+    bucket.objects.delete(first.key);
+    bucket.puts.length = 0;
+    reserve.calls.length = 0;
+
+    const retry = await upload(await videoInput());
+
+    expect(retry).toEqual({ key: first.key, created: false });
+    expect(reserve.calls).toEqual([{ bytes: VIDEO_BODY.byteLength, classAOperations: 1 }]);
+    expect(bucket.puts.map((put) => put.key)).toEqual([first.key]);
+    expect(bucket.objects.get(first.key)?.body).toEqual(VIDEO_BODY);
+  });
+
+  it("fails and leaves no idempotency record when R2 rejects the declared hash", async () => {
+    const { bucket, reserve, upload } = setup();
+    const wrongSha = await sha256Hex(new TextEncoder().encode("a different video"));
+
+    const error = await errorOf(upload(await videoInput({}, wrongSha)));
+
+    expectError(error, 400, "VALIDATION_ERROR");
+    expect(reserve.calls).toHaveLength(1);
+    expect(bucket.objects.has(VIDEO_KEY)).toBe(false);
+    expect([...bucket.objects.keys()].filter((k) => k.startsWith("idempotency/assets/"))).toEqual(
+      [],
+    );
+    const recordKey = bucket.puts[0]?.key ?? "";
+    expect(bucket.deletes).toEqual([recordKey]);
+  });
+
+  it("propagates a storage failure untouched and keeps the record for a completing retry", async () => {
+    const bucket = new FakeAssetBucket();
+    const workingPut = bucket.put.bind(bucket);
+    bucket.put = async (key, value, options) => {
+      if (key === VIDEO_KEY) {
+        throw new Error("storage backend exploded");
+      }
+      return workingPut(key, value, options);
+    };
+    const { upload } = setup({ bucket });
+
+    let caught: unknown;
+    try {
+      await upload(await videoInput());
+    } catch (error) {
+      caught = error;
+    }
+
+    // Not the caller's mistake: the original exception surfaces as-is,
+    // never as a 400 about the declared hash (ADR-080).
+    expect(caught).toBeInstanceOf(Error);
+    expect(caught).not.toBeInstanceOf(CmsApiHttpError);
+    expect((caught as Error).message).toBe("storage backend exploded");
+
+    // The record this call wrote stays, so the same operation can retry
+    // and complete the body under the recorded key.
+    const recordKey = bucket.puts[0]?.key ?? "";
+    expect(bucket.objects.has(recordKey)).toBe(true);
+    expect(bucket.objects.has(VIDEO_KEY)).toBe(false);
+    expect(bucket.deletes).toEqual([]);
+
+    bucket.put = workingPut;
+    const retry = await upload(await videoInput());
+    expect(retry).toEqual({ key: VIDEO_KEY, created: false });
+    expect(bucket.objects.get(VIDEO_KEY)?.body).toEqual(VIDEO_BODY);
+  });
+
+  it("propagates an error that quotes the mismatch wording without code 10037, keeping the record", async () => {
+    const bucket = new FakeAssetBucket();
+    const workingPut = bucket.put.bind(bucket);
+    const quoted = new Error(
+      "proxy failure: SHA-256 checksum you specified did not match what we received (upstream said so)",
+    );
+    bucket.put = async (key, value, options) => {
+      if (key === VIDEO_KEY) {
+        throw quoted;
+      }
+      return workingPut(key, value, options);
+    };
+    const { upload } = setup({ bucket });
+
+    let caught: unknown;
+    try {
+      await upload(await videoInput());
+    } catch (error) {
+      caught = error;
+    }
+
+    // The wording alone is not R2's verdict: without error code 10037 the
+    // original exception surfaces untouched and no 400 is invented.
+    expect(caught).toBe(quoted);
+    expect(caught).not.toBeInstanceOf(CmsApiHttpError);
+
+    const recordKey = bucket.puts[0]?.key ?? "";
+    expect(bucket.objects.has(recordKey)).toBe(true);
+    expect(bucket.objects.has(VIDEO_KEY)).toBe(false);
+    expect(bucket.deletes).toEqual([]);
+
+    bucket.put = workingPut;
+    const retry = await upload(await videoInput());
+    expect(retry).toEqual({ key: VIDEO_KEY, created: false });
+    expect(bucket.objects.get(VIDEO_KEY)?.body).toEqual(VIDEO_BODY);
+  });
+
+  it("rejects an over-limit declared length with 413 before reserving or writing", async () => {
+    const { bucket, reserve, upload } = setup();
+
+    const error = await errorOf(
+      upload(
+        await videoInput({
+          contentLength: 95_000_001,
+          stream: streamOfBytes(VIDEO_BODY),
+        }),
+      ),
+    );
+
+    expectError(error, 413, "PAYLOAD_TOO_LARGE");
+    expect(reserve.calls).toEqual([]);
+    expect(bucket.puts).toEqual([]);
+    expect(bucket.objects.size).toBe(0);
+  });
+
+  it.each([
+    ["a missing Content-Length", { contentLength: null }],
+    ["a zero Content-Length", { contentLength: 0 }],
+    ["a missing sha256 header value", { contentSha256: null }],
+    ["a malformed sha256", { contentSha256: "not-hex" }],
+    ["a short sha256", { contentSha256: "abcd" }],
+    ["an uppercase-free but non-hex sha256", { contentSha256: "g".repeat(64) }],
+  ] as const)(
+    "rejects a video with %s before reserving or writing anything",
+    async (_label, patch) => {
+      const { bucket, reserve, upload } = setup();
+
+      const error = await errorOf(upload(await videoInput(patch)));
+
+      expectError(error, 400, "VALIDATION_ERROR");
+      expect(reserve.calls).toEqual([]);
+      expect(bucket.puts).toEqual([]);
+      expect(bucket.objects.size).toBe(0);
+    },
+  );
+
+  it("stores nothing and answers 503 when the video reservation is refused", async () => {
+    const reserve = fakeReserve({ ok: false, reason: "storage-limit" });
+    const { bucket, upload } = setup({ reserve });
+
+    const error = await errorOf(upload(await videoInput()));
+
+    expectError(error, 503, "ASSET_STORAGE_UNAVAILABLE");
+    expect(error.details).toEqual({ reason: "storage-limit" });
+    expect(bucket.objects.size).toBe(0);
+    expect(bucket.puts).toEqual([]);
+  });
+
+  it("accepts an uppercase declared hash by normalising it to lowercase", async () => {
+    const { bucket, upload } = setup();
+    const declared = (await sha256Hex(VIDEO_BODY)).toUpperCase();
+
+    const result = await upload(await videoInput({}, declared));
+
+    expect(result).toEqual({ key: VIDEO_KEY, created: true });
+    expect(bucket.puts.find((put) => put.key === VIDEO_KEY)?.options.sha256).toBe(
+      declared.toLowerCase(),
+    );
   });
 });
