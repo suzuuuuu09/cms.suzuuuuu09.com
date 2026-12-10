@@ -1,11 +1,10 @@
+import { extractReferencedAssetKeys, type ReferencingArticle } from "@cms/api-contract/assets";
 import { CmsApiHttpError, type CmsErrorCode } from "@cms/api-contract/schemas";
 import { describe, expect, it } from "vite-plus/test";
 import {
   createAssetManager,
   createInMemoryAssetIndex,
-  extractReferencedAssetKeys,
   type AssetIndexStore,
-  type ReferencingArticle,
 } from "@/server/r2/asset-manager";
 import type { AssetBucket } from "@/server/r2/asset-upload";
 import type { IndexedAsset } from "@/server/r2/asset-index";

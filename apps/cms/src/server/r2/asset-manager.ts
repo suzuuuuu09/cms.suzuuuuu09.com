@@ -2,8 +2,13 @@
 // rebuilds (ADR-072). Listing reads only the SQLite index (ADR-056); R2 is
 // touched only to delete one confirmed orphan or to walk pages on rebuild,
 // and every rebuild page reserves its Class A operation first (ADR-056/067).
+import {
+  ASSET_KEY_RE,
+  extractReferencedAssetKeys,
+  type ReferencingArticle,
+} from "@cms/api-contract/assets";
 import { CmsApiHttpError } from "@cms/api-contract/schemas";
-import { ASSET_KEY_RE, type AssetBucket } from "./asset-upload";
+import type { AssetBucket } from "./asset-upload";
 import type { AssetScope, IndexedAsset } from "./asset-index";
 import type { R2Write, ReservationResult } from "./write-ledger";
 
@@ -13,12 +18,6 @@ export interface AssetIndexStore {
   remove(key: string): Promise<void> | void;
   list(filter?: { scope?: AssetScope; query?: string }): Promise<IndexedAsset[]> | IndexedAsset[];
   replaceScope(scope: AssetScope, entries: IndexedAsset[]): Promise<void> | void;
-}
-
-export interface ReferencingArticle {
-  id: string;
-  body: string;
-  frontmatterRaw: string;
 }
 
 export interface AssetManagerDeps {
@@ -46,69 +45,6 @@ function storageUnavailable(message: string, hint: string, reason?: string): Cms
     hint,
     ...(reason !== undefined ? { details: { reason } } : {}),
   });
-}
-
-const WIKI_EMBED_RE = /!\[\[([^\]\r\n]+)\]\]/g;
-// Any `assets/<filename>` mention counts as a reference. This is deliberately
-// greedy about where it matches (prose, links, public URLs, code blocks) so a
-// deletion never proceeds on a reference the extractor happened to skip.
-const ASSETS_REFERENCE_RE = /assets\/([A-Za-z0-9][A-Za-z0-9._-]*)/g;
-
-function addReference(references: Map<string, string[]>, key: string, articleId: string): void {
-  const existing = references.get(key);
-  if (existing) {
-    if (!existing.includes(articleId)) {
-      existing.push(articleId);
-    }
-  } else {
-    references.set(key, [articleId]);
-  }
-}
-
-function referencesInText(
-  text: string,
-  articleId: string,
-  references: Map<string, string[]>,
-  includeWikiEmbeds: boolean,
-): void {
-  if (includeWikiEmbeds) {
-    for (const match of text.matchAll(WIKI_EMBED_RE)) {
-      const inner = match[1] ?? "";
-      const target = (inner.split("|", 1)[0] ?? "").trim();
-      // Normalize to the flat basename: `![[assets/foo.webp]]` and
-      // `![[foo.webp]]` both name the draft key `assets/foo.webp`, and a
-      // vault path still names its basename (conservative for deletion).
-      const basename = target
-        .slice(target.lastIndexOf("/") + 1)
-        .trim()
-        .replace(/\.+$/, "");
-      if (basename) {
-        addReference(references, `assets/${basename}`, articleId);
-      }
-    }
-  }
-  for (const match of text.matchAll(ASSETS_REFERENCE_RE)) {
-    // A sentence-final period is punctuation, not part of the filename.
-    const filename = match[1]?.replace(/\.+$/, "");
-    if (filename) {
-      addReference(references, `assets/${filename}`, articleId);
-    }
-  }
-}
-
-/**
- * Every `assets/<basename>` key referenced by the given articles, mapped to
- * the IDs of the articles referencing it. Body wiki embeds and plain
- * `assets/...` mentions count, as do frontmatter mentions; code blocks are
- * not excluded, because missing a reference could delete an image in use.
- */
-export function extractReferencedAssetKeys(articles: ReferencingArticle[]): Map<string, string[]> {
-  const references = new Map<string, string[]>();
-  for (const article of articles) {
-    referencesInText(article.body, article.id, references, true);
-    referencesInText(article.frontmatterRaw, article.id, references, false);
-  }
-  return references;
 }
 
 function uploadedAtOf(uploaded: Date | string | number | undefined, fallback: number): number {

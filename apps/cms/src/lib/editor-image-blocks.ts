@@ -1,3 +1,4 @@
+import { ASSET_KEY_RE as DRAFT_ASSET_KEY_RE } from "@cms/api-contract/assets";
 import { ensureSyntaxTree, syntaxTree } from "@codemirror/language";
 import { type EditorState, type Extension, RangeSetBuilder, StateField } from "@codemirror/state";
 import { Decoration, type DecorationSet, EditorView, WidgetType } from "@codemirror/view";
@@ -14,9 +15,9 @@ import { isInCode } from "@/lib/markdown-commands";
 export const PUBLIC_ASSET_BASE_URL = "https://content.suzuuuuu09.com/assets/";
 
 // Same shape the server accepts for a private draft asset key
-// (ADR-068/069). Deliberately duplicated here instead of importing a
-// server module, which must not reach the browser bundle.
-export const DRAFT_ASSET_KEY_RE = /^assets\/[a-z0-9]+(?:-[a-z0-9]+)*-[0-9]+\.webp$/;
+// (ADR-068/069), shared from the pure api-contract module so the browser
+// bundle never reaches a server module.
+export { DRAFT_ASSET_KEY_RE };
 
 const IMAGE_EXTENSIONS = new Set(["webp", "png", "jpg", "jpeg", "gif", "avif"]);
 

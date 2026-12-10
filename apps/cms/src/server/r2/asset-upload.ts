@@ -1,6 +1,7 @@
 // One converted image into the private bucket (ADR-068). Every write is
 // reserved through the write coordinator first, because R2 bills past the
 // free tier instead of stopping (ADR-056, ADR-067).
+import { ASSET_KEY_RE } from "@cms/api-contract/assets";
 import { CmsApiHttpError, readFrontmatter } from "@cms/api-contract/schemas";
 import type { UploadAssetInput } from "@cms/api-contract/server";
 import type { R2Write, ReservationResult } from "./write-ledger";
@@ -11,8 +12,7 @@ import type { IndexedAsset } from "./asset-index";
 const MAX_ASSET_BYTES = 10_000_000;
 const IDEMPOTENCY_KEY_RE = /^[A-Za-z0-9_-]{1,128}$/;
 const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
-/** The only key shape an upload creates, and so the only one a download may serve (ADR-068, ADR-069). */
-export const ASSET_KEY_RE = /^assets\/[a-z0-9]+(?:-[a-z0-9]+)*-[0-9]+\.webp$/;
+export { ASSET_KEY_RE };
 export const BODY_SHA256_METADATA_KEY = "sha256";
 
 /** The metadata of the stored body that a retry reads back to recognise its own write. */

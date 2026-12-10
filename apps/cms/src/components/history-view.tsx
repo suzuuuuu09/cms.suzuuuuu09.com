@@ -1,5 +1,11 @@
+import { ASSET_KEY_RE, extractReferencedAssetKeys } from "@cms/api-contract/assets";
 import type { CmsRpcClient } from "@cms/api-contract/client";
-import type { ArticleVersion, LifecycleSummary, VersionSummary } from "@cms/api-contract/schemas";
+import type {
+  ArticleVersion,
+  IndexedAsset,
+  LifecycleSummary,
+  VersionSummary,
+} from "@cms/api-contract/schemas";
 import { useEffect, useRef, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -195,6 +201,7 @@ export function HistoryView({
   const selectedRef = useRef<string | null>(null);
   const [restoring, setRestoring] = useState(false);
   const [restoreError, setRestoreError] = useState<string | null>(null);
+  const [missingAssetKeys, setMissingAssetKeys] = useState<string[]>([]);
 
   useEffect(() => {
     let cancelled = false;
@@ -216,6 +223,7 @@ export function HistoryView({
     setSelected(commit);
     setVersion({ status: "loading" });
     setRestoreError(null);
+    setMissingAssetKeys([]);
 
     // A slower answer for an earlier click must not replace the latest one.
     const show = (next: Load<ArticleVersion>) => {
@@ -226,7 +234,41 @@ export function HistoryView({
     client.api.articles.version
       .$get({ query: { id: articleId, commit } })
       .then(readData<ArticleVersion>)
-      .then((data) => show({ status: "ready", data }))
+      .then((data) => {
+        show({ status: "ready", data });
+        if (selectedRef.current !== commit) {
+          return;
+        }
+
+        // Only draft-shaped keys are in the draft index; other referenced
+        // names may be public images, which are not indexed (ADR-061).
+        const referencedKeys = [
+          ...extractReferencedAssetKeys([
+            { id: articleId, body: data.body, frontmatterRaw: data.frontmatterRaw },
+          ]).keys(),
+        ].filter((key) => ASSET_KEY_RE.test(key));
+        if (referencedKeys.length === 0) {
+          return;
+        }
+
+        // A missing key only warns; restore stays allowed, and a failed
+        // index read shows nothing extra rather than blocking it.
+        client.api.assets.list
+          .$get({ query: { scope: "draft" } })
+          .then(readData<IndexedAsset[]>)
+          .then((assets) => {
+            if (selectedRef.current !== commit) {
+              return;
+            }
+            const present = new Set(assets.map((asset) => asset.key));
+            setMissingAssetKeys(referencedKeys.filter((key) => !present.has(key)));
+          })
+          .catch(() => {
+            if (selectedRef.current === commit) {
+              setMissingAssetKeys([]);
+            }
+          });
+      })
       .catch((error: unknown) => show({ status: "error", message: errorMessage(error) }));
   }
 
@@ -309,6 +351,18 @@ export function HistoryView({
             <p role="alert" className="text-sm text-destructive">
               {restoreError}
             </p>
+          )}
+          {missingAssetKeys.length > 0 && (
+            <>
+              <p role="status" className="text-sm">
+                {`この版が使う非公開の画像のうち ${missingAssetKeys.length} 枚が見つかりません（未使用として削除された可能性があります）。復元しても画像は表示されません。`}
+              </p>
+              <ul className="list-disc pl-5 text-sm">
+                {missingAssetKeys.map((key) => (
+                  <li key={key}>{key.slice(key.lastIndexOf("/") + 1)}</li>
+                ))}
+              </ul>
+            </>
           )}
           <VersionDetail version={version.data} currentText={currentText} />
         </div>
