@@ -192,11 +192,18 @@ Cloudflare の Workers & Pages > `cms-web` > Settings > Variables and Secrets �
 
 ### 4. 公開アセットの配信を Worker に切り替える（承認が必要）
 
-[ADR-084](decisions/084-public-asset-worker.md) の「切り替え」の順に行う。既存サイトの画像の配信が変わる。切り替えた後、次のすべてを確かめる。
+[ADR-084](decisions/084-public-asset-worker.md) の「切り替え」の順に行う。既存サイトの画像の配信が変わる。`content.suzuuuuu09.com` は公開バケットのカスタムドメインなので、外してから Worker のカスタムドメインに付ける。その間（数十秒〜数分）は既存サイトの画像が表示されない。
+
+1. Wrangler にログインし（`pnpm --filter @cms/public-assets exec wrangler login`）、`pnpm --filter @cms/public-assets exec wrangler deploy --dry-run` が通ることを確かめる。
+2. 公開バケットのカスタムドメイン `content.suzuuuuu09.com` を外す（R2 の画面の Settings > Custom Domains、または Cloudflare の API）。
+3. すぐに `pnpm --filter @cms/public-assets deploy` を実行する。Worker のデプロイと、カスタムドメイン `content.suzuuuuu09.com` の割り当てが行われる。
+4. 戻すときは、Worker からカスタムドメインを外し、公開バケットのカスタムドメインに `content.suzuuuuu09.com` を付け直す。
+
+切り替えた後、次のすべてを確かめる。
 
 - `assets/` の231件が、同じ URL で `200` を返す。応答の `Cache-Control` が `public, max-age=31536000, immutable` であることで、Worker から返ったと分かる。
 - 公開バケットの Settings で、カスタムドメインと `r2.dev` がどちらも無効になっている。手順1で書き留めた `r2.dev` の URL に `curl -I` を送り、`200` が返らない。
-- Worker をルートで割り当てた場合は、そのルートの失敗時の動作が fail closed になっている（[ADR-056](decisions/056-zero-cost-configuration.md)）。カスタムドメインで割り当てた場合は、Worker を通らずに元のサーバーへ流れる経路がないので、この確認は要らない。
+- Worker はカスタムドメインで割り当てるので、Worker を通らずに元のサーバーへ流れる経路はない。ルートの fail closed の確認（[ADR-056](decisions/056-zero-cost-configuration.md)）は要らない。
 
 ### 5. 各端末で CMS のサイトデータを消す（約5分）
 
