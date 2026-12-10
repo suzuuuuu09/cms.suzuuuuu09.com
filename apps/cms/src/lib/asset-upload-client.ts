@@ -4,7 +4,11 @@
 // operation keeps its bytes and idempotency key, so the user's manual
 // retry after a failure or cancel repeats the same operation (ADR-047
 // forbids automatic retries).
-import { CMS_API_VERSION, CMS_CLIENT_API_VERSION_HEADER } from "@cms/api-contract/schemas";
+import {
+  CMS_API_VERSION,
+  CMS_CLIENT_API_VERSION_HEADER,
+  CMS_CONTENT_SHA256_HEADER,
+} from "@cms/api-contract/schemas";
 
 export interface AssetUploadProgress {
   loaded: number;
@@ -56,18 +60,24 @@ export class AssetUploadError extends Error {
   }
 }
 
-/** The Japanese reason shown for a server refusal (ADR-070). */
+/** The Japanese reason shown for a server refusal (ADR-070, ADR-080). */
 export function describeAssetUploadError(input: {
   status: number;
   code?: string;
   reason?: string;
   message?: string;
+  media?: "image" | "video";
 }): string {
+  const noun = input.media === "video" ? "動画" : "画像";
   if (input.status === 413 || input.code === "PAYLOAD_TOO_LARGE") {
-    return "画像が大きすぎます（10 MB 以下にしてください）。";
+    return input.media === "video"
+      ? "動画が大きすぎます（95 MB 以下にしてください）。"
+      : "画像が大きすぎます（10 MB 以下にしてください）。";
   }
   if (input.status === 415 || input.code === "UNSUPPORTED_MEDIA_TYPE") {
-    return "WebP 形式の画像でないためアップロードできませんでした。";
+    return input.media === "video"
+      ? "MP4 形式の動画でないためアップロードできませんでした。"
+      : "WebP 形式の画像でないためアップロードできませんでした。";
   }
   if (input.status === 422 || input.code === "INVALID_FRONTMATTER") {
     return "記事に slug が設定されていないためアップロードできません。記事情報で slug を設定してください。";
@@ -77,15 +87,15 @@ export function describeAssetUploadError(input: {
   }
   if (input.status === 503 || input.code === "ASSET_STORAGE_UNAVAILABLE") {
     if (input.reason === "storage-limit") {
-      return "R2 の無料枠の上限に近づいているため、画像を保存できませんでした。";
+      return `R2 の無料枠の上限に近づいているため、${noun}を保存できませんでした。`;
     }
     if (input.reason === "class-a-limit") {
-      return "R2 の書き込み回数の無料枠の上限に近づいているため、画像を保存できませんでした。";
+      return `R2 の書き込み回数の無料枠の上限に近づいているため、${noun}を保存できませんでした。`;
     }
     if (input.reason === "usage-unavailable") {
-      return "R2 の使用量を確認できないため、画像を保存できませんでした。";
+      return `R2 の使用量を確認できないため、${noun}を保存できませんでした。`;
     }
-    return "画像の保存先がまだ設定されていません。";
+    return `${noun}の保存先がまだ設定されていません。`;
   }
   if (input.status === 401 || input.status === 403) {
     return "認証が切れているためアップロードできません。再ログインしてください。";
@@ -169,10 +179,20 @@ export class AssetUploader {
   prepare(
     blob: Blob,
     articleId: string,
-    options: { idempotencyKey?: string } = {},
+    options: {
+      idempotencyKey?: string;
+      /** Defaults to the blob's image type; a video passes `video/mp4` (ADR-080). */
+      contentType?: string;
+      media?: "image" | "video";
+      /** Hex SHA-256 of a video blob, sent for R2 to check (ADR-080). */
+      contentSha256?: string;
+    } = {},
   ): PreparedAssetUpload {
     const url = assetUploadUrl(this.#baseUrl, articleId);
     const idempotencyKey = options.idempotencyKey ?? this.#createIdempotencyKey();
+    const contentType = options.contentType ?? "image/webp";
+    const media = options.media ?? (contentType === "video/mp4" ? "video" : "image");
+    const contentSha256 = options.contentSha256;
     const createXhr = this.#createXhr;
 
     return {
@@ -217,7 +237,7 @@ export class AssetUploader {
             reject(
               new AssetUploadError(
                 "http",
-                describeAssetUploadError({ status: xhr.status, ...parsed }),
+                describeAssetUploadError({ status: xhr.status, ...parsed, media }),
                 { status: xhr.status, code: parsed.code, reason: parsed.reason },
               ),
             );
@@ -237,8 +257,11 @@ export class AssetUploader {
           xhr.open("POST", url, true);
           // Same-origin cookie auth, like the RPC client (ADR-070).
           xhr.withCredentials = true;
-          xhr.setRequestHeader("Content-Type", "image/webp");
+          xhr.setRequestHeader("Content-Type", contentType);
           xhr.setRequestHeader("Idempotency-Key", idempotencyKey);
+          if (contentSha256 !== undefined) {
+            xhr.setRequestHeader(CMS_CONTENT_SHA256_HEADER, contentSha256);
+          }
           xhr.setRequestHeader(CMS_CLIENT_API_VERSION_HEADER, CMS_API_VERSION);
           xhr.send(blob);
         });

@@ -92,12 +92,28 @@ export default {
 
     if (url.pathname === "/upload" && request.method === "POST") {
       try {
-        const result = await uploaderFor(env)({
-          articleId: url.searchParams.get("articleId") ?? "",
-          contentType: request.headers.get("content-type"),
-          idempotencyKey: request.headers.get("idempotency-key"),
-          body: new Uint8Array(await request.arrayBuffer()),
-        });
+        // A video arrives as the request stream itself, with its declared
+        // length and hash; nothing is buffered here either (ADR-080).
+        const isVideo = request.headers.get("content-type")?.trim().toLowerCase() === "video/mp4";
+        const lengthHeader = request.headers.get("content-length")?.trim() ?? null;
+        const result = await uploaderFor(env)(
+          isVideo
+            ? {
+                articleId: url.searchParams.get("articleId") ?? "",
+                contentType: request.headers.get("content-type"),
+                idempotencyKey: request.headers.get("idempotency-key"),
+                stream: request.body,
+                contentLength:
+                  lengthHeader !== null && /^\d+$/.test(lengthHeader) ? Number(lengthHeader) : null,
+                contentSha256: request.headers.get("x-cms-content-sha256"),
+              }
+            : {
+                articleId: url.searchParams.get("articleId") ?? "",
+                contentType: request.headers.get("content-type"),
+                idempotencyKey: request.headers.get("idempotency-key"),
+                body: new Uint8Array(await request.arrayBuffer()),
+              },
+        );
         return Response.json(result, {
           status: result.created ? 201 : 200,
           headers: { "x-reserve-calls": String(reserveCalls.length) },

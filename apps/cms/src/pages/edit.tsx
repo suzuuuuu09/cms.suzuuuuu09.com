@@ -843,6 +843,11 @@ export default function EditPage({
                     ? syncedSettings.document.settings.textlint.rules
                     : undefined
                 }
+                videoSettings={
+                  syncedSettings.status === "ready"
+                    ? syncedSettings.document.settings.video
+                    : undefined
+                }
                 syncTimings={syncTimings}
                 onUnsyncedChange={handleUnsyncedChange}
                 onRemoteSynced={handleRemoteSynced}

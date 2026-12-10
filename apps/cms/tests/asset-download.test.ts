@@ -85,6 +85,21 @@ describe("downloading one image from the private bucket (ADR-069)", () => {
     expect(bucket.heads).toEqual([]);
   });
 
+  it("returns a stored video with its video/mp4 content type (ADR-080)", async () => {
+    const bucket = new FakeAssetBucket();
+    const videoKey = `assets/my-post-${NOW}.mp4`;
+    const videoBody = new TextEncoder().encode("stored video");
+    bucket.seed(videoKey, videoBody, { sha256: "a".repeat(64) }, "video/mp4");
+    const getAsset = createAssetDownloader({ bucket });
+
+    const result = await getAsset({ key: videoKey });
+
+    expect(await streamBytes(result.body)).toEqual(videoBody);
+    expect(result.contentType).toBe("video/mp4");
+    expect(bucket.gets).toEqual([videoKey]);
+    expect(bucket.heads).toEqual([]);
+  });
+
   it("answers 503 when the bucket binding is not configured", async () => {
     const getAsset = createAssetDownloader({});
 

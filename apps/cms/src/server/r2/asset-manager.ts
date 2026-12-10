@@ -133,7 +133,7 @@ export function createAssetManager(deps: AssetManagerDeps) {
           "VALIDATION_ERROR",
           "The asset key is not one an upload created.",
           {
-            hint: "Use the key returned by an upload, such as assets/<slug>-<timestamp>.webp.",
+            hint: "Use the key returned by an upload, such as assets/<slug>-<timestamp>.webp or .mp4.",
           },
         );
       }
@@ -215,7 +215,12 @@ export function createAssetManager(deps: AssetManagerDeps) {
             key: object.key,
             scope: "draft",
             size: object.size,
-            contentType: object.httpMetadata?.contentType || object.contentType || "image/webp",
+            // An object stored without metadata falls back to the type its
+            // key promises, so a rebuilt video is not indexed as an image.
+            contentType:
+              object.httpMetadata?.contentType ||
+              object.contentType ||
+              (object.key.endsWith(".mp4") ? "video/mp4" : "image/webp"),
             uploadedAt: uploadedAtOf(object.uploaded, now()),
           });
         }

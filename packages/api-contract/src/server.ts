@@ -6,6 +6,7 @@ import {
   CMS_API_VERSION,
   CMS_API_VERSION_HEADER,
   CMS_CLIENT_API_VERSION_HEADER,
+  CMS_CONTENT_SHA256_HEADER,
   type CmsActorType,
 } from "./constants";
 import { CmsApiHttpError, createApiErrorBody } from "./errors";
@@ -92,12 +93,22 @@ export interface AssetDownload {
   etag?: string;
 }
 
-/** A raw upload: the headers arrive unvalidated so the store can reject them itself (ADR-068). */
+/**
+ * A raw upload: the headers arrive unvalidated so the store can reject them
+ * itself (ADR-068). Images arrive buffered (`body`); a video arrives as a
+ * stream with its declared length and browser-computed SHA-256, because a
+ * video body is never buffered in the Worker (ADR-080).
+ */
 export interface UploadAssetInput {
   articleId: string;
   contentType: string | null;
   idempotencyKey: string | null;
-  body: Uint8Array;
+  body?: Uint8Array;
+  stream?: ReadableStream<Uint8Array> | null;
+  /** The declared `Content-Length` for a streamed video body, or `null` when absent/invalid. */
+  contentLength?: number | null;
+  /** The `x-cms-content-sha256` header for a streamed video body (hex). */
+  contentSha256?: string | null;
 }
 
 export interface CmsApiHandlers {
@@ -436,13 +447,33 @@ export function createCmsApiApp({ hooks, handlers, fetchLinkTitle }: CreateCmsAp
       zValidator("query", uploadAssetQuerySchema, validationHook),
       async (c) => {
         const { articleId } = c.req.valid("query");
+        const contentType = c.req.header("content-type") ?? null;
+        const idempotencyKey = c.req.header("idempotency-key") ?? null;
+        // A video body can be tens of megabytes: pass the request stream
+        // through unread so the store can hand it straight to R2, whose
+        // `put` needs the declared length (ADR-080). Images stay buffered,
+        // because the Worker hashes them itself (ADR-068).
+        if (contentType?.trim().toLowerCase() === "video/mp4") {
+          const lengthHeader = c.req.header("content-length")?.trim() ?? null;
+          const contentLength =
+            lengthHeader !== null && /^\d+$/.test(lengthHeader) ? Number(lengthHeader) : null;
+          const result = await handlers.uploadAsset(c.get("principal"), {
+            articleId,
+            contentType,
+            idempotencyKey,
+            stream: c.req.raw.body,
+            contentLength,
+            contentSha256: c.req.header(CMS_CONTENT_SHA256_HEADER) ?? null,
+          });
+          return c.json({ data: { key: result.key } }, result.created ? 201 : 200);
+        }
         // The body is the converted image itself, not JSON, so it is read raw and
         // the size and format checks stay with the store that reserves the R2 write.
         const body = new Uint8Array(await c.req.raw.arrayBuffer());
         const result = await handlers.uploadAsset(c.get("principal"), {
           articleId,
-          contentType: c.req.header("content-type") ?? null,
-          idempotencyKey: c.req.header("idempotency-key") ?? null,
+          contentType,
+          idempotencyKey,
           body,
         });
         return c.json({ data: { key: result.key } }, result.created ? 201 : 200);

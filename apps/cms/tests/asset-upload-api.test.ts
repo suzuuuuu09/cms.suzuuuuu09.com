@@ -1,3 +1,4 @@
+import { CMS_CONTENT_SHA256_HEADER } from "@cms/api-contract/schemas";
 import { exportJWK, generateKeyPair, SignJWT, type JSONWebKeySet } from "jose";
 import { beforeAll, describe, expect, it, vi } from "vite-plus/test";
 import { createCmsServerApi } from "../src/server/api-app";
@@ -56,6 +57,14 @@ beforeAll(async () => {
     jwks: { kind: "local", jwks },
   };
 });
+
+const VIDEO_BODY = new TextEncoder().encode("fake-mp4-over-http");
+const VIDEO_KEY = `assets/phase0-hello-world-${NOW}.mp4`;
+
+async function sha256Hex(bytes: Uint8Array): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", bytes as BufferSource);
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
 
 function createApp(bucket?: FakeAssetBucket, reserve?: FakeReserve) {
   return createCmsServerApi({
@@ -204,6 +213,64 @@ describe("POST /api/assets over HTTP (ADR-068)", () => {
       "INVALID_ARTICLE_ID",
     );
 
+    expect(reserve.calls).toEqual([]);
+    expect(bucket.objects.size).toBe(0);
+  });
+
+  async function videoUpload(
+    app: ReturnType<typeof createApp>,
+    token: string,
+    overrides: { sha256?: string | null; idempotencyKey?: string } = {},
+  ) {
+    const headers: Record<string, string> = {
+      cookie: `CF_Authorization=${token}`,
+      "content-type": "video/mp4",
+      // A browser's XHR sends this automatically for a Blob body; the test
+      // transport does not, and the server requires the declared length.
+      "content-length": String(VIDEO_BODY.byteLength),
+      "sec-fetch-site": "same-origin",
+      origin: TEST_WEB_ORIGIN,
+      "idempotency-key": overrides.idempotencyKey ?? "video-upload-1",
+    };
+    if (overrides.sha256 !== null) {
+      headers[CMS_CONTENT_SHA256_HEADER] = overrides.sha256 ?? (await sha256Hex(VIDEO_BODY));
+    }
+    return app.request(
+      `https://${TEST_WEB_HOST}/api/assets?articleId=${encodeURIComponent(ARTICLE_ID)}`,
+      { method: "POST", headers, body: VIDEO_BODY },
+    );
+  }
+
+  it("accepts a streamed MP4 with its declared hash, stores .mp4, and replays the same key (ADR-080)", async () => {
+    const bucket = new FakeAssetBucket();
+    const reserve = fakeReserve();
+    const app = createApp(bucket, reserve);
+    const token = await signAccessJwt(TEST_WEB_AUD);
+    const declared = await sha256Hex(VIDEO_BODY);
+
+    const created = await videoUpload(app, token);
+    expect(created.status).toBe(201);
+    expect(await created.json()).toEqual({ data: { key: VIDEO_KEY } });
+    expect(bucket.objects.get(VIDEO_KEY)?.body).toEqual(VIDEO_BODY);
+    expect(bucket.objects.get(VIDEO_KEY)?.contentType).toBe("video/mp4");
+    expect(bucket.puts.find((put) => put.key === VIDEO_KEY)?.options.sha256).toBe(declared);
+    expect(reserve.calls).toHaveLength(1);
+
+    const replay = await videoUpload(app, token);
+    expect(replay.status).toBe(200);
+    expect(await replay.json()).toEqual({ data: { key: VIDEO_KEY } });
+    expect(reserve.calls).toHaveLength(1);
+  });
+
+  it("rejects a video without the declared hash header before storing anything", async () => {
+    const bucket = new FakeAssetBucket();
+    const reserve = fakeReserve();
+    const app = createApp(bucket, reserve);
+    const token = await signAccessJwt(TEST_WEB_AUD);
+
+    const res = await videoUpload(app, token, { sha256: null });
+
+    expect(res.status).toBe(400);
     expect(reserve.calls).toEqual([]);
     expect(bucket.objects.size).toBe(0);
   });

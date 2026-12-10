@@ -84,6 +84,25 @@ function uploadTo(
   );
 }
 
+const VIDEO_BODY = new TextEncoder().encode("local mp4 stream");
+const VIDEO_KEY = `assets/local-post-${NOW}.mp4`;
+
+async function uploadVideoTo(started: Miniflare, idempotencyKey: string, sha256?: string) {
+  return started.dispatchFetch(
+    `http://localhost/upload?articleId=${encodeURIComponent(ARTICLE_ID)}`,
+    {
+      method: "POST",
+      headers: {
+        "content-type": "video/mp4",
+        "content-length": String(VIDEO_BODY.byteLength),
+        "x-cms-content-sha256": sha256 ?? (await sha256Hex(VIDEO_BODY)),
+        "idempotency-key": idempotencyKey,
+      },
+      body: VIDEO_BODY,
+    },
+  );
+}
+
 async function inspect(started: Miniflare, key: string) {
   const res = await started.dispatchFetch(
     `http://localhost/inspect?key=${encodeURIComponent(key)}`,
@@ -149,6 +168,46 @@ describe("uploading through a local workerd bucket binding (ADR-068)", () => {
       `http://localhost/download?key=${encodeURIComponent(`idempotency/assets/${"a".repeat(64)}.json`)}`,
     );
     expect(record.status).toBe(400);
+  });
+
+  it("streams a video into the real bucket, letting R2 check the declared sha256 (ADR-080)", async () => {
+    const started = await startWorker();
+    const declared = await sha256Hex(VIDEO_BODY);
+
+    const created = await uploadVideoTo(started, "local-video-1");
+    expect(created.status).toBe(201);
+    expect(await created.json()).toEqual({ key: VIDEO_KEY, created: true });
+
+    const body = await inspect(started, VIDEO_KEY);
+    expect(body.exists).toBe(true);
+    expect(body.customMetadata).toEqual({ sha256: declared });
+    expect(body.text).toBe(new TextDecoder().decode(VIDEO_BODY));
+
+    const replay = await uploadVideoTo(started, "local-video-1");
+    expect(replay.status).toBe(200);
+    expect(await replay.json()).toEqual({ key: VIDEO_KEY, created: false });
+
+    const downloaded = await started.dispatchFetch(
+      `http://localhost/download?key=${encodeURIComponent(VIDEO_KEY)}`,
+    );
+    expect(downloaded.status).toBe(200);
+    const payload = (await downloaded.json()) as { contentType: string; text: string };
+    expect(payload.contentType).toBe("video/mp4");
+    expect(payload.text).toBe(new TextDecoder().decode(VIDEO_BODY));
+  });
+
+  it("leaves no idempotency record when real R2 rejects a wrong declared sha256", async () => {
+    const started = await startWorker();
+    const wrong = await sha256Hex(new TextEncoder().encode("not this video"));
+
+    const res = await uploadVideoTo(started, "local-video-wrong", wrong);
+
+    expect(res.status).toBe(400);
+    const body = await inspect(started, VIDEO_KEY);
+    expect(body.exists).toBe(false);
+    const recordKey = `idempotency/assets/${await sha256Hex(new TextEncoder().encode("local-video-wrong"))}.json`;
+    const record = await inspect(started, recordKey);
+    expect(record.exists).toBe(false);
   });
 
   it("does not overwrite a body already stored under the generated key", async () => {

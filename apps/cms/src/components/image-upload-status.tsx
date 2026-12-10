@@ -53,7 +53,24 @@ export function ImageUploadStatus({ jobs, onCancel, onRetry, onClose }: ImageUpl
           )}
           {job.phase === "converting" && (
             <>
-              <span className="text-muted-foreground">変換中…</span>
+              <span className="text-muted-foreground">
+                変換中…{job.progressPercent !== null ? `${job.progressPercent}%` : ""}
+              </span>
+              {job.progressPercent !== null && (
+                <span
+                  role="progressbar"
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuenow={job.progressPercent}
+                  aria-label="変換の進捗"
+                  className="h-1.5 w-32 overflow-hidden rounded-full bg-muted"
+                >
+                  <span
+                    className="block h-full bg-primary"
+                    style={{ width: `${job.progressPercent}%` }}
+                  />
+                </span>
+              )}
               <Button size="sm" variant="outline" className="h-6" onClick={() => onCancel(job.id)}>
                 キャンセル
               </Button>

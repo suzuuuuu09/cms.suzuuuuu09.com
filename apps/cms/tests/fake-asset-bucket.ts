@@ -23,8 +23,44 @@ interface StoredObject {
 
 export interface RecordedPut {
   key: string;
-  value: Uint8Array | string;
+  value: Uint8Array | string | ReadableStream<Uint8Array>;
   options: AssetPutOptions;
+}
+
+async function sha256HexOf(bytes: Uint8Array): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", bytes as BufferSource);
+  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+async function readStreamBytes(stream: ReadableStream<Uint8Array>): Promise<Uint8Array> {
+  const reader = stream.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) {
+      break;
+    }
+    chunks.push(value);
+    total += value.byteLength;
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return bytes;
+}
+
+/** One-chunk stream of the given bytes, as a request body would arrive (ADR-080). */
+export function streamOfBytes(bytes: Uint8Array): ReadableStream<Uint8Array> {
+  return new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(bytes.slice());
+      controller.close();
+    },
+  });
 }
 
 /** Bytes with a WebP signature in front of a distinguishing payload. */
@@ -120,15 +156,28 @@ export class FakeAssetBucket implements AssetBucket {
 
   async put(
     key: string,
-    value: Uint8Array | string,
+    value: Uint8Array | string | ReadableStream<Uint8Array>,
     options: AssetPutOptions,
   ): Promise<unknown | null> {
     this.puts.push({ key, value, options });
     if (options.onlyIf.etagDoesNotMatch === "*" && this.objects.has(key)) {
       return null;
     }
+    // A streamed body is consumed whole, as R2 would, and a declared
+    // `sha256` mismatch throws exactly like workerd does (measured in
+    // ADR-080's Miniflare check), rather than storing anything.
+    const body = value instanceof ReadableStream ? await readStreamBytes(value) : value;
+    if (options.sha256 !== undefined) {
+      const bytes = typeof body === "string" ? new TextEncoder().encode(body) : body;
+      const actual = await sha256HexOf(bytes);
+      if (actual !== options.sha256) {
+        throw new Error(
+          `put: The SHA-256 checksum you specified did not match what we received.\nYou provided a SHA-256 checksum with value: ${options.sha256}\nActual SHA-256 was: ${actual} (10037)`,
+        );
+      }
+    }
     this.objects.set(key, {
-      body: value,
+      body,
       customMetadata: options.customMetadata,
       contentType: options.httpMetadata?.contentType,
       etag: this.nextEtag(),

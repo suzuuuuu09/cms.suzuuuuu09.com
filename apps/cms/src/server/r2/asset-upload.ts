@@ -1,7 +1,7 @@
-// One converted image into the private bucket (ADR-068). Every write is
-// reserved through the write coordinator first, because R2 bills past the
-// free tier instead of stopping (ADR-056, ADR-067).
-import { ASSET_KEY_RE } from "@cms/api-contract/assets";
+// One converted image or video into the private bucket (ADR-068, ADR-080).
+// Every write is reserved through the write coordinator first, because R2
+// bills past the free tier instead of stopping (ADR-056, ADR-067).
+import { ASSET_KEY_RE, MAX_VIDEO_UPLOAD_BYTES } from "@cms/api-contract/assets";
 import { CmsApiHttpError, readFrontmatter } from "@cms/api-contract/schemas";
 import type { UploadAssetInput } from "@cms/api-contract/server";
 import type { R2Write, ReservationResult } from "./write-ledger";
@@ -38,6 +38,10 @@ export interface AssetPutOptions {
   onlyIf: { etagDoesNotMatch: string };
   httpMetadata?: { contentType: string };
   customMetadata?: Record<string, string>;
+  // The expected SHA-256 (64 hex chars) of the body; R2 rejects the write
+  // when it does not match (ADR-080). Verified against workerd: the string
+  // form must be hex, not base64.
+  sha256?: string;
 }
 
 /** One object as a bucket `list` page reports it. */
@@ -64,7 +68,11 @@ export interface AssetListResult {
 export interface AssetBucket {
   head(key: string): Promise<AssetObjectHead | null>;
   get(key: string): Promise<AssetObjectBody | null>;
-  put(key: string, value: Uint8Array | string, options: AssetPutOptions): Promise<unknown | null>;
+  put(
+    key: string,
+    value: Uint8Array | string | ReadableStream<Uint8Array>,
+    options: AssetPutOptions,
+  ): Promise<unknown | null>;
   delete?(key: string): Promise<void>;
   list?(options?: { prefix?: string; cursor?: string }): Promise<AssetListResult>;
 }
@@ -92,6 +100,19 @@ const CREATE_ONLY: AssetPutOptions["onlyIf"] = { etagDoesNotMatch: "*" };
 
 function validationError(message: string, hint: string): CmsApiHttpError {
   return new CmsApiHttpError(400, "VALIDATION_ERROR", message, { hint });
+}
+
+/**
+ * Whether a bucket `put` failed because R2 rejected the declared SHA-256.
+ * workerd throws a plain `Error` naming the mismatch and ending in error
+ * code (10037) — verified against Miniflare — while a storage or network
+ * failure throws something else entirely, and must stay a server failure
+ * rather than be blamed on the caller's declaration (ADR-080).
+ */
+function isSha256MismatchError(error: unknown): boolean {
+  return (
+    error instanceof Error && error.message.includes("SHA-256 checksum you specified did not match")
+  );
 }
 
 function conflict(message: string, hint: string): CmsApiHttpError {
@@ -199,10 +220,52 @@ export function createAssetUploader(deps: AssetUploadDeps) {
     return stored !== null;
   }
 
+  // A video body is streamed straight into R2 (ADR-080): the Worker never
+  // buffers it, and the `sha256` put option makes R2 itself reject a body
+  // whose bytes do not match the hash the browser declared. workerd throws
+  // on a mismatch instead of returning null, so callers map that one failure.
+  async function putVideoBody(
+    bucket: AssetBucket,
+    assetKey: string,
+    stream: ReadableStream<Uint8Array>,
+    declaredSha256: string,
+  ): Promise<boolean> {
+    const stored = await bucket.put(assetKey, stream, {
+      onlyIf: CREATE_ONLY,
+      httpMetadata: { contentType: "video/mp4" },
+      customMetadata: { [BODY_SHA256_METADATA_KEY]: declaredSha256 },
+      sha256: declaredSha256,
+    });
+    return stored !== null;
+  }
+
+  // Best-effort removal of an idempotency record this call just wrote. Only
+  // a *new* video upload whose declared hash R2 rejected cleans up
+  // (ADR-080): the record would otherwise pin the operation to a body R2
+  // refused, and the same key could never be retried with the corrected
+  // hash. Any other failure keeps the record, exactly as the image path
+  // does, so the retry can complete the body under the recorded key.
+  async function deleteRecordQuietly(bucket: AssetBucket, recordKey: string): Promise<void> {
+    if (!bucket.delete) {
+      return;
+    }
+    try {
+      await bucket.delete(recordKey);
+    } catch (error) {
+      console.error(
+        `Idempotency record '${recordKey}' could not be removed after a failed video upload.`,
+        error,
+      );
+    }
+  }
+
   // The body is already stored, so an index failure must not fail the upload:
   // the caller already owns a key it can reference, and rebuild recovers the
   // index (ADR-072).
-  async function recordStoredAsset(assetKey: string, body: Uint8Array): Promise<void> {
+  async function recordStoredAsset(
+    assetKey: string,
+    entry: { size: number; normalizedContentType: string },
+  ): Promise<void> {
     if (!deps.recordAsset) {
       return;
     }
@@ -210,8 +273,8 @@ export function createAssetUploader(deps: AssetUploadDeps) {
       await deps.recordAsset({
         key: assetKey,
         scope: "draft",
-        size: body.byteLength,
-        contentType: "image/webp",
+        size: entry.size,
+        contentType: entry.normalizedContentType,
         uploadedAt: now(),
       });
     } catch (error) {
@@ -222,7 +285,7 @@ export function createAssetUploader(deps: AssetUploadDeps) {
   return async function uploadAsset(
     input: UploadAssetInput,
   ): Promise<{ key: string; created: boolean }> {
-    const { articleId, body } = input;
+    const { articleId } = input;
 
     if (input.idempotencyKey === null || !IDEMPOTENCY_KEY_RE.test(input.idempotencyKey)) {
       throw validationError(
@@ -232,45 +295,133 @@ export function createAssetUploader(deps: AssetUploadDeps) {
     }
     const idempotencyKey = input.idempotencyKey;
 
+    // Images are buffered and hashed here (ADR-068); a video is hashed by the
+    // browser and streamed to R2, which checks the declared hash itself
+    // (ADR-080). Both feed the same idempotency record below.
+    interface PreparedUpload {
+      kind: "image" | "video";
+      normalizedContentType: "image/webp" | "video/mp4";
+      extension: "webp" | "mp4";
+      size: number;
+      bodySha256: string;
+      putPreparedBody: (bucket: AssetBucket, assetKey: string) => Promise<boolean>;
+    }
+
     const contentType = input.contentType?.trim().toLowerCase();
-    if (contentType !== "image/webp") {
+    let prepared: PreparedUpload;
+    if (contentType === "image/webp") {
+      const body = input.body ?? new Uint8Array();
+      if (body.byteLength === 0) {
+        throw validationError(
+          "The uploaded image is empty.",
+          "Send the converted WebP bytes as the body.",
+        );
+      }
+      if (body.byteLength > MAX_ASSET_BYTES) {
+        throw new CmsApiHttpError(413, "PAYLOAD_TOO_LARGE", "The uploaded image is too large.", {
+          hint: `Send an image of at most ${MAX_ASSET_BYTES} bytes.`,
+        });
+      }
+      if (!isWebP(body)) {
+        throw new CmsApiHttpError(415, "UNSUPPORTED_MEDIA_TYPE", "The body is not a WebP image.", {
+          hint: "Convert the image to WebP before uploading; the RIFF/WEBP signature is checked.",
+        });
+      }
+      const bodySha256 = await sha256Hex(body);
+      prepared = {
+        kind: "image",
+        normalizedContentType: "image/webp",
+        extension: "webp",
+        size: body.byteLength,
+        bodySha256,
+        putPreparedBody: (bucket, assetKey) => putBody(bucket, assetKey, body, bodySha256),
+      };
+    } else if (contentType === "video/mp4") {
+      const declaredSha256 = input.contentSha256?.trim().toLowerCase() ?? null;
+      if (declaredSha256 === null || !/^[0-9a-f]{64}$/.test(declaredSha256)) {
+        throw validationError(
+          "An x-cms-content-sha256 header with the body's SHA-256 as 64 lowercase hex characters is required for a video upload.",
+          "Compute the SHA-256 of the converted MP4 in the browser and send it as that header.",
+        );
+      }
+      const contentLength = input.contentLength ?? null;
+      if (contentLength === null || !Number.isSafeInteger(contentLength) || contentLength <= 0) {
+        throw validationError(
+          "A Content-Length header with the video body's byte length is required for a video upload.",
+          "Send the MP4 with a known Content-Length; a chunked body cannot be stored.",
+        );
+      }
+      if (contentLength > MAX_VIDEO_UPLOAD_BYTES) {
+        throw new CmsApiHttpError(413, "PAYLOAD_TOO_LARGE", "The uploaded video is too large.", {
+          hint: `Send a video of at most ${MAX_VIDEO_UPLOAD_BYTES} bytes.`,
+        });
+      }
+      const stream = input.stream ?? null;
+      if (stream === null) {
+        throw validationError(
+          "The uploaded video is empty.",
+          "Send the converted MP4 bytes as the body.",
+        );
+      }
+      prepared = {
+        kind: "video",
+        normalizedContentType: "video/mp4",
+        extension: "mp4",
+        size: contentLength,
+        bodySha256: declaredSha256,
+        putPreparedBody: (bucket, assetKey) =>
+          putVideoBody(bucket, assetKey, stream, declaredSha256),
+      };
+    } else {
       throw new CmsApiHttpError(
         415,
         "UNSUPPORTED_MEDIA_TYPE",
-        "Only a WebP image can be uploaded.",
-        { hint: "Convert the image to WebP and send it with Content-Type image/webp." },
+        "Only a WebP image or an MP4 video can be uploaded.",
+        {
+          hint: "Convert the image to WebP or the video to MP4, and send it with the matching Content-Type.",
+        },
       );
     }
 
-    if (body.byteLength === 0) {
-      throw validationError(
-        "The uploaded image is empty.",
-        "Send the converted WebP bytes as the body.",
+    // A video `put` that R2 rejects for a hash mismatch throws instead of
+    // returning null; that one failure is the caller's wrong declaration,
+    // not a server fault (ADR-080). Every other failure — an R2 outage, a
+    // dropped stream — propagates untouched, as it does for images, so a
+    // storage failure is never reported as the caller's mistake.
+    function shaMismatchError(): CmsApiHttpError {
+      return validationError(
+        "The declared SHA-256 does not match the uploaded video.",
+        "Recompute the SHA-256 of the converted MP4 and upload it again; the mismatched body was not stored.",
       );
     }
-    if (body.byteLength > MAX_ASSET_BYTES) {
-      throw new CmsApiHttpError(413, "PAYLOAD_TOO_LARGE", "The uploaded image is too large.", {
-        hint: `Send an image of at most ${MAX_ASSET_BYTES} bytes.`,
-      });
+
+    function mapVideoPutError(error: unknown): unknown {
+      return prepared.kind === "video" && isSha256MismatchError(error) ? shaMismatchError() : error;
     }
-    if (!isWebP(body)) {
-      throw new CmsApiHttpError(415, "UNSUPPORTED_MEDIA_TYPE", "The body is not a WebP image.", {
-        hint: "Convert the image to WebP before uploading; the RIFF/WEBP signature is checked.",
-      });
-    }
+
+    // Conflict wording keeps the image path's original text (ADR-068); only
+    // a video names the stored thing generically.
+    const storedNoun = prepared.kind === "video" ? "asset" : "image";
+    const differentAsset = () =>
+      conflict(
+        `The asset key already holds a different ${storedNoun}.`,
+        `Nothing was overwritten; retrying will not replace the stored ${storedNoun}.`,
+      );
 
     const bucket = deps.bucket;
     if (!bucket) {
       throw storageUnavailable(
         "The draft asset storage is not configured.",
-        "Configure the private R2 binding for draft assets before uploading an image.",
+        "Configure the private R2 binding for draft assets before uploading an image or video.",
       );
     }
 
-    const bodySha256 = await sha256Hex(body);
+    const { bodySha256 } = prepared;
     // The key names the operation jointly with its input, so the same key sent
     // with a different article or body is a conflict, never a second upload.
-    const inputSha256 = await sha256Hex(`${articleId}\n${contentType}\n${bodySha256}`);
+    const inputSha256 = await sha256Hex(
+      `${articleId}\n${prepared.normalizedContentType}\n${bodySha256}`,
+    );
     const recordKey = `idempotency/assets/${await sha256Hex(idempotencyKey)}.json`;
 
     const existing = await bucket.get(recordKey);
@@ -294,22 +445,22 @@ export function createAssetUploader(deps: AssetUploadDeps) {
         if (head.customMetadata?.[BODY_SHA256_METADATA_KEY] === bodySha256) {
           return { key: record.assetKey, created: false };
         }
-        throw conflict(
-          "The asset key already holds a different image.",
-          "Nothing was overwritten; retrying will not replace the stored image.",
-        );
+        throw differentAsset();
       }
 
       // The record survived an earlier attempt that never stored the body, so
       // only the body is owed now: one Class A operation, under the same key.
-      await reserveOrThrow({ bytes: body.byteLength, classAOperations: 1 });
-      if (!(await putBody(bucket, record.assetKey, body, bodySha256))) {
-        throw conflict(
-          "The asset key already holds a different image.",
-          "Nothing was overwritten; retrying will not replace the stored image.",
-        );
+      await reserveOrThrow({ bytes: prepared.size, classAOperations: 1 });
+      let completed: boolean;
+      try {
+        completed = await prepared.putPreparedBody(bucket, record.assetKey);
+      } catch (error) {
+        throw mapVideoPutError(error);
       }
-      await recordStoredAsset(record.assetKey, body);
+      if (!completed) {
+        throw differentAsset();
+      }
+      await recordStoredAsset(record.assetKey, prepared);
       return { key: record.assetKey, created: false };
     }
 
@@ -323,12 +474,12 @@ export function createAssetUploader(deps: AssetUploadDeps) {
     }
     const slug = frontmatterSlug(frontmatterRaw, articleId);
 
-    const assetKey = `assets/${slug}-${Math.trunc(now())}.webp`;
+    const assetKey = `assets/${slug}-${Math.trunc(now())}.${prepared.extension}`;
     const recordText = JSON.stringify({ inputSha256, assetKey });
     const recordBytes = new TextEncoder().encode(recordText).byteLength;
 
     await reserveOrThrow({
-      bytes: body.byteLength + recordBytes,
+      bytes: prepared.size + recordBytes,
       classAOperations: 2,
     });
 
@@ -345,13 +496,25 @@ export function createAssetUploader(deps: AssetUploadDeps) {
       );
     }
 
-    if (!(await putBody(bucket, assetKey, body, bodySha256))) {
-      throw conflict(
-        "The asset key already holds a different image.",
-        "Nothing was overwritten; retrying will not replace the stored image.",
-      );
+    let stored: boolean;
+    try {
+      stored = await prepared.putPreparedBody(bucket, assetKey);
+    } catch (error) {
+      // R2 refused this new video's body for a hash mismatch: remove the
+      // record written above so no idempotency record remains for a body
+      // that was never stored, and the corrected upload can retry under a
+      // fresh key (ADR-080). Any other failure keeps the record — the retry
+      // then completes the body under the recorded key, as for images.
+      if (prepared.kind === "video" && isSha256MismatchError(error)) {
+        await deleteRecordQuietly(bucket, recordKey);
+        throw shaMismatchError();
+      }
+      throw error;
     }
-    await recordStoredAsset(assetKey, body);
+    if (!stored) {
+      throw differentAsset();
+    }
+    await recordStoredAsset(assetKey, prepared);
     return { key: assetKey, created: true };
   };
 }

@@ -11,6 +11,7 @@ import {
   ListTodo,
   Redo2,
   Undo2,
+  Video,
 } from "lucide-react";
 import { type ReactNode, type RefObject, useRef } from "react";
 import { Button, type ButtonProps } from "@/components/ui/button";
@@ -28,6 +29,8 @@ interface MarkdownToolbarProps {
   editorHandleRef: RefObject<AtomicCodeMirrorEditorHandle | null>;
   /** ADR-070: image files chosen from the phone toolbar. */
   onImagesSelected?: (files: File[]) => void;
+  /** ADR-080: video files chosen from the phone toolbar. */
+  onVideosSelected?: (files: File[]) => void;
 }
 
 interface ImageUploadButtonProps {
@@ -38,8 +41,13 @@ interface ImageUploadButtonProps {
   className?: string;
   /** Keeps the on-screen keyboard open on the phone (the other toolbar buttons do). */
   keepKeyboardOpen?: boolean;
+  /** The file picker's type filter; video buttons pass their containers (ADR-080). */
+  accept?: string;
   children: ReactNode;
 }
+
+/** Container extensions a bare `video/*` picker filter would miss (ADR-080). */
+export const VIDEO_FILE_ACCEPT = "video/*,.mkv,.mov,.m4v,.ogv,.mts,.m2ts";
 
 /**
  * ADR-070: picks image files for upload. Used both in the phone's bottom
@@ -53,6 +61,7 @@ export function ImageUploadButton({
   size,
   className,
   keepKeyboardOpen = false,
+  accept = "image/*",
   children,
 }: ImageUploadButtonProps) {
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -62,7 +71,7 @@ export function ImageUploadButton({
       <input
         ref={inputRef}
         type="file"
-        accept="image/*"
+        accept={accept}
         multiple
         hidden
         aria-label={ariaLabel}
@@ -97,7 +106,11 @@ export function ImageUploadButton({
  * (`interactive-widget=resizes-content` in void.config.ts), which keeps it just
  * above the keyboard without tracking the keyboard in script.
  */
-export function MarkdownToolbar({ editorHandleRef, onImagesSelected }: MarkdownToolbarProps) {
+export function MarkdownToolbar({
+  editorHandleRef,
+  onImagesSelected,
+  onVideosSelected,
+}: MarkdownToolbarProps) {
   const run = (command: (view: EditorView) => boolean) => {
     const dom = editorHandleRef.current?.getContentDOM();
     const view = dom ? EditorView.findFromDOM(dom) : null;
@@ -161,6 +174,19 @@ export function MarkdownToolbar({ editorHandleRef, onImagesSelected }: MarkdownT
           className="min-w-9 hover:bg-muted"
         >
           <ImagePlus className="h-4 w-4" />
+        </ImageUploadButton>
+      )}
+      {onVideosSelected && (
+        <ImageUploadButton
+          onImagesSelected={onVideosSelected}
+          ariaLabel="動画を挿入"
+          accept={VIDEO_FILE_ACCEPT}
+          variant="ghost"
+          size="icon"
+          keepKeyboardOpen
+          className="min-w-9 hover:bg-muted"
+        >
+          <Video className="h-4 w-4" />
         </ImageUploadButton>
       )}
     </div>
