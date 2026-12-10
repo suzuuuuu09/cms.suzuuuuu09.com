@@ -170,7 +170,7 @@ overrides:
   vite: npm:@voidzero-dev/vite-plus-core@8.3.8001
 
 patchedDependencies:
-  '@textlint/script-compiler@0.18.5': bdde0bb4f71415ef4ce6b6cd205000eab51af8cf6bb0b59123056b524932c03d
+  '@textlint/script-compiler@0.18.5': 680d8503c2d0193341d79dcd33f9bcc9dc9c47e2b1bca63cead57653f0957852
 
 importers:
 
@@ -287,7 +287,7 @@ importers:
         version: 16.1.4
       '@textlint/script-compiler':
         specifier: 0.18.5
-        version: 0.18.5(patch_hash=bdde0bb4f71415ef4ce6b6cd205000eab51af8cf6bb0b59123056b524932c03d)(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.34)(sharp@0.35.5(@types/node@24.19.4))(supports-color@10.2.2)
+        version: 0.18.5(patch_hash=680d8503c2d0193341d79dcd33f9bcc9dc9c47e2b1bca63cead57653f0957852)(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.34)(sharp@0.35.5(@types/node@24.19.4))(supports-color@10.2.2)
       '@textlint/textlint-plugin-markdown':
         specifier: ^16.1.4
         version: 16.1.4
@@ -318,9 +318,6 @@ importers:
       tailwindcss:
         specifier: ^4.3.5
         version: 4.3.5
-      textlint:
-        specifier: ^16.1.4
-        version: 16.1.4(supports-color@10.2.2)
       textlint-filter-rule-allowlist:
         specifier: ^4.0.0
         version: 4.0.0(textlint@16.1.4(supports-color@10.2.2))
@@ -6770,7 +6767,7 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@textlint/script-compiler@0.18.5(patch_hash=bdde0bb4f71415ef4ce6b6cd205000eab51af8cf6bb0b59123056b524932c03d)(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.34)(sharp@0.35.5(@types/node@24.19.4))(supports-color@10.2.2)':
+  '@textlint/script-compiler@0.18.5(patch_hash=680d8503c2d0193341d79dcd33f9bcc9dc9c47e2b1bca63cead57653f0957852)(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.34)(sharp@0.35.5(@types/node@24.19.4))(supports-color@10.2.2)':
     dependencies:
       '@babel/core': 7.29.17(supports-color@10.2.2)
       '@textlint/config-inliner': 0.18.5(supports-color@10.2.2)

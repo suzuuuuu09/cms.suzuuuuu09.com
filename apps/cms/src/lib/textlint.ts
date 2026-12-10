@@ -24,7 +24,8 @@ export interface TextlintExtensionOptions {
   /**
    * Latest synced rules, read at lint time so settings that load after the
    * editor mounts still apply. Non-empty rules are merged into the worker's
-   * built-in config once per distinct value.
+   * built-in config; when the synced rules change, the worker is recreated
+   * so a previously merged config (including a reset to {}) cannot linger.
    */
   getRules?: () => TextlintRules | undefined;
   /** How long to wait for one lint result before giving up on it. */
@@ -100,7 +101,11 @@ export function textlintExtension(options: TextlintExtensionOptions): Extension 
   let worker: TextlintWorkerLike | null = null;
   let workerFailed = false;
   let nextId = 1;
-  let sentRulesJson: string | null = null;
+  // The synced-rules JSON actually applied to the current worker (merged, or
+  // "{}" when none was needed). Null means the current worker has not been
+  // configured yet. Recorded only after a successful send, so a failed
+  // merge-config is retried on the next lint.
+  let appliedRulesJson: string | null = null;
   const pending = new Map<
     number,
     {
@@ -177,39 +182,75 @@ export function textlintExtension(options: TextlintExtensionOptions): Extension 
     return worker;
   }
 
-  function sendMergedRules(activeWorker: TextlintWorkerLike): void {
+  function teardownWorker(): void {
+    settleAllEmpty();
+    try {
+      worker?.removeEventListener?.("message", handleMessage);
+    } catch {
+      // Already gone; termination below is still attempted.
+    }
+    try {
+      worker?.terminate?.();
+    } catch {
+      // Nothing to clean up.
+    }
+    worker = null;
+    appliedRulesJson = null;
+  }
+
+  function readSyncedRules(): { rules: TextlintRules; json: string } | null {
     let rules: TextlintRules | undefined;
     try {
       rules = options.getRules?.();
     } catch {
-      return;
+      return null;
     }
-    if (!rules || Object.keys(rules).length === 0) {
-      return;
-    }
-    let json: string;
+    const effective = rules ?? {};
     try {
-      json = JSON.stringify(rules);
+      return { rules: effective, json: JSON.stringify(effective) };
     } catch {
-      return;
-    }
-    if (json === sentRulesJson) {
-      return;
-    }
-    sentRulesJson = json;
-    try {
-      activeWorker.postMessage({ command: "merge-config", textlintrc: { rules } });
-    } catch {
-      // The lint below will fail and time out cleanly; merging is best-effort.
+      return null;
     }
   }
 
-  function lintSource(view: EditorView): Promise<Diagnostic[]> {
+  // Returns a worker whose config matches the synced rules. A merged config
+  // can only be layered over (assignConfig maps the current config), never
+  // removed, so any change to the synced rules — including back to {} —
+  // recreates the worker and re-merges from the built-in defaults.
+  function workerForLint(): TextlintWorkerLike | null {
+    const current = readSyncedRules();
+    if (!current) {
+      return ensureWorker();
+    }
+    if (worker && appliedRulesJson !== null && appliedRulesJson !== current.json) {
+      teardownWorker();
+    }
     const activeWorker = ensureWorker();
+    if (!activeWorker) {
+      return null;
+    }
+    if (appliedRulesJson === current.json) {
+      return activeWorker;
+    }
+    if (Object.keys(current.rules).length === 0) {
+      appliedRulesJson = current.json;
+      return activeWorker;
+    }
+    try {
+      activeWorker.postMessage({ command: "merge-config", textlintrc: { rules: current.rules } });
+      appliedRulesJson = current.json;
+    } catch {
+      // Not recorded as applied: the next lint retries (recreating the
+      // worker first if an earlier merge had been applied to it).
+    }
+    return activeWorker;
+  }
+
+  function lintSource(view: EditorView): Promise<Diagnostic[]> {
+    const activeWorker = workerForLint();
     if (!activeWorker) {
       return Promise.resolve([]);
     }
-    sendMergedRules(activeWorker);
 
     const id = nextId;
     nextId += 1;
@@ -231,18 +272,7 @@ export function textlintExtension(options: TextlintExtensionOptions): Extension 
   // editor, and a leaked worker per article would keep its dictionary alive.
   const cleanup = ViewPlugin.define(() => ({
     destroy() {
-      settleAllEmpty();
-      try {
-        worker?.removeEventListener?.("message", handleMessage);
-      } catch {
-        // Already gone; termination below is still attempted.
-      }
-      try {
-        worker?.terminate?.();
-      } catch {
-        // Nothing to clean up.
-      }
-      worker = null;
+      teardownWorker();
     },
   }));
 

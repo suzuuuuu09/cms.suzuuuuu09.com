@@ -16,12 +16,18 @@ type LintResponder = (request: Record<string, unknown>, reply: WorkerReply) => v
 class FakeWorker implements TextlintWorkerLike {
   readonly messages: Array<Record<string, unknown>> = [];
   terminated = false;
+  /** Number of upcoming merge-config sends that should throw. */
+  mergeFailures = 0;
   #listeners = new Set<(event: { data: unknown }) => void>();
 
   constructor(private readonly responder?: LintResponder) {}
 
   postMessage(message: unknown): void {
     const record = message as Record<string, unknown>;
+    if (record.command === "merge-config" && this.mergeFailures > 0) {
+      this.mergeFailures -= 1;
+      throw new Error("merge-config send failed");
+    }
     this.messages.push(record);
     if (record.command === "lint") {
       this.responder?.(record, (data) => this.emit(data));
@@ -128,11 +134,12 @@ function openEditor(
   doc: string,
   createWorker: () => TextlintWorkerLike,
   getRules?: () => TextlintRules | undefined,
+  timeoutMs?: number,
 ): EditorView {
   const view = new EditorView({
     state: EditorState.create({
       doc,
-      extensions: [textlintExtension({ createWorker, getRules })],
+      extensions: [textlintExtension({ createWorker, getRules, timeoutMs })],
     }),
     parent: document.body,
   });
@@ -285,6 +292,115 @@ describe("textlint warnings in the editor (ADR-078)", () => {
     await waitFor(() => fake.lintRequests().length === 1, "lint request");
     await wait(150);
     expect(fake.mergeConfigRequests()).toEqual([]);
+  }, 15_000);
+
+  it("gives up on an unanswered lint after timeoutMs and stays editable", async () => {
+    const fake = new FakeWorker(() => {});
+    const view = openEditor("壊れる文章です", () => fake, undefined, 60);
+
+    await waitFor(() => fake.lintRequests().length === 1, "lint request");
+    await wait(250);
+    expect(diagnosticsOf(view)).toEqual([]);
+
+    await act(async () => {
+      view.dispatch({ changes: { from: 7, to: 7, insert: "編集" } });
+    });
+    expect(view.state.doc.toString()).toBe("壊れる文章です編集");
+
+    // The linter still runs for the new text after the timeout.
+    await waitFor(() => fake.lintRequests().length === 2, "second lint request");
+    expect(diagnosticsOf(view)).toEqual([]);
+  }, 15_000);
+
+  it("terminates the worker when the editor is destroyed", async () => {
+    const fake = new FakeWorker((request, reply) => {
+      reply(lintResult(request.id, []));
+    });
+    const view = openEditor("本文です", () => fake);
+
+    await waitFor(() => fake.lintRequests().length === 1, "lint request");
+    expect(fake.terminated).toBe(false);
+
+    view.destroy();
+    views.splice(views.indexOf(view), 1);
+    expect(fake.terminated).toBe(true);
+  }, 15_000);
+
+  it("recreates the worker when synced rules change, including back to empty", async () => {
+    const fakes: FakeWorker[] = [];
+    let rules: TextlintRules = { "ja-no-abusage": false };
+    const view = openEditor(
+      "本文です",
+      () => {
+        const fake = new FakeWorker((request, reply) => {
+          reply(lintResult(request.id, []));
+        });
+        fakes.push(fake);
+        return fake;
+      },
+      () => rules,
+    );
+
+    await waitFor(() => fakes[0]?.lintRequests().length === 1, "first lint");
+    expect(fakes).toHaveLength(1);
+    expect(fakes[0]?.mergeConfigRequests()).toEqual([
+      { command: "merge-config", textlintrc: { rules: { "ja-no-abusage": false } } },
+    ]);
+    expect(fakes[0]?.terminated).toBe(false);
+
+    rules = {};
+    await act(async () => {
+      view.dispatch({ changes: { from: 4, to: 4, insert: "。" } });
+    });
+    await waitFor(
+      () => fakes.length === 2 && fakes[1]?.lintRequests().length === 1,
+      "lint on recreated worker",
+    );
+    expect(fakes[0]?.terminated).toBe(true);
+    expect(fakes[1]?.mergeConfigRequests()).toEqual([]);
+
+    rules = { "ja-no-abusage": true };
+    await act(async () => {
+      view.dispatch({ changes: { from: 5, to: 5, insert: "！" } });
+    });
+    await waitFor(
+      () => fakes.length === 3 && fakes[2]?.lintRequests().length === 1,
+      "lint on third worker",
+    );
+    expect(fakes[1]?.terminated).toBe(true);
+    expect(fakes[2]?.mergeConfigRequests()).toEqual([
+      { command: "merge-config", textlintrc: { rules: { "ja-no-abusage": true } } },
+    ]);
+  }, 15_000);
+
+  it("retries merge-config on the next lint when sending it failed", async () => {
+    const fake = new FakeWorker((request, reply) => {
+      reply(lintResult(request.id, []));
+    });
+    fake.mergeFailures = 1;
+    const rules: TextlintRules = { "ja-no-abusage": false };
+    const view = openEditor(
+      "本文です",
+      () => fake,
+      () => rules,
+    );
+
+    await waitFor(() => fake.lintRequests().length === 1, "first lint");
+    expect(fake.mergeConfigRequests()).toEqual([]);
+
+    await act(async () => {
+      view.dispatch({ changes: { from: 4, to: 4, insert: "。" } });
+    });
+    await waitFor(
+      () => fake.lintRequests().length === 2 && fake.mergeConfigRequests().length === 1,
+      "retried merge-config",
+    );
+    expect(fake.mergeConfigRequests()[0]).toEqual({
+      command: "merge-config",
+      textlintrc: { rules },
+    });
+    // No merge had been applied yet, so the same worker is reused.
+    expect(fake.terminated).toBe(false);
   }, 15_000);
 
   it("wires the worker and synced rules through ArticleEditor", async () => {

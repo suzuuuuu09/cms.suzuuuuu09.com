@@ -1,6 +1,15 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
-import { resolve } from "node:path";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+} from "node:fs";
+import { createRequire } from "node:module";
+import { dirname, resolve } from "node:path";
 import tailwindcss from "@tailwindcss/vite";
 import { voidReact } from "@void/react/plugin";
 import { defineConfig, type Plugin } from "vite-plus";
@@ -85,9 +94,51 @@ function localDevAuthSessionPlugin(): Plugin {
 // files land in public/textlint/, which Vite serves in dev and copies into
 // dist on build; they are gitignored and rebuilt from the lockfile instead
 // of being committed. A failed generation fails the build so a broken
-// worker is never shipped.
+// worker is never shipped. The morphological dictionary is copied from the
+// lockfile-pinned kuromojin package and served same-origin (the pnpm patch
+// points KUROMOJIN_DIC_PATH at /textlint/kuromoji-dict/kuromojin.dict), so
+// no third-party CDN is contacted at runtime.
 const TEXTLINT_OUTPUT_DIR = resolve(import.meta.dirname, "public/textlint");
 const TEXTLINT_WORKER_FILE = resolve(TEXTLINT_OUTPUT_DIR, "textlint-worker.js");
+const TEXTLINT_DICT_DIR = resolve(TEXTLINT_OUTPUT_DIR, "kuromoji-dict");
+const TEXTLINT_DICT_FILE = resolve(TEXTLINT_DICT_DIR, "kuromojin.dict");
+
+// kuromojin is not a direct dependency; it arrives via
+// textlint-rule-ja-no-abusage. Resolve through that package, following the
+// pnpm symlink first (the facade in apps/cms/node_modules cannot see
+// kuromojin). The dictionary is the single kuromojin.dict file shipped in
+// kuromojin's dict/ directory (kuromojin 3.x format, selected by the .dict
+// suffix in its loader).
+function kuromojiDictSource(): string {
+  const abusagePackage = realpathSync(
+    resolve(import.meta.dirname, "node_modules/textlint-rule-ja-no-abusage/package.json"),
+  );
+  const kuromojinMain = createRequire(abusagePackage).resolve("kuromojin");
+  return resolve(dirname(dirname(kuromojinMain)), "dict/kuromojin.dict");
+}
+
+function copyKuromojiDict(): void {
+  let source: string;
+  let sourceSize: number;
+  try {
+    source = kuromojiDictSource();
+    sourceSize = statSync(source).size;
+  } catch (error) {
+    throw new Error(
+      "Locating the kuromoji dictionary in node_modules failed; aborting the build.",
+      { cause: error },
+    );
+  }
+
+  mkdirSync(TEXTLINT_DICT_DIR, { recursive: true });
+  copyFileSync(source, TEXTLINT_DICT_FILE);
+
+  if (!existsSync(TEXTLINT_DICT_FILE) || statSync(TEXTLINT_DICT_FILE).size !== sourceSize) {
+    throw new Error(
+      "Copying the kuromoji dictionary produced no usable output; aborting the build.",
+    );
+  }
+}
 
 function generateTextlintWorker(): void {
   const compilerBin = resolve(
@@ -131,6 +182,8 @@ function generateTextlintWorker(): void {
   if (!existsSync(TEXTLINT_WORKER_FILE)) {
     throw new Error("Generating the textlint worker produced no output; aborting the build.");
   }
+
+  copyKuromojiDict();
 }
 
 function textlintWorkerPlugin(): Plugin {
@@ -144,7 +197,11 @@ function textlintWorkerPlugin(): Plugin {
       }
       // Dev only needs the worker once per checkout; builds always rebuild
       // so the shipped worker matches the lockfile.
-      if (config.command === "serve" && existsSync(TEXTLINT_WORKER_FILE)) {
+      if (
+        config.command === "serve" &&
+        existsSync(TEXTLINT_WORKER_FILE) &&
+        existsSync(TEXTLINT_DICT_FILE)
+      ) {
         return;
       }
       generateTextlintWorker();
