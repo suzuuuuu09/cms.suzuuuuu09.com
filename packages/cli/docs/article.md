@@ -23,6 +23,15 @@ cms article get blog/example.md --main
 - `--raw` は本文だけを出力します。`--json` とは併用できません。
 - 取得結果には、更新時に使う `revision` が含まれます。
 
+続きを読むときは、前の応答の `meta.nextCursor` をそのまま `--cursor` に渡します。`nextCursor` が `null` なら続きはありません。
+
+```bash
+cms article list --limit 2 --json   # meta.nextCursor を控える
+cms article list --limit 2 --cursor <nextCursor> --json
+```
+
+人間向け出力では、続きがあるときに件数の行（`2 / 6 件` の形）に続いて `続き: --cursor <値>` が出ます。
+
 ## 作成
 
 ```bash
@@ -56,6 +65,20 @@ CLI で変えられる項目は、本文、title、slug、tags、description と
 取得と更新の間にほかの場所で記事が変わると、更新は `REVISION_CONFLICT`（409）で拒否されます。
 
 CLI は自動でマージしたり、古いリビジョンを最新の値に置き換えたり、競合を強制的に回避したりしません。ローカルの作業コピーを保持し、最新の記事を取得して差分を確認し、再編集してください。保存に成功したら、出力された新しい `revision` を次の更新に使います。
+
+競合は、自分で作った下書きで安全に再現できます。既存の記事は使わず、新しい下書きで手順を確認してください。
+
+```bash
+cms article create --type blog --slug conflict-example --title "競合の例" --file v1.md --json
+cms article get blog/conflict-example.md --json    # revision を控える（1つ目）
+cms article update blog/conflict-example.md --revision <1つ目のrevision> --file v2.md
+cms article update blog/conflict-example.md --revision <1つ目のrevision> --file v3.md
+cms article get blog/conflict-example.md --raw     # v2 のままであることを確認
+cms article get blog/conflict-example.md --json    # 最新の revision を取得
+cms article update blog/conflict-example.md --revision <最新のrevision> --file v3.md
+```
+
+4行目の更新は `REVISION_CONFLICT`（終了コード1）で拒否され、v3 は保存されません。5行目で保存されていないことを確認してから、最新の `revision` で変更を反映し直します。
 
 ## 本文の整形
 
