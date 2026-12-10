@@ -292,14 +292,15 @@ describe("articles on GitHub", () => {
     expect(error.code).toBe("INVALID_FRONTMATTER");
   });
 
-  it("does not publish to GitHub before Phase 5", async () => {
+  it("refuses to publish from a stale revision", async () => {
     const { handlers } = setup();
 
     const error = await rejectionOf(
       handlers.publishArticle(web, { id: PUBLISHED_ID, revision: "v1:m:x" }),
     );
 
-    expect(error.status).toBe(501);
+    expect(error.status).toBe(409);
+    expect(error.code).toBe("REVISION_CONFLICT");
   });
 
   it("reads sync state from main and managed draft refs without reading article bodies", async () => {
@@ -341,6 +342,262 @@ describe("articles on GitHub", () => {
 
     expect(error.status).toBe(500);
     expect(error.code).toBe("UPSTREAM_MISCONFIGURED");
+  });
+});
+
+describe("publishing on GitHub", () => {
+  async function editPublished(handlers: ReturnType<typeof setup>["handlers"], body: string) {
+    const main = await handlers.getArticle(web, { id: PUBLISHED_ID, ref: "draft" });
+    return handlers.updateArticle(web, { id: PUBLISHED_ID, revision: main.revision, body });
+  }
+
+  it("publishes a draft as one main commit, closes its lifecycle into history and deletes the draft ref", async () => {
+    const { github, handlers } = setup();
+    const draft = await editPublished(handlers, "Edited body.\n");
+    const draftHead = github.refs.get(draftRefName(PUBLISHED_ID)) ?? "";
+    const oldMain = github.refs.get("refs/heads/main") ?? "";
+
+    const result = await handlers.publishArticle(web, {
+      id: PUBLISHED_ID,
+      revision: draft.revision,
+    });
+
+    expect(result).toMatchObject({ id: PUBLISHED_ID, status: "published" });
+    expect(result.commitSha).toBe(github.refs.get("refs/heads/main"));
+    expect(github.parentOf(result.commitSha)).toBe(oldMain);
+    expect(github.messageAt(result.commitSha)).toContain("content(blog): publish hello");
+    expect(github.messageAt(result.commitSha)).toContain("CMS-Actor: web");
+    expect(github.messageAt(result.commitSha)).toContain("CMS-Lifecycle:");
+
+    // Only the published file changed between the old and new main trees.
+    const before = github.commits.get(oldMain)?.files ?? new Map();
+    const after = github.commits.get(result.commitSha)?.files ?? new Map();
+    const changed = [...after.keys()].filter((path) => after.get(path) !== before.get(path));
+    expect(changed).toEqual([PUBLISHED_ID]);
+    expect(after.get(PUBLISHED_ID)).toContain("Edited body.\n");
+    expect(after.get(PUBLISHED_ID)).toContain("isPublish: true\n");
+    expect(after.get(PUBLISHED_ID)).toContain("publishDate: 2026-01-02\n");
+    expect(after.get(PUBLISHED_ID)).toMatch(/^updateDate: \S+$/m);
+
+    expect(github.refs.has(draftRefName(PUBLISHED_ID))).toBe(false);
+    const historyRefs = await github.listRefs(historyRefPrefix(PUBLISHED_ID));
+    expect(historyRefs).toHaveLength(1);
+    expect(historyRefs[0]?.oid).toBe(draftHead);
+    expect(github.messageAt(result.commitSha)).toContain(
+      `CMS-Lifecycle: ${historyRefs[0]?.name.split("/").at(-1)}`,
+    );
+  });
+
+  it("publishes main alone when there is no draft", async () => {
+    const { github, handlers } = setup();
+    const main = await handlers.getArticle(web, { id: PUBLISHED_ID, ref: "draft" });
+    const oldMain = github.refs.get("refs/heads/main") ?? "";
+
+    const result = await handlers.publishArticle(web, {
+      id: PUBLISHED_ID,
+      revision: main.revision,
+    });
+
+    expect(github.parentOf(result.commitSha)).toBe(oldMain);
+    expect(github.refs.has(draftRefName(PUBLISHED_ID))).toBe(false);
+    expect(await github.listRefs(historyRefPrefix(PUBLISHED_ID))).toEqual([]);
+    expect(github.fileAt("refs/heads/main", PUBLISHED_ID)).toMatch(/^updateDate: \S+$/m);
+  });
+
+  it("changes nothing when the draft moved just before publishing", async () => {
+    const { github, handlers } = setup();
+    const draft = await editPublished(handlers, "Mine.\n");
+    const oldMain = github.refs.get("refs/heads/main") ?? "";
+    github.faults.push((fake) => {
+      fake.refs.set(draftRefName(PUBLISHED_ID), "f".repeat(40));
+    });
+
+    const error = await rejectionOf(
+      handlers.publishArticle(web, { id: PUBLISHED_ID, revision: draft.revision }),
+    );
+
+    expect(error.status).toBe(409);
+    expect(error.code).toBe("REVISION_CONFLICT");
+    expect(github.refs.get("refs/heads/main")).toBe(oldMain);
+    expect(await github.listRefs(historyRefPrefix(PUBLISHED_ID))).toEqual([]);
+  });
+
+  it("does not overwrite a main that moved on another file while publishing", async () => {
+    const { github, handlers } = setup();
+    const draft = await editPublished(handlers, "Mine.\n");
+    const draftHead = github.refs.get(draftRefName(PUBLISHED_ID)) ?? "";
+    const oldMain = github.refs.get("refs/heads/main") ?? "";
+    const movedMain = await github.createCommit({
+      parentOid: oldMain,
+      message: "Someone else on main\n",
+      files: [{ path: "README.md", text: "Changed elsewhere.\n" }],
+    });
+    github.faults.push((fake) => {
+      fake.refs.set("refs/heads/main", movedMain);
+    });
+
+    const error = await rejectionOf(
+      handlers.publishArticle(web, { id: PUBLISHED_ID, revision: draft.revision }),
+    );
+
+    expect(error.code).toBe("REVISION_CONFLICT");
+    expect(github.refs.get("refs/heads/main")).toBe(movedMain);
+    expect(github.refs.get(draftRefName(PUBLISHED_ID))).toBe(draftHead);
+    expect(await github.listRefs(historyRefPrefix(PUBLISHED_ID))).toEqual([]);
+  });
+
+  it("refuses to publish a draft that fails the publish check", async () => {
+    const { github, handlers } = setup();
+    const main = await handlers.getArticle(web, { id: PUBLISHED_ID, ref: "draft" });
+    const draft = await handlers.updateArticle(web, {
+      id: PUBLISHED_ID,
+      revision: main.revision,
+      frontmatterRaw: `${main.frontmatterRaw}careerDate: 2026-01-01\n`,
+    });
+    const oldMain = github.refs.get("refs/heads/main") ?? "";
+
+    const error = await rejectionOf(
+      handlers.publishArticle(web, { id: PUBLISHED_ID, revision: draft.revision }),
+    );
+
+    expect(error.status).toBe(422);
+    expect(error.code).toBe("INVALID_FRONTMATTER");
+    expect(error.details?.issues).toEqual(
+      expect.arrayContaining([expect.objectContaining({ field: "careerDate" })]),
+    );
+    expect(github.refs.get("refs/heads/main")).toBe(oldMain);
+    expect(github.refs.has(draftRefName(PUBLISHED_ID))).toBe(true);
+    expect(await github.listRefs(historyRefPrefix(PUBLISHED_ID))).toEqual([]);
+  });
+
+  it("reports the transition and reference warnings without writing", async () => {
+    const { github, handlers } = setup();
+    await editPublished(handlers, "See [[missing]].\n");
+    const mainOid = github.refs.get("refs/heads/main") ?? "";
+    const draftOid = github.refs.get(draftRefName(PUBLISHED_ID)) ?? "";
+    const createdBefore = github.createdCommits;
+
+    const check = await handlers.getPublicationCheck(web, { id: PUBLISHED_ID });
+
+    expect(check.action).toBe("update");
+    expect(check.frontmatterIssues).toEqual([]);
+    expect(check.referenceIssues).toEqual([
+      expect.objectContaining({ code: "reference.unresolved", target: "missing" }),
+    ]);
+    expect(github.refs.get("refs/heads/main")).toBe(mainOid);
+    expect(github.refs.get(draftRefName(PUBLISHED_ID))).toBe(draftOid);
+    expect(github.createdCommits).toBe(createdBefore);
+  });
+
+  it("unpublishes main and leaves the draft alone", async () => {
+    const { github, handlers } = setup();
+    const draft = await editPublished(handlers, "Edited body.\n");
+    const draftHead = github.refs.get(draftRefName(PUBLISHED_ID)) ?? "";
+
+    const result = await handlers.unpublishArticle(web, {
+      id: PUBLISHED_ID,
+      revision: draft.revision,
+    });
+
+    expect(result).toMatchObject({ id: PUBLISHED_ID, status: "unpublished" });
+    const mainText = github.fileAt("refs/heads/main", PUBLISHED_ID) ?? "";
+    expect(mainText).toContain("isPublish: false\n");
+    expect(mainText).toContain("publishDate: 2026-01-02\n");
+    expect(mainText).toContain("Hello body.\n");
+    expect(github.refs.get(draftRefName(PUBLISHED_ID))).toBe(draftHead);
+    expect(github.fileAt(draftRefName(PUBLISHED_ID), PUBLISHED_ID)).toContain("Edited body.\n");
+
+    const current = await handlers.getArticle(web, { id: PUBLISHED_ID, ref: "draft" });
+    expect(current.status).toBe("unpublished");
+  });
+
+  it("answers NOT_PUBLISHED for an article that is not published on main", async () => {
+    const { handlers } = setup();
+    const created = await handlers.createArticle(web, { type: "blog", slug: "fresh" });
+
+    const error = await rejectionOf(
+      handlers.unpublishArticle(web, { id: created.id, revision: created.revision }),
+    );
+
+    expect(error.status).toBe(409);
+    expect(error.code).toBe("NOT_PUBLISHED");
+  });
+
+  it("deletes a main-only article into the removed list and restores it", async () => {
+    const { github, handlers } = setup();
+    const main = await handlers.getArticle(web, { id: PUBLISHED_ID, ref: "draft" });
+    const oldMain = github.refs.get("refs/heads/main") ?? "";
+
+    const result = await handlers.deleteArticle(web, {
+      id: PUBLISHED_ID,
+      revision: main.revision,
+    });
+
+    expect(github.parentOf(result.commitSha)).toBe(oldMain);
+    expect(github.fileAt("refs/heads/main", PUBLISHED_ID)).toBeUndefined();
+    const historyRefs = await github.listRefs(historyRefPrefix(PUBLISHED_ID));
+    expect(historyRefs).toHaveLength(1);
+    // The history head is the empty lifecycle commit on the old main, whose
+    // tree still holds the deleted file.
+    expect(github.parentOf(historyRefs[0]?.oid ?? "")).toBe(oldMain);
+    expect(github.fileAt(historyRefs[0]?.name ?? "", PUBLISHED_ID)).toBe(PUBLISHED_FILE);
+
+    const removed = await handlers.listArticles(web, { removed: true, limit: 20 });
+    expect(removed.items.map((item) => item.id)).toEqual([PUBLISHED_ID]);
+
+    const lifecycleId = historyRefs[0]?.name.split("/").at(-1) ?? "";
+    const [version] = await handlers.listVersions(web, {
+      id: PUBLISHED_ID,
+      lifecycle: lifecycleId,
+    });
+    const restored = await handlers.restoreVersion(web, {
+      id: PUBLISHED_ID,
+      revision: null,
+      commit: version?.commit ?? "",
+    });
+    expect(restored).toMatchObject({ body: "Hello body.\n", hasDraft: true });
+  });
+
+  it("deletes an article with a draft by closing that draft's lifecycle", async () => {
+    const { github, handlers } = setup();
+    const draft = await editPublished(handlers, "Draft text.\n");
+    const draftHead = github.refs.get(draftRefName(PUBLISHED_ID)) ?? "";
+
+    await handlers.deleteArticle(web, { id: PUBLISHED_ID, revision: draft.revision });
+
+    expect(github.fileAt("refs/heads/main", PUBLISHED_ID)).toBeUndefined();
+    expect(github.refs.has(draftRefName(PUBLISHED_ID))).toBe(false);
+    const historyRefs = await github.listRefs(historyRefPrefix(PUBLISHED_ID));
+    expect(historyRefs).toHaveLength(1);
+    expect(historyRefs[0]?.oid).toBe(draftHead);
+
+    const removed = await handlers.listArticles(web, { removed: true, limit: 20 });
+    expect(removed.items.map((item) => item.id)).toEqual([PUBLISHED_ID]);
+
+    const lifecycleId = historyRefs[0]?.name.split("/").at(-1) ?? "";
+    const [version] = await handlers.listVersions(web, {
+      id: PUBLISHED_ID,
+      lifecycle: lifecycleId,
+    });
+    const restored = await handlers.restoreVersion(web, {
+      id: PUBLISHED_ID,
+      revision: null,
+      commit: version?.commit ?? "",
+    });
+    expect(restored.body).toBe("Draft text.\n");
+  });
+
+  it("answers NOT_ON_MAIN for a draft-only article", async () => {
+    const { github, handlers } = setup();
+    const created = await handlers.createArticle(web, { type: "blog", slug: "fresh" });
+
+    const error = await rejectionOf(
+      handlers.deleteArticle(web, { id: created.id, revision: created.revision }),
+    );
+
+    expect(error.status).toBe(409);
+    expect(error.code).toBe("NOT_ON_MAIN");
+    expect(github.refs.has(draftRefName(created.id))).toBe(true);
   });
 });
 

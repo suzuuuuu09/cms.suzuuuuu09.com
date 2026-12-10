@@ -12,7 +12,6 @@ import {
   type DiscardDraftInput,
   type DiscardDraftResult,
   type DuplicateArticleInput,
-  editFrontmatterField,
   type GetArticleQuery,
   type GetHistoryQuery,
   type GetVersionQuery,
@@ -23,7 +22,6 @@ import {
   type ListVersionsQuery,
   type PublishArticleInput,
   type PublishResult,
-  readFrontmatter,
   type RestoreVersionInput,
   type SettingsDocument,
   type UpdateArticleInput,
@@ -45,9 +43,18 @@ import {
   noDraft,
   notFound,
   revisionConflict,
+  statusFromMain,
   summaryFields,
   versionNotFound,
 } from "../articles";
+import {
+  assertPublishable,
+  type MainArticleText,
+  notOnMain,
+  notPublished,
+  preparePublication,
+  prepareUnpublish,
+} from "../publication";
 import { createLifecycleId, lifecycleStartedAt } from "../github/ref-names";
 import type { AssetUploadDeps } from "../r2/asset-upload";
 import { createInMemoryAssetIndex, type AssetIndexStore } from "../r2/asset-manager";
@@ -296,6 +303,21 @@ export function createMockArticleHandlers(options: MockArticleStoreOptions = {})
     return Array.from(records.values())
       .map((entry) => entry.draft ?? entry.main)
       .filter((doc): doc is ArticleDocument => doc !== undefined);
+  }
+
+  function mainArticleTexts(): MainArticleText[] {
+    return Array.from(records.values()).flatMap((entry) =>
+      entry.main
+        ? [
+            {
+              id: entry.main.id,
+              type: entry.main.type,
+              frontmatterRaw: entry.main.frontmatterRaw,
+              body: entry.main.body,
+            },
+          ]
+        : [],
+    );
   }
 
   /** Main and draft texts alike, since a new slug must be free in both. */
@@ -578,57 +600,146 @@ export function createMockArticleHandlers(options: MockArticleStoreOptions = {})
       input: PublishArticleInput,
     ): Promise<PublishResult> {
       const entry = records.get(input.id);
-      if (!entry) {
-        throw new CmsApiHttpError(404, "NOT_FOUND", `Article '${input.id}' was not found.`);
+      const current = entry?.draft ?? entry?.main;
+      if (!entry || !current) {
+        throw notFound(input.id);
       }
-
-      const current = entry.draft ?? entry.main;
-      if (!current) {
-        throw new CmsApiHttpError(404, "NOT_FOUND", `Article '${input.id}' was not found.`);
-      }
-
       if (current.revision !== input.revision) {
-        throw new CmsApiHttpError(
-          409,
-          "REVISION_CONFLICT",
-          `Revision mismatch while publishing '${input.id}'.`,
-          { hint: "Reload the latest draft revision before publishing." },
-        );
+        throw revisionConflict(input.id);
       }
+
+      // The same transition and validation as the GitHub store (ADR-082), so
+      // the mock cannot publish an article main would refuse.
+      const preparation = preparePublication({
+        id: input.id,
+        type: current.type,
+        frontmatterRaw: current.frontmatterRaw,
+        body: current.body,
+        mainFrontmatterRaw: entry.main?.frontmatterRaw,
+        mainArticles: mainArticleTexts(),
+        now: new Date(),
+      });
+      assertPublishable(preparation);
 
       const nextVersion = entry.version + 1;
-      const now = new Date().toISOString();
-
-      const read = readFrontmatter(current.frontmatterRaw);
-      const publishDate = read.ok ? read.fields.publishDate : undefined;
-      let publishedRaw = editFrontmatterField(current.frontmatterRaw, "isPublish", true);
-      publishedRaw = editFrontmatterField(publishedRaw, "publishedOnce", true);
-      if (typeof publishDate !== "string") {
-        publishedRaw = editFrontmatterField(publishedRaw, "publishDate", now.slice(0, 10));
-      }
-
       const publishedDoc: ArticleDocument = {
         ...current,
-        status: "published",
+        status: preparation.action === "page" ? current.status : "published",
         hasDraft: false,
         revision: makeRevision(input.id, nextVersion, false),
-        updatedAt: now,
+        updatedAt: new Date().toISOString(),
         updatedBy: principal.actor,
         ref: "main",
-        frontmatterRaw: publishedRaw,
+        frontmatterRaw: preparation.frontmatterRaw,
       };
 
       mainVersion += 1;
       entry.version = nextVersion;
       entry.main = publishedDoc;
-      // shortcut: a published lifecycle is dropped, not kept as history; Phase 5 decides how it is kept.
+      if (entry.lifecycle) {
+        history.set(input.id, [...(history.get(input.id) ?? []), entry.lifecycle]);
+      }
       delete entry.lifecycle;
       delete entry.draft;
 
       return {
         id: input.id,
         status: "published",
-        publishedAt: now,
+        publishedAt: preparation.timestamp,
+        commitSha: `mocksha-${nextVersion.toString(16).padStart(8, "0")}`,
+      };
+    },
+
+    async getPublicationCheck(_principal: CmsApiPrincipal, query: { id: string }) {
+      const entry = records.get(query.id);
+      const current = entry?.draft ?? entry?.main;
+      if (!entry || !current) {
+        throw notFound(query.id);
+      }
+      const preparation = preparePublication({
+        id: query.id,
+        type: current.type,
+        frontmatterRaw: current.frontmatterRaw,
+        body: current.body,
+        mainFrontmatterRaw: entry.main?.frontmatterRaw,
+        mainArticles: mainArticleTexts(),
+        now: new Date(),
+      });
+      return {
+        action: preparation.action,
+        frontmatterIssues: preparation.frontmatterIssues,
+        referenceIssues: preparation.referenceIssues,
+      };
+    },
+
+    async unpublishArticle(principal: CmsApiPrincipal, input: { id: string; revision: string }) {
+      const entry = records.get(input.id);
+      const current = entry?.draft ?? entry?.main;
+      if (!entry || !current) {
+        throw notFound(input.id);
+      }
+      if (!entry.main || statusFromMain(entry.main.frontmatterRaw) !== "published") {
+        throw notPublished(input.id);
+      }
+      if (current.revision !== input.revision) {
+        throw revisionConflict(input.id);
+      }
+
+      const nextVersion = entry.version + 1;
+      const transitioned = prepareUnpublish(entry.main.frontmatterRaw, new Date());
+      entry.version = nextVersion;
+      entry.main = {
+        ...entry.main,
+        ...summaryFields(transitioned, entry.main.slug),
+        status: "unpublished",
+        revision: makeRevision(input.id, nextVersion, false),
+        updatedAt: new Date().toISOString(),
+        updatedBy: principal.actor,
+        frontmatterRaw: transitioned,
+      };
+      if (entry.draft) {
+        entry.draft = { ...entry.draft, status: "unpublished" };
+      }
+      mainVersion += 1;
+
+      return {
+        id: input.id,
+        status: "unpublished" as const,
+        commitSha: `mocksha-${nextVersion.toString(16).padStart(8, "0")}`,
+      };
+    },
+
+    async deleteArticle(_principal: CmsApiPrincipal, input: { id: string; revision: string }) {
+      const entry = records.get(input.id);
+      const current = entry?.draft ?? entry?.main;
+      if (!entry || !current) {
+        throw notFound(input.id);
+      }
+      if (!entry.main) {
+        throw notOnMain(input.id);
+      }
+      if (current.revision !== input.revision) {
+        throw revisionConflict(input.id);
+      }
+
+      const nextVersion = entry.version + 1;
+      // Keep the deleted text in history, as the GitHub store's history ref
+      // does, so the removed list and restore work the same way (ADR-082).
+      const lifecycle = entry.draft
+        ? (entry.lifecycle ?? {
+            lifecycleId: createLifecycleId(),
+            versions: [versionFrom(entry.draft, entry.draft.updatedBy)],
+          })
+        : {
+            lifecycleId: createLifecycleId(),
+            versions: [versionFrom(entry.main, "web")],
+          };
+      history.set(input.id, [...(history.get(input.id) ?? []), lifecycle]);
+      records.delete(input.id);
+      mainVersion += 1;
+
+      return {
+        id: input.id,
         commitSha: `mocksha-${nextVersion.toString(16).padStart(8, "0")}`,
       };
     },
