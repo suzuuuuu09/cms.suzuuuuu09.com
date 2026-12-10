@@ -102,9 +102,9 @@ import {
 
 // ADR-039 & ADR-060: local IndexedDB and remote GitHub auto-save intervals.
 export const LOCAL_SAVE_DELAY_MS = 500;
-export const LOCAL_SAVE_MAX_WAIT_MS = 5_000;
-export const REMOTE_SAVE_DELAY_MS = 30_000;
-export const REMOTE_SAVE_MAX_WAIT_MS = 5 * 60 * 1000;
+const LOCAL_SAVE_MAX_WAIT_MS = 5_000;
+const REMOTE_SAVE_DELAY_MS = 30_000;
+const REMOTE_SAVE_MAX_WAIT_MS = 5 * 60 * 1000;
 export { BACKOFF_INITIAL_MS, BACKOFF_MAX_MS };
 
 export interface SyncTimings {
@@ -121,7 +121,7 @@ export interface SyncTimings {
 
 // Well above the once-a-minute timers browsers allow hidden tabs, so a live
 // tab in the background is never mistaken for a crashed one.
-export const OTHER_TAB_TIMEOUT_MS = 90_000;
+const OTHER_TAB_TIMEOUT_MS = 90_000;
 
 const DEFAULT_SYNC_TIMINGS: SyncTimings = {
   localSaveDelayMs: LOCAL_SAVE_DELAY_MS,

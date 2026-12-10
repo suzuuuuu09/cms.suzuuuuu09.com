@@ -57,7 +57,7 @@ export function isImageFile(file: { type: string }): boolean {
 }
 
 /** Only the image files of a paste or drop; the rest keeps the default behaviour. */
-export function imageFilesIn(
+function imageFilesIn(
   data: {
     files: ArrayLike<{ type: string }>;
   } | null,
@@ -115,7 +115,7 @@ export interface ImageConversionEnv {
   createCanvas(width: number, height: number): ConversionCanvas;
 }
 
-export function defaultImageConversionEnv(): ImageConversionEnv {
+function defaultImageConversionEnv(): ImageConversionEnv {
   return {
     createImageBitmap: (source, options) =>
       createImageBitmap(source, options as ImageBitmapOptions),

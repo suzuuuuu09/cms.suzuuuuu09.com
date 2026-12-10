@@ -171,7 +171,7 @@ function conversionFailureReason(
   return new VideoConversionError("動画を変換できませんでした。", "conversion-failed");
 }
 
-export function defaultVideoConversionEnv(): VideoConversionEnv {
+function defaultVideoConversionEnv(): VideoConversionEnv {
   return {
     async createConversion(file, video, callbacks) {
       // Loaded only now, when a video was actually chosen (ADR-080): the

@@ -8,7 +8,7 @@ export type PreviewHtmlRenderer = typeof portfolioRenderPreviewHtml;
  * Authenticated draft-asset URL for one preview asset key (ADR-074).
  * `assetKey` is `assets/<file name>` as produced by the preview renderer.
  */
-export function resolvePreviewAssetUrl(assetKey: string): string {
+function resolvePreviewAssetUrl(assetKey: string): string {
   return `/api/assets?key=${encodeURIComponent(assetKey)}`;
 }
 
@@ -17,7 +17,7 @@ export function resolvePreviewAssetUrl(assetKey: string): string {
  * only sources that came from the authenticated `/api/assets` resolver map
  * back to their public file name; anything else has no fallback.
  */
-export function previewPublicFallbackUrl(src: string | null): string | null {
+function previewPublicFallbackUrl(src: string | null): string | null {
   if (!src) {
     return null;
   }

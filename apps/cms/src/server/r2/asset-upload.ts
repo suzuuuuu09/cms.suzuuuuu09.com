@@ -14,7 +14,7 @@ const MAX_ASSET_BYTES = 10_000_000;
 const IDEMPOTENCY_KEY_RE = /^[A-Za-z0-9_-]{1,128}$/;
 const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 export { ASSET_KEY_RE };
-export const BODY_SHA256_METADATA_KEY = "sha256";
+const BODY_SHA256_METADATA_KEY = "sha256";
 
 /** The metadata of the stored body that a retry reads back to recognise its own write. */
 export interface AssetObjectHead {
