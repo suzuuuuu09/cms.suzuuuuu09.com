@@ -576,6 +576,7 @@ export function ArticleEditor({
   }, [clearRemoteTimers]);
 
   const saveToRemoteRef = useRef<(manual?: boolean) => Promise<void>>(async () => {});
+  const handleManualSaveRef = useRef<() => Promise<void>>(async () => {});
   saveToRemoteRef.current = async (manual = false) => {
     const activeClient = clientRef.current;
     if (!activeClient || remoteMissingRef.current) {
@@ -1186,7 +1187,7 @@ export function ArticleEditor({
     const onKeyDown = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s") {
         event.preventDefault();
-        void saveToRemoteRef.current(true);
+        void handleManualSaveRef.current();
       }
     };
 
@@ -1985,9 +1986,10 @@ export function ArticleEditor({
     return inserted;
   };
 
-  // Manual save only (ADR-075): formatting runs as its own history event, so
-  // one undo removes exactly the inserted spaces. Autosave and the pre-action
-  // saves call saveToRemoteRef directly and keep their text unformatted.
+  // Manual save (the 保存 button and Ctrl+S/Cmd+S, ADR-075): formatting runs
+  // as its own history event, so one undo removes exactly the inserted
+  // spaces. Autosave and the pre-action saves call saveToRemoteRef directly
+  // and keep their text unformatted.
   const handleManualSave = async () => {
     const view = getEditorView();
     let editCount = 0;
@@ -2011,6 +2013,8 @@ export function ArticleEditor({
     setFormattedCount(editCount);
     await saveToRemoteRef.current(true);
   };
+
+  handleManualSaveRef.current = handleManualSave;
 
   if (!resumed) {
     return <div className="p-4 text-sm text-muted-foreground">読み込み中…</div>;

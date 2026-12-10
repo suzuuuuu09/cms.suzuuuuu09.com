@@ -6,6 +6,7 @@ const CJK_PATTERN = /[\p{sc=Han}\p{sc=Katakana}\p{sc=Hiragana}\p{sc=Hangul}]/u;
 const ASCII_WORD_PATTERN = /^[A-Za-z0-9]$/;
 const HTML_TAG_PATTERN = /<\/?[A-Za-z][^<>]*>|<![A-Za-z][^<>]*>|<\?[^<>]*\?>/y;
 const BARE_URL_PATTERN = /https?:\/\/\S+/y;
+const DEFINITION_PATTERN = /\[([^\]\n]+)\]:/y;
 
 // Symbols that may follow a CJK character directly, and symbols that may precede one directly.
 const AFTER_CJK = new Set("-+'\"([¥$");
@@ -25,7 +26,8 @@ type ProtectedKind =
   | "wikiEmbed"
   | "footnote"
   | "tag"
-  | "url";
+  | "url"
+  | "definition";
 
 type ProtectedRange = { start: number; end: number; kind: ProtectedKind };
 
@@ -174,9 +176,13 @@ function footnoteEnd(body: string, pos: number): number | null {
   return closing + 1;
 }
 
-function linkEnd(body: string, pos: number, isImage: boolean): number | null {
+function normalizeLinkLabel(label: string): string {
+  return label.trim().replace(/\s+/gu, " ").toLowerCase();
+}
+
+function findClosingBracket(body: string, contentStart: number): number {
   let depth = 1;
-  let i = pos + (isImage ? 2 : 1);
+  let i = contentStart;
   while (i < body.length) {
     const character = body[i];
     if (character === "\\") {
@@ -200,12 +206,12 @@ function linkEnd(body: string, pos: number, isImage: boolean): number | null {
     }
     i += 1;
   }
-  if (i >= body.length || body[i + 1] !== "(") {
-    return null;
-  }
+  return i < body.length ? i : -1;
+}
 
+function inlineDestinationEnd(body: string, openParen: number): number | null {
   let parenDepth = 1;
-  let j = i + 2;
+  let j = openParen + 1;
   while (j < body.length) {
     const character = body[j];
     if (character === "\\") {
@@ -239,6 +245,67 @@ function linkEnd(body: string, pos: number, isImage: boolean): number | null {
   return null;
 }
 
+function linkEnd(
+  body: string,
+  pos: number,
+  isImage: boolean,
+  definitionLabels: ReadonlySet<string>,
+): number | null {
+  const contentStart = pos + (isImage ? 2 : 1);
+  const bracketClose = findClosingBracket(body, contentStart);
+  if (bracketClose === -1) {
+    return null;
+  }
+
+  const following = body[bracketClose + 1];
+  if (following === "(") {
+    return inlineDestinationEnd(body, bracketClose + 1);
+  }
+  if (following === "[") {
+    // Full and collapsed references are link nodes even when their label
+    // has no definition, so they are always protected.
+    const labelClose = findClosingBracket(body, bracketClose + 2);
+    return labelClose === -1 ? null : labelClose + 1;
+  }
+
+  // A shortcut reference is plain text unless a definition for its label exists.
+  const normalized = normalizeLinkLabel(body.slice(contentStart, bracketClose));
+  return normalized !== "" && definitionLabels.has(normalized) ? bracketClose + 1 : null;
+}
+
+function definitionRange(
+  body: string,
+  pos: number,
+  foundDefinitionLabels: Set<string> | null,
+): ProtectedRange | null {
+  const lineStart = body.lastIndexOf("\n", pos - 1) + 1;
+  if (!/^ {0,3}$/.test(body.slice(lineStart, pos))) {
+    return null;
+  }
+
+  DEFINITION_PATTERN.lastIndex = pos;
+  const match = DEFINITION_PATTERN.exec(body);
+  if (match === null || match.index !== pos) {
+    return null;
+  }
+
+  // Footnote definitions (`[^label]: ...`) are not link definitions.
+  const label = match[1] ?? "";
+  if (!label.startsWith("^")) {
+    const normalized = normalizeLinkLabel(label);
+    if (normalized !== "") {
+      foundDefinitionLabels?.add(normalized);
+    }
+  }
+
+  const lineEndIndex = body.indexOf("\n", pos);
+  return {
+    start: lineStart,
+    end: lineEndIndex === -1 ? body.length : lineEndIndex,
+    kind: "definition",
+  };
+}
+
 function tagEnd(body: string, pos: number): number | null {
   if (pos > 0 && !/\s/.test(body[pos - 1] ?? "")) {
     return null;
@@ -259,7 +326,11 @@ function tagEnd(body: string, pos: number): number | null {
   return i;
 }
 
-function collectProtectedRanges(body: string): ProtectedRange[] {
+function scanProtectedRanges(
+  body: string,
+  definitionLabels: ReadonlySet<string>,
+  foundDefinitionLabels: Set<string> | null,
+): ProtectedRange[] {
   const ranges: ProtectedRange[] = [];
   let pos = 0;
 
@@ -310,20 +381,23 @@ function collectProtectedRanges(body: string): ProtectedRange[] {
       if (range === null) {
         advance = 2;
       }
-    } else if (body.startsWith("[^", pos)) {
-      const end = footnoteEnd(body, pos);
-      if (end !== null) {
-        range = { start: pos, end, kind: "footnote" };
-      }
     } else if (body.startsWith("![", pos)) {
-      const end = linkEnd(body, pos, true);
+      const end = linkEnd(body, pos, true, definitionLabels);
       if (end !== null) {
         range = { start: pos, end, kind: "image" };
       }
     } else if (body[pos] === "[") {
-      const end = linkEnd(body, pos, false);
-      if (end !== null) {
-        range = { start: pos, end, kind: "link" };
+      range = definitionRange(body, pos, foundDefinitionLabels);
+      if (range === null && body.startsWith("[^", pos)) {
+        const end = footnoteEnd(body, pos);
+        if (end !== null) {
+          range = { start: pos, end, kind: "footnote" };
+        }
+      } else if (range === null) {
+        const end = linkEnd(body, pos, false, definitionLabels);
+        if (end !== null) {
+          range = { start: pos, end, kind: "link" };
+        }
       }
     } else if (body[pos] === "<") {
       HTML_TAG_PATTERN.lastIndex = pos;
@@ -353,6 +427,14 @@ function collectProtectedRanges(body: string): ProtectedRange[] {
   }
 
   return ranges;
+}
+
+function collectProtectedRanges(body: string): ProtectedRange[] {
+  // Definitions can follow their uses, so collect their labels in a first
+  // pass (shortcut references stay plain text there) and protect them in the second.
+  const definitionLabels = new Set<string>();
+  scanProtectedRanges(body, new Set(), definitionLabels);
+  return scanProtectedRanges(body, definitionLabels, null);
 }
 
 function previousCharacter(body: string, end: number): { character: string; start: number } | null {

@@ -65,6 +65,43 @@ describe("CJK spacing on manual save (ADR-075)", () => {
     expect(patchCalls).toHaveLength(1);
   });
 
+  it("formats before saving from the Ctrl+S shortcut and reports the edit count", async () => {
+    const id = "blog/cjk-ctrl-save.md";
+    await clearUnsyncedChange(id);
+    const remote = makeDoc({ id, body: "日本語API" });
+    const { client, patchCalls } = createFakeClient(async (input) =>
+      jsonOk(
+        makeDoc({
+          id,
+          body: String(input.body),
+          frontmatterRaw: String(input.frontmatterRaw),
+          revision: "rev-2",
+        }),
+      ),
+    );
+
+    const { host } = await mountEditor({
+      articleId: id,
+      articleType: "blog",
+      remote,
+      client,
+      syncTimings: { ...FAST_TIMINGS, remoteSaveDelayMs: 5_000, remoteSaveMaxWaitMs: 10_000 },
+    });
+
+    await act(async () => {
+      window.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "s", ctrlKey: true, bubbles: true }),
+      );
+      await wait(40);
+    });
+
+    expect(patchCalls).toHaveLength(1);
+    expect(patchCalls[0]?.body).toBe("日本語 API");
+    expect(host.querySelector('[role="status"]')?.textContent).toContain(
+      "整形 1 か所（Ctrl+Z で戻せます）",
+    );
+  });
+
   it("undoes exactly the formatting in one step, keeping earlier typing", async () => {
     const id = "blog/cjk-undo.md";
     await clearUnsyncedChange(id);

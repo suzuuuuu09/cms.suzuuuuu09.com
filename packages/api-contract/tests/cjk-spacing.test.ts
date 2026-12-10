@@ -54,6 +54,28 @@ const cases: Array<[input: string, expected: string]> = [
   ["![alt](image.jpg)日本", "![alt](image.jpg)日本"],
   ["![[image.jpg]]日本", "![[image.jpg]]日本"],
   ["日本$$x$$日本", "日本$$x$$日本"],
+  [
+    "[日本語english][ref]\n\n[ref]: https://example.com",
+    "[日本語english][ref]\n\n[ref]: https://example.com",
+  ],
+  [
+    "![日本語english][ref]\n\n[ref]: https://example.com/a.png",
+    "![日本語english][ref]\n\n[ref]: https://example.com/a.png",
+  ],
+  [
+    "[日本語english][]\n\n[日本語english]: https://example.com",
+    "[日本語english][]\n\n[日本語english]: https://example.com",
+  ],
+  [
+    "[日本語english]\n\n[日本語english]: https://example.com",
+    "[日本語english]\n\n[日本語english]: https://example.com",
+  ],
+  ["[日本語english]", "[日本語 english]"],
+  ["- [ ] 日本語API", "- [ ] 日本語 API"],
+  [
+    "日本[記事][ref]を見る\n\n[ref]: https://example.com",
+    "日本 [記事][ref] を見る\n\n[ref]: https://example.com",
+  ],
   ["", ""],
 ];
 
