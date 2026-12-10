@@ -348,5 +348,5 @@ ADR-039 が競合制御の第一候補とした「`updateRefs` と `beforeOid` �
 ### ほかに分かったこと
 
 - **ルールセット違反は、条件不一致と区別できる。** 違反の拒否は `type: "UNPROCESSABLE"` と具体的な `message` を返した。1 回目で確かめた条件不一致（`type` なし、汎用文言）とは形が違う。ただし、公開の処理は 1 回目の結論どおり、エラーの形で分岐せず、ref を読み直して成否を判定する。
-- **App のトークンでの起動は、公式資料からの推論である。** GitHub は、`GITHUB_TOKEN` による push では workflow を起動しないとし、起動したい場合は「GitHub App installation access token または personal access token を `GITHUB_TOKEN` の代わりに使う」と案内している（[Triggering a workflow](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow)、2026-12-10 確認）。CMS は App の installation token で main を更新するので、起動すると見込む。App のトークンでの実際の起動は、Phase 5 の結合テストで確かめる。
+- **App のトークンでの起動は、公式資料からの推論である。** GitHub は、`GITHUB_TOKEN` による push では workflow を起動しないとし、起動したい場合は「GitHub App installation access token または personal access token を `GITHUB_TOKEN` の代わりに使う」と案内している（[Triggering a workflow](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow)、2026-12-10 確認）。CMS は App の installation token で main を更新するので、起動すると見込む。App のトークンでの実際の起動は、Phase 5 の結合テストで確かめる。2026-12-11 の公開の結合テストで、App のトークンによる公開・非公開化・削除の main 更新の 3 回とも、`push` の workflow が起動して成功したことを確かめた（実行者は App のボット）。
 - `portfolio-content` は非公開で、2026-12-10 時点でルールセットはない。main への push で Workers Builds を呼ぶ workflow（`rebuild-portfolio.yml`）がある。本番にルールセットを設定するかは、Phase 6 で利用者が判断する。
