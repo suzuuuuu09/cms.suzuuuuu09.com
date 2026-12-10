@@ -36,6 +36,7 @@ import {
   listArticlesQuerySchema,
   type ListBacklinksQuery,
   listBacklinksQuerySchema,
+  linkTitleQuerySchema,
   type ListVersionsQuery,
   listVersionsQuerySchema,
   type PublishArticleInput,
@@ -155,6 +156,11 @@ export interface CmsApiHandlers {
 export interface CreateCmsApiAppOptions {
   hooks: CmsApiAuthHooks;
   handlers: CmsApiHandlers;
+  /**
+   * Fetches a page title for a pasted URL (ADR-076). Deliberately separate
+   * from `CmsApiHandlers` so the article stores need no change for it.
+   */
+  fetchLinkTitle?: (url: string) => Promise<string | null>;
 }
 
 const validationHook = (
@@ -188,7 +194,7 @@ const validationHook = (
   );
 };
 
-export function createCmsApiApp({ hooks, handlers }: CreateCmsApiAppOptions) {
+export function createCmsApiApp({ hooks, handlers, fetchLinkTitle }: CreateCmsApiAppOptions) {
   const { authenticate, enforceOrigin, requireActor } = hooks;
 
   const app = new Hono<CmsApiEnv>()
@@ -522,6 +528,26 @@ export function createCmsApiApp({ hooks, handlers }: CreateCmsApiAppOptions) {
       async (c) => {
         const settings = await handlers.updateSettings(c.get("principal"), c.req.valid("json"));
         return c.json({ data: settings }, 200);
+      },
+    )
+    // Web only: CLI link formatting is out of scope (ADR-047, ADR-076).
+    .get(
+      "/link-title",
+      authenticate,
+      enforceOrigin,
+      requireActor(["web"]),
+      zValidator("query", linkTitleQuerySchema, validationHook),
+      async (c) => {
+        const { url } = c.req.valid("query");
+        let title: string | null = null;
+        if (fetchLinkTitle) {
+          try {
+            title = await fetchLinkTitle(url);
+          } catch {
+            title = null;
+          }
+        }
+        return c.json({ data: { title } }, 200);
       },
     )
     .notFound((c) => {

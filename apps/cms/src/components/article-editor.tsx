@@ -65,6 +65,7 @@ import {
   type ImageInsertTracker,
   insertImageReference,
 } from "@/lib/markdown-commands";
+import { linkTitlePasteExtension } from "@/lib/link-title";
 import { wikiImageBlocks } from "@/lib/editor-image-blocks";
 import { useRemoteEditorSync } from "@/lib/remote-editor-sync";
 import { requestRestore } from "@/lib/restore-version";
@@ -456,6 +457,33 @@ export function ArticleEditor({
     [],
   );
 
+  // ADR-076: pasted/dropped URLs become Markdown links once the server
+  // returns a title. Web only, so the extension exists only with a client;
+  // the resolver reads the client through its ref so the extension itself
+  // stays stable across renders.
+  const hasClient = client !== undefined && client !== null;
+  const linkTitleExtension = useMemo(
+    () =>
+      hasClient
+        ? linkTitlePasteExtension(async (url) => {
+            const activeClient = clientRef.current;
+            if (!activeClient) {
+              return null;
+            }
+            try {
+              const res = await activeClient.api["link-title"].$get({ query: { url } });
+              if (!res.ok) {
+                return null;
+              }
+              return (await res.json()).data.title ?? null;
+            } catch {
+              return null;
+            }
+          })
+        : null,
+    [hasClient],
+  );
+
   // ADR-071: wiki image embeds render below their source line. The
   // extension is a module-level StateField, so this reference is stable.
   const wikiImageExtension = useMemo(() => wikiImageBlocks(), []);
@@ -470,6 +498,7 @@ export function ArticleEditor({
       referenceCompletion,
       imageInsertExtension,
       imagePasteDropExt,
+      ...(linkTitleExtension ? [linkTitleExtension] : []),
       wikiImageExtension,
     ],
     [
@@ -479,6 +508,7 @@ export function ArticleEditor({
       referenceCompletion,
       imageInsertExtension,
       imagePasteDropExt,
+      linkTitleExtension,
       wikiImageExtension,
     ],
   );
