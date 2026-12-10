@@ -4,8 +4,8 @@
   "license": "UNLICENSED",
   "type": "module",
   "scripts": {
-    "build": "node scripts/generate-docs.mjs && vp pack src/main.ts --no-config --fail-on-warn --logLevel warn",
-    "install:local": "pnpm run build && mkdir -p \"$HOME/.local/bin\" && install -m 755 dist/main.mjs \"$HOME/.local/bin/cms\"",
+    "build": "node scripts/generate-docs.mjs && vp pack src/main.ts --no-config --fail-on-warn --logLevel warn && node ../../scripts/generate-textlint-worker.mjs dist/textlint",
+    "install:local": "pnpm run build && mkdir -p \"$HOME/.local/bin\" \"${XDG_DATA_HOME:-$HOME/.local/share}/cms\" && install -m 755 dist/main.mjs \"$HOME/.local/bin/cms\" && rm -rf \"${XDG_DATA_HOME:-$HOME/.local/share}/cms/textlint\" && cp -R dist/textlint \"${XDG_DATA_HOME:-$HOME/.local/share}/cms/textlint\"",
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {

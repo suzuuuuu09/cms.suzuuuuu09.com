@@ -17,6 +17,7 @@ import { createApi } from "./api";
 import { BUNDLED_DOCS, docTopics, findDoc } from "./docs";
 import { CliError, UsageError } from "./errors";
 import { type CommandName, HELP } from "./help";
+import type { LintText } from "./textlint";
 
 const DEFAULT_API_URL = "https://cms-cli.suzuuuuu09.com";
 
@@ -59,6 +60,7 @@ const COMMAND_OPTIONS = {
     cursor: text,
   },
   "article get": { raw: flag, main: flag },
+  "article lint": { file: text, main: flag },
   "article create": { type: text, ...CONTENT_OPTIONS },
   "article update": {
     revision: text,
@@ -88,6 +90,7 @@ export interface CliDeps {
     bytes: Uint8Array,
     image: CmsSettings["image"],
   ) => Promise<{ bytes: Uint8Array; converted: boolean }>;
+  lintText?: LintText;
   stdout: (text: string) => void;
   stderr: (text: string) => void;
 }
@@ -290,6 +293,83 @@ async function updateArticle(args: string[], connect: () => Api, deps: CliDeps):
 
   const response = await connect().articles.item.$patch({ json: { id, revision, ...changes } });
   return documentOutput((await response.json()).data);
+}
+
+async function lintArticle(args: string[], connect: () => Api, deps: CliDeps): Promise<Output> {
+  const { values, positionals } = parse(args, COMMAND_OPTIONS["article lint"]);
+  assertPositionals(positionals, 1);
+  const id = positionals[0];
+  if (values.file !== undefined && id !== undefined) {
+    throw new UsageError("--file と記事IDは同時に指定できません。");
+  }
+  if (values.file !== undefined && values.main) {
+    throw new UsageError("--main は --file と同時に指定できません。");
+  }
+  if (values.file === undefined && id === undefined) {
+    throw new UsageError("記事IDか --file を指定してください。");
+  }
+
+  const lintText = deps.lintText;
+  if (!lintText) {
+    throw new CliError(
+      "TEXTLINT_UNAVAILABLE",
+      "校正用の textlint ワーカーが見つかりませんでした。",
+      {
+        hint: "`pnpm --filter @cms/cli install:local` を再実行して、校正用のファイルを置き直してください。",
+      },
+    );
+  }
+
+  // The body is linted as written: unlike a save, 校正 does not apply the
+  // CJK spacing formatting first (ADR-047, ADR-081).
+  let body: string;
+  if (values.file !== undefined) {
+    try {
+      body = new TextDecoder("utf-8", { fatal: true }).decode(await readFile(values.file));
+    } catch (error) {
+      throw new CliError("INPUT_UNREADABLE", "本文を読み込めません。", {
+        hint: "ファイルの場所と、UTF-8 であることを確認してください。",
+        cause: error,
+      });
+    }
+  } else {
+    const ref = values.main ? "main" : "draft";
+    const response = await connect().articles.item.$get({
+      query: { id: required("記事ID", id), ref },
+    });
+    body = (await response.json()).data.body;
+  }
+
+  // The body never leaves the machine for linting, but the synced rules do
+  // come from the server on every run, so CLI and Web agree (ADR-081).
+  const settingsResponse = await connect().settings.$get();
+  const settingsBody = (await settingsResponse.json().catch(() => null)) as {
+    data?: { settings?: unknown };
+  } | null;
+  const settings = cmsSettingsSchema.safeParse(settingsBody?.data?.settings);
+  if (!settings.success) {
+    throw new CliError(
+      "SETTINGS_UNSUPPORTED",
+      "サーバーの設定の形式に対応していないため、校正できませんでした。",
+      {
+        hint: "CLI を更新してください（pnpm --filter @cms/cli install:local）",
+        cause: settings.error,
+      },
+    );
+  }
+
+  const messages = await lintText({ text: body, rules: settings.data.textlint.rules });
+  const human =
+    messages.length === 0
+      ? "指摘はありません"
+      : messages
+          .map(
+            (message) =>
+              `${message.line}:${message.column} ${message.ruleId} ${message.message.replace(/\r\n|\r|\n/g, " ")}`,
+          )
+          .join("\n");
+
+  return { data: { messages }, human };
 }
 
 async function uploadImage(args: string[], connect: () => Api, deps: CliDeps): Promise<Output> {
@@ -495,6 +575,8 @@ async function run(argv: string[], deps: CliDeps): Promise<Output | string> {
       return createArticle(args, connect, deps);
     case "article update":
       return updateArticle(args, connect, deps);
+    case "article lint":
+      return lintArticle(args, connect, deps);
     case "image upload":
       return uploadImage(args, connect, deps);
     case "auth status":

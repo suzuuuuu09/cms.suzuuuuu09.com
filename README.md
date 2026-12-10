@@ -52,7 +52,7 @@ node scripts/verify-portfolio-core.mjs /path/to/suzuuuuu09-portfolio-core-0.1.0.
 
 ## CLI
 
-`cloudflared` が必要。次のコマンドで `~/.local/bin/cms` に入れる。更新するときも同じコマンドを使う。
+`cloudflared` が必要。次のコマンドで `~/.local/bin/cms` に入れる。更新するときも同じコマンドを使う。`install:local` は `cms` 本体に加えて、校正用の textlint ワーカーと辞書も `~/.local/share/cms/textlint/`（`XDG_DATA_HOME` があればその下の `cms/textlint/`）に置く。
 
 ```bash
 pnpm --filter @cms/cli install:local

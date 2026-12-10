@@ -41,6 +41,7 @@
 - `EMPTY_BODY`：更新時の本文が空なため中止しました。入力を確認してください。本文を空にする操作は Web で行います。
 - `INPUT_UNREADABLE`：本文や画像ファイルを読み込めませんでした。ファイルの場所と、本文の場合は UTF-8 であることを確認してください。
 - `BUN_REQUIRED` / `IMAGE_UNREADABLE` / `SETTINGS_UNSUPPORTED` / `PAYLOAD_TOO_LARGE`：画像アップロードのエラーです。`cms docs show image` を参照してください。
+- `TEXTLINT_UNAVAILABLE` / `TEXTLINT_FAILED`：校正用の textlint ワーカーが見つからないか、校正できませんでした。`pnpm --filter @cms/cli install:local` を再実行してください。詳しくは `cms docs show article` を参照してください。
 - `NETWORK_ERROR` / `TIMEOUT`：接続を確認してください。`CMS_API_URL` が正しいことも確認してください。
 - `UNEXPECTED_RESPONSE`：API の応答が正しくありません。書き込みの場合は、保存されたかどうか分からないことがあります。下の「結果が分からない書き込み」を参照してください。
 - `INCOMPATIBLE_API_VERSION`：CLI と API の互換性が失われています。CLI を更新してください（`pnpm --filter @cms/cli install:local`）。

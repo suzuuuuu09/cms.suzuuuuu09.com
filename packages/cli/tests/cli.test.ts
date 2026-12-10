@@ -10,6 +10,7 @@ import { FakeAssetBucket, fakeReserve, webpBytes } from "../../../apps/cms/tests
 import { logout } from "../src/auth";
 import { type CliDeps, runCli } from "../src/cli";
 import { authRequired } from "../src/errors";
+import type { LintMessage, LintTextInput } from "../src/textlint";
 
 const TOKEN = "secret-token";
 
@@ -225,6 +226,10 @@ describe("command line", () => {
     ["a page as a new article", ["article", "create", "--type", "page", "--slug", "x"]],
     ["a limit out of range", ["article", "list", "--limit", "101"]],
     ["a bad timeout", ["article", "list", "--timeout", "0"]],
+    ["lint without a target", ["article", "lint"]],
+    ["lint with both an id and --file", ["article", "lint", "about.md", "--file", "x.md"]],
+    ["lint --main with --file", ["article", "lint", "--file", "x.md", "--main"]],
+    ["lint with an extra argument", ["article", "lint", "about.md", "x"]],
   ])("exits with 2 for %s, without connecting", async (_name, argv) => {
     const { errorCode, readToken } = setup();
 
@@ -536,6 +541,158 @@ describe("uploading an image", () => {
     expect(result.stderr).toContain("NETWORK_ERROR");
     expect(result.stderr).toContain("--idempotency-key cli-upload-1");
     expect(storedKeys()).toEqual([]);
+  });
+});
+
+describe("linting an article", () => {
+  function setupLint(
+    messages: LintMessage[],
+    rules: CmsSettings["textlint"]["rules"] = { "preset-ai-words-ja": false },
+  ) {
+    const calls: LintTextInput[] = [];
+    const lintText: NonNullable<CliDeps["lintText"]> = async (input) => {
+      calls.push(input);
+      return messages;
+    };
+    const handlers: CmsApiHandlers = {
+      ...createMockArticleHandlers(),
+      getSettings: async () => ({
+        revision: "test-settings",
+        settings: { ...DEFAULT_CMS_SETTINGS, textlint: { rules } },
+      }),
+    };
+    return { ...setup({ lintText }, handlers), calls };
+  }
+
+  it("lints the saved article, prints one line per message, and still exits 0", async () => {
+    const messages: LintMessage[] = [
+      {
+        line: 1,
+        column: 1,
+        ruleId: "ai-words-ja/no-ai-words",
+        message: '"壊れる" はAIが書いた文章で多用される表現です。',
+      },
+      {
+        line: 1,
+        column: 13,
+        ruleId: "ja-technical-writing/ja-no-redundant-expression",
+        message: "冗長な表現です。\n解説: https://example.com/rule",
+      },
+    ];
+    const { cms, data, calls } = setupLint(messages);
+    const file = join(dir, "body.md");
+    await writeFile(file, "壊れる文章です。力を発揮することができる。\n");
+    const created = await data(
+      "article",
+      "create",
+      "--type",
+      "blog",
+      "--slug",
+      "lint-post",
+      "--file",
+      file,
+    );
+
+    const result = await cms("article", "lint", created.id);
+    expect(result).toEqual({
+      exitCode: 0,
+      stdout:
+        '1:1 ai-words-ja/no-ai-words "壊れる" はAIが書いた文章で多用される表現です。\n' +
+        "1:13 ja-technical-writing/ja-no-redundant-expression 冗長な表現です。 解説: https://example.com/rule\n",
+      stderr: "",
+    });
+    expect(calls).toEqual([{ text: created.body, rules: { "preset-ai-words-ja": false } }]);
+    expect(await data("article", "lint", created.id)).toEqual({ messages });
+  });
+
+  it("reports that there are no messages, in text and as JSON", async () => {
+    const { cms, data } = setupLint([]);
+    const file = join(dir, "body.md");
+    await writeFile(file, "問題のない文章です。\n");
+
+    expect(await cms("article", "lint", "--file", file)).toEqual({
+      exitCode: 0,
+      stdout: "指摘はありません\n",
+      stderr: "",
+    });
+    expect(await data("article", "lint", "--file", file)).toEqual({ messages: [] });
+  });
+
+  it("lints a --file as written, fetching only the settings", async () => {
+    const { cms, calls, fetchMock } = setupLint([]);
+    const file = join(dir, "draft.md");
+    await writeFile(file, "日本語APIです。\n");
+
+    const result = await cms("article", "lint", "--file", file);
+
+    expect(result.exitCode).toBe(0);
+    // No CJK spacing is applied before linting, unlike a save.
+    expect(calls[0]?.text).toBe("日本語APIです。\n");
+    const urls = fetchMock.mock.calls.map(([input]) => new Request(input as RequestInfo).url);
+    expect(urls).toHaveLength(1);
+    expect(new URL(urls[0] ?? "").pathname).toBe("/api/settings");
+  });
+
+  it("passes empty rules through when the stored rules are empty", async () => {
+    const { data, calls } = setupLint([], {});
+
+    await data("article", "lint", "about.md");
+
+    expect(calls[0]?.rules).toEqual({});
+  });
+
+  it("lints the draft by default and main with --main", async () => {
+    const { data, calls, fetchMock } = setupLint([]);
+    const draft = await data("article", "get", "about.md");
+    const main = await data("article", "get", "about.md", "--main");
+    fetchMock.mockClear();
+
+    await data("article", "lint", "about.md");
+    await data("article", "lint", "about.md", "--main");
+
+    expect(calls.map((call) => call.text)).toEqual([draft.body, main.body]);
+    const refs = fetchMock.mock.calls
+      .map(([input]) => new URL(new Request(input as RequestInfo).url))
+      .filter((url) => url.searchParams.has("ref"))
+      .map((url) => url.searchParams.get("ref"));
+    expect(refs).toEqual(["draft", "main"]);
+  });
+
+  it("stops with SETTINGS_UNSUPPORTED when the stored rules do not fit the schema", async () => {
+    const calls: LintTextInput[] = [];
+    const lintText: NonNullable<CliDeps["lintText"]> = async (input) => {
+      calls.push(input);
+      return [];
+    };
+    const handlers: CmsApiHandlers = {
+      ...createMockArticleHandlers(),
+      getSettings: async () => ({
+        revision: "test-settings",
+        settings: {
+          ...DEFAULT_CMS_SETTINGS,
+          textlint: { rules: "oops" },
+        } as unknown as CmsSettings,
+      }),
+    };
+    const { errorCode } = setup({ lintText }, handlers);
+    const file = join(dir, "body.md");
+    await writeFile(file, "文章です。\n");
+
+    expect(await errorCode("article", "lint", "--file", file)).toEqual({
+      exitCode: 1,
+      code: "SETTINGS_UNSUPPORTED",
+    });
+    expect(calls).toEqual([]);
+  });
+
+  it("stops with TEXTLINT_UNAVAILABLE without connecting when no linter is wired", async () => {
+    const { errorCode, fetchMock } = setup();
+
+    expect(await errorCode("article", "lint", "about.md")).toEqual({
+      exitCode: 1,
+      code: "TEXTLINT_UNAVAILABLE",
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });
 

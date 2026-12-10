@@ -63,6 +63,21 @@ CLI は自動でマージしたり、古いリビジョンを最新の値に置�
 
 `--file` に指定するファイルは Frontmatter を含まない本文の Markdown です。UTF-8 でない本文は `INPUT_UNREADABLE` で拒否されます。整形後の本文は、作成・更新の成功時の出力で確認できます。
 
+## 校正
+
+```bash
+cms article lint blog/example.md
+cms article lint blog/example.md --main
+cms article lint --file body.md
+```
+
+- 保存済み記事をローカルで校正します。既定は下書きがあれば下書き、なければ `main` の内容で、`get` と同じです。`--main` を付けると `main` の内容を校正します。
+- `--file` では記事IDなしで、未保存の Markdown ファイルを校正します。記事IDと `--file` は同時に指定できません。`--file` の内容は保存時整形（CJKスペースなど）をせず、そのまま校正します。
+- 本文はサーバーへ送りません。設定だけ `GET /api/settings` で毎回取得し、Web と同じルールで校正します（空でない `textlint.rules` は初期設定に重ねます）。サーバーの設定が CLI のスキーマに合わないときは `SETTINGS_UNSUPPORTED` で止まります。
+- 出力は指摘ごとに `行:列 ルールID メッセージ` を1行ずつ出します。指摘がなければ「指摘はありません」と出ます。`--json` では `messages` に `line`、`column`、`ruleId`、`message` が入ります。
+- 指摘があっても終了コードは 0 です。自動修正や保存はしません。
+- 校正には、導入時に置かれる textlint ワーカーと辞書が必要です。見つからないときは `TEXTLINT_UNAVAILABLE` になります。その場合は `pnpm --filter @cms/cli install:local` を再実行してください。
+
 ## CLI でできない操作
 
 公開・非公開化、削除、ファイル名の変更（改名）、履歴の閲覧・復元、下書きの破棄は Web で行います。CLI の作成・更新オプションにない項目（author や career の項目、作品の画像項目など）も CLI では変更できません。公開状態などを Frontmatter の汎用更新で変えることもできません。
