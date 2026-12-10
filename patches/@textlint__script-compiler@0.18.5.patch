@@ -1,0 +1,14 @@
+diff --git a/lib/CodeGenerator/worker-codegen.js b/lib/CodeGenerator/worker-codegen.js
+index 830cf8b4b63b8d21c6480929a9be86d3664c3561..e626f3c2a291d56fd2ef4acfb37ad60d4a5678ce 100644
+--- a/lib/CodeGenerator/worker-codegen.js
++++ b/lib/CodeGenerator/worker-codegen.js
+@@ -37,7 +37,8 @@ const generateCode = (config) => __awaiter(void 0, void 0, void 0, function* ()
+         }
+         else if (a.type === "RuleInPreset") {
+             return `import __rulePreset${index} from "${normalizeModuleName(a.moduleName)}";
+-const __rule${index} = __rulePreset${index}.rules["${a.ruleKey}"];`;
++const __rulePreset${index}Default = __rulePreset${index} && __rulePreset${index}.__esModule ? __rulePreset${index}.default : __rulePreset${index};
++const __rule${index} = __rulePreset${index}Default.rules["${a.ruleKey}"];`;
+         }
+         else {
+             throw new Error("Unknown type");

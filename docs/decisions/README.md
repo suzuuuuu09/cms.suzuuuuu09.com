@@ -1,6 +1,6 @@
 # Architecture Decision Records
 
-現行の設計判断は39件。旧ADR-001〜036・046は判断履歴として保持する。文書整理は機能変更・実装完了を意味しない。
+現行の設計判断は40件。旧ADR-001〜036・046は判断履歴として保持する。文書整理は機能変更・実装完了を意味しない。
 
 ## 現行ADR
 
@@ -46,6 +46,7 @@
 | [075](075-cjk-spacing-on-manual-save.md) | 手動保存時のCJKスペース整形（「保存」ボタンでだけ本文を整形し、件数表示と1回の取り消しで差分確認に代える） | Accepted |
 | [076](076-link-title-on-paste.md) | URL貼り付け・ドロップ時のリンクタイトル取得（Web限定の取得APIとSSRF・サイズ制限、エディターでのリンク置き換え） | Accepted |
 | [077](077-cli-image-upload.md) | CLIの画像アップロードとBunでの変換（`cms image upload` だけをBunで動かし、保存済みの画像設定で変換する） | Accepted |
+| [078](078-browser-textlint.md) | ブラウザでのtextlintの実行方式（script-compilerで生成したWeb Workerを入力停止1秒後に実行し、CodeMirrorに警告を表示する） | Accepted |
 | [079](079-cli-docs-and-agent-skill.md) | CLIの同梱ドキュメント（`cms docs`）と共通Agent Skill（詳細はバイナリ同梱のドキュメントに集約し、Skillは配置しない） | Accepted |
 
 ## 過去のADR（統合済み）
