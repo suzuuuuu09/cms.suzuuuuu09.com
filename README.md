@@ -73,10 +73,13 @@ CLIが変えるのは下書きだけで、公開・削除・改名・履歴の�
 ## ワークスペース構成
 
 - `apps/cms`（`@cms/web`）：Void + `@void/react` + Tailwind CSS v4 + shadcn/ui + Workers API（`/api/*`）
+- `apps/public-assets`（`@cms/public-assets`）：公開アセット配信Worker（[ADR-084](docs/decisions/084-public-asset-worker.md)）。公開バケット（バインディング `PUBLIC_ASSETS`）のオブジェクトをCache API経由で配信し、1リクエストあたりのR2読み取りを `get` 1回までに抑える。デプロイ用の設定は置かず、バケットの接続とドメインの割り当ては切り替えのときに決める。
 - `packages/api-contract`（`@cms/api-contract`）：Zodスキーマ・記事ID検証・Honoルートビルダー・型専用Hono RPCクライアント
 - `packages/cli`（`@cms/cli`）：記事を検索・取得し、下書きを作成・更新するCLI
 - `scripts/dev-auth.mjs`：ローカル検証用ES256鍵ペア生成・テストJWT発行スクリプト
 - `scripts/verify-portfolio-core.mjs`：`@suzuuuuu09/portfolio-core` tarball の境界・型・Vite+ブラウザ結合、Workers 向けバンドル静的検査と、ローカル `workerd`（Miniflare、`nodejs_compat` なし）上での `fetch()` スモーク検証スクリプト
+
+公開アセット配信Worker（`apps/public-assets`）のテストは、Miniflare上で実際の配信WorkerとR2・Cache APIを動かし、R2の読み取り回数も数えて確かめる。`pnpm test apps/public-assets/tests/public-assets.test.ts` でこのテストだけを実行でき、`pnpm test` ではほかのテストとあわせて実行される。
 
 ## ドキュメント
 
