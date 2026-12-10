@@ -46,15 +46,12 @@ import {
   notFound,
   revisionConflict,
   summaryFields,
+  versionNotFound,
 } from "../articles";
 import { createLifecycleId, lifecycleStartedAt } from "../github/ref-names";
-import { createAssetUploader, type AssetUploadDeps } from "../r2/asset-upload";
-import { createAssetDownloader } from "../r2/asset-download";
-import {
-  createAssetManager,
-  createInMemoryAssetIndex,
-  type AssetIndexStore,
-} from "../r2/asset-manager";
+import type { AssetUploadDeps } from "../r2/asset-upload";
+import { createInMemoryAssetIndex, type AssetIndexStore } from "../r2/asset-manager";
+import { createAssetStack } from "../r2/asset-stack";
 
 export { createInMemoryAssetIndex };
 
@@ -126,12 +123,6 @@ function recordVersion(
     };
   }
   entry.lifecycle.versions.push(versionFrom(doc, actor, restoredFrom));
-}
-
-function versionNotFound(id: string): CmsApiHttpError {
-  return new CmsApiHttpError(404, "NOT_FOUND", `No such version of '${id}'.`, {
-    hint: "Reload the history; the lifecycle or version may be gone.",
-  });
 }
 
 function makeRevision(id: string, version: number, hasDraft: boolean): string {
@@ -327,32 +318,16 @@ export function createMockArticleHandlers(options: MockArticleStoreOptions = {})
     return cloneDocument(doc);
   }
 
-  const reserveR2Write =
-    options.assetUpload?.reserveR2Write ??
-    // Fail closed: without a reservation function a configured bucket still stores nothing.
-    (async () => {
-      throw new Error("No R2 write reservation is configured.");
-    });
-  const assetIndex = options.assetUpload?.assetIndex ?? createInMemoryAssetIndex();
-
-  const uploadAsset = createAssetUploader({
+  const { uploadAsset, getAsset, assetManager } = createAssetStack({
     bucket: options.assetUpload?.bucket,
-    reserveR2Write,
+    reserveR2Write: options.assetUpload?.reserveR2Write,
+    recordAsset: options.assetUpload?.recordAsset,
+    assetIndex: options.assetUpload?.assetIndex,
     now: options.assetUpload?.now,
-    // Uploads feed the same index the manager lists from (ADR-072).
-    recordAsset: options.assetUpload?.recordAsset ?? (async (entry) => assetIndex.record(entry)),
     loadArticleFrontmatterRaw: async (articleId) => {
       const entry = records.get(articleId);
       return entry?.draft?.frontmatterRaw ?? entry?.main?.frontmatterRaw ?? null;
     },
-  });
-
-  const getAsset = createAssetDownloader({ bucket: options.assetUpload?.bucket });
-
-  const assetManager = createAssetManager({
-    bucket: options.assetUpload?.bucket,
-    reserveR2Write,
-    assetIndex,
     loadAllArticles: async () => allDocuments(),
   });
 
