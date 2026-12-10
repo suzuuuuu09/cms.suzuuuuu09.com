@@ -150,6 +150,65 @@ Cloudflare の Workers & Pages > `cms-web` > Settings > Variables and Secrets �
 
 - R2 の書き込み調整役に必要な `R2_USAGE_ACCOUNT_ID` と `R2_USAGE_API_TOKEN`（Account Analytics: Read のみ）の設定手順は「非公開 R2 バケット `cms-draft-assets` を準備する」を参照する。2026-12-09 に、`Account Analytics: Read` のみの API トークンで実アカウントの R2 使用量を取得できることを確認済みである。ないと、書き込みをすべて拒否する。
 
+## Phase 6：本番接続
+
+記事の保存先を、テスト用リポジトリから `portfolio-content` に切り替えるまでの手順。**各手順は、その場で利用者の承認を得てから行う。** この節は2026-12-11に用意したもので、まだどの手順も行っていない。
+
+### 着手前に確かめたこと（2026-12-11、読み取りのみ）
+
+- Access の外からは、`https://cms.suzuuuuu09.com/`・`/api/articles` と `https://cms-cli.suzuuuuu09.com/api/articles` のどれも、Access のログイン画面へ `302` でリダイレクトされる。`workers.dev` は `404` だった。
+- `portfolio-content` は非公開で、main にブランチ保護もルールセットもない。main への push で Workers Builds を呼ぶ workflow（`rebuild-portfolio.yml`）がある。
+- `portfolio-content` の記事32件（blog・product・固定ページ）に、CMS の公開時の検証（[ADR-082](decisions/082-publication-on-github-store.md)）を書き込みなしで当てると、止まる記事は0件、参照の警告は0件だった。記事が参照するアセット213件は、すべて `assets/` にあった。
+- `assets/` の231件は、すべて `https://content.suzuuuuu09.com/assets/<ファイル名>` で `200` を返した。公開用の R2 にあるとみなせるため、`PUBLIC_ASSETS` を既存の公開バケットにつないでも、既存の記事の更新は `422 MISSING_ASSETS` にならない見込みである（[ADR-083](decisions/083-publication-assets-and-deploy-status.md)）。配信元がそのバケットであることは、手順1で確かめる。
+
+### 1. 費用0円の構成を確かめる（ダッシュボード、約20分）
+
+[ADR-056](decisions/056-zero-cost-configuration.md) の構成になっているかを、画面で確かめる。設定を変える必要があれば、その場で止めて相談する。
+
+- Cloudflare
+  - Workers & Pages の Plans で、アカウントが Workers Free であること。Workers Paid なら、ADR-056 の前提が崩れるので先へ進まない。
+  - Workers Builds の利用状況で、月の上限に達したら止まる（追加課金がない）こと。
+  - R2 の各バケットの Settings で、既定のストレージクラスが Standard で、Infrequent Access へ移すライフサイクルルールがないこと。マルチパートの中止の既定のルール（7日）は残す。
+  - R2 の Settings にある公開バケットの「カスタムドメイン」と「r2.dev」の状態を書き留める。`content.suzuuuuu09.com` がそのバケットのカスタムドメインであることを確かめる（手順4で無効にする）。
+  - R2 の「API トークンの管理」と、アカウントの API トークンの一覧で、R2 に書き込めるトークンがないこと。CMS は R2 にバインディングで書くので、トークンは要らない。CI のトークンは `Workers R2 Storage: Read` だけである（手順6）。
+  - Zero Trust の Plan が Free で、Access のポリシーが自分のメールアドレスだけを許可していること。使われていない席を外す設定が1か月で有効なこと。
+  - Billing で、Pay-as-you-go なら予算アラートを最も小さい金額で設定する（Pay-as-you-go でなければ設定できない）。
+- GitHub
+  - Settings > Billing and licensing で、支払い方法が登録されているなら、Actions などの従量課金の予算を0ドルにし、「Stop usage when budget limit is reached」を選ぶ。登録されていなければ、何もしない。
+
+### 2. 認証とオリジン保護を確かめ直す（約10分）
+
+上の「5. 認証を確かめる」を、もう一度行う。あわせて、Web 用のログインで2段階認証のコードを求められることを確かめる（[ADR-062](decisions/062-early-access-and-deploy.md) の追記）。
+
+### 3. バックアップを確かめる（約5分）
+
+- `portfolio-content` を手元に `git clone` し、最新の main があることを確かめる。CMS の公開は main を fast-forward で進めるだけなので、問題があれば Git の履歴から戻せる。
+- 既存のアセットは `portfolio-content` の `assets/` にもある。CMS がこれから公開用の R2 にコピーするアセットは、非公開バケット `cms-draft-assets` にも残る。
+
+### 4. 公開アセットの配信を Worker に切り替える（承認が必要）
+
+[ADR-084](decisions/084-public-asset-worker.md) の「切り替え」の順に行う。既存サイトの画像の配信が変わる。切り替えた後、`assets/` の231件が同じ URL で `200` を返すことを確かめる。
+
+### 5. 各端末で CMS のサイトデータを消す（約5分）
+
+テスト中の **未同期の変更** は、同じオリジンの IndexedDB に残る。本番の同じ記事IDの記事に混ざらないよう、手順6の前に、CMS を開いたことのある端末ですべて消す（[ADR-062](decisions/062-early-access-and-deploy.md)）。
+
+- PC：ブラウザの開発者ツールの Application > Storage で、`https://cms.suzuuuuu09.com` の「Clear site data」を押す。
+- スマートフォン：ブラウザの設定のサイトデータから、`cms.suzuuuuu09.com` のデータを削除する。
+
+### 6. 本番に接続する（承認が必要）
+
+1. `portfolio-content` の main に、ルールセット（Block force pushes と Restrict deletions、バイパスなし）を設定する。テスト用リポジトリと同じ設定で、Claude が `gh` で設定する（2026-12-11 に利用者が設定すると決めた）。
+2. CMS の GitHub App の設定で、次の2つを行う。
+   - 権限に「Actions: Read」を足す（[ADR-083](decisions/083-publication-assets-and-deploy-status.md)）。
+   - インストール先のリポジトリを、テスト用リポジトリから `portfolio-content` だけに変え、権限の変更を承認する。
+3. `void.config.ts` の `r2_buckets` に、`PUBLIC_ASSETS`（既存の公開バケット）を足す PR を作る。マージすると自動デプロイが走るので、マージは手順4の後、手順6-4と同じ時期にする。
+4. `DEPLOY_ENABLED` を `false` にし、`cms-web` の Secret の `GITHUB_CONTENT_OWNER` と `GITHUB_CONTENT_REPO` を `portfolio-content` に変えて、1回でまとめてデプロイする。Secret を変えると `"preserve":true` が外れるので、下の「ドメイン設定を引き継ぐ状態に戻す」を行ってから、`DEPLOY_ENABLED` を `true` に戻す。
+5. 接続を確かめる。**公開・非公開化・削除は押さない。**
+   - 記事一覧に、`portfolio-content` の記事が並ぶこと。
+   - 既存の記事を1件開き、公開の確認ダイアログを開いて、違反と見つからない画像が0件であることを確かめたら、公開せずに閉じる。
+   - 記事の作成や保存をした場合は、下書きブランチが `portfolio-content` にできることを確かめ、不要なら「下書きを破棄」する。
+
 ## 困ったとき
 
 - **自動デプロイを止める**：`DEPLOY_ENABLED` を `false` にする。公開中の CMS は止まらない。
