@@ -13,7 +13,8 @@
     "test": "vp test run",
     "typecheck": "pnpm -r typecheck",
     "dev:setup-auth": "node scripts/dev-auth.mjs setup",
-    "dev:token": "node scripts/dev-auth.mjs token"
+    "dev:token": "node scripts/dev-auth.mjs token",
+    "generate:textlint-presets": "node scripts/generate-textlint-presets.mjs"
   },
   "devDependencies": {
     "@types/node": "^24.19.4",
