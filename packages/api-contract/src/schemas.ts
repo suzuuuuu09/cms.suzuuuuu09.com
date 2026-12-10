@@ -341,6 +341,11 @@ export const restoreVersionInputSchema = z.object({
 });
 export type RestoreVersionInput = z.infer<typeof restoreVersionInputSchema>;
 
+export const linkTitleQuerySchema = z.object({
+  url: z.string().min(1).max(2048),
+});
+export type LinkTitleQuery = z.infer<typeof linkTitleQuerySchema>;
+
 export function createHealthResponse(): HealthData {
   return {
     status: "ok",

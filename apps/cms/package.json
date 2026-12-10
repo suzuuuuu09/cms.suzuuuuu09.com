@@ -24,6 +24,7 @@
     "@suzuuuuu09/portfolio-core": "0.1.0",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
+    "entities": "9.0.0",
     "hono": "4.13.19",
     "idb-keyval": "6.3.0",
     "jose": "^6.2.19",

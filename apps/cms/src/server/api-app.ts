@@ -17,6 +17,7 @@ import {
   listIndexedAssets,
   replaceIndexedScopeAssets,
 } from "../../durable-objects/write-coordinator";
+import { createLinkTitleFetcher } from "./link-title";
 import type { AssetIndexStore } from "./r2/asset-manager";
 
 export interface CreateCmsServerApiOptions {
@@ -29,6 +30,8 @@ export function createCmsServerApi({ resolveConfig, handlers }: CreateCmsServerA
   return createCmsApiApp({
     hooks,
     handlers: handlers ?? createMockArticleHandlers(),
+    // Wrapped so the Worker never calls an unbound global fetch (ADR-076).
+    fetchLinkTitle: createLinkTitleFetcher((input, init) => fetch(input, init)),
   });
 }
 
