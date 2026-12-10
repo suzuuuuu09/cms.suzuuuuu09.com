@@ -209,6 +209,69 @@ describe("public asset delivery worker (ADR-084)", () => {
     expect(await counts(started)).toEqual({ gets: [], heads: [] });
   });
 
+  it("answers an out-of-range Range on a cache miss with 416 and at most one read per request", async () => {
+    const started = await startWorker();
+    const filename = "clip-1700000000000.mp4";
+    const key = `assets/${filename}`;
+    const text = "0123456789ABCDEF0123456789ABCDEF";
+    await seed(started, key, text, "video/mp4");
+    await resetCounts(started);
+
+    // The ranged get itself fails on workerd for a range starting at or
+    // past the end, so the total is unknown within the one allowed read
+    // and the completion is left open.
+    for (const range of ["bytes=999999-", "bytes=32-41"]) {
+      const res = await started.dispatchFetch(assetUrl(filename), {
+        headers: { Range: range },
+      });
+      expect(res.status, range).toBe(416);
+      expect(res.headers.get("content-range"), range).toBe("bytes */*");
+      expect(await res.text(), range).toBe("");
+    }
+    expect((await counts(started)).gets).toEqual([key, key]);
+
+    // A suffix larger than the object is not out of range: the whole
+    // object is the requested span.
+    const suffix = await started.dispatchFetch(assetUrl(filename), {
+      headers: { Range: "bytes=-9999" },
+    });
+    expect(suffix.status).toBe(206);
+    expect(suffix.headers.get("content-range")).toBe(`bytes 0-${text.length - 1}/${text.length}`);
+    expect(await suffix.text()).toBe(text);
+    expect((await counts(started)).gets).toEqual([key, key, key]);
+  });
+
+  it("answers an out-of-range Range from the cache with 416 carrying the total and no bucket read", async () => {
+    const started = await startWorker();
+    const filename = "clip-1700000000000.mp4";
+    const key = `assets/${filename}`;
+    const text = "0123456789ABCDEF0123456789ABCDEF";
+    await seed(started, key, text, "video/mp4");
+
+    const full = await started.dispatchFetch(assetUrl(filename));
+    expect(full.status).toBe(200);
+    expect(await full.text()).toBe(text);
+    await resetCounts(started);
+
+    for (const range of ["bytes=999999-", "bytes=32-41"]) {
+      const res = await started.dispatchFetch(assetUrl(filename), {
+        headers: { Range: range },
+      });
+      expect(res.status, range).toBe(416);
+      expect(res.headers.get("content-range"), range).toBe(`bytes */${text.length}`);
+      expect(await res.text(), range).toBe("");
+    }
+    expect(await counts(started)).toEqual({ gets: [], heads: [] });
+
+    const suffix = await started.dispatchFetch(assetUrl(filename), {
+      headers: { Range: "bytes=-9999" },
+    });
+    expect(suffix.status).toBe(206);
+    expect(suffix.headers.get("content-range")).toBe(`bytes 0-${text.length - 1}/${text.length}`);
+    expect(await suffix.text()).toBe(text);
+    expect(await counts(started)).toEqual({ gets: [], heads: [] });
+  });
+
   it("caches a missing key as 404 for 60 seconds without re-reading the bucket", async () => {
     const started = await startWorker();
     const filename = "missing-1700000000000.webp";

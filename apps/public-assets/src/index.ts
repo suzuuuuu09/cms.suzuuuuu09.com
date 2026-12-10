@@ -190,24 +190,101 @@ function rangeNotSatisfiable(total: string): Response {
 }
 
 /**
- * Slices a full cached body for a range request. The Cache API normally
- * answers a range match itself; this is the fallback for a runtime that
- * hands back the stored 200 instead.
+ * The stream of `source` reduced to the inclusive span `[start, end]`, so
+ * a range answered from cache never buffers a whole video in the Worker.
+ * Reading stops (and the source is cancelled) once the span is complete.
+ */
+function sliceStream(
+  source: ReadableStream<Uint8Array>,
+  start: number,
+  end: number,
+): ReadableStream<Uint8Array> {
+  const reader = source.getReader();
+  let position = 0;
+  let finished = false;
+  return new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      if (finished) {
+        return;
+      }
+      try {
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) {
+            finished = true;
+            controller.close();
+            return;
+          }
+          if (!value) {
+            continue;
+          }
+          const chunkStart = position;
+          position += value.byteLength;
+          if (position - 1 < start) {
+            continue;
+          }
+          const from = Math.max(0, start - chunkStart);
+          const to = Math.min(value.byteLength, end - chunkStart + 1);
+          if (to > from) {
+            controller.enqueue(value.subarray(from, to));
+          }
+          if (position - 1 >= end) {
+            finished = true;
+            controller.close();
+            await reader.cancel().catch(() => undefined);
+          }
+          return;
+        }
+      } catch (error) {
+        controller.error(error);
+      }
+    },
+    cancel(reason) {
+      return reader.cancel(reason);
+    },
+  });
+}
+
+/**
+ * Slices a full cached body for a range request. Slicing here, instead of
+ * asking the Cache API to slice its match, keeps the answer in this code
+ * on every runtime: when the cached entry carries its length, an
+ * unsatisfiable range is 416 with the known total (resolveRange), and a
+ * satisfiable one streams the span without buffering the body. An entry
+ * without a length falls back to slicing its buffered bytes.
  */
 async function sliceCachedBody(
   cached: Response,
   range: ByteRange,
   isHead: boolean,
 ): Promise<Response> {
+  const headers = new Headers(cached.headers);
+  headers.set("Accept-Ranges", "bytes");
+  const lengthHeader = cached.headers.get("content-length")?.trim() ?? "";
+  if (/^\d+$/.test(lengthHeader) && cached.body) {
+    const total = Number(lengthHeader);
+    const resolved = resolveRange(range, total);
+    if (!resolved) {
+      return rangeNotSatisfiable(String(total));
+    }
+    headers.set("Content-Range", `bytes ${resolved.start}-${resolved.end}/${total}`);
+    headers.set("Content-Length", String(resolved.end - resolved.start + 1));
+    if (isHead) {
+      await cached.body.cancel().catch(() => undefined);
+      return new Response(null, { status: 206, headers });
+    }
+    return new Response(sliceStream(cached.body, resolved.start, resolved.end), {
+      status: 206,
+      headers,
+    });
+  }
   const bytes = new Uint8Array(await cached.arrayBuffer());
   const resolved = resolveRange(range, bytes.byteLength);
   if (!resolved) {
     return rangeNotSatisfiable(String(bytes.byteLength));
   }
-  const headers = new Headers(cached.headers);
   headers.set("Content-Range", `bytes ${resolved.start}-${resolved.end}/${bytes.byteLength}`);
   headers.set("Content-Length", String(resolved.end - resolved.start + 1));
-  headers.set("Accept-Ranges", "bytes");
   return new Response(isHead ? null : bytes.slice(resolved.start, resolved.end + 1), {
     status: 206,
     headers,
@@ -235,17 +312,13 @@ export default {
 
     // The cache key is a plain GET without a Range header, so a HEAD can
     // hit what an earlier GET stored (a method-keyed match never would)
-    // and a full-body entry stays reusable for every range. The range is
-    // presented on the lookup request so the Cache API can answer with
-    // the requested slice directly; sliceCachedBody covers runtimes
-    // that return the full entry instead.
+    // and a full-body entry stays reusable for every range: a range is
+    // sliced from the cached entry below (sliceCachedBody), not asked of
+    // the cache, so its 416 answers carry the known total everywhere.
     const cacheKey = new Request(request.url, { method: "GET" });
-    const matchRequest = range
-      ? new Request(request.url, { method: "GET", headers: { Range: rangeHeader ?? "" } })
-      : cacheKey;
     let cached: Response | undefined;
     try {
-      cached = await caches.default.match(matchRequest);
+      cached = await caches.default.match(cacheKey);
     } catch {
       cached = undefined;
     }
@@ -260,13 +333,14 @@ export default {
     try {
       object = await env.PUBLIC_ASSETS.get(key, range ? { range: toR2Range(range) } : undefined);
     } catch (error) {
-      // A range past the end of the object is the one expected failure of
-      // a ranged get. The total size is unknown without spending the one
-      // read this request is allowed, so the completion is left open.
-      if (
-        range &&
-        /not satisfiable/i.test(error instanceof Error ? error.message : String(error))
-      ) {
+      // A ranged get returns a clamped object when only the end runs past
+      // the object (or a suffix exceeds it), and throws when the range
+      // starts at or past the end. Workerd's wording for that throw
+      // varies by the range form — even "Unspecified error (0)" — so the
+      // throw itself, not its message, marks the unsatisfiable case.
+      // The total size is unknown without spending the one read this
+      // request is allowed, so the completion is left open.
+      if (range) {
         return rangeNotSatisfiable("*");
       }
       throw error;
