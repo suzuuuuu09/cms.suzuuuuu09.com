@@ -42,6 +42,7 @@ export function makeDoc(overrides: Partial<ArticleDocument> = {}): ArticleDocume
     tags: ["cms"],
     status: "draft",
     hasDraft: true,
+    onMain: false,
     revision: "rev-1",
     updatedAt: "2026-12-06T00:00:00.000Z",
     updatedBy: "web",

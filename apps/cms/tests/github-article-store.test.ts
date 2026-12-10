@@ -57,6 +57,7 @@ describe("articles on GitHub", () => {
       tags: ["intro"],
       status: "published",
       hasDraft: false,
+      onMain: true,
     });
     expect(items[0]?.revision).toMatch(/^v1:m:/);
   });
@@ -76,7 +77,12 @@ describe("articles on GitHub", () => {
     expect(github.fileAt("refs/heads/main", "blog/fresh.md")).toBeUndefined();
 
     const listed = await handlers.getArticle(web, { id: "blog/fresh.md", ref: "draft" });
-    expect(listed).toMatchObject({ status: "draft", hasDraft: true, updatedBy: "cli" });
+    expect(listed).toMatchObject({
+      status: "draft",
+      hasDraft: true,
+      onMain: false,
+      updatedBy: "cli",
+    });
     expect(listed.revision).toBe(created.revision);
   });
 
@@ -112,7 +118,12 @@ describe("articles on GitHub", () => {
       body: "Edited body.\n",
     });
 
-    expect(saved).toMatchObject({ hasDraft: true, status: "published", ref: "draft" });
+    expect(saved).toMatchObject({
+      hasDraft: true,
+      status: "published",
+      onMain: true,
+      ref: "draft",
+    });
     expect(github.fileAt(draftRefName(PUBLISHED_ID), PUBLISHED_ID)).toBe(
       joinArticleFile(original.frontmatterRaw, "Edited body.\n"),
     );
@@ -925,9 +936,9 @@ describe("article history on GitHub", () => {
     });
     const byType = await handlers.listArticles(web, { removed: true, type: "product", limit: 20 });
 
-    expect(removed.items.map(({ id, title, hasDraft }) => ({ id, title, hasDraft }))).toEqual([
-      { id: "blog/gone.md", title: "Last gone", hasDraft: false },
-    ]);
+    expect(
+      removed.items.map(({ id, title, hasDraft, onMain }) => ({ id, title, hasDraft, onMain })),
+    ).toEqual([{ id: "blog/gone.md", title: "Last gone", hasDraft: false, onMain: false }]);
     expect(byKeyword.items.map((item) => item.id)).toEqual(["blog/gone.md"]);
     expect(byType.items).toEqual([]);
   });

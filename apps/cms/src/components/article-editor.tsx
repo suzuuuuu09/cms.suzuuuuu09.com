@@ -212,8 +212,14 @@ interface ArticleEditorProps {
   remoteMissing?: boolean;
   /** Whether the remote is a draft, which is what a discard can close. */
   hasDraft?: boolean;
-  /** Publication state on main (ADR-082); decides the publish, unpublish, and delete actions. */
+  /** Publication state on main (ADR-082); decides the publish and unpublish actions. */
   articleStatus?: ArticleStatus;
+  /**
+   * Whether the article exists on main (ADR-082); decides the delete action, since
+   * an article on main may be neither published nor unpublished yet. Omitted,
+   * it falls back to the publication state for callers that only know that.
+   */
+  onMain?: boolean;
   isPublishedOnMain?: boolean;
   syncPausedReason?: "auth" | "fatal" | null;
   onRemoteSynced?: (doc: ArticleDocument) => void;
@@ -358,6 +364,7 @@ export function ArticleEditor({
   remoteMissing = false,
   hasDraft = false,
   articleStatus = "draft",
+  onMain,
   isPublishedOnMain = false,
   syncPausedReason = null,
   onRemoteSynced,
@@ -2162,6 +2169,7 @@ export function ArticleEditor({
         await reconcileWithLatestRemote(activeClient);
         return {
           kind: "error",
+          stale: true,
           message:
             "別の端末で更新されています。最新の内容を確認してから、もう一度公開してください。",
         };
@@ -2204,6 +2212,7 @@ export function ArticleEditor({
         await reconcileWithLatestRemote(activeClient);
         return {
           kind: "error",
+          stale: true,
           message:
             "別の端末で更新されています。最新の内容を確認してから、もう一度非公開化してください。",
         };
@@ -2268,6 +2277,7 @@ export function ArticleEditor({
         await reconcileWithLatestRemote(activeClient);
         return {
           kind: "error",
+          stale: true,
           message:
             "別の端末で更新されています。最新の内容を確認してから、もう一度削除してください。",
         };
@@ -2411,6 +2421,7 @@ export function ArticleEditor({
   }
 
   const effectiveMissing = remoteMissing || syncBlock?.kind === "missing";
+  const effectiveOnMain = onMain ?? articleStatus !== "draft";
   const saveDisabled =
     saving ||
     restoring ||
@@ -2509,15 +2520,13 @@ export function ArticleEditor({
             onUnpublish={handleUnpublishConfirmed}
           />
         )}
-        {client &&
-          (articleStatus === "published" || articleStatus === "unpublished") &&
-          !effectiveMissing && (
-            <DeleteArticleDialog
-              disabled={discarding || discarded || saveDisabled}
-              onPrepare={prepareDelete}
-              onDelete={handleDeleteConfirmed}
-            />
-          )}
+        {client && effectiveOnMain && !effectiveMissing && (
+          <DeleteArticleDialog
+            disabled={discarding || discarded || saveDisabled}
+            onPrepare={prepareDelete}
+            onDelete={handleDeleteConfirmed}
+          />
+        )}
         {discardError && (
           <span role="alert" className="text-destructive">
             {discardError}

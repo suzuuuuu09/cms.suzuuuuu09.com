@@ -25,6 +25,7 @@ function article(id: string, type: ArticleType, slug: string, title: string): Ar
     tags: [],
     status: "published",
     hasDraft: false,
+    onMain: true,
     revision: "r1",
     updatedAt: "2026-12-06T00:00:00Z",
     updatedBy: "web",

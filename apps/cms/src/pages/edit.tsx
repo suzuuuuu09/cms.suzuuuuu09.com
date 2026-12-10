@@ -56,6 +56,7 @@ type OpenArticle =
       remoteMissing: boolean;
       hasDraft: boolean;
       articleStatus: ArticleStatus;
+      onMain: boolean;
       isPublishedOnMain: boolean;
     };
 
@@ -278,6 +279,7 @@ export default function EditPage({
               remoteMissing: true,
               hasDraft: false,
               articleStatus: "draft",
+              onMain: false,
               isPublishedOnMain: false,
             });
             return;
@@ -314,6 +316,7 @@ export default function EditPage({
         remoteMissing: false,
         hasDraft: doc.hasDraft,
         articleStatus: doc.status,
+        onMain: doc.onMain,
         isPublishedOnMain: doc.status !== "draft",
       });
     },
@@ -595,6 +598,7 @@ export default function EditPage({
         remoteMissing: false,
         hasDraft: doc.hasDraft,
         articleStatus: doc.status,
+        onMain: doc.onMain,
         isPublishedOnMain: doc.status !== "draft",
       };
     });
@@ -875,6 +879,7 @@ export default function EditPage({
                 remoteMissing={openArticle.remoteMissing}
                 hasDraft={openArticle.hasDraft}
                 articleStatus={openArticle.articleStatus}
+                onMain={openArticle.onMain}
                 isPublishedOnMain={openArticle.isPublishedOnMain}
                 syncPausedReason={syncPausedReason}
                 articles={articles}

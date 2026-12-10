@@ -179,7 +179,7 @@ function versionOf(commit: Pick<CommitInfo, "oid" | "committedDate" | "message">
 
 type FileMetadata = Pick<
   ArticleDocument,
-  "status" | "hasDraft" | "revision" | "updatedAt" | "updatedBy" | "ref"
+  "status" | "hasDraft" | "onMain" | "revision" | "updatedAt" | "updatedBy" | "ref"
 >;
 
 function documentFromFile(
@@ -242,6 +242,7 @@ export function createGitHubArticleHandlers(
     const doc = documentFromFile(id, file, (frontmatterRaw) => ({
       status: statusFromMain(frontmatterRaw),
       hasDraft: false,
+      onMain: true,
       revision: mainRevision(file.blobOid),
       updatedAt: mainUpdatedAt(frontmatterRaw, committedDate),
       updatedBy: "web",
@@ -258,6 +259,7 @@ export function createGitHubArticleHandlers(
     const doc = documentFromFile(id, read.file, () => ({
       status: statusFromMain(main?.doc.frontmatterRaw),
       hasDraft: true,
+      onMain: main !== undefined,
       revision: draftRevision(read.commitOid),
       updatedAt: read.committedDate,
       updatedBy: actorOf(read.message),
@@ -582,6 +584,7 @@ export function createGitHubArticleHandlers(
       return documentFromFile(id, file, () => ({
         status: statusFromMain(undefined),
         hasDraft: false,
+        onMain: false,
         revision: `v1:h:${read.commitOid}`,
         updatedAt: read.committedDate,
         updatedBy: actorOf(read.message),
@@ -842,6 +845,7 @@ export function createGitHubArticleHandlers(
         const restored = documentFromFile(input.id, { path: input.id, blobOid: "", text }, () => ({
           status: statusFromMain(article.main?.doc.frontmatterRaw),
           hasDraft: true,
+          onMain: article.main !== undefined,
           revision: "",
           updatedAt: now().toISOString(),
           updatedBy: principal.actor,

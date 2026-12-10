@@ -50,6 +50,8 @@ export const articleSummarySchema = z.object({
   tags: z.array(z.string()),
   status: articleStatusSchema,
   hasDraft: z.boolean(),
+  /** Whether an article file exists on main (ADR-082); a draft-only article is not deletable. */
+  onMain: z.boolean(),
   revision: z.string().min(1),
   updatedAt: z.string(),
   updatedBy: actorTypeSchema,
