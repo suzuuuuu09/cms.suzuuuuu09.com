@@ -15,6 +15,9 @@ export default defineConfig({
       { pattern: "cms-cli.suzuuuuu09.com", custom_domain: true },
     ],
     r2_buckets: [{ binding: "DRAFT_ASSETS", bucket_name: "cms-draft-assets" }],
+    // Link-title fetches (ADR-076) take user-given URLs; without this flag a URL on our own zone
+    // goes straight to the origin and skips Access and the zone's security settings.
+    compatibility_flags: ["nodejs_als", "global_fetch_strictly_public"],
   },
   head: {
     title: "cms.suzuuuuu09.com",

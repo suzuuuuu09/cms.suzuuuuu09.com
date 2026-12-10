@@ -18,7 +18,8 @@
         "binding": "DRAFT_ASSETS",
         "bucket_name": "cms-draft-assets"
       }
-    ]
+    ],
+    "compatibility_flags": ["nodejs_als", "global_fetch_strictly_public"]
   },
   "resolved": {
     "name": "cms-web",
@@ -33,12 +34,18 @@
         "custom_domain": true
       }
     ],
+    "r2_buckets": [
+      {
+        "binding": "DRAFT_ASSETS",
+        "bucket_name": "cms-draft-assets"
+      }
+    ],
     "compatibility_date": "2026-02-24",
     "keep_vars": true,
     "version_metadata": {
       "binding": "__VOID_VERSION_METADATA"
     },
-    "compatibility_flags": ["nodejs_als"],
+    "compatibility_flags": ["nodejs_als", "global_fetch_strictly_public"],
     "durable_objects": {
       "bindings": [
         {
@@ -52,13 +59,7 @@
         "tag": "void-durable-write-coordinator-v1",
         "new_sqlite_classes": ["WriteCoordinatorDurableObject"]
       }
-    ],
-    "r2_buckets": [
-      {
-        "binding": "DRAFT_ASSETS",
-        "bucket_name": "cms-draft-assets"
-      }
     ]
   },
-  "text": "{\n  \"name\": \"cms-web\",\n  \"workers_dev\": false,\n  \"routes\": [\n    {\n      \"pattern\": \"cms.suzuuuuu09.com\",\n      \"custom_domain\": true\n    },\n    {\n      \"pattern\": \"cms-cli.suzuuuuu09.com\",\n      \"custom_domain\": true\n    }\n  ],\n  \"compatibility_date\": \"2026-02-24\",\n  \"keep_vars\": true,\n  \"version_metadata\": {\n    \"binding\": \"__VOID_VERSION_METADATA\"\n  },\n  \"compatibility_flags\": [\n    \"nodejs_als\"\n  ],\n  \"durable_objects\": {\n    \"bindings\": [\n      {\n        \"name\": \"WRITE_COORDINATOR\",\n        \"class_name\": \"WriteCoordinatorDurableObject\"\n      }\n    ]\n  },\n  \"migrations\": [\n    {\n      \"tag\": \"void-durable-write-coordinator-v1\",\n      \"new_sqlite_classes\": [\n        \"WriteCoordinatorDurableObject\"\n      ]\n    }\n  ],\n  \"r2_buckets\": [\n    {\n      \"binding\": \"DRAFT_ASSETS\",\n      \"bucket_name\": \"cms-draft-assets\"\n    }\n  ]\n}\n"
+  "text": "{\n  \"name\": \"cms-web\",\n  \"workers_dev\": false,\n  \"routes\": [\n    {\n      \"pattern\": \"cms.suzuuuuu09.com\",\n      \"custom_domain\": true\n    },\n    {\n      \"pattern\": \"cms-cli.suzuuuuu09.com\",\n      \"custom_domain\": true\n    }\n  ],\n  \"r2_buckets\": [\n    {\n      \"binding\": \"DRAFT_ASSETS\",\n      \"bucket_name\": \"cms-draft-assets\"\n    }\n  ],\n  \"compatibility_date\": \"2026-02-24\",\n  \"keep_vars\": true,\n  \"version_metadata\": {\n    \"binding\": \"__VOID_VERSION_METADATA\"\n  },\n  \"compatibility_flags\": [\n    \"nodejs_als\",\n    \"global_fetch_strictly_public\"\n  ],\n  \"durable_objects\": {\n    \"bindings\": [\n      {\n        \"name\": \"WRITE_COORDINATOR\",\n        \"class_name\": \"WriteCoordinatorDurableObject\"\n      }\n    ]\n  },\n  \"migrations\": [\n    {\n      \"tag\": \"void-durable-write-coordinator-v1\",\n      \"new_sqlite_classes\": [\n        \"WriteCoordinatorDurableObject\"\n      ]\n    }\n  ]\n}\n"
 }

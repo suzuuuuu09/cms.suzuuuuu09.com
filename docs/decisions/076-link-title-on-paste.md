@@ -29,6 +29,7 @@ Worker上の取得は次の条件をすべて満たすときだけ行う。
 - スキームは `http:` と `https:` だけ。ユーザー名・パスワードつきのURLは扱わない。
 - ポートは既定（80・443）だけ。
 - ホスト名がIPアドレス（IPv4・IPv6）、`localhost`、`.localhost`・`.local`・`.internal`・`.home.arpa` で終わる名前、ドットを含まない名前のときは取得しない。DNSの解決結果は確認しない。
+- Workerに互換フラグ `global_fetch_strictly_public` を設定する。設定しないと、同じゾーン（`suzuuuuu09.com`）のURLへの `fetch` が公開経路を通らずにオリジンへ直接届き、Cloudflare AccessやゾーンのWorker・セキュリティ設定を迂回する。
 - リダイレクトは自動で追わず、最大5回まで1回ずつ行き先を同じ条件で確かめてから追う。
 - 全体で5秒で打ち切る。
 - `Content-Type` が `text/html` か `application/xhtml+xml` の応答だけを読み、本文は先頭512KiBまでで打ち切る。
@@ -56,4 +57,4 @@ Worker上の取得は次の条件をすべて満たすときだけ行う。
 - Workers無料プランのリクエスト数を、貼り付け1回につき1回（加えて外部への取得を最大6回）使う。追加の固定費はない。
 - Shift_JISなどUTF-8以外のページの文字コード対応は、Workersの `TextDecoder` の対応状況に依存し、本番では確かめていない。
 - 既存URLのタイトルを後から取得するコマンド（Auto Link Titleの手動コマンド）は作らない。
-- Cloudflare上で内部向けのアドレスへの到達が防がれていることは、公式資料と本番で確かめていない。
+- 同じゾーンのURLが公開経路（Access・ゾーンの設定）を通ることは、本番で確かめていない。
