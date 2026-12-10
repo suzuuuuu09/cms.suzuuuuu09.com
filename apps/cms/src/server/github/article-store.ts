@@ -9,21 +9,28 @@ import {
   CmsApiHttpError,
   type CmsActorType,
   type CreateArticleInput,
+  type DeleteArticleInput,
+  type DeleteArticleResult,
   type DiscardDraftInput,
   type DiscardDraftResult,
   type DuplicateArticleInput,
   type GetArticleQuery,
   type GetAssetQuery,
   type GetHistoryQuery,
+  type GetPublicationCheckQuery,
   type GetVersionQuery,
   type LifecycleSummary,
   type ListArticlesMeta,
   type ListArticlesQuery,
   type ListBacklinksQuery,
   type ListVersionsQuery,
+  type PublicationCheckResult,
+  type PublishArticleInput,
   type PublishResult,
   readFrontmatter,
   type RestoreVersionInput,
+  type UnpublishArticleInput,
+  type UnpublishResult,
   type UpdateArticleInput,
   validateArticleId,
   type VersionSummary,
@@ -72,6 +79,14 @@ import {
   trailerOf,
   ZERO_OID,
 } from "./ref-names";
+import {
+  assertPublishable,
+  type MainArticleText,
+  notOnMain,
+  notPublished,
+  preparePublication,
+  prepareUnpublish,
+} from "../publication";
 import { createGitHubSettingsStore } from "./settings-store";
 import type { AssetUploadDeps } from "../r2/asset-upload";
 import type { AssetIndexStore } from "../r2/asset-manager";
@@ -339,6 +354,22 @@ export function createGitHubArticleHandlers(
     return Array.from(articles.values())
       .map((stored) => stored.draft?.doc ?? stored.main?.doc)
       .filter((doc): doc is ArticleDocument => doc !== undefined);
+  }
+
+  /** Main texts only: publication checks judge slugs and references on main (ADR-082). */
+  function mainArticleTexts(articles: Map<string, StoredArticle>): MainArticleText[] {
+    return Array.from(articles.values()).flatMap((stored) =>
+      stored.main
+        ? [
+            {
+              id: stored.main.doc.id,
+              type: stored.main.doc.type,
+              frontmatterRaw: stored.main.doc.frontmatterRaw,
+              body: stored.main.doc.body,
+            },
+          ]
+        : [],
+    );
   }
 
   /** Main and draft texts alike, since a new slug must be free in both. */
@@ -863,15 +894,204 @@ export function createGitHubArticleHandlers(
       return translateErrors(() => settingsStore.updateSettings(input));
     },
 
-    async publishArticle(): Promise<PublishResult> {
-      throw new CmsApiHttpError(
-        501,
-        "NOT_IMPLEMENTED",
-        "Publishing to GitHub is not available yet.",
-        {
-          hint: "Publishing arrives in Phase 5.",
-        },
-      );
+    publishArticle(principal: CmsApiPrincipal, input: PublishArticleInput): Promise<PublishResult> {
+      return translateErrors(async () => {
+        const { articles, mainOid } = await loadAll();
+        const stored = articles.get(input.id);
+        const current = stored?.draft?.doc ?? stored?.main?.doc;
+        if (!stored || !current) {
+          throw notFound(input.id);
+        }
+        if (current.revision !== input.revision) {
+          throw revisionConflict(input.id);
+        }
+
+        const preparation = preparePublication({
+          id: input.id,
+          type: current.type,
+          frontmatterRaw: current.frontmatterRaw,
+          body: current.body,
+          mainFrontmatterRaw: stored.main?.doc.frontmatterRaw,
+          mainArticles: mainArticleTexts(articles),
+          now: now(),
+        });
+        assertPublishable(preparation);
+
+        const text = joinArticleFile(preparation.frontmatterRaw, current.body);
+        // Closing the lifecycle first gives the publish commit its trailer and
+        // the history ref its head (ADR-055, ADR-082).
+        let lifecycleId: string | null = null;
+        let historyOid: string | undefined;
+        if (stored.draft) {
+          const ensured = await ensureLifecycle(input.id, stored.draft);
+          lifecycleId = ensured.lifecycleId;
+          historyOid = ensured.headOid;
+        }
+
+        const publishOid = await gateway.createCommit({
+          parentOid: mainOid,
+          message: contentCommitMessage(
+            {
+              subject: `content(${current.type}): publish ${current.slug}`,
+              actor: principal.actor,
+              text,
+            },
+            lifecycleId,
+          ),
+          files: [{ path: input.id, text }],
+        });
+
+        const updates: RefUpdate[] = [{ name: MAIN_REF, beforeOid: mainOid, afterOid: publishOid }];
+        if (stored.draft && historyOid !== undefined && lifecycleId !== null) {
+          updates.push(
+            {
+              name: historyRefName(input.id, lifecycleId),
+              beforeOid: ZERO_OID,
+              afterOid: historyOid,
+            },
+            { name: draftRefName(input.id), beforeOid: stored.draft.headOid, afterOid: ZERO_OID },
+          );
+        }
+        await applyRefUpdates(input.id, updates);
+
+        return {
+          id: input.id,
+          status: "published",
+          publishedAt: preparation.timestamp,
+          commitSha: publishOid,
+        };
+      });
+    },
+
+    getPublicationCheck(
+      _principal: CmsApiPrincipal,
+      query: GetPublicationCheckQuery,
+    ): Promise<PublicationCheckResult> {
+      return translateErrors(async () => {
+        const { articles } = await loadAll();
+        const stored = articles.get(query.id);
+        const current = stored?.draft?.doc ?? stored?.main?.doc;
+        if (!stored || !current) {
+          throw notFound(query.id);
+        }
+
+        const preparation = preparePublication({
+          id: query.id,
+          type: current.type,
+          frontmatterRaw: current.frontmatterRaw,
+          body: current.body,
+          mainFrontmatterRaw: stored.main?.doc.frontmatterRaw,
+          mainArticles: mainArticleTexts(articles),
+          now: now(),
+        });
+        return {
+          action: preparation.action,
+          frontmatterIssues: preparation.frontmatterIssues,
+          referenceIssues: preparation.referenceIssues,
+        };
+      });
+    },
+
+    unpublishArticle(
+      principal: CmsApiPrincipal,
+      input: UnpublishArticleInput,
+    ): Promise<UnpublishResult> {
+      return translateErrors(async () => {
+        const { article, mainOid } = await loadOne(input.id);
+        const current = article.draft?.doc ?? article.main?.doc;
+        if (!current) {
+          throw notFound(input.id);
+        }
+        // The state check comes before the revision, as with discarding (ADR-061).
+        const mainRead = article.main ? readFrontmatter(article.main.doc.frontmatterRaw) : null;
+        if (!article.main || !mainRead?.ok || mainRead.fields.isPublish !== true) {
+          throw notPublished(input.id);
+        }
+        if (current.revision !== input.revision) {
+          throw revisionConflict(input.id);
+        }
+
+        const text = joinArticleFile(
+          prepareUnpublish(article.main.doc.frontmatterRaw, now()),
+          article.main.doc.body,
+        );
+        const commitOid = await gateway.createCommit({
+          parentOid: mainOid,
+          message: contentCommitMessage(
+            {
+              subject: `content(${article.main.doc.type}): unpublish ${article.main.doc.slug}`,
+              actor: principal.actor,
+              text,
+            },
+            null,
+          ),
+          files: [{ path: input.id, text }],
+        });
+        // Main alone moves; a draft keeps editing against the unpublished text (ADR-055).
+        await applyRefUpdates(input.id, [
+          { name: MAIN_REF, beforeOid: mainOid, afterOid: commitOid },
+        ]);
+
+        return { id: input.id, status: "unpublished", commitSha: commitOid };
+      });
+    },
+
+    deleteArticle(
+      principal: CmsApiPrincipal,
+      input: DeleteArticleInput,
+    ): Promise<DeleteArticleResult> {
+      return translateErrors(async () => {
+        const { article, mainOid } = await loadOne(input.id);
+        const current = article.draft?.doc ?? article.main?.doc;
+        if (!current) {
+          throw notFound(input.id);
+        }
+        if (!article.main) {
+          throw notOnMain(input.id);
+        }
+        if (current.revision !== input.revision) {
+          throw revisionConflict(input.id);
+        }
+
+        // The history head is the draft's lifecycle when there is a draft,
+        // else an empty lifecycle commit on main, exactly as ensureLifecycle
+        // treats a head the CMS did not write (ADR-061, ADR-082).
+        const ensured = article.draft
+          ? await ensureLifecycle(input.id, article.draft)
+          : await ensureLifecycle(input.id, { headOid: mainOid, lifecycleId: null });
+
+        const commitOid = await gateway.createCommit({
+          parentOid: mainOid,
+          message: contentCommitMessage(
+            {
+              subject: `content(${article.main.doc.type}): delete ${article.main.doc.slug}`,
+              actor: principal.actor,
+              text: "",
+            },
+            null,
+          ),
+          files: [{ path: input.id, text: null }],
+        });
+
+        const updates: RefUpdate[] = [
+          { name: MAIN_REF, beforeOid: mainOid, afterOid: commitOid },
+          {
+            name: historyRefName(input.id, ensured.lifecycleId),
+            beforeOid: ZERO_OID,
+            afterOid: ensured.headOid,
+          },
+        ];
+        if (article.draft) {
+          updates.push({
+            name: draftRefName(input.id),
+            beforeOid: article.draft.headOid,
+            afterOid: ZERO_OID,
+          });
+        }
+        await applyRefUpdates(input.id, updates);
+
+        return { id: input.id, commitSha: commitOid };
+      });
     },
   };
 }

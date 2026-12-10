@@ -40,8 +40,14 @@ import {
   linkTitleQuerySchema,
   type ListVersionsQuery,
   listVersionsQuerySchema,
+  type DeleteArticleInput,
+  deleteArticleInputSchema,
+  type DeleteArticleResult,
+  type GetPublicationCheckQuery,
+  getPublicationCheckQuerySchema,
   type PublishArticleInput,
   publishArticleInputSchema,
+  type PublicationCheckResult,
   type RestoreVersionInput,
   restoreVersionInputSchema,
   type AssetUploadResult,
@@ -52,6 +58,9 @@ import {
   type ListAssetsQuery,
   listAssetsQuerySchema,
   type PublishResult,
+  type UnpublishArticleInput,
+  unpublishArticleInputSchema,
+  type UnpublishResult,
   type RebuildAssetIndexResult,
   type SettingsDocument,
   type UpdateSettingsInput,
@@ -128,6 +137,21 @@ export interface CmsApiHandlers {
   ): Promise<ArticleDocument>;
   updateArticle(principal: CmsApiPrincipal, input: UpdateArticleInput): Promise<ArticleDocument>;
   publishArticle(principal: CmsApiPrincipal, input: PublishArticleInput): Promise<PublishResult>;
+  /** Runs the publish transition and validation without writing (ADR-082). Web only. */
+  getPublicationCheck(
+    principal: CmsApiPrincipal,
+    query: GetPublicationCheckQuery,
+  ): Promise<PublicationCheckResult>;
+  /** Unpublishes the main version only; a draft is left alone (ADR-082). Web only. */
+  unpublishArticle(
+    principal: CmsApiPrincipal,
+    input: UnpublishArticleInput,
+  ): Promise<UnpublishResult>;
+  /** Deletes the main file and keeps its text in a history ref (ADR-082). Web only. */
+  deleteArticle(
+    principal: CmsApiPrincipal,
+    input: DeleteArticleInput,
+  ): Promise<DeleteArticleResult>;
   /** Closes the draft lifecycle into its history ref (ADR-061). */
   discardDraft(principal: CmsApiPrincipal, input: DiscardDraftInput): Promise<DiscardDraftResult>;
   /** Lifecycles of one article, newest first: the editing draft, then the discarded ones (ADR-061). */
@@ -376,6 +400,42 @@ export function createCmsApiApp({ hooks, handlers, fetchLinkTitle }: CreateCmsAp
         const principal = c.get("principal");
         const input = c.req.valid("json");
         const result = await handlers.publishArticle(principal, input);
+        return c.json({ data: result }, 200);
+      },
+    )
+    // Web only: publishing checks are part of publishing (ADR-082).
+    .get(
+      "/articles/publication-check",
+      authenticate,
+      enforceOrigin,
+      requireActor(["web"]),
+      zValidator("query", getPublicationCheckQuerySchema, validationHook),
+      async (c) => {
+        const result = await handlers.getPublicationCheck(c.get("principal"), c.req.valid("query"));
+        return c.json({ data: result }, 200);
+      },
+    )
+    // Web only: unpublishing changes main, which the CLI never writes (ADR-082).
+    .post(
+      "/articles/unpublish",
+      authenticate,
+      enforceOrigin,
+      requireActor(["web"]),
+      zValidator("json", unpublishArticleInputSchema, validationHook),
+      async (c) => {
+        const result = await handlers.unpublishArticle(c.get("principal"), c.req.valid("json"));
+        return c.json({ data: result }, 200);
+      },
+    )
+    // Web only: deleting closes a lifecycle, like publishing (ADR-082).
+    .post(
+      "/articles/delete",
+      authenticate,
+      enforceOrigin,
+      requireActor(["web"]),
+      zValidator("json", deleteArticleInputSchema, validationHook),
+      async (c) => {
+        const result = await handlers.deleteArticle(c.get("principal"), c.req.valid("json"));
         return c.json({ data: result }, 200);
       },
     )

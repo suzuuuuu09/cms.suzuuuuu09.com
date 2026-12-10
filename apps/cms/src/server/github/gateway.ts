@@ -40,8 +40,8 @@ export interface NewCommit {
   /** `null` creates an orphan commit with no parent and no base tree (ADR-073). */
   parentOid: string | null;
   message: string;
-  /** Empty for a commit that keeps the parent's tree. */
-  files: Array<{ path: string; text: string }>;
+  /** Empty for a commit that keeps the parent's tree; `text: null` deletes the file. */
+  files: Array<{ path: string; text: string | null }>;
 }
 
 export interface SyncStateRefs {

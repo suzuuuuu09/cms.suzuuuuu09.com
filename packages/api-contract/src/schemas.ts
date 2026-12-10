@@ -217,6 +217,58 @@ export const publishResultSchema = z.object({
 });
 export type PublishResult = z.infer<typeof publishResultSchema>;
 
+export const getPublicationCheckQuerySchema = z.object({
+  id: articleIdSchema,
+});
+export type GetPublicationCheckQuery = z.infer<typeof getPublicationCheckQuerySchema>;
+
+export const frontmatterIssueSchema = z.object({
+  /** `null` when the YAML as a whole is unusable. */
+  field: z.string().nullable(),
+  message: z.string(),
+});
+export type FrontmatterIssueInput = z.infer<typeof frontmatterIssueSchema>;
+
+export const referenceIssueSchema = z.object({
+  code: z.string(),
+  target: z.string(),
+  message: z.string(),
+});
+export type ReferenceIssue = z.infer<typeof referenceIssueSchema>;
+
+/** What publishing would do, checked without writing anything (ADR-082). Web only. */
+export const publicationCheckResultSchema = z.object({
+  action: z.enum(["publish", "update", "page"]),
+  frontmatterIssues: z.array(frontmatterIssueSchema),
+  referenceIssues: z.array(referenceIssueSchema),
+});
+export type PublicationCheckResult = z.infer<typeof publicationCheckResultSchema>;
+
+export const unpublishArticleInputSchema = z.object({
+  id: articleIdSchema,
+  revision: z.string().min(1, "Revision is required."),
+});
+export type UnpublishArticleInput = z.infer<typeof unpublishArticleInputSchema>;
+
+export const unpublishResultSchema = z.object({
+  id: articleIdSchema,
+  status: z.literal("unpublished"),
+  commitSha: z.string(),
+});
+export type UnpublishResult = z.infer<typeof unpublishResultSchema>;
+
+export const deleteArticleInputSchema = z.object({
+  id: articleIdSchema,
+  revision: z.string().min(1, "Revision is required."),
+});
+export type DeleteArticleInput = z.infer<typeof deleteArticleInputSchema>;
+
+export const deleteArticleResultSchema = z.object({
+  id: articleIdSchema,
+  commitSha: z.string(),
+});
+export type DeleteArticleResult = z.infer<typeof deleteArticleResultSchema>;
+
 export const discardDraftInputSchema = z.object({
   id: articleIdSchema,
   revision: z.string().min(1, "Revision is required."),

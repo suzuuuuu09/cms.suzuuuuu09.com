@@ -4,7 +4,7 @@
 
 ## 進捗
 
-2026-12-07時点の推奨順序。現行ADR-037〜045・047〜081を前提とし、具体的な実装手段は検証結果に応じて調整する。
+2026-12-07時点の推奨順序。現行ADR-037〜045・047〜082を前提とし、具体的な実装手段は検証結果に応じて調整する。
 
 ### Phase 0
 
@@ -73,7 +73,9 @@
 
 ### Phase 5・6
 
-- 未着手。
+- Phase 5のサーバーとAPI契約は、GitHubストアとモックストアの純粋関数・単体テスト・HTTP認証境界テストまで実装済み（[ADR-082](decisions/082-publication-on-github-store.md)）：`POST /api/articles/publish`（既存。main更新・履歴ref作成・下書きref削除を1回の`updateRefs`で行う）、`GET /api/articles/publication-check`、`POST /api/articles/unpublish`、`POST /api/articles/delete`（いずれもWeb限定）。公開時の検証（`422 INVALID_FRONTMATTER`）、非公開化の`409 NOT_PUBLISHED`、削除の`409 NOT_ON_MAIN`、削除後の「破棄・削除済み」一覧と復元を含む。
+- Phase 5の残りはWeb UI（公開前確認の表示、非公開化・削除の操作）で別タスクとする。公開時のアセットコピーとデプロイ状態の表示・再試行は、利用者の承認が要るため未実装である（[ADR-082](decisions/082-publication-on-github-store.md)の対象外）。テスト用リポジトリでの結合確認も未実施である。
+- Phase 6は未着手。
 
 この計画は本番デプロイ・課金・公開・削除の実行許可ではない。
 

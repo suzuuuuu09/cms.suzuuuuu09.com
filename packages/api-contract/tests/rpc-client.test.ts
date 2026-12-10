@@ -116,6 +116,19 @@ function createTestApiApp(hookOverrides: Partial<CmsApiAuthHooks> = {}) {
         commitSha: "abc123",
       };
     },
+    async getPublicationCheck(_principal, query) {
+      if (!articles.has(query.id)) {
+        throw new CmsApiHttpError(404, "NOT_FOUND", "Not found");
+      }
+      return { action: "publish" as const, frontmatterIssues: [], referenceIssues: [] };
+    },
+    async unpublishArticle(_principal, input) {
+      return { id: input.id, status: "unpublished" as const, commitSha: "def456" };
+    },
+    async deleteArticle(_principal, input) {
+      articles.delete(input.id);
+      return { id: input.id, commitSha: "ghi789" };
+    },
     async discardDraft(_principal, input) {
       const found = articles.get(input.id);
       if (!found) {
@@ -317,6 +330,22 @@ describe("@cms/api-contract Hono RPC client and contract", () => {
     });
     expect(publishRes.status).toBe(200);
 
+    const publicationCheckRes = await client.api.articles["publication-check"].$get({
+      query: { id: "blog/sample.md" },
+    });
+    expect(publicationCheckRes.status).toBe(200);
+    expect(await publicationCheckRes.json()).toEqual({
+      data: { action: "publish", frontmatterIssues: [], referenceIssues: [] },
+    });
+
+    const unpublishRes = await client.api.articles.unpublish.$post({
+      json: { id: "blog/sample.md", revision: "rev-2" },
+    });
+    expect(unpublishRes.status).toBe(200);
+    expect(await unpublishRes.json()).toEqual({
+      data: { id: "blog/sample.md", status: "unpublished", commitSha: "def456" },
+    });
+
     const discardRes = await client.api.articles.discard.$post({
       json: { id: "blog/sample.md", revision: "rev-2" },
     });
@@ -346,6 +375,14 @@ describe("@cms/api-contract Hono RPC client and contract", () => {
       json: { id: "blog/sample.md", revision: null, commit: VERSION.commit },
     });
     expect((await restoreRes.json()).data.body).toBe("Hello");
+
+    const deleteRes = await client.api.articles.delete.$post({
+      json: { id: "blog/sample.md", revision: "rev-2" },
+    });
+    expect(deleteRes.status).toBe(200);
+    expect(await deleteRes.json()).toEqual({
+      data: { id: "blog/sample.md", commitSha: "ghi789" },
+    });
   });
 
   it("streams a private asset through the RPC client without breaking its types (ADR-069)", async () => {

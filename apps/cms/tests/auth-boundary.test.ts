@@ -118,6 +118,7 @@ describe("Access JWT authentication, actor separation, and origin boundary", () 
         type: "blog",
         slug: "web-created",
         title: "Web Created",
+        category: "tech",
       }),
     });
     expect(createRes.status).toBe(201);
@@ -267,6 +268,31 @@ describe("Access JWT authentication, actor separation, and origin boundary", () 
     expect(((await publishRes.json()) as { error: { code: string } }).error.code).toBe(
       "FORBIDDEN_FOR_CLI",
     );
+
+    // Nor run the publication check, unpublish, or delete (ADR-082)
+    const publicationCheckRes = await app.request(
+      `https://${TEST_CLI_HOST}/api/articles/publication-check?id=${created.data.id}`,
+      { headers: { "cf-access-jwt-assertion": cliToken } },
+    );
+    expect(publicationCheckRes.status).toBe(403);
+    expect(((await publicationCheckRes.json()) as { error: { code: string } }).error.code).toBe(
+      "FORBIDDEN_FOR_CLI",
+    );
+
+    for (const path of ["/api/articles/unpublish", "/api/articles/delete"]) {
+      const res = await app.request(`https://${TEST_CLI_HOST}${path}`, {
+        method: "POST",
+        headers: {
+          "cf-access-jwt-assertion": cliToken,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ id: created.data.id, revision: updated.data.revision }),
+      });
+      expect(res.status, path).toBe(403);
+      expect(((await res.json()) as { error: { code: string } }).error.code).toBe(
+        "FORBIDDEN_FOR_CLI",
+      );
+    }
 
     // CLI cannot discard a draft either (ADR-061)
     const discardRes = await app.request(`https://${TEST_CLI_HOST}/api/articles/discard`, {
@@ -531,7 +557,12 @@ describe("Access JWT authentication, actor separation, and origin boundary", () 
         origin: TEST_WEB_ORIGIN,
         "content-type": "application/json",
       },
-      body: JSON.stringify({ type: "blog", slug: "sync-check", title: "Sync Check" }),
+      body: JSON.stringify({
+        type: "blog",
+        slug: "sync-check",
+        title: "Sync Check",
+        category: "tech",
+      }),
     });
     expect(createRes.status).toBe(201);
     const created = (await createRes.json()) as { data: { id: string; revision: string } };
@@ -565,5 +596,128 @@ describe("Access JWT authentication, actor separation, and origin boundary", () 
     };
     expect(afterPublishBody.data.mainVersion).not.toBe(initialBody.data.mainVersion);
     expect(afterPublishBody.data.drafts[created.data.id]).toBeUndefined();
+  });
+
+  it("serves publication-check, unpublish, and delete to Web, and refuses an invalid publish with 422", async () => {
+    const app = createCmsServerApi({ resolveConfig: () => testAuth.authConfig });
+    const webToken = await testAuth.signAccessJwt({ aud: TEST_WEB_AUD, email: TEST_EMAIL });
+    const webHeaders = {
+      cookie: `CF_Authorization=${webToken}`,
+      origin: TEST_WEB_ORIGIN,
+      "content-type": "application/json",
+    };
+
+    const createRes = await app.request(`https://${TEST_WEB_HOST}/api/articles`, {
+      method: "POST",
+      headers: webHeaders,
+      body: JSON.stringify({
+        type: "blog",
+        slug: "pub-flow",
+        title: "Pub Flow",
+        category: "tech",
+      }),
+    });
+    expect(createRes.status).toBe(201);
+    const created = (await createRes.json()) as { data: { id: string; revision: string } };
+
+    const checkRes = await app.request(
+      `https://${TEST_WEB_HOST}/api/articles/publication-check?id=${created.data.id}`,
+      { headers: webHeaders },
+    );
+    expect(checkRes.status).toBe(200);
+    expect(await checkRes.json()).toEqual({
+      data: { action: "publish", frontmatterIssues: [], referenceIssues: [] },
+    });
+
+    const publishRes = await app.request(`https://${TEST_WEB_HOST}/api/articles/publish`, {
+      method: "POST",
+      headers: webHeaders,
+      body: JSON.stringify({ id: created.data.id, revision: created.data.revision }),
+    });
+    expect(publishRes.status).toBe(200);
+
+    const updateCheckRes = await app.request(
+      `https://${TEST_WEB_HOST}/api/articles/publication-check?id=${created.data.id}`,
+      { headers: webHeaders },
+    );
+    expect(((await updateCheckRes.json()) as { data: { action: string } }).data.action).toBe(
+      "update",
+    );
+
+    const published = (await (
+      await app.request(`https://${TEST_WEB_HOST}/api/articles/item?id=${created.data.id}`, {
+        headers: webHeaders,
+      })
+    ).json()) as { data: { revision: string } };
+    const unpublishRes = await app.request(`https://${TEST_WEB_HOST}/api/articles/unpublish`, {
+      method: "POST",
+      headers: webHeaders,
+      body: JSON.stringify({ id: created.data.id, revision: published.data.revision }),
+    });
+    expect(unpublishRes.status).toBe(200);
+    expect(await unpublishRes.json()).toEqual({
+      data: expect.objectContaining({ id: created.data.id, status: "unpublished" }),
+    });
+
+    const unpublished = (await (
+      await app.request(`https://${TEST_WEB_HOST}/api/articles/item?id=${created.data.id}`, {
+        headers: webHeaders,
+      })
+    ).json()) as { data: { revision: string } };
+    const deleteRes = await app.request(`https://${TEST_WEB_HOST}/api/articles/delete`, {
+      method: "POST",
+      headers: webHeaders,
+      body: JSON.stringify({ id: created.data.id, revision: unpublished.data.revision }),
+    });
+    expect(deleteRes.status).toBe(200);
+    expect(await deleteRes.json()).toEqual({
+      data: expect.objectContaining({ id: created.data.id }),
+    });
+
+    const goneRes = await app.request(
+      `https://${TEST_WEB_HOST}/api/articles/item?id=${created.data.id}`,
+      { headers: webHeaders },
+    );
+    expect(goneRes.status).toBe(404);
+
+    // A career pair with one half stops publishing with 422 (ADR-082).
+    const invalidCreate = await app.request(`https://${TEST_WEB_HOST}/api/articles`, {
+      method: "POST",
+      headers: webHeaders,
+      body: JSON.stringify({
+        type: "blog",
+        slug: "pub-invalid",
+        title: "Pub Invalid",
+        category: "tech",
+      }),
+    });
+    const invalid = (await invalidCreate.json()) as {
+      data: { id: string; revision: string; frontmatterRaw: string };
+    };
+    const updateRes = await app.request(`https://${TEST_WEB_HOST}/api/articles/item`, {
+      method: "PATCH",
+      headers: webHeaders,
+      body: JSON.stringify({
+        id: invalid.data.id,
+        revision: invalid.data.revision,
+        frontmatterRaw: `${invalid.data.frontmatterRaw}careerDate: 2026-01-01\n`,
+      }),
+    });
+    expect(updateRes.status).toBe(200);
+    const edited = (await updateRes.json()) as { data: { revision: string } };
+
+    const invalidPublishRes = await app.request(`https://${TEST_WEB_HOST}/api/articles/publish`, {
+      method: "POST",
+      headers: webHeaders,
+      body: JSON.stringify({ id: invalid.data.id, revision: edited.data.revision }),
+    });
+    expect(invalidPublishRes.status).toBe(422);
+    const invalidBody = (await invalidPublishRes.json()) as {
+      error: { code: string; details?: { issues: Array<{ field: string | null }> } };
+    };
+    expect(invalidBody.error.code).toBe("INVALID_FRONTMATTER");
+    expect(invalidBody.error.details?.issues).toEqual(
+      expect.arrayContaining([expect.objectContaining({ field: "careerDate" })]),
+    );
   });
 });

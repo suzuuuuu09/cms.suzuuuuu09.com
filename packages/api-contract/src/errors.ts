@@ -25,6 +25,10 @@ export const CMS_ERROR_CODES = [
   "REVISION_CONFLICT",
   // Discarding needs a draft; the article only exists on main.
   "NO_DRAFT",
+  // Unpublishing needs an article published on main (ADR-082).
+  "NOT_PUBLISHED",
+  // Deleting needs an article on main; a draft-only article is discarded instead (ADR-082).
+  "NOT_ON_MAIN",
   "INVALID_FRONTMATTER",
   // Stored settings cannot be parsed or use an unsupported schema version (ADR-073).
   "INVALID_SETTINGS",

@@ -518,12 +518,12 @@ export function createHttpGitHubGateway(
         const created = await asWrite(() =>
           rest<{ sha: string }>("POST", "/git/trees", {
             ...(tree !== undefined ? { base_tree: tree } : {}),
-            tree: files.map((file) => ({
-              path: file.path,
-              mode: "100644",
-              type: "blob",
-              content: file.text,
-            })),
+            // `sha: null` deletes the path from the tree (ADR-082).
+            tree: files.map((file) =>
+              file.text === null
+                ? { path: file.path, mode: "100644", type: "blob", sha: null }
+                : { path: file.path, mode: "100644", type: "blob", content: file.text },
+            ),
           }),
         );
         tree = created.sha;

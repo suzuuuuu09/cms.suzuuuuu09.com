@@ -1,0 +1,322 @@
+import type { CmsApiHttpError } from "@cms/api-contract/schemas";
+import type { CmsApiPrincipal } from "@cms/api-contract/server";
+import { describe, expect, it } from "vite-plus/test";
+import { createMockArticleHandlers } from "@/server/mock/article-store";
+import { type MainArticleText, preparePublication, prepareUnpublish } from "@/server/publication";
+
+const web: CmsApiPrincipal = { actor: "web", email: "owner@example.com", aud: "web-aud" };
+const NOW = new Date("2026-12-10T00:00:00.000Z");
+const TIMESTAMP = "2026-12-10T09:00+09:00";
+
+const DRAFT_RAW = [
+  "title: Draft Post",
+  "slug: draft-post",
+  "category: tech",
+  "tags:",
+  "  - cms",
+  "isPublish: false",
+  "customUnknownField: keep-me",
+  "",
+].join("\n");
+
+const PUBLISHED_RAW = [
+  "title: Live Post",
+  "slug: live-post",
+  "category: tech",
+  "isPublish: true",
+  "publishDate: 2026-01-02",
+  "publishedOnce: true",
+  "",
+].join("\n");
+
+function mainArticle(
+  id: string,
+  frontmatterRaw: string,
+  type: MainArticleText["type"] = "blog",
+): MainArticleText {
+  return { id, type, frontmatterRaw, body: "Body.\n" };
+}
+
+describe("publication transitions", () => {
+  it("sets isPublish, publishDate and publishedOnce on a first publish and leaves other lines alone", () => {
+    const preparation = preparePublication({
+      id: "blog/draft-post.md",
+      type: "blog",
+      frontmatterRaw: DRAFT_RAW,
+      body: "Body.\n",
+      mainArticles: [],
+      now: NOW,
+    });
+
+    expect(preparation.action).toBe("publish");
+    expect(preparation.frontmatterIssues).toEqual([]);
+    expect(preparation.frontmatterRaw).toContain("isPublish: true\n");
+    expect(preparation.frontmatterRaw).toContain(`publishDate: ${TIMESTAMP}\n`);
+    expect(preparation.frontmatterRaw).toContain("publishedOnce: true\n");
+    expect(preparation.frontmatterRaw).toContain("customUnknownField: keep-me\n");
+    expect(preparation.frontmatterRaw).toContain("category: tech\n");
+    expect(preparation.frontmatterRaw).not.toContain("updateDate:");
+  });
+
+  it("sets only updateDate when updating an already published article", () => {
+    const preparation = preparePublication({
+      id: "blog/live-post.md",
+      type: "blog",
+      frontmatterRaw: PUBLISHED_RAW,
+      body: "Body.\n",
+      mainFrontmatterRaw: PUBLISHED_RAW,
+      mainArticles: [mainArticle("blog/live-post.md", PUBLISHED_RAW)],
+      now: NOW,
+    });
+
+    expect(preparation.action).toBe("update");
+    expect(preparation.frontmatterIssues).toEqual([]);
+    expect(preparation.frontmatterRaw).toContain(`updateDate: ${TIMESTAMP}\n`);
+    expect(preparation.frontmatterRaw).toContain("publishDate: 2026-01-02\n");
+    // The only line that changed is the added updateDate.
+    const before = PUBLISHED_RAW.trimEnd().split("\n");
+    const after = preparation.frontmatterRaw.trimEnd().split("\n");
+    expect(after.filter((line) => !before.includes(line))).toEqual([`updateDate: ${TIMESTAMP}`]);
+    expect(after).toHaveLength(before.length + 1);
+  });
+
+  it("keeps the first publishDate when an unpublished article is published again", () => {
+    const mainRaw = PUBLISHED_RAW.replace("isPublish: true", "isPublish: false");
+    const preparation = preparePublication({
+      id: "blog/live-post.md",
+      type: "blog",
+      frontmatterRaw: mainRaw,
+      body: "Body.\n",
+      mainFrontmatterRaw: mainRaw,
+      mainArticles: [mainArticle("blog/live-post.md", mainRaw)],
+      now: NOW,
+    });
+
+    expect(preparation.action).toBe("publish");
+    expect(preparation.frontmatterRaw).toContain("isPublish: true\n");
+    expect(preparation.frontmatterRaw).toContain("publishDate: 2026-01-02\n");
+    expect(preparation.frontmatterRaw).not.toContain("updateDate:");
+  });
+
+  it("keeps the publication dates when unpublishing", () => {
+    const raw = prepareUnpublish(PUBLISHED_RAW, NOW);
+
+    expect(raw).toContain("isPublish: false\n");
+    expect(raw).toContain("publishDate: 2026-01-02\n");
+    expect(raw).toContain("publishedOnce: true\n");
+    expect(raw).not.toContain("updateDate:");
+  });
+
+  it("publishes a fixed page without any transition", () => {
+    const preparation = preparePublication({
+      id: "about.md",
+      type: "page",
+      frontmatterRaw: "title: About\n",
+      body: "About.\n",
+      mainFrontmatterRaw: "title: About\n",
+      mainArticles: [mainArticle("about.md", "title: About\n", "page")],
+      now: NOW,
+    });
+
+    expect(preparation.action).toBe("page");
+    expect(preparation.frontmatterRaw).toBe("title: About\n");
+    expect(preparation.frontmatterIssues).toEqual([]);
+  });
+
+  it("reports a career pair with only one half as a frontmatter issue", () => {
+    const preparation = preparePublication({
+      id: "blog/draft-post.md",
+      type: "blog",
+      frontmatterRaw: `${DRAFT_RAW}careerDate: 2026-01-01\n`,
+      body: "Body.\n",
+      mainArticles: [],
+      now: NOW,
+    });
+
+    expect(preparation.frontmatterIssues).toContainEqual(
+      expect.objectContaining({ field: "careerDate" }),
+    );
+  });
+
+  it("reports a slug already used by another article on main", () => {
+    const preparation = preparePublication({
+      id: "blog/draft-post.md",
+      type: "blog",
+      frontmatterRaw: DRAFT_RAW,
+      body: "Body.\n",
+      mainArticles: [
+        mainArticle("blog/other.md", "title: Other\nslug: draft-post\nisPublish: true\n"),
+      ],
+      now: NOW,
+    });
+
+    expect(preparation.frontmatterIssues).toContainEqual(
+      expect.objectContaining({ field: "slug" }),
+    );
+  });
+
+  it("keeps reference problems out of the frontmatter issues", () => {
+    const preparation = preparePublication({
+      id: "blog/draft-post.md",
+      type: "blog",
+      frontmatterRaw: DRAFT_RAW,
+      body: "See [[missing]] and [[other-draft]].\n",
+      mainArticles: [
+        mainArticle(
+          "blog/other-draft.md",
+          "title: Other Draft\nslug: other-draft\nisPublish: false\n",
+        ),
+      ],
+      now: NOW,
+    });
+
+    expect(preparation.frontmatterIssues).toEqual([]);
+    expect(preparation.referenceIssues.map(({ code, target }) => ({ code, target }))).toEqual([
+      { code: "reference.unresolved", target: "missing" },
+      { code: "reference.draft", target: "other-draft" },
+    ]);
+  });
+});
+
+describe("publication on the mock store", () => {
+  async function rejectionOf(promise: Promise<unknown>): Promise<CmsApiHttpError> {
+    return (await promise.then(
+      () => expect.unreachable("expected a rejection"),
+      (error: unknown) => error,
+    )) as CmsApiHttpError;
+  }
+
+  it("publishes with the shared transition and refuses an invalid article with 422", async () => {
+    const handlers = createMockArticleHandlers();
+    const created = await handlers.createArticle(web, {
+      type: "blog",
+      slug: "valid-post",
+      title: "Valid Post",
+      category: "tech",
+    });
+
+    const result = await handlers.publishArticle(web, {
+      id: created.id,
+      revision: created.revision,
+    });
+
+    expect(result.status).toBe("published");
+    const main = await handlers.getArticle(web, { id: created.id, ref: "main" });
+    expect(main.frontmatterRaw).toContain("isPublish: true\n");
+    expect(main.frontmatterRaw).toContain("publishedOnce: true\n");
+    expect(main).toMatchObject({ status: "published", hasDraft: false });
+
+    const invalid = await handlers.createArticle(web, {
+      type: "blog",
+      slug: "career-post",
+      title: "Career Post",
+      category: "tech",
+    });
+    const edited = await handlers.updateArticle(web, {
+      id: invalid.id,
+      revision: invalid.revision,
+      frontmatterRaw: `${invalid.frontmatterRaw}careerDate: 2026-01-01\n`,
+    });
+
+    const error = await rejectionOf(
+      handlers.publishArticle(web, { id: invalid.id, revision: edited.revision }),
+    );
+    expect(error.status).toBe(422);
+    expect(error.code).toBe("INVALID_FRONTMATTER");
+    expect(error.details?.issues).toEqual(
+      expect.arrayContaining([expect.objectContaining({ field: "careerDate" })]),
+    );
+    // Nothing was published: the draft is still the current version.
+    expect(await handlers.getArticle(web, { id: invalid.id, ref: "draft" })).toMatchObject({
+      hasDraft: true,
+      revision: edited.revision,
+    });
+  });
+
+  it("unpublishes main only and keeps an editing draft", async () => {
+    const handlers = createMockArticleHandlers();
+    const created = await handlers.createArticle(web, {
+      type: "blog",
+      slug: "round-trip",
+      title: "Round Trip",
+      category: "tech",
+      body: "First.\n",
+    });
+    await handlers.publishArticle(web, { id: created.id, revision: created.revision });
+    const published = await handlers.getArticle(web, { id: created.id, ref: "draft" });
+    const draft = await handlers.updateArticle(web, {
+      id: created.id,
+      revision: published.revision,
+      body: "Edited.\n",
+    });
+
+    const result = await handlers.unpublishArticle(web, {
+      id: created.id,
+      revision: draft.revision,
+    });
+
+    expect(result.status).toBe("unpublished");
+    const main = await handlers.getArticle(web, { id: created.id, ref: "main" });
+    expect(main.frontmatterRaw).toContain("isPublish: false\n");
+    expect(main.frontmatterRaw).toContain("publishedOnce: true\n");
+    expect(main.status).toBe("unpublished");
+    const current = await handlers.getArticle(web, { id: created.id, ref: "draft" });
+    expect(current).toMatchObject({ body: "Edited.\n", hasDraft: true });
+  });
+
+  it("answers NOT_PUBLISHED for an article that is not published on main", async () => {
+    const handlers = createMockArticleHandlers();
+    const draft = await handlers.getArticle(web, {
+      id: "blog/phase0-hello-world.md",
+      ref: "draft",
+    });
+
+    const error = await rejectionOf(
+      handlers.unpublishArticle(web, { id: draft.id, revision: draft.revision }),
+    );
+
+    expect(error.status).toBe(409);
+    expect(error.code).toBe("NOT_PUBLISHED");
+  });
+
+  it("deletes a main article into the removed list and restores it from history", async () => {
+    const handlers = createMockArticleHandlers();
+    const id = "product/sample-project.md";
+    const main = await handlers.getArticle(web, { id, ref: "draft" });
+
+    const result = await handlers.deleteArticle(web, { id, revision: main.revision });
+
+    expect(result.id).toBe(id);
+    expect((await rejectionOf(handlers.getArticle(web, { id, ref: "draft" }))).status).toBe(404);
+    const removed = await handlers.listArticles(web, { removed: true, limit: 20 });
+    expect(removed.items.map((item) => item.id)).toEqual([id, "blog/discarded-idea.md"]);
+
+    const [lifecycle] = await handlers.listHistory(web, { id });
+    const [version] = await handlers.listVersions(web, {
+      id,
+      lifecycle: lifecycle?.lifecycleId ?? undefined,
+    });
+    const restored = await handlers.restoreVersion(web, {
+      id,
+      revision: null,
+      commit: version?.commit ?? "",
+    });
+    expect(restored).toMatchObject({ id, status: "draft", hasDraft: true });
+    expect(restored.body).toContain("Sample Portfolio Product");
+  });
+
+  it("answers NOT_ON_MAIN for a draft-only article", async () => {
+    const handlers = createMockArticleHandlers();
+    const draft = await handlers.getArticle(web, {
+      id: "blog/phase0-hello-world.md",
+      ref: "draft",
+    });
+
+    const error = await rejectionOf(
+      handlers.deleteArticle(web, { id: draft.id, revision: draft.revision }),
+    );
+
+    expect(error.status).toBe(409);
+    expect(error.code).toBe("NOT_ON_MAIN");
+  });
+});
