@@ -19,3 +19,6 @@ overrides:
   "ws@>=8.0.0 <8.23.0": "8.23.1"
   "@esbuild-kit/core-utils>esbuild": "0.25.12"
   vite: "npm:@voidzero-dev/vite-plus-core@8.3.8001"
+
+patchedDependencies:
+  "@textlint/script-compiler@0.18.5": patches/@textlint__script-compiler@0.18.5.patch

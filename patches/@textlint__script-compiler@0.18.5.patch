@@ -1,0 +1,48 @@
+diff --git a/lib/CodeGenerator/worker-codegen.js b/lib/CodeGenerator/worker-codegen.js
+index 830cf8b4b63b8d21c6480929a9be86d3664c3561..6afde543a1f674b1cfd94dc51c28936ed2b22bb4 100644
+--- a/lib/CodeGenerator/worker-codegen.js
++++ b/lib/CodeGenerator/worker-codegen.js
+@@ -37,7 +37,8 @@ const generateCode = (config) => __awaiter(void 0, void 0, void 0, function* ()
+         }
+         else if (a.type === "RuleInPreset") {
+             return `import __rulePreset${index} from "${normalizeModuleName(a.moduleName)}";
+-const __rule${index} = __rulePreset${index}.rules["${a.ruleKey}"];`;
++const __rulePreset${index}Default = __rulePreset${index} && __rulePreset${index}.__esModule ? __rulePreset${index}.default : __rulePreset${index};
++const __rule${index} = __rulePreset${index}Default.rules["${a.ruleKey}"];`;
+         }
+         else {
+             throw new Error("Unknown type");
+@@ -93,8 +94,18 @@ const assignConfig = (textlintrc) => {
+     const userDefinedConfig = parseOptionsFromConfig(textlintrc);
+     if (userDefinedConfig.rules) {
+         config.rules = config.rules.map(rule => {
+-            const override = userDefinedConfig.rules.find(o => o.ruleId === rule.ruleId);
+-            return { ...rule, ...override };
++            // Bundled ruleIds are normalized preset prefixes ("ai-words-ja/no-ai-words"),
++            // while a boolean preset override stays as the preset name ("preset-ai-words-ja").
++            // Match boolean preset-wide overrides against every sub-rule of that preset,
++            // keeping the bundled ruleId (spreading the override would overwrite it).
++            const presetPrefix = rule.ruleId.includes("/") ? rule.ruleId.slice(0, rule.ruleId.indexOf("/")) : null;
++            const override = userDefinedConfig.rules.find(o => o.ruleId === rule.ruleId ||
++                (presetPrefix !== null && typeof o.options === "boolean" &&
++                    (o.ruleId === presetPrefix || o.ruleId === "preset-" + presetPrefix || o.ruleId === "textlint-rule-preset-" + presetPrefix)));
++            if (!override) {
++                return rule;
++            }
++            return override.ruleId === rule.ruleId ? { ...rule, ...override } : { ...rule, options: override.options };
+         });
+     }
+     if (userDefinedConfig.filterRules) {
+diff --git a/lib/compiler.js b/lib/compiler.js
+index a6e6ad324590750a68a503d44ee10f717c4c3250..d9cd0248117997abb49ed33c8974c42d0a1fe940 100644
+--- a/lib/compiler.js
++++ b/lib/compiler.js
+@@ -106,7 +106,7 @@ const createWebpackConfig = ({ inputFilePath, outputDir, mode, metadata }) => {
+             // https://github.com/azu/kuromojin injection
+             // 1.x 2.x supports
+             new webpack_1.default.DefinePlugin({
+-                "process.env.KUROMOJIN_DIC_PATH": JSON.stringify("https://cdn.jsdelivr.net/npm/kuromoji@0.1.2/dict"),
++                "process.env.KUROMOJIN_DIC_PATH": JSON.stringify("/textlint/kuromoji-dict/kuromojin.dict"),
+                 "process.env.TEXTLINT_SCRIPT_METADATA": JSON.stringify(metadata)
+             }),
+             // kuromoji patch

@@ -838,6 +838,11 @@ export default function EditPage({
                     ? syncedSettings.document.settings.image
                     : undefined
                 }
+                textlintRules={
+                  syncedSettings.status === "ready"
+                    ? syncedSettings.document.settings.textlint.rules
+                    : undefined
+                }
                 syncTimings={syncTimings}
                 onUnsyncedChange={handleUnsyncedChange}
                 onRemoteSynced={handleRemoteSynced}

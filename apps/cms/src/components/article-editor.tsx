@@ -66,6 +66,7 @@ import {
   insertImageReference,
 } from "@/lib/markdown-commands";
 import { linkTitlePasteExtension } from "@/lib/link-title";
+import { textlintExtension, type TextlintWorkerLike } from "@/lib/textlint";
 import { wikiImageBlocks } from "@/lib/editor-image-blocks";
 import { useRemoteEditorSync } from "@/lib/remote-editor-sync";
 import { requestRestore } from "@/lib/restore-version";
@@ -164,6 +165,10 @@ interface ArticleEditorProps {
   client?: CmsRpcClient;
   /** Synced image settings (ADR-073); the defaults apply until they load. */
   imageSettings?: CmsSettings["image"];
+  /** Synced textlint rule overrides (ADR-073); merged over the built-in config when non-empty (ADR-078). */
+  textlintRules?: CmsSettings["textlint"]["rules"];
+  /** Worker factory for textlint (ADR-078); tests inject a fake, production uses the generated worker. */
+  textlintCreateWorker?: () => TextlintWorkerLike;
   syncTimings?: Partial<SyncTimings>;
   remoteMissing?: boolean;
   /** Whether the remote is a draft, which is what a discard can close. */
@@ -282,6 +287,8 @@ export function ArticleEditor({
   editorHandleRef,
   client,
   imageSettings,
+  textlintRules,
+  textlintCreateWorker,
   syncTimings,
   remoteMissing = false,
   hasDraft = false,
@@ -310,6 +317,12 @@ export function ArticleEditor({
   // settings through here rather than the render that started it.
   const imageSettingsRef = useRef(imageSettings);
   imageSettingsRef.current = imageSettings;
+  // Same ref pattern as image settings: the textlint extension is created
+  // once, so it reads the latest synced rules and worker factory through refs.
+  const textlintRulesRef = useRef(textlintRules);
+  textlintRulesRef.current = textlintRules;
+  const textlintCreateWorkerRef = useRef(textlintCreateWorker);
+  textlintCreateWorkerRef.current = textlintCreateWorker;
   const remoteMissingRef = useRef(remoteMissing);
   remoteMissingRef.current = remoteMissing;
   const isPublishedOnMainRef = useRef(isPublishedOnMain);
@@ -484,6 +497,23 @@ export function ArticleEditor({
     [hasClient],
   );
 
+  // ADR-078: textlint warnings from the generated browser worker. Web only,
+  // like the link-title extension above, so it exists only with a client;
+  // the worker is created lazily on first lint and rules are read through
+  // the ref, keeping the extension stable across renders.
+  const textlintLintExtension = useMemo(
+    () =>
+      hasClient
+        ? textlintExtension({
+            createWorker: () =>
+              textlintCreateWorkerRef.current?.() ??
+              (new Worker("/textlint/textlint-worker.js") as unknown as TextlintWorkerLike),
+            getRules: () => textlintRulesRef.current,
+          })
+        : null,
+    [hasClient],
+  );
+
   // ADR-071: wiki image embeds render below their source line. The
   // extension is a module-level StateField, so this reference is stable.
   const wikiImageExtension = useMemo(() => wikiImageBlocks(), []);
@@ -499,6 +529,7 @@ export function ArticleEditor({
       imageInsertExtension,
       imagePasteDropExt,
       ...(linkTitleExtension ? [linkTitleExtension] : []),
+      ...(textlintLintExtension ? [textlintLintExtension] : []),
       wikiImageExtension,
     ],
     [
@@ -509,6 +540,7 @@ export function ArticleEditor({
       imageInsertExtension,
       imagePasteDropExt,
       linkTitleExtension,
+      textlintLintExtension,
       wikiImageExtension,
     ],
   );

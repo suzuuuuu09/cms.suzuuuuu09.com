@@ -3,6 +3,7 @@ node_modules/
 .pnpm-store/
 
 # Build & tool caches
+apps/cms/public/textlint/
 dist/
 build/
 .void/
