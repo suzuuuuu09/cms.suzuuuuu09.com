@@ -15,6 +15,7 @@ export const HELP = {
   cms article get <id>         記事を取得する
   cms article create           下書きを作る
   cms article update <id>      下書きを更新する
+  cms image upload <file>      画像を変換してアップロードする
   cms auth login               ブラウザで承認してログインする
   cms auth status              ログインの状態を確認する
   cms auth logout              この端末のログイン情報を消す
@@ -74,6 +75,16 @@ ${COMMON}`,
   --emoji <絵文字>       --clear-emoji        （blog のみ）
   --slug <slug>          公開したことがない記事だけ変更できる
 ${BODY}
+
+${COMMON}`,
+
+  "image upload": `使い方: cms image upload <file> --article <id> [オプション]
+
+画像を変換し、非公開の画像置き場に保存します。成功したら Markdown の参照を出力します。
+変換には Bun が必要です。
+
+  --article <id>            保存先の記事ID（blog/<name>.md など。必須）
+  --idempotency-key <キー>  通信結果が分からないとき、同じキーを付けて再実行できます
 
 ${COMMON}`,
 

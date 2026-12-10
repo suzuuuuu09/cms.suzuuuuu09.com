@@ -1,10 +1,18 @@
 // Browser-side image conversion for editor uploads (ADR-070). No new
 // dependency: only standard browser APIs are used, and the size decisions
 // are kept pure so they can be tested without a real canvas.
+import { decideUploadSource, MAX_ASSET_UPLOAD_BYTES, scaledSize } from "@cms/api-contract/assets";
 import { type CmsSettings, DEFAULT_CMS_SETTINGS } from "@cms/api-contract/schemas";
 
-// Matches the server-side limit in ADR-068.
-export const MAX_ASSET_UPLOAD_BYTES = 10_000_000;
+// The pure size decisions live with the API contract so the CLI applies the
+// same rules (ADR-077); they stay importable from here for existing callers.
+export {
+  decideUploadSource,
+  imageReferenceForKey,
+  MAX_ASSET_UPLOAD_BYTES,
+  scaledSize,
+  type UploadSourceDecision,
+} from "@cms/api-contract/assets";
 
 /**
  * Why a conversion failed. `unsupported-webp` and `too-large` repeat
@@ -35,44 +43,6 @@ export function isDeterministicConversionError(error: unknown): boolean {
   );
 }
 
-/** The target size: shrink a long edge over the limit, never enlarge. */
-export function scaledSize(
-  width: number,
-  height: number,
-  maxLongEdgePx = DEFAULT_CMS_SETTINGS.image.maxLongEdgePx,
-): { width: number; height: number } {
-  const longEdge = Math.max(width, height);
-  if (longEdge <= maxLongEdgePx || longEdge <= 0) {
-    return { width, height };
-  }
-  const scale = maxLongEdgePx / longEdge;
-  return {
-    width: Math.max(1, Math.round(width * scale)),
-    height: Math.max(1, Math.round(height * scale)),
-  };
-}
-
-export type UploadSourceDecision = "original" | "convert";
-
-/**
- * ADR-070: an original WebP that needs no shrink goes up unchanged; every
- * other image is converted, even when the result would be larger than the
- * original (the server accepts nothing but WebP). `allowLargerOutput` is
- * applied by the caller once the converted size is known (ADR-073).
- */
-export function decideUploadSource(input: {
-  type: string;
-  width: number;
-  height: number;
-  maxLongEdgePx?: number;
-}): UploadSourceDecision {
-  const maxLongEdgePx = input.maxLongEdgePx ?? DEFAULT_CMS_SETTINGS.image.maxLongEdgePx;
-  if (input.type === "image/webp" && Math.max(input.width, input.height) <= maxLongEdgePx) {
-    return "original";
-  }
-  return "convert";
-}
-
 export function assertUploadSize(bytes: number): void {
   if (bytes > MAX_ASSET_UPLOAD_BYTES) {
     throw new ImageConversionError(
@@ -80,12 +50,6 @@ export function assertUploadSize(bytes: number): void {
       "too-large",
     );
   }
-}
-
-/** `![[file.webp]]`: the reference existing Obsidian-style articles use. */
-export function imageReferenceForKey(key: string): string {
-  const basename = key.slice(key.lastIndexOf("/") + 1);
-  return `![[${basename}]]`;
 }
 
 export function isImageFile(file: { type: string }): boolean {

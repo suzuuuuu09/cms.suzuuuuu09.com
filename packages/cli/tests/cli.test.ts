@@ -1,10 +1,12 @@
 import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CmsApiHttpError } from "@cms/api-contract/schemas";
-import { createCmsApiApp } from "@cms/api-contract/server";
+import { MAX_ASSET_UPLOAD_BYTES } from "@cms/api-contract/assets";
+import { CmsApiHttpError, type CmsSettings, DEFAULT_CMS_SETTINGS } from "@cms/api-contract/schemas";
+import { type CmsApiHandlers, createCmsApiApp } from "@cms/api-contract/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { createMockArticleHandlers } from "../../../apps/cms/src/server/mock/article-store";
+import { FakeAssetBucket, fakeReserve, webpBytes } from "../../../apps/cms/tests/fake-asset-bucket";
 import { logout } from "../src/auth";
 import { type CliDeps, runCli } from "../src/cli";
 import { authRequired } from "../src/errors";
@@ -22,9 +24,12 @@ afterEach(async () => {
 });
 
 /** The real API routes over the mock store, with every request arriving as the CLI. */
-function setup(overrides: Partial<CliDeps> = {}) {
+function setup(
+  overrides: Partial<CliDeps> = {},
+  handlers: CmsApiHandlers = createMockArticleHandlers(),
+) {
   const app = createCmsApiApp({
-    handlers: createMockArticleHandlers(),
+    handlers,
     hooks: {
       authenticate: async (c, next) => {
         expect(c.req.header("cf-access-token")).toBe(TOKEN);
@@ -73,7 +78,7 @@ function setup(overrides: Partial<CliDeps> = {}) {
     return { exitCode: result.exitCode, code: JSON.parse(result.stderr).error.code };
   }
 
-  return { cms, data, errorCode, fetchMock, readToken };
+  return { cms, data, errorCode, fetchMock, readToken, app };
 }
 
 describe("editing articles", () => {
@@ -317,6 +322,193 @@ describe("connection", () => {
     expect(stderr).toMatch(/^debug: GET https:\/\/cms-cli\.suzuuuuu09\.com\/api\/articles 200 /);
     expect(stderr).not.toContain(TOKEN);
     expect(stderr).not.toContain("private-words");
+  });
+});
+
+describe("uploading an image", () => {
+  const ARTICLE_ID = "blog/phase0-hello-world.md";
+  const NOW = 1_700_000_000_000;
+  const EXPECTED_KEY = `assets/phase0-hello-world-${NOW}.webp`;
+
+  function setupImageUpload(
+    convertImage?: CliDeps["convertImage"],
+    storedImage?: CmsSettings["image"],
+  ) {
+    const bucket = new FakeAssetBucket();
+    const baseHandlers = createMockArticleHandlers({
+      assetUpload: {
+        bucket,
+        reserveR2Write: fakeReserve().reserveR2Write,
+        now: () => NOW,
+      },
+    });
+    const handlers: CmsApiHandlers = storedImage
+      ? {
+          ...baseHandlers,
+          getSettings: async () => ({
+            revision: "test-settings",
+            settings: { ...DEFAULT_CMS_SETTINGS, image: storedImage },
+          }),
+        }
+      : baseHandlers;
+    const received: CmsSettings["image"][] = [];
+    const recordingConverter: NonNullable<CliDeps["convertImage"]> = async (_bytes, image) => {
+      received.push(image);
+      return { bytes: webpBytes("converted"), converted: true };
+    };
+    const ctx = setup({ convertImage: convertImage ?? recordingConverter }, handlers);
+    const storedKeys = () => [...bucket.objects.keys()].filter((key) => key.startsWith("assets/"));
+    return { ...ctx, bucket, received, storedKeys };
+  }
+
+  async function writeImage(name = "photo.png"): Promise<string> {
+    const file = join(dir, name);
+    await writeFile(file, "not really a png");
+    return file;
+  }
+
+  it("uploads the converted image and prints its Markdown reference", async () => {
+    const { cms, bucket, storedKeys } = setupImageUpload();
+    const file = await writeImage();
+
+    const result = await cms(
+      "image",
+      "upload",
+      file,
+      "--article",
+      ARTICLE_ID,
+      "--idempotency-key",
+      "cli-upload-1",
+    );
+
+    expect(result).toEqual({
+      exitCode: 0,
+      stdout: `![[phase0-hello-world-${NOW}.webp]]\nkey: ${EXPECTED_KEY}\nidempotency-key: cli-upload-1\n`,
+      stderr: "",
+    });
+    expect(storedKeys()).toEqual([EXPECTED_KEY]);
+    expect(bucket.bodyText(EXPECTED_KEY)).toContain("converted");
+  });
+
+  it("converts with the stored image settings and reports the conversion", async () => {
+    const storedImage: CmsSettings["image"] = {
+      format: "webp",
+      quality: 42,
+      maxLongEdgePx: 800,
+      allowLargerOutput: false,
+    };
+    const { data, received } = setupImageUpload(undefined, storedImage);
+    const file = await writeImage();
+
+    const uploaded = await data(
+      "image",
+      "upload",
+      file,
+      "--article",
+      ARTICLE_ID,
+      "--idempotency-key",
+      "cli-upload-1",
+    );
+
+    expect(uploaded).toEqual({
+      key: EXPECTED_KEY,
+      markdown: `![[phase0-hello-world-${NOW}.webp]]`,
+      articleId: ARTICLE_ID,
+      idempotencyKey: "cli-upload-1",
+      converted: true,
+    });
+    expect(received).toEqual([storedImage]);
+  });
+
+  it("returns the same key without storing again for the same idempotency key", async () => {
+    const { data, storedKeys } = setupImageUpload();
+    const file = await writeImage();
+    const upload = [
+      "image",
+      "upload",
+      file,
+      "--article",
+      ARTICLE_ID,
+      "--idempotency-key",
+      "cli-upload-1",
+    ];
+
+    const first = await data(...upload);
+    const second = await data(...upload);
+
+    expect(second.key).toBe(first.key);
+    expect(storedKeys()).toEqual([EXPECTED_KEY]);
+  });
+
+  it("does not connect when the file cannot be read", async () => {
+    const { errorCode, fetchMock } = setupImageUpload();
+
+    expect(
+      await errorCode("image", "upload", join(dir, "missing.png"), "--article", ARTICLE_ID),
+    ).toEqual({ exitCode: 1, code: "INPUT_UNREADABLE" });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("exits with 2 without connecting when --article is missing", async () => {
+    const { errorCode, fetchMock } = setupImageUpload();
+    const file = await writeImage();
+
+    expect(await errorCode("image", "upload", file)).toEqual({
+      exitCode: 2,
+      code: "USAGE_ERROR",
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("stops with BUN_REQUIRED without connecting when no converter is available", async () => {
+    const { errorCode, fetchMock } = setup();
+    const file = await writeImage();
+
+    expect(await errorCode("image", "upload", file, "--article", ARTICLE_ID)).toEqual({
+      exitCode: 1,
+      code: "BUN_REQUIRED",
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("does not upload a conversion over the size limit", async () => {
+    const oversized: NonNullable<CliDeps["convertImage"]> = async () => ({
+      bytes: new Uint8Array(MAX_ASSET_UPLOAD_BYTES + 1),
+      converted: true,
+    });
+    const { errorCode, fetchMock, storedKeys } = setupImageUpload(oversized);
+    const file = await writeImage();
+
+    expect(await errorCode("image", "upload", file, "--article", ARTICLE_ID)).toEqual({
+      exitCode: 1,
+      code: "PAYLOAD_TOO_LARGE",
+    });
+    // Only the settings read went out; nothing was uploaded.
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(storedKeys()).toEqual([]);
+  });
+
+  it("names the idempotency key when the upload result is unknown", async () => {
+    const { cms, fetchMock, app, storedKeys } = setupImageUpload();
+    const file = await writeImage();
+    const passthrough: typeof fetch = async (input, init) => app.fetch(new Request(input, init));
+    fetchMock.mockImplementationOnce(passthrough);
+    fetchMock.mockRejectedValueOnce(new TypeError("fetch failed"));
+
+    const result = await cms(
+      "image",
+      "upload",
+      file,
+      "--article",
+      ARTICLE_ID,
+      "--idempotency-key",
+      "cli-upload-1",
+    );
+
+    expect(result.exitCode).toBe(1);
+    expect(result.stderr).toContain("NETWORK_ERROR");
+    expect(result.stderr).toContain("--idempotency-key cli-upload-1");
+    expect(storedKeys()).toEqual([]);
   });
 });
 

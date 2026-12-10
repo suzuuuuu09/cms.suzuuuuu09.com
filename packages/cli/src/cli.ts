@@ -1,15 +1,18 @@
 import { readFile } from "node:fs/promises";
 import { parseArgs, type ParseArgsOptionsConfig } from "node:util";
-import type {
-  ArticleDocument,
-  ArticleStatus,
-  ArticleSummary,
-  ArticleType,
-  CreateArticleInput,
-  ListArticlesMeta,
-  UpdateArticleInput,
-} from "@cms/api-contract/schemas";
+import { MAX_ASSET_UPLOAD_BYTES, imageReferenceForKey } from "@cms/api-contract/assets";
 import { formatCjkSpacing } from "@cms/api-contract/formatting";
+import {
+  type ArticleDocument,
+  type ArticleStatus,
+  type ArticleSummary,
+  type ArticleType,
+  cmsSettingsSchema,
+  type CmsSettings,
+  type CreateArticleInput,
+  type ListArticlesMeta,
+  type UpdateArticleInput,
+} from "@cms/api-contract/schemas";
 import { createApi } from "./api";
 import { CliError, UsageError } from "./errors";
 import { type CommandName, HELP } from "./help";
@@ -65,6 +68,7 @@ const COMMAND_OPTIONS = {
     "clear-category": flag,
     "clear-emoji": flag,
   },
+  "image upload": { article: text, "idempotency-key": text },
   "auth login": {},
   "auth status": {},
   "auth logout": {},
@@ -77,6 +81,10 @@ export interface CliDeps {
   login: (origin: string) => Promise<void>;
   logout: (origin: string, fetchImpl: typeof fetch, signal: AbortSignal) => Promise<void>;
   readStdin: () => Promise<Uint8Array>;
+  convertImage?: (
+    bytes: Uint8Array,
+    image: CmsSettings["image"],
+  ) => Promise<{ bytes: Uint8Array; converted: boolean }>;
   stdout: (text: string) => void;
   stderr: (text: string) => void;
 }
@@ -281,6 +289,96 @@ async function updateArticle(args: string[], connect: () => Api, deps: CliDeps):
   return documentOutput((await response.json()).data);
 }
 
+async function uploadImage(args: string[], connect: () => Api, deps: CliDeps): Promise<Output> {
+  const { values, positionals } = parse(args, COMMAND_OPTIONS["image upload"]);
+  assertPositionals(positionals, 1);
+  const file = required("ファイル", positionals[0]);
+  const articleId = required("--article", values.article);
+
+  const convertImage = deps.convertImage;
+  if (!convertImage) {
+    throw new CliError("BUN_REQUIRED", "画像の変換には Bun が必要です。", {
+      hint: "Bun をインストールするか、`bun` で CLI を実行してください。",
+    });
+  }
+
+  let bytes: Uint8Array;
+  try {
+    bytes = await readFile(file);
+  } catch (error) {
+    throw new CliError("INPUT_UNREADABLE", "画像ファイルを読み込めませんでした。", {
+      hint: "ファイルの場所を確認してください。",
+      cause: error,
+    });
+  }
+
+  // The server's stored image settings drive every conversion (ADR-077).
+  // Anything else would silently convert with rules the user did not choose.
+  const settingsResponse = await connect().settings.$get();
+  const settingsBody = (await settingsResponse.json()) as { data?: { settings?: unknown } };
+  const settings = cmsSettingsSchema.safeParse(settingsBody.data?.settings);
+  if (!settings.success) {
+    throw new CliError(
+      "SETTINGS_UNSUPPORTED",
+      "サーバーの設定の形式に対応していないため、画像を変換できませんでした。",
+      {
+        hint: "CLI を更新してください（pnpm --filter @cms/cli install:local）",
+        cause: settings.error,
+      },
+    );
+  }
+
+  const converted = await convertImage(bytes, settings.data.image);
+  if (converted.bytes.length > MAX_ASSET_UPLOAD_BYTES) {
+    throw new CliError(
+      "PAYLOAD_TOO_LARGE",
+      "変換後の画像が大きすぎます（10 MB を超えているため送れません）。",
+    );
+  }
+
+  const idempotencyKey = values["idempotency-key"] ?? crypto.randomUUID();
+  let key: string;
+  try {
+    // The RPC client carries a raw body through `init`, past the JSON `args`
+    // it builds itself; the converted WebP is the whole request body (ADR-068).
+    // A fresh connection, so the conversion above does not use up the upload's time.
+    const response = await connect().assets.$post(
+      { query: { articleId } },
+      {
+        headers: { "Content-Type": "image/webp", "Idempotency-Key": idempotencyKey },
+        init: { body: new Uint8Array(converted.bytes) },
+      },
+    );
+    key = (await response.json()).data.key;
+  } catch (error) {
+    if (
+      error instanceof CliError &&
+      (error.code === "TIMEOUT" ||
+        error.code === "NETWORK_ERROR" ||
+        error.code === "UNEXPECTED_RESPONSE")
+    ) {
+      throw new CliError(error.code, error.message, {
+        hint: `保存されたかどうか不明です。同じ操作を --idempotency-key ${idempotencyKey} を付けて再実行すると、二重に保存されません。`,
+        details: error.details,
+        cause: error,
+      });
+    }
+    if (error instanceof SyntaxError) {
+      throw new CliError("UNEXPECTED_RESPONSE", "API の応答が正しくありません。", {
+        hint: `保存されたかどうか不明です。同じ操作を --idempotency-key ${idempotencyKey} を付けて再実行すると、二重に保存されません。`,
+        cause: error,
+      });
+    }
+    throw error;
+  }
+
+  const markdown = imageReferenceForKey(key);
+  return {
+    data: { key, markdown, articleId, idempotencyKey, converted: converted.converted },
+    human: `${markdown}\nkey: ${key}\nidempotency-key: ${idempotencyKey}`,
+  };
+}
+
 async function authStatus(origin: string, connect: () => Api): Promise<Output> {
   const response = await connect().session.$get();
   const { actor, email } = (await response.json()).data;
@@ -351,6 +449,8 @@ async function run(argv: string[], deps: CliDeps): Promise<Output | string> {
       return createArticle(args, connect, deps);
     case "article update":
       return updateArticle(args, connect, deps);
+    case "image upload":
+      return uploadImage(args, connect, deps);
     case "auth status":
       assertPositionals(positionals, 0);
       return authStatus(origin, connect);
