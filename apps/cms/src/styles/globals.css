@@ -126,3 +126,15 @@
     line-height: 1;
   }
 }
+
+/* portfolio-core draws ↗ without a font that has it, so phones fall back to a
+   color emoji; U+FE0E asks for the text glyph instead. */
+.markdown-content a.external-link::after {
+  content: "\2197\FE0E";
+}
+
+/* The public site inserts link cards as raw HTML after its external-link pass, so
+   card anchors there have no ↗; the preview renderer tags them, so hide it here. */
+.markdown-content .link-card a.external-link::after {
+  content: none;
+}
