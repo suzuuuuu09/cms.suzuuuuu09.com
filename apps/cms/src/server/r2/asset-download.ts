@@ -2,9 +2,11 @@
 // a single `get`: it returns the metadata together with the body, so no
 // `head` is spent confirming what the `get` already tells us (ADR-056 caps
 // reads at two per request; one is enough).
+import { ASSET_KEY_RE } from "@cms/api-contract/assets";
 import { CmsApiHttpError, type GetAssetQuery } from "@cms/api-contract/schemas";
 import type { AssetDownload } from "@cms/api-contract/server";
-import { ASSET_KEY_RE, type AssetBucket } from "./asset-upload";
+import type { AssetBucket } from "./asset-upload";
+import { invalidAssetKeyError, storageUnavailable } from "./asset-errors";
 
 export interface AssetDownloadDeps {
   bucket?: Pick<AssetBucket, "get">;
@@ -16,25 +18,14 @@ export function createAssetDownloader(deps: AssetDownloadDeps) {
     // — an idempotency record, a traversal, a public-bucket key — is refused
     // before the bucket is read at all.
     if (!ASSET_KEY_RE.test(key)) {
-      throw new CmsApiHttpError(
-        400,
-        "VALIDATION_ERROR",
-        "The asset key is not one an upload created.",
-        {
-          hint: "Use the key returned by an upload, such as assets/<slug>-<timestamp>.webp or .mp4.",
-        },
-      );
+      throw invalidAssetKeyError();
     }
 
     const bucket = deps.bucket;
     if (!bucket) {
-      throw new CmsApiHttpError(
-        503,
-        "ASSET_STORAGE_UNAVAILABLE",
+      throw storageUnavailable(
         "The draft asset storage is not configured.",
-        {
-          hint: "Configure the private R2 binding for draft assets before downloading an image.",
-        },
+        "Configure the private R2 binding for draft assets before downloading an image.",
       );
     }
 

@@ -6,6 +6,7 @@ import { CmsApiHttpError, readFrontmatter } from "@cms/api-contract/schemas";
 import type { UploadAssetInput } from "@cms/api-contract/server";
 import type { R2Write, ReservationResult } from "./write-ledger";
 import type { IndexedAsset } from "./asset-index";
+import { storageUnavailable } from "./asset-errors";
 
 // 10 MB keeps a buffered upload well under the Workers Free request limit,
 // and the body is hashed whole, so nothing larger is accepted (ADR-068).
@@ -121,13 +122,6 @@ function isSha256MismatchError(error: unknown): boolean {
 
 function conflict(message: string, hint: string): CmsApiHttpError {
   return new CmsApiHttpError(409, "ASSET_CONFLICT", message, { hint });
-}
-
-function storageUnavailable(message: string, hint: string, reason?: string): CmsApiHttpError {
-  return new CmsApiHttpError(503, "ASSET_STORAGE_UNAVAILABLE", message, {
-    hint,
-    ...(reason !== undefined ? { details: { reason } } : {}),
-  });
 }
 
 async function sha256Hex(data: Uint8Array | string): Promise<string> {

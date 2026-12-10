@@ -100,6 +100,12 @@ export function notFound(id: string): CmsApiHttpError {
   return new CmsApiHttpError(404, "NOT_FOUND", `Article '${id}' was not found.`);
 }
 
+export function versionNotFound(id: string): CmsApiHttpError {
+  return new CmsApiHttpError(404, "NOT_FOUND", `No such version of '${id}'.`, {
+    hint: "Reload the history; the lifecycle or version may be gone.",
+  });
+}
+
 /**
  * Refuses a restore unless the article is still what the user compared the
  * version with; a `null` revision means no article had this ID (ADR-061).

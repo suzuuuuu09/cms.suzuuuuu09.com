@@ -46,6 +46,7 @@ import {
   splitArticleFile,
   statusFromMain,
   summaryFields,
+  versionNotFound,
 } from "../articles";
 import {
   type ArticleFile,
@@ -72,13 +73,9 @@ import {
   ZERO_OID,
 } from "./ref-names";
 import { createGitHubSettingsStore } from "./settings-store";
-import { createAssetUploader, type AssetUploadDeps } from "../r2/asset-upload";
-import { createAssetDownloader } from "../r2/asset-download";
-import {
-  createAssetManager,
-  createInMemoryAssetIndex,
-  type AssetIndexStore,
-} from "../r2/asset-manager";
+import type { AssetUploadDeps } from "../r2/asset-upload";
+import type { AssetIndexStore } from "../r2/asset-manager";
+import { createAssetStack } from "../r2/asset-stack";
 
 export const ACTOR_TRAILER = "CMS-Actor";
 
@@ -163,12 +160,6 @@ function versionOf(commit: Pick<CommitInfo, "oid" | "committedDate" | "message">
     actor: actorOf(commit.message),
     restoredFrom: trailerOf(commit.message, RESTORED_FROM_TRAILER),
   };
-}
-
-function versionNotFound(id: string): CmsApiHttpError {
-  return new CmsApiHttpError(404, "NOT_FOUND", `No such version of '${id}'.`, {
-    hint: "Reload the history; the lifecycle or version may be gone.",
-  });
 }
 
 type FileMetadata = Pick<
@@ -322,35 +313,19 @@ export function createGitHubArticleHandlers(
     return { article, mainOid };
   }
 
-  const reserveR2Write =
-    options.assetUpload?.reserveR2Write ??
-    // Fail closed: without a reservation function a configured bucket still stores nothing.
-    (async () => {
-      throw new Error("No R2 write reservation is configured.");
-    });
-  const assetIndex = options.assetUpload?.assetIndex ?? createInMemoryAssetIndex();
-
   // The asset key is named from the frontmatter the editor would see, draft
   // first, so a slug edited in the draft is the one the image is named by.
-  const uploadAsset = createAssetUploader({
+  const { uploadAsset, getAsset, assetManager } = createAssetStack({
     bucket: options.assetUpload?.bucket,
-    reserveR2Write,
-    // Uploads feed the same index the manager lists from (ADR-072).
-    recordAsset: options.assetUpload?.recordAsset ?? (async (entry) => assetIndex.record(entry)),
+    reserveR2Write: options.assetUpload?.reserveR2Write,
+    recordAsset: options.assetUpload?.recordAsset,
+    assetIndex: options.assetUpload?.assetIndex,
     now: () => now().getTime(),
     loadArticleFrontmatterRaw: async (articleId) => {
       const { article } = await loadOne(articleId);
       const doc = article.draft?.doc ?? article.main?.doc;
       return doc?.frontmatterRaw ?? null;
     },
-  });
-
-  const getAsset = createAssetDownloader({ bucket: options.assetUpload?.bucket });
-
-  const assetManager = createAssetManager({
-    bucket: options.assetUpload?.bucket,
-    reserveR2Write,
-    assetIndex,
     loadAllArticles: async () => {
       const { articles } = await loadAll();
       // Main and draft texts alike: a reference in either keeps the asset.

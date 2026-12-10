@@ -11,6 +11,7 @@ import { CmsApiHttpError } from "@cms/api-contract/schemas";
 import type { AssetBucket } from "./asset-upload";
 import type { AssetScope, IndexedAsset } from "./asset-index";
 import type { R2Write, ReservationResult } from "./write-ledger";
+import { invalidAssetKeyError, storageUnavailable } from "./asset-errors";
 
 /** The index surface the manager needs; the Durable Object and the mock both fit. */
 export interface AssetIndexStore {
@@ -38,13 +39,6 @@ export interface RebuildAssetIndexResult {
   scope: "draft";
   count: number;
   pages: number;
-}
-
-function storageUnavailable(message: string, hint: string, reason?: string): CmsApiHttpError {
-  return new CmsApiHttpError(503, "ASSET_STORAGE_UNAVAILABLE", message, {
-    hint,
-    ...(reason !== undefined ? { details: { reason } } : {}),
-  });
 }
 
 function uploadedAtOf(uploaded: Date | string | number | undefined, fallback: number): number {
@@ -128,14 +122,7 @@ export function createAssetManager(deps: AssetManagerDeps) {
      */
     async deleteAsset({ key }: { key: string }): Promise<{ deleted: true; key: string }> {
       if (!ASSET_KEY_RE.test(key)) {
-        throw new CmsApiHttpError(
-          400,
-          "VALIDATION_ERROR",
-          "The asset key is not one an upload created.",
-          {
-            hint: "Use the key returned by an upload, such as assets/<slug>-<timestamp>.webp or .mp4.",
-          },
-        );
+        throw invalidAssetKeyError();
       }
 
       const bucket = deps.bucket;
