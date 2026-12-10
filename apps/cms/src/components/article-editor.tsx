@@ -1,6 +1,7 @@
 import { AtomicCodeMirrorEditor, type AtomicCodeMirrorEditorHandle } from "@atomic-editor/editor";
 import "@atomic-editor/editor/styles.css";
 import type { CmsRpcClient } from "@cms/api-contract/client";
+import { formatCjkSpacing } from "@cms/api-contract/formatting";
 import {
   type ArticleDocument,
   type ArticleSummary,
@@ -13,6 +14,7 @@ import {
   readFrontmatter,
   slugSchema,
 } from "@cms/api-contract/schemas";
+import { isolateHistory } from "@codemirror/commands";
 import { EditorView } from "@codemirror/view";
 import { ImagePlus, X } from "lucide-react";
 import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -337,6 +339,7 @@ export function ArticleEditor({
   }, []);
 
   const [saving, setSaving] = useState(false);
+  const [formattedCount, setFormattedCount] = useState(0);
   const savingInFlightRef = useRef(false);
   const queuedManualSaveRef = useRef(false);
   const consecutiveFailuresRef = useRef(0);
@@ -396,6 +399,10 @@ export function ArticleEditor({
     onEditorReadyChange?.(editorReady);
     return () => onEditorReadyChange?.(false);
   }, [editorReady, onEditorReadyChange]);
+
+  useEffect(() => {
+    setFormattedCount(0);
+  }, [articleId]);
 
   // ADR-070 image uploads: files queue behind one another, and every queued
   // file carries the insert position it started from until it is inserted.
@@ -1978,6 +1985,33 @@ export function ArticleEditor({
     return inserted;
   };
 
+  // Manual save only (ADR-075): formatting runs as its own history event, so
+  // one undo removes exactly the inserted spaces. Autosave and the pre-action
+  // saves call saveToRemoteRef directly and keep their text unformatted.
+  const handleManualSave = async () => {
+    const view = getEditorView();
+    let editCount = 0;
+
+    // The editor document holds the body only; frontmatter is kept apart (ADR-053).
+    if (view !== null && !view.composing) {
+      const { edits } = formatCjkSpacing(view.state.doc.toString());
+      editCount = edits.length;
+
+      // Atomic Editor's update listener reports the change synchronously, so
+      // the save below already reads the formatted body.
+      if (edits.length > 0) {
+        view.dispatch({
+          changes: edits,
+          userEvent: "input.format",
+          annotations: isolateHistory.of("full"),
+        });
+      }
+    }
+
+    setFormattedCount(editCount);
+    await saveToRemoteRef.current(true);
+  };
+
   if (!resumed) {
     return <div className="p-4 text-sm text-muted-foreground">読み込み中…</div>;
   }
@@ -2009,10 +2043,15 @@ export function ArticleEditor({
             variant="outline"
             className="h-6"
             disabled={saveDisabled}
-            onClick={() => void saveToRemoteRef.current(true)}
+            onClick={() => void handleManualSave()}
           >
             保存
           </Button>
+        )}
+        {formattedCount > 0 && (
+          <span role="status" className="text-xs text-muted-foreground">
+            整形 {formattedCount} か所（Ctrl+Z で戻せます）
+          </span>
         )}
         {client && hasDraft && !effectiveMissing && (
           <Button
