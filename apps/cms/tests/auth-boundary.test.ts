@@ -1,7 +1,16 @@
-import { exportJWK, generateKeyPair, SignJWT, type JSONWebKeySet } from "jose";
-import { beforeAll, describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { createCmsServerApi } from "../src/server/api-app";
-import { type AccessAuthConfig, loadAccessAuthConfigFromEnv } from "../src/server/auth/access-jwt";
+import { loadAccessAuthConfigFromEnv } from "../src/server/auth/access-jwt";
+import {
+  TEST_CLI_AUD,
+  TEST_CLI_HOST,
+  TEST_EMAIL,
+  TEST_ISSUER,
+  TEST_WEB_AUD,
+  TEST_WEB_HOST,
+  TEST_WEB_ORIGIN,
+  useTestAuth,
+} from "./test-auth";
 
 // The reservation binding exists only inside a Worker (ADR-067); these tests
 // never upload, so a permissive stand-in is enough to load the module.
@@ -9,65 +18,11 @@ vi.mock("../durable-objects/write-coordinator", () => ({
   reserveR2Write: async () => ({ ok: true as const }),
 }));
 
-const TEST_ISSUER = "https://example-team.cloudflareaccess.com";
-const TEST_WEB_AUD = "web-aud-123";
-const TEST_CLI_AUD = "cli-aud-456";
-const TEST_EMAIL = "owner@example.com";
-const TEST_WEB_HOST = "cms.suzuuuuu09.com";
-const TEST_CLI_HOST = "cms-cli.suzuuuuu09.com";
-const TEST_WEB_ORIGIN = `https://${TEST_WEB_HOST}`;
-
-let signingPrivateKey: CryptoKey;
-let otherPrivateKey: CryptoKey;
-let authConfig: AccessAuthConfig;
-
-async function signAccessJwt(options: {
-  privateKey?: CryptoKey;
-  issuer?: string;
-  aud?: string | string[];
-  email?: string;
-  expiresIn?: string;
-}) {
-  const builder = new SignJWT(options.email !== undefined ? { email: options.email } : {})
-    .setProtectedHeader({ alg: "ES256", kid: "test-key-1", typ: "JWT" })
-    .setIssuer(options.issuer ?? TEST_ISSUER)
-    .setIssuedAt()
-    .setExpirationTime(options.expiresIn ?? "1h");
-
-  if (options.aud !== undefined) {
-    builder.setAudience(options.aud);
-  }
-
-  return builder.sign(options.privateKey ?? signingPrivateKey);
-}
-
-beforeAll(async () => {
-  const primary = await generateKeyPair("ES256", { extractable: true });
-  const secondary = await generateKeyPair("ES256", { extractable: true });
-  signingPrivateKey = primary.privateKey;
-  otherPrivateKey = secondary.privateKey;
-
-  const publicJwk = await exportJWK(primary.publicKey);
-  publicJwk.kid = "test-key-1";
-  publicJwk.alg = "ES256";
-  publicJwk.use = "sig";
-
-  const jwks: JSONWebKeySet = { keys: [publicJwk] };
-  authConfig = {
-    issuer: TEST_ISSUER,
-    webAud: TEST_WEB_AUD,
-    cliAud: TEST_CLI_AUD,
-    allowedEmail: TEST_EMAIL,
-    webOrigin: TEST_WEB_ORIGIN,
-    webAllowedHost: TEST_WEB_HOST,
-    cliAllowedHost: TEST_CLI_HOST,
-    jwks: { kind: "local", jwks },
-  };
-});
+const testAuth = useTestAuth();
 
 describe("Access JWT authentication, actor separation, and origin boundary", () => {
   it("allows unauthenticated /api/health without leaking sensitive data", async () => {
-    const app = createCmsServerApi({ resolveConfig: () => authConfig });
+    const app = createCmsServerApi({ resolveConfig: () => testAuth.authConfig });
     const res = await app.request(`https://${TEST_WEB_HOST}/api/health`);
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({
@@ -76,13 +31,13 @@ describe("Access JWT authentication, actor separation, and origin boundary", () 
   });
 
   it("rejects missing, tampered, expired, wrong-issuer, wrong-aud, ambiguous-aud, and wrong-email JWTs", async () => {
-    const app = createCmsServerApi({ resolveConfig: () => authConfig });
+    const app = createCmsServerApi({ resolveConfig: () => testAuth.authConfig });
 
     const missing = await app.request(`https://${TEST_WEB_HOST}/api/session`);
     expect(missing.status).toBe(401);
 
-    const wrongKey = await signAccessJwt({
-      privateKey: otherPrivateKey,
+    const wrongKey = await testAuth.signAccessJwt({
+      privateKey: testAuth.otherPrivateKey,
       aud: TEST_WEB_AUD,
       email: TEST_EMAIL,
     });
@@ -91,7 +46,7 @@ describe("Access JWT authentication, actor separation, and origin boundary", () 
     });
     expect(resWrongKey.status).toBe(401);
 
-    const expired = await signAccessJwt({
+    const expired = await testAuth.signAccessJwt({
       aud: TEST_WEB_AUD,
       email: TEST_EMAIL,
       expiresIn: "-10s",
@@ -101,7 +56,7 @@ describe("Access JWT authentication, actor separation, and origin boundary", () 
     });
     expect(resExpired.status).toBe(401);
 
-    const wrongIss = await signAccessJwt({
+    const wrongIss = await testAuth.signAccessJwt({
       issuer: "https://evil.cloudflareaccess.com",
       aud: TEST_WEB_AUD,
       email: TEST_EMAIL,
@@ -111,13 +66,13 @@ describe("Access JWT authentication, actor separation, and origin boundary", () 
     });
     expect(resWrongIss.status).toBe(401);
 
-    const unknownAud = await signAccessJwt({ aud: "other-app-aud", email: TEST_EMAIL });
+    const unknownAud = await testAuth.signAccessJwt({ aud: "other-app-aud", email: TEST_EMAIL });
     const resUnknownAud = await app.request(`https://${TEST_WEB_HOST}/api/session`, {
       headers: { "cf-access-jwt-assertion": unknownAud },
     });
     expect(resUnknownAud.status).toBe(401);
 
-    const ambiguousAud = await signAccessJwt({
+    const ambiguousAud = await testAuth.signAccessJwt({
       aud: [TEST_WEB_AUD, TEST_CLI_AUD],
       email: TEST_EMAIL,
     });
@@ -126,7 +81,10 @@ describe("Access JWT authentication, actor separation, and origin boundary", () 
     });
     expect(resAmbiguous.status).toBe(401);
 
-    const wrongEmail = await signAccessJwt({ aud: TEST_WEB_AUD, email: "intruder@example.com" });
+    const wrongEmail = await testAuth.signAccessJwt({
+      aud: TEST_WEB_AUD,
+      email: "intruder@example.com",
+    });
     const resWrongEmail = await app.request(`https://${TEST_WEB_HOST}/api/session`, {
       headers: { "cf-access-jwt-assertion": wrongEmail },
     });
@@ -137,8 +95,8 @@ describe("Access JWT authentication, actor separation, and origin boundary", () 
   });
 
   it("permits full Web flow including publish with valid cookie/header and matching Origin", async () => {
-    const app = createCmsServerApi({ resolveConfig: () => authConfig });
-    const webToken = await signAccessJwt({ aud: TEST_WEB_AUD, email: TEST_EMAIL });
+    const app = createCmsServerApi({ resolveConfig: () => testAuth.authConfig });
+    const webToken = await testAuth.signAccessJwt({ aud: TEST_WEB_AUD, email: TEST_EMAIL });
 
     const sessionRes = await app.request(`https://${TEST_WEB_HOST}/api/session`, {
       headers: { cookie: `CF_Authorization=${webToken}` },
@@ -183,8 +141,8 @@ describe("Access JWT authentication, actor separation, and origin boundary", () 
   });
 
   it("enforces Origin and Sec-Fetch-Site protection on Web state-changing endpoints", async () => {
-    const app = createCmsServerApi({ resolveConfig: () => authConfig });
-    const webToken = await signAccessJwt({ aud: TEST_WEB_AUD, email: TEST_EMAIL });
+    const app = createCmsServerApi({ resolveConfig: () => testAuth.authConfig });
+    const webToken = await testAuth.signAccessJwt({ aud: TEST_WEB_AUD, email: TEST_EMAIL });
 
     const missingOrigin = await app.request(`https://${TEST_WEB_HOST}/api/articles`, {
       method: "POST",
@@ -230,8 +188,8 @@ describe("Access JWT authentication, actor separation, and origin boundary", () 
   });
 
   it("permits CLI draft read/create/update via header, but rejects publish, cookies, browser Origin, and wrong host", async () => {
-    const app = createCmsServerApi({ resolveConfig: () => authConfig });
-    const cliToken = await signAccessJwt({ aud: TEST_CLI_AUD, email: TEST_EMAIL });
+    const app = createCmsServerApi({ resolveConfig: () => testAuth.authConfig });
+    const cliToken = await testAuth.signAccessJwt({ aud: TEST_CLI_AUD, email: TEST_EMAIL });
 
     const sessionRes = await app.request(`https://${TEST_CLI_HOST}/api/session`, {
       headers: { "cf-access-jwt-assertion": cliToken },
@@ -406,7 +364,7 @@ describe("Access JWT authentication, actor separation, and origin boundary", () 
       "HOST_AUD_MISMATCH",
     );
 
-    const webToken = await signAccessJwt({ aud: TEST_WEB_AUD, email: TEST_EMAIL });
+    const webToken = await testAuth.signAccessJwt({ aud: TEST_WEB_AUD, email: TEST_EMAIL });
     const webToCliHost = await app.request(`https://${TEST_CLI_HOST}/api/session`, {
       headers: { "cf-access-jwt-assertion": webToken },
     });
@@ -417,8 +375,8 @@ describe("Access JWT authentication, actor separation, and origin boundary", () 
   });
 
   it("handles optimistic revision conflict, duplicate slug, and unknown endpoints cleanly", async () => {
-    const app = createCmsServerApi({ resolveConfig: () => authConfig });
-    const cliToken = await signAccessJwt({ aud: TEST_CLI_AUD, email: TEST_EMAIL });
+    const app = createCmsServerApi({ resolveConfig: () => testAuth.authConfig });
+    const cliToken = await testAuth.signAccessJwt({ aud: TEST_CLI_AUD, email: TEST_EMAIL });
 
     const conflict = await app.request(`https://${TEST_CLI_HOST}/api/articles/item`, {
       method: "PATCH",
@@ -520,8 +478,8 @@ describe("Access JWT authentication, actor separation, and origin boundary", () 
     );
   });
   it("serves backlinks to the web UI and the CLI only when authenticated", async () => {
-    const app = createCmsServerApi({ resolveConfig: () => authConfig });
-    const cliToken = await signAccessJwt({ aud: TEST_CLI_AUD, email: TEST_EMAIL });
+    const app = createCmsServerApi({ resolveConfig: () => testAuth.authConfig });
+    const cliToken = await testAuth.signAccessJwt({ aud: TEST_CLI_AUD, email: TEST_EMAIL });
     const url = `https://${TEST_CLI_HOST}/api/articles/backlinks?id=about.md`;
 
     const anonymous = await app.request(url);
@@ -533,7 +491,7 @@ describe("Access JWT authentication, actor separation, and origin boundary", () 
     expect(allowed.status).toBe(200);
     expect(await allowed.json()).toEqual({ data: [] });
 
-    const webToken = await signAccessJwt({ aud: TEST_WEB_AUD, email: TEST_EMAIL });
+    const webToken = await testAuth.signAccessJwt({ aud: TEST_WEB_AUD, email: TEST_EMAIL });
     const fromWeb = await app.request(
       `https://${TEST_WEB_HOST}/api/articles/backlinks?id=about.md`,
       { headers: { "cf-access-jwt-assertion": webToken, origin: TEST_WEB_ORIGIN } },
@@ -548,9 +506,9 @@ describe("Access JWT authentication, actor separation, and origin boundary", () 
   });
 
   it("returns sync-state to authenticated web and cli actors and reflects draft and publish changes", async () => {
-    const app = createCmsServerApi({ resolveConfig: () => authConfig });
-    const webToken = await signAccessJwt({ aud: TEST_WEB_AUD, email: TEST_EMAIL });
-    const cliToken = await signAccessJwt({ aud: TEST_CLI_AUD, email: TEST_EMAIL });
+    const app = createCmsServerApi({ resolveConfig: () => testAuth.authConfig });
+    const webToken = await testAuth.signAccessJwt({ aud: TEST_WEB_AUD, email: TEST_EMAIL });
+    const cliToken = await testAuth.signAccessJwt({ aud: TEST_CLI_AUD, email: TEST_EMAIL });
 
     const anonymous = await app.request(`https://${TEST_WEB_HOST}/api/articles/sync-state`);
     expect(anonymous.status).toBe(401);

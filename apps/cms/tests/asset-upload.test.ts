@@ -9,6 +9,7 @@ import {
   webpBytes,
   type FakeReserve,
 } from "./fake-asset-bucket";
+import { sha256Hex } from "./test-utils";
 
 const NOW = 1_700_000_000_000;
 const ARTICLE_ID = "blog/my-post.md";
@@ -21,14 +22,6 @@ const FRONTMATTER: Record<string, string> = {
   "blog/no-slug.md": "title: No Slug\n",
   "blog/bad-slug.md": "title: Bad\nslug: Bad_Slug!\n",
 };
-
-function sha256Hex(bytes: Uint8Array): Promise<string> {
-  return crypto.subtle
-    .digest("SHA-256", bytes as BufferSource)
-    .then((digest) =>
-      [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join(""),
-    );
-}
 
 function setup(overrides: Partial<AssetUploadDeps> & { reserve?: FakeReserve } = {}) {
   const bucket = overrides.bucket ?? new FakeAssetBucket();

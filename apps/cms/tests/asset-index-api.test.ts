@@ -1,11 +1,17 @@
-import { exportJWK, generateKeyPair, SignJWT, type JSONWebKeySet } from "jose";
-import { beforeAll, describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { createCmsServerApi } from "../src/server/api-app";
-import type { AccessAuthConfig } from "../src/server/auth/access-jwt";
 import { createMockArticleHandlers } from "../src/server/mock/article-store";
 import { createInMemoryAssetIndex, type AssetIndexStore } from "../src/server/r2/asset-manager";
 import type { IndexedAsset } from "../src/server/r2/asset-index";
 import { FakeAssetBucket, fakeReserve, webpBytes } from "./fake-asset-bucket";
+import {
+  TEST_CLI_AUD,
+  TEST_CLI_HOST,
+  TEST_WEB_AUD,
+  TEST_WEB_HOST,
+  TEST_WEB_ORIGIN,
+  useTestAuth,
+} from "./test-auth";
 
 // The reservation binding exists only inside a Worker (ADR-067); these tests
 // inject their own reservation through the mock store instead of using it.
@@ -17,50 +23,12 @@ vi.mock("../durable-objects/write-coordinator", () => ({
   replaceIndexedScopeAssets: async () => {},
 }));
 
-const TEST_ISSUER = "https://example-team.cloudflareaccess.com";
-const TEST_WEB_AUD = "web-aud-123";
-const TEST_CLI_AUD = "cli-aud-456";
-const TEST_EMAIL = "owner@example.com";
-const TEST_WEB_HOST = "cms.suzuuuuu09.com";
-const TEST_CLI_HOST = "cms-cli.suzuuuuu09.com";
-const TEST_WEB_ORIGIN = `https://${TEST_WEB_HOST}`;
 // The mock draft's frontmatter slug (apps/cms/src/server/mock/article-store.ts).
 const ARTICLE_ID = "blog/phase0-hello-world.md";
 const NOW = 1_700_000_000_000;
 const BODY = webpBytes("image");
 
-let signingPrivateKey: CryptoKey;
-let authConfig: AccessAuthConfig;
-
-async function signAccessJwt(aud: string): Promise<string> {
-  return new SignJWT({ email: TEST_EMAIL })
-    .setProtectedHeader({ alg: "ES256", kid: "test-key-1", typ: "JWT" })
-    .setIssuer(TEST_ISSUER)
-    .setIssuedAt()
-    .setExpirationTime("1h")
-    .setAudience(aud)
-    .sign(signingPrivateKey);
-}
-
-beforeAll(async () => {
-  const { privateKey, publicKey } = await generateKeyPair("ES256", { extractable: true });
-  signingPrivateKey = privateKey;
-  const publicJwk = await exportJWK(publicKey);
-  publicJwk.kid = "test-key-1";
-  publicJwk.alg = "ES256";
-  publicJwk.use = "sig";
-  const jwks: JSONWebKeySet = { keys: [publicJwk] };
-  authConfig = {
-    issuer: TEST_ISSUER,
-    webAud: TEST_WEB_AUD,
-    cliAud: TEST_CLI_AUD,
-    allowedEmail: TEST_EMAIL,
-    webOrigin: TEST_WEB_ORIGIN,
-    webAllowedHost: TEST_WEB_HOST,
-    cliAllowedHost: TEST_CLI_HOST,
-    jwks: { kind: "local", jwks },
-  };
-});
+const testAuth = useTestAuth();
 
 function entry(key: string, uploadedAt: number): IndexedAsset {
   return { key, scope: "draft", size: 10, contentType: "image/webp", uploadedAt };
@@ -72,7 +40,7 @@ function createApp(
   now: () => number = () => NOW,
 ) {
   return createCmsServerApi({
-    resolveConfig: () => authConfig,
+    resolveConfig: () => testAuth.authConfig,
     handlers: createMockArticleHandlers({
       assetUpload: {
         bucket,
@@ -119,8 +87,8 @@ describe("asset index endpoints over HTTP (ADR-072)", () => {
   it("lists uploaded assets for both web and cli actors", async () => {
     const bucket = new FakeAssetBucket();
     const app = createApp(bucket, createInMemoryAssetIndex());
-    const webToken = await signAccessJwt(TEST_WEB_AUD);
-    const cliToken = await signAccessJwt(TEST_CLI_AUD);
+    const webToken = await testAuth.signAccessJwt(TEST_WEB_AUD);
+    const cliToken = await testAuth.signAccessJwt(TEST_CLI_AUD);
     const key = await uploadViaApi(app, webToken);
 
     const fromWeb = await app.request(`https://${TEST_WEB_HOST}/api/assets/list`, {
@@ -154,8 +122,8 @@ describe("asset index endpoints over HTTP (ADR-072)", () => {
     const bucket = new FakeAssetBucket();
     const assetIndex = createInMemoryAssetIndex();
     const app = createApp(bucket, assetIndex);
-    const webToken = await signAccessJwt(TEST_WEB_AUD);
-    const cliToken = await signAccessJwt(TEST_CLI_AUD);
+    const webToken = await testAuth.signAccessJwt(TEST_WEB_AUD);
+    const cliToken = await testAuth.signAccessJwt(TEST_CLI_AUD);
     const referencedKey = await uploadViaApi(app, webToken);
     await assetIndex.record(entry("assets/gone-post-9000.webp", 9000));
 
@@ -197,8 +165,8 @@ describe("asset index endpoints over HTTP (ADR-072)", () => {
     const bucket = new FakeAssetBucket();
     const assetIndex = createInMemoryAssetIndex();
     const app = createApp(bucket, assetIndex);
-    const webToken = await signAccessJwt(TEST_WEB_AUD);
-    const cliToken = await signAccessJwt(TEST_CLI_AUD);
+    const webToken = await testAuth.signAccessJwt(TEST_WEB_AUD);
+    const cliToken = await testAuth.signAccessJwt(TEST_CLI_AUD);
     const key = "assets/gone-post-9000.webp";
     const recordKey = `idempotency/assets/${"a".repeat(64)}.json`;
     bucket.seed(key, "image");
@@ -228,7 +196,7 @@ describe("asset index endpoints over HTTP (ADR-072)", () => {
     const bucket = new FakeAssetBucket();
     const assetIndex = createInMemoryAssetIndex();
     const app = createApp(bucket, assetIndex);
-    const webToken = await signAccessJwt(TEST_WEB_AUD);
+    const webToken = await testAuth.signAccessJwt(TEST_WEB_AUD);
     const key = await uploadViaApi(app, webToken);
 
     const articleRes = await app.request(
@@ -272,8 +240,8 @@ describe("asset index endpoints over HTTP (ADR-072)", () => {
     const assetIndex = createInMemoryAssetIndex();
     await assetIndex.record(entry("assets/stale-post-9000.webp", 9000));
     const app = createApp(bucket, assetIndex);
-    const webToken = await signAccessJwt(TEST_WEB_AUD);
-    const cliToken = await signAccessJwt(TEST_CLI_AUD);
+    const webToken = await testAuth.signAccessJwt(TEST_WEB_AUD);
+    const cliToken = await testAuth.signAccessJwt(TEST_CLI_AUD);
 
     const fromCli = await app.request(`https://${TEST_CLI_HOST}/api/assets/index/rebuild`, {
       method: "POST",

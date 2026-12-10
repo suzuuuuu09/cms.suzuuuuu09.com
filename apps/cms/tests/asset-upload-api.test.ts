@@ -1,10 +1,17 @@
 import { CMS_CONTENT_SHA256_HEADER } from "@cms/api-contract/schemas";
-import { exportJWK, generateKeyPair, SignJWT, type JSONWebKeySet } from "jose";
-import { beforeAll, describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { createCmsServerApi } from "../src/server/api-app";
-import type { AccessAuthConfig } from "../src/server/auth/access-jwt";
 import { createMockArticleHandlers } from "../src/server/mock/article-store";
 import { FakeAssetBucket, fakeReserve, webpBytes, type FakeReserve } from "./fake-asset-bucket";
+import {
+  TEST_CLI_AUD,
+  TEST_CLI_HOST,
+  TEST_WEB_AUD,
+  TEST_WEB_HOST,
+  TEST_WEB_ORIGIN,
+  useTestAuth,
+} from "./test-auth";
+import { sha256Hex } from "./test-utils";
 
 // The reservation binding exists only inside a Worker (ADR-067); these tests
 // inject their own reservation through the mock store instead of using it.
@@ -12,63 +19,20 @@ vi.mock("../durable-objects/write-coordinator", () => ({
   reserveR2Write: async () => ({ ok: true as const }),
 }));
 
-const TEST_ISSUER = "https://example-team.cloudflareaccess.com";
-const TEST_WEB_AUD = "web-aud-123";
-const TEST_CLI_AUD = "cli-aud-456";
-const TEST_EMAIL = "owner@example.com";
-const TEST_WEB_HOST = "cms.suzuuuuu09.com";
-const TEST_CLI_HOST = "cms-cli.suzuuuuu09.com";
-const TEST_WEB_ORIGIN = `https://${TEST_WEB_HOST}`;
 // The mock draft's frontmatter slug (apps/cms/src/server/mock/article-store.ts).
 const ARTICLE_ID = "blog/phase0-hello-world.md";
 const NOW = 1_700_000_000_000;
 const EXPECTED_KEY = `assets/phase0-hello-world-${NOW}.webp`;
 const BODY = webpBytes("image");
 
-let signingPrivateKey: CryptoKey;
-let authConfig: AccessAuthConfig;
-
-async function signAccessJwt(aud: string): Promise<string> {
-  return new SignJWT({ email: TEST_EMAIL })
-    .setProtectedHeader({ alg: "ES256", kid: "test-key-1", typ: "JWT" })
-    .setIssuer(TEST_ISSUER)
-    .setIssuedAt()
-    .setExpirationTime("1h")
-    .setAudience(aud)
-    .sign(signingPrivateKey);
-}
-
-beforeAll(async () => {
-  const { privateKey, publicKey } = await generateKeyPair("ES256", { extractable: true });
-  signingPrivateKey = privateKey;
-  const publicJwk = await exportJWK(publicKey);
-  publicJwk.kid = "test-key-1";
-  publicJwk.alg = "ES256";
-  publicJwk.use = "sig";
-  const jwks: JSONWebKeySet = { keys: [publicJwk] };
-  authConfig = {
-    issuer: TEST_ISSUER,
-    webAud: TEST_WEB_AUD,
-    cliAud: TEST_CLI_AUD,
-    allowedEmail: TEST_EMAIL,
-    webOrigin: TEST_WEB_ORIGIN,
-    webAllowedHost: TEST_WEB_HOST,
-    cliAllowedHost: TEST_CLI_HOST,
-    jwks: { kind: "local", jwks },
-  };
-});
+const testAuth = useTestAuth();
 
 const VIDEO_BODY = new TextEncoder().encode("fake-mp4-over-http");
 const VIDEO_KEY = `assets/phase0-hello-world-${NOW}.mp4`;
 
-async function sha256Hex(bytes: Uint8Array): Promise<string> {
-  const digest = await crypto.subtle.digest("SHA-256", bytes as BufferSource);
-  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
-}
-
 function createApp(bucket?: FakeAssetBucket, reserve?: FakeReserve) {
   return createCmsServerApi({
-    resolveConfig: () => authConfig,
+    resolveConfig: () => testAuth.authConfig,
     handlers: createMockArticleHandlers({
       assetUpload: {
         bucket,
@@ -113,7 +77,7 @@ describe("POST /api/assets over HTTP (ADR-068)", () => {
     const bucket = new FakeAssetBucket();
     const reserve = fakeReserve();
     const app = createApp(bucket, reserve);
-    const token = await signAccessJwt(TEST_WEB_AUD);
+    const token = await testAuth.signAccessJwt(TEST_WEB_AUD);
 
     const created = await webUpload(app, token);
     expect(created.status).toBe(201);
@@ -130,7 +94,7 @@ describe("POST /api/assets over HTTP (ADR-068)", () => {
   it("uploads for the CLI actor, which the CLI upload permission covers", async () => {
     const bucket = new FakeAssetBucket();
     const app = createApp(bucket);
-    const token = await signAccessJwt(TEST_CLI_AUD);
+    const token = await testAuth.signAccessJwt(TEST_CLI_AUD);
 
     const res = await app.request(
       `https://${TEST_CLI_HOST}/api/assets?articleId=${encodeURIComponent(ARTICLE_ID)}`,
@@ -154,7 +118,7 @@ describe("POST /api/assets over HTTP (ADR-068)", () => {
     const bucket = new FakeAssetBucket();
     const reserve = fakeReserve();
     const app = createApp(bucket, reserve);
-    const token = await signAccessJwt(TEST_WEB_AUD);
+    const token = await testAuth.signAccessJwt(TEST_WEB_AUD);
 
     const anonymous = await app.request(
       `https://${TEST_WEB_HOST}/api/assets?articleId=${encodeURIComponent(ARTICLE_ID)}`,
@@ -176,8 +140,8 @@ describe("POST /api/assets over HTTP (ADR-068)", () => {
   });
 
   it("answers 503 when no bucket is configured, and stores nothing", async () => {
-    const app = createCmsServerApi({ resolveConfig: () => authConfig });
-    const token = await signAccessJwt(TEST_CLI_AUD);
+    const app = createCmsServerApi({ resolveConfig: () => testAuth.authConfig });
+    const token = await testAuth.signAccessJwt(TEST_CLI_AUD);
 
     const res = await app.request(
       `https://${TEST_CLI_HOST}/api/assets?articleId=${encodeURIComponent(ARTICLE_ID)}`,
@@ -202,7 +166,7 @@ describe("POST /api/assets over HTTP (ADR-068)", () => {
     const bucket = new FakeAssetBucket();
     const reserve = fakeReserve();
     const app = createApp(bucket, reserve);
-    const token = await signAccessJwt(TEST_WEB_AUD);
+    const token = await testAuth.signAccessJwt(TEST_WEB_AUD);
 
     const wrongType = await webUpload(app, token, { contentType: "image/png" });
     expect(wrongType.status).toBe(415);
@@ -245,7 +209,7 @@ describe("POST /api/assets over HTTP (ADR-068)", () => {
     const bucket = new FakeAssetBucket();
     const reserve = fakeReserve();
     const app = createApp(bucket, reserve);
-    const token = await signAccessJwt(TEST_WEB_AUD);
+    const token = await testAuth.signAccessJwt(TEST_WEB_AUD);
     const declared = await sha256Hex(VIDEO_BODY);
 
     const created = await videoUpload(app, token);
@@ -266,7 +230,7 @@ describe("POST /api/assets over HTTP (ADR-068)", () => {
     const bucket = new FakeAssetBucket();
     const reserve = fakeReserve();
     const app = createApp(bucket, reserve);
-    const token = await signAccessJwt(TEST_WEB_AUD);
+    const token = await testAuth.signAccessJwt(TEST_WEB_AUD);
 
     const res = await videoUpload(app, token, { sha256: null });
 
@@ -279,7 +243,7 @@ describe("POST /api/assets over HTTP (ADR-068)", () => {
     const bucket = new FakeAssetBucket();
     const reserve = fakeReserve();
     const app = createApp(bucket, reserve);
-    const token = await signAccessJwt(TEST_WEB_AUD);
+    const token = await testAuth.signAccessJwt(TEST_WEB_AUD);
 
     // The mock's fixed page carries no slug in its frontmatter.
     const res = await webUpload(app, token, { articleId: "about.md" });

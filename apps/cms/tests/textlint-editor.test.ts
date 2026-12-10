@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it } from "vite-plus/test";
 import { textlintExtension, type TextlintRules, type TextlintWorkerLike } from "@/lib/textlint";
 import { clearUnsyncedChange } from "@/lib/unsynced-changes";
 import { createFakeClient, FAST_TIMINGS, jsonOk, makeDoc, mountEditor } from "./editor-harness";
+import { wait, waitFor as sharedWaitFor } from "./test-utils";
 
 type WorkerReply = (data: Record<string, unknown>) => void;
 type LintResponder = (request: Record<string, unknown>, reply: WorkerReply) => void;
@@ -101,25 +102,18 @@ function diagnosticsOf(view: EditorView): ShownDiagnostic[] {
   return shown;
 }
 
-function wait(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
+// Attempts at 25ms keep the previous 4s budget, but as a count of polls
+// rather than a wall-clock deadline that loaded timers could shrink.
 async function waitFor(
   predicate: () => boolean,
   description: string,
   timeoutMs = 4_000,
 ): Promise<void> {
-  const started = Date.now();
-  while (Date.now() - started < timeoutMs) {
-    if (predicate()) {
-      return;
-    }
-    await wait(25);
-  }
-  if (!predicate()) {
-    throw new Error(`Timed out waiting for ${description}`);
-  }
+  return sharedWaitFor(predicate, description, {
+    attempts: Math.ceil(timeoutMs / 25),
+    intervalMs: 25,
+    tick: () => wait(25),
+  });
 }
 
 const views: EditorView[] = [];

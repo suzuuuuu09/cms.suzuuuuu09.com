@@ -12,8 +12,8 @@ import {
   makeDoc,
   mountEditor,
   typeAtEnd,
-  wait,
 } from "./editor-harness";
+import { wait } from "./test-utils";
 
 const SLOW_REMOTE = { ...FAST_TIMINGS, remoteSaveDelayMs: 5_000, remoteSaveMaxWaitMs: 5_000 };
 

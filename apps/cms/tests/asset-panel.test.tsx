@@ -7,15 +7,8 @@ import { createRoot } from "react-dom/client";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { AssetPanel } from "@/components/asset-panel";
 import { clearUnsyncedChange } from "@/lib/unsynced-changes";
-import {
-  cleanups,
-  FAST_TIMINGS,
-  jsonErr,
-  jsonOk,
-  makeDoc,
-  mountEditor,
-  wait,
-} from "./editor-harness";
+import { cleanups, FAST_TIMINGS, jsonErr, jsonOk, makeDoc, mountEditor } from "./editor-harness";
+import { wait, waitFor } from "./test-utils";
 
 const ASSET_A: IndexedAsset = {
   key: "assets/alpha-photo-1000.webp",
@@ -117,16 +110,6 @@ function itemFor(host: HTMLElement, basename: string): HTMLLIElement {
     throw new Error(`no item for ${basename}`);
   }
   return found;
-}
-
-async function waitFor(check: () => boolean, description: string): Promise<void> {
-  for (let attempt = 0; attempt < 100; attempt += 1) {
-    if (check()) {
-      return;
-    }
-    await act(() => wait(10));
-  }
-  throw new Error(`${description} never happened`);
 }
 
 async function settle(ms = 30) {

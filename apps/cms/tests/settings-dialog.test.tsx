@@ -9,7 +9,8 @@ import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { SettingsDialog } from "@/components/settings-dialog";
-import { cleanups, jsonErr, jsonOk, wait } from "./editor-harness";
+import { cleanups, jsonErr, jsonOk } from "./editor-harness";
+import { wait, waitFor } from "./test-utils";
 
 interface RecordedRequest {
   method: string;
@@ -112,16 +113,6 @@ function fieldByLabel(scope: HTMLElement, labelPart: string): HTMLInputElement {
     throw new Error(`no field "${labelPart}"`);
   }
   return control;
-}
-
-async function waitFor(check: () => boolean, description: string): Promise<void> {
-  for (let attempt = 0; attempt < 100; attempt += 1) {
-    if (check()) {
-      return;
-    }
-    await act(() => wait(10));
-  }
-  throw new Error(`${description} never happened`);
 }
 
 async function openDialog(host: HTMLElement) {

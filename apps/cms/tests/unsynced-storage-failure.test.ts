@@ -6,6 +6,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { ArticleEditor, LOCAL_SAVE_DELAY_MS } from "@/components/article-editor";
 import type { UnsyncedChange } from "@/lib/unsynced-changes";
+import { wait } from "./test-utils";
 import { typeText } from "./type-text";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -48,10 +49,6 @@ afterEach(() => {
   storage.writeFails = false;
   storage.written = [];
 });
-
-function wait(ms: number) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
 
 async function openEditor() {
   const host = document.createElement("div");

@@ -11,6 +11,7 @@ import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach } from "vite-plus/test";
 import { ArticleEditor } from "@/components/article-editor";
+import { wait } from "./test-utils";
 import { typeText } from "./type-text";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -31,10 +32,6 @@ afterEach(async () => {
     await cleanup();
   }
 });
-
-export function wait(ms: number) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
 
 export function makeDoc(overrides: Partial<ArticleDocument> = {}): ArticleDocument {
   return {
