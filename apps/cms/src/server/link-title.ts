@@ -3,6 +3,7 @@
 // following with the same checks per hop, one overall deadline, and at most
 // the first 512 KiB of an HTML response. Every failure answers `null` so
 // the editor simply keeps the pasted URL.
+import { decodeHTML } from "entities";
 
 const MAX_REDIRECTS = 5;
 const MAX_BODY_BYTES = 512 * 1024;
@@ -142,41 +143,21 @@ function decoderFor(label: string | null): TextDecoder {
   return new TextDecoder("utf-8");
 }
 
-const NAMED_ENTITIES: Record<string, string> = {
-  amp: "&",
-  lt: "<",
-  gt: ">",
-  quot: '"',
-  apos: "'",
-  nbsp: "\u00a0",
-};
-
-function decodeEntities(text: string): string {
-  return text.replace(
-    /&(?:#(\d+)|#x([0-9a-fA-F]+)|(amp|lt|gt|quot|apos|nbsp));/gi,
-    (whole, dec, hex, name) => {
-      if (name) {
-        return NAMED_ENTITIES[name.toLowerCase()] ?? whole;
-      }
-      const codePoint = dec ? Number.parseInt(dec, 10) : Number.parseInt(hex, 16);
-      if (!Number.isFinite(codePoint) || codePoint < 0 || codePoint > 0x10ffff) {
-        return "\ufffd";
-      }
-      try {
-        return String.fromCodePoint(codePoint);
-      } catch {
-        return "\ufffd";
-      }
-    },
-  );
-}
+// eslint-disable-next-line no-control-regex -- removing C0/DEL controls is the point (ADR-076).
+const NON_WHITESPACE_CONTROLS = /[\u0000-\u0008\u000B\u000E-\u001F\u007F]/g;
 
 function extractTitle(html: string): string | null {
   const match = /<title[^>]*>([\s\S]*?)<\/title\s*>/i.exec(html);
   if (!match) {
     return null;
   }
-  const text = decodeEntities((match[1] ?? "").replace(/<[^>]*>/g, ""));
+  // Character references follow the HTML rules (full named table, and
+  // numeric references such as &#0; or surrogates become U+FFFD); control
+  // characters other than whitespace are dropped from the title text.
+  const text = decodeHTML((match[1] ?? "").replace(/<[^>]*>/g, "")).replace(
+    NON_WHITESPACE_CONTROLS,
+    "",
+  );
   const collapsed = text.replace(/\s+/g, " ").trim();
   return collapsed === "" ? null : collapsed;
 }

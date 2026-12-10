@@ -213,11 +213,17 @@ export function linkTitlePasteExtension(resolveTitle: LinkTitleResolver): Extens
         return true;
       },
       dragover(event) {
-        if (!urlFromDataTransfer(event.dataTransfer)) {
+        // During dragover getData() returns "" (protected mode), so only
+        // the advertised types can decide here; drop re-validates the
+        // actual data with getData.
+        const types = event.dataTransfer?.types ?? [];
+        if (!types.includes("text/uri-list") && !types.includes("text/plain")) {
           return false;
         }
         event.preventDefault();
-        return true;
+        // Not "handled": text drags inside the editor also carry text/plain,
+        // and the editor's own dragover (drop cursor) must still run.
+        return false;
       },
     }),
   );

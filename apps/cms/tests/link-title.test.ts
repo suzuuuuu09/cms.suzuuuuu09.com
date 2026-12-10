@@ -54,6 +54,29 @@ describe("link title fetching (ADR-076)", () => {
     expect(calls.map((call) => call.url)).toEqual(["https://example.com/page"]);
   });
 
+  it("decodes the full HTML named entity table", async () => {
+    const { impl } = fakeFetch(() => htmlResponse(`<title>&copy; &mdash; &rsquo;</title>`));
+    const fetchTitle = createLinkTitleFetcher(impl);
+
+    await expect(fetchTitle("https://example.com/page")).resolves.toBe("© — ’");
+  });
+
+  it("replaces null and surrogate numeric references with U+FFFD", async () => {
+    const { impl } = fakeFetch(() => htmlResponse(`<title>A&#0;B&#xD800;C</title>`));
+    const fetchTitle = createLinkTitleFetcher(impl);
+
+    await expect(fetchTitle("https://example.com/page")).resolves.toBe("A\ufffdB\ufffdC");
+  });
+
+  it("removes control characters from the title, raw or referenced", async () => {
+    const { impl } = fakeFetch(() => htmlResponse(`<title>A\u0001B&#1;C</title>`));
+    const fetchTitle = createLinkTitleFetcher(impl);
+
+    const title = await fetchTitle("https://example.com/page");
+    expect(title).toBe("ABC");
+    expect(title).not.toContain("\u0001");
+  });
+
   it("reads an uppercase title element with attributes", async () => {
     const { impl } = fakeFetch(() =>
       htmlResponse(`<HTML><HEAD><TITLE lang="en">Upper Case</TITLE></HEAD></HTML>`),

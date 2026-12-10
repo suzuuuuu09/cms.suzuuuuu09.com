@@ -261,6 +261,28 @@ describe("link title on paste (ADR-076)", () => {
     expect(view.state.doc.toString()).toBe("# 見出し\n\n本文[A \\] B](https://example.com/page)\n");
   });
 
+  it("allows a URL dragover by advertised types while getData is still protected", async () => {
+    const { view, titleCalls } = await mountWithTitles("blog/link-title-dragover.md", () =>
+      jsonOk({ title: "Dropped Page" }),
+    );
+
+    const event = new Event("dragover", { bubbles: true, cancelable: true });
+    Object.defineProperty(event, "dataTransfer", {
+      value: {
+        files: [],
+        types: ["text/uri-list"],
+        // Browsers hide the data during dragover (protected mode).
+        getData: () => "",
+      },
+    });
+    await act(async () => {
+      view.contentDOM.dispatchEvent(event);
+    });
+
+    expect(event.defaultPrevented).toBe(true);
+    expect(titleCalls).toEqual([]);
+  });
+
   it("inserts a dropped URL at the drop position and links it", async () => {
     const { view, titleCalls } = await mountWithTitles("blog/link-title-drop.md", () =>
       jsonOk({ title: "Dropped Page" }),
