@@ -49,7 +49,7 @@
 | [078](078-browser-textlint.md) | ブラウザでのtextlintの実行方式（script-compilerで生成したWeb Workerを入力停止1秒後に実行し、CodeMirrorに警告を表示する） | Accepted |
 | [079](079-cli-docs-and-agent-skill.md) | CLIの同梱ドキュメント（`cms docs`）と共通Agent Skill（詳細はバイナリ同梱のドキュメントに集約し、Skillは配置しない） | Accepted |
 | [080](080-browser-video-upload.md) | ブラウザでの動画変換とアップロード（mediabunnyでMP4/H.264/AACへ変換し、本文をバッファせずR2へ流して申告SHA-256を照合させる） | Accepted |
-| [081](081-cli-local-lint.md) | CLIのローカル校正（Webと同じ生成ワーカーをnode:vmで動かし、取得はワーカーのディレクトリ内のファイルに限る） | Accepted |
+| [081](081-cli-local-lint.md) | CLIのローカル校正（Webと同じ生成ワーカーをworker_threadsで動かし、本文は送らず設定だけ取得する） | Accepted |
 
 ## 過去のADR（統合済み）
 

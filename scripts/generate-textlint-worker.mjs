@@ -19,6 +19,22 @@ if (outputArg === undefined || outputArg === "") {
   process.exit(2);
 }
 const outputDir = resolve(process.cwd(), outputArg);
+
+// This script recursively deletes its output dir before generating, so it
+// refuses anything but the two generated outputs it owns. The current
+// callers pass exactly these paths, but a mistaken "." or "/" must never
+// turn that deletion on the whole tree.
+const ALLOWED_OUTPUT_DIRS = [
+  resolve(cmsDir, "public/textlint"),
+  resolve(repoRoot, "packages/cli/dist/textlint"),
+];
+if (!ALLOWED_OUTPUT_DIRS.includes(outputDir)) {
+  console.error(
+    `Refusing to generate into ${outputDir}: only ${ALLOWED_OUTPUT_DIRS.join(" and ")} are allowed.`,
+  );
+  process.exit(2);
+}
+
 const workerFile = join(outputDir, "textlint-worker.js");
 const dictDir = join(outputDir, "kuromoji-dict");
 const dictFile = join(dictDir, "kuromojin.dict");

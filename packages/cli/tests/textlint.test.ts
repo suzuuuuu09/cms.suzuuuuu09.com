@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
-import { createLocalFetch, findTextlintDir, runTextlintWorkerFile } from "../src/textlint";
+import { findTextlintDir, runTextlintWorkerFile } from "../src/textlint";
 
 let dir: string;
 
@@ -61,24 +61,17 @@ describe("finding the generated worker", () => {
   });
 });
 
-describe("the worker fetch shim", () => {
-  it("serves files from the worker directory by same-origin and relative paths", async () => {
-    const workerDir = join(dir, "textlint");
-    await writeWorkerFiles(workerDir);
-    const fetchLocal = createLocalFetch(workerDir);
-
-    for (const url of [
-      "/textlint/kuromoji-dict/kuromojin.dict",
-      "kuromoji-dict/kuromojin.dict",
-      "./kuromoji-dict/kuromojin.dict",
-    ]) {
-      const response = await fetchLocal(url);
-      expect(response.status).toBe(200);
-      expect(await response.text()).toBe("dictionary-bytes");
-    }
-  });
-
-  it.each([
+// A stand-in worker that reports what the in-worker fetch shim did with each
+// URL, so the shim's restriction (ADR-081) is tested through the real
+// worker-thread path rather than a copy of its logic.
+const FAKE_FETCH_WORKER = `
+self.addEventListener("message", async (event) => {
+  const data = event.data;
+  if (data.command !== "lint") return;
+  const urls = [
+    "/textlint/kuromoji-dict/kuromojin.dict",
+    "kuromoji-dict/kuromojin.dict",
+    "/textlint/nope.dict",
     "https://example.com/kuromojin.dict",
     "http://example.com/kuromojin.dict",
     "file:///etc/passwd",
@@ -89,20 +82,56 @@ describe("the worker fetch shim", () => {
     "/textlint/../outside.txt",
     "/textlint/%2e%2e/outside.txt",
     "%2e%2e/outside.txt",
-  ])("refuses %s", async (url) => {
-    const workerDir = join(dir, "textlint");
-    await writeWorkerFiles(workerDir);
-    await writeFile(join(dir, "outside.txt"), "secret");
-
-    await expect(createLocalFetch(workerDir)(url)).rejects.toThrow();
+  ];
+  const results = [];
+  for (const url of urls) {
+    try {
+      const response = await fetch(url);
+      results.push(url + ":" + response.status + ":" + (response.status === 200 ? await response.text() : ""));
+    } catch {
+      results.push(url + ":rejected");
+    }
+  }
+  self.postMessage({
+    command: "lint:result",
+    id: data.id,
+    result: {
+      messages: [{ line: 1, column: 1, ruleId: "fake/fetch", message: results.join("\\n") }],
+    },
   });
+});
+`;
 
-  it("answers 404 for a missing file inside the directory", async () => {
-    const workerDir = join(dir, "textlint");
-    await writeWorkerFiles(workerDir);
+describe("the in-worker fetch shim", () => {
+  it("serves only files inside the worker directory and refuses every other URL", async () => {
+    const workerDir = join(dir, "worker");
+    await mkdir(join(workerDir, "kuromoji-dict"), { recursive: true });
+    await writeFile(join(workerDir, "kuromoji-dict", "kuromojin.dict"), "dictionary-bytes");
+    await writeFile(join(dir, "outside.txt"), "outside-body-xyz");
+    const workerFile = join(workerDir, "textlint-worker.js");
+    await writeFile(workerFile, FAKE_FETCH_WORKER);
 
-    const response = await createLocalFetch(workerDir)("/textlint/nope.dict");
-    expect(response.status).toBe(404);
+    const messages = await runTextlintWorkerFile(workerFile, { text: "文章です。", rules: {} });
+    const reported = messages[0]?.message ?? "";
+
+    expect(reported).toContain("/textlint/kuromoji-dict/kuromojin.dict:200:dictionary-bytes");
+    expect(reported).toContain("kuromoji-dict/kuromojin.dict:200:dictionary-bytes");
+    expect(reported).toContain("/textlint/nope.dict:404");
+    for (const url of [
+      "https://example.com/kuromojin.dict",
+      "http://example.com/kuromojin.dict",
+      "file:///etc/passwd",
+      "data:text/plain,secret",
+      "//example.com/kuromojin.dict",
+      "/etc/passwd",
+      "../outside.txt",
+      "/textlint/../outside.txt",
+      "/textlint/%2e%2e/outside.txt",
+      "%2e%2e/outside.txt",
+    ]) {
+      expect(reported).toContain(url + ":rejected");
+    }
+    expect(reported).not.toContain("outside-body-xyz");
   });
 });
 
@@ -115,6 +144,8 @@ self.addEventListener("message", (event) => {
   const data = event.data;
   if (data.command === "merge-config") {
     globalThis.__merged = data.textlintrc;
+    // Mutating the received copy must not leak back to the host (clone check).
+    data.textlintrc.rules.__mutatedByWorker = true;
   } else if (data.command === "lint") {
     if (data.text.includes("error")) {
       self.postMessage({
@@ -124,7 +155,10 @@ self.addEventListener("message", (event) => {
       });
       return;
     }
-    if (data.text.includes("hang")) return;
+    if (data.text.includes("hang")) {
+      // Synchronous infinite loop: only terminate() from the host can stop it.
+      while (true) {}
+    }
     self.postMessage({
       command: "lint:result",
       id: data.id,
@@ -161,8 +195,15 @@ describe("running a worker file", () => {
     const messages = await runTextlintWorkerFile(workerFile, { text: "文章です。", rules });
 
     expect(messages).toEqual([
-      { line: 2, column: 3, ruleId: "fake/rule", message: JSON.stringify({ rules }) },
+      {
+        line: 2,
+        column: 3,
+        ruleId: "fake/rule",
+        message: JSON.stringify({ rules: { ...rules, __mutatedByWorker: true } }),
+      },
     ]);
+    // The worker mutated only its clone; the host's rules are untouched.
+    expect(rules).toEqual({ "preset-ai-words-ja": false });
   });
 
   it("fails with TEXTLINT_FAILED when the worker reports an error", async () => {
@@ -173,11 +214,15 @@ describe("running a worker file", () => {
     ).rejects.toMatchObject({ code: "TEXTLINT_FAILED" });
   });
 
-  it("fails with TEXTLINT_FAILED when the worker never answers", async () => {
+  it("terminates a synchronously hung worker at the timeout and fails with TEXTLINT_FAILED", async () => {
     const workerFile = await writeFakeWorker();
+    const startedAt = performance.now();
 
     await expect(
-      runTextlintWorkerFile(workerFile, { text: "hang する文章です。", rules: {} }, 100),
+      runTextlintWorkerFile(workerFile, { text: "hang する文章です。", rules: {} }, 200),
     ).rejects.toMatchObject({ code: "TEXTLINT_FAILED" });
-  });
+    // Reaching this assertion at all (and the test process exiting after
+    // the suite) proves terminate() stopped the looped thread.
+    expect(performance.now() - startedAt).toBeLessThan(4_000);
+  }, 10_000);
 });

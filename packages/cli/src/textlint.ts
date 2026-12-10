@@ -1,15 +1,18 @@
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { dirname, isAbsolute, join, resolve, sep } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
-import vm from "node:vm";
+import { dirname, isAbsolute, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { Worker } from "node:worker_threads";
 import { CliError } from "./errors";
 
 // Local textlint for `cms article lint` (ADR-081): the same worker the Web
-// build generates (ADR-078), run in a node:vm context so its browser globals
-// stay out of the CLI's own global scope. The worker code is built from the
-// lockfile at build time and placed next to the CLI (or in the data dir) by
+// build generates (ADR-078), run in a worker thread so its browser globals
+// stay out of the CLI's own global scope and a hung worker can always be
+// stopped with terminate(). Messages cross the thread boundary by structured
+// clone, so the worker never sees live host objects (the synced rules are
+// copied, not referenced). The worker code is built from the lockfile at
+// build time and placed next to the CLI (or in the data dir) by
 // `install:local`; it is never downloaded at runtime.
 
 export interface LintMessage {
@@ -82,71 +85,87 @@ export function findTextlintDir(
   );
 }
 
+// Runs at the top of the worker thread, before the generated worker code.
 // The worker fetches its dictionary from the same-origin path the pnpm patch
-// baked in (`/textlint/kuromoji-dict/kuromojin.dict`, ADR-078). Serve exactly
-// that shape — and plain relative paths — from the worker's own directory,
-// and refuse everything else: absolute URLs (http:, file:, data:, ...),
-// protocol-relative URLs, other absolute paths, and anything that resolves
-// outside the directory.
-function resolveTextlintFile(root: string, rawUrl: string): string {
-  const refuse = (): never => {
-    throw new Error(
-      `Refusing to fetch ${JSON.stringify(rawUrl)} from the textlint worker: only files in its directory are served.`,
-    );
-  };
-
-  if (rawUrl === "" || /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(rawUrl) || rawUrl.startsWith("//")) {
-    refuse();
+// baked in (`/textlint/kuromoji-dict/kuromojin.dict`, ADR-078), so the fetch
+// shim serves exactly that shape — and plain relative paths — from the
+// worker's own directory, and refuses everything else: absolute URLs
+// (http:, file:, data:, ...), protocol-relative URLs, other absolute paths,
+// and anything that resolves outside the directory. Nothing is fetched from
+// the network. The bundle is a single file, so importScripts is only
+// feature-detected by webpack (to derive its public path from location) and
+// never actually called.
+const WORKER_SHIM = String.raw`
+const { parentPort, workerData } = require("node:worker_threads");
+const fs = require("node:fs");
+const path = require("node:path");
+const { pathToFileURL } = require("node:url");
+const workerRoot = workerData.workerDir;
+const listeners = [];
+globalThis.self = globalThis;
+globalThis.location = pathToFileURL(workerData.workerFile);
+globalThis.importScripts = () => {};
+globalThis.addEventListener = (type, fn) => {
+  if (type === "message" && typeof fn === "function") listeners.push(fn);
+};
+globalThis.postMessage = (msg) => parentPort.postMessage(msg);
+parentPort.on("message", (data) => {
+  for (const fn of listeners) fn({ data });
+});
+function refuseFetch(rawUrl) {
+  throw new Error(
+    "Refusing to fetch " + JSON.stringify(rawUrl) +
+      " from the textlint worker: only files in its directory are served.",
+  );
+}
+function resolveWorkerFile(rawUrl) {
+  if (
+    typeof rawUrl !== "string" ||
+    rawUrl === "" ||
+    /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(rawUrl) ||
+    rawUrl.startsWith("//")
+  ) {
+    refuseFetch(rawUrl);
   }
-  const pathname = rawUrl.split(/[?#]/)[0] ?? "";
+  const pathname = rawUrl.split(/[?#]/)[0] || "";
   let relativePath = "";
   if (pathname.startsWith("/textlint/")) {
     relativePath = pathname.slice("/textlint/".length);
   } else if (pathname.startsWith("/")) {
-    refuse();
+    refuseFetch(rawUrl);
   } else {
     relativePath = pathname;
   }
-
-  let decoded: string;
+  let decoded;
   try {
     decoded = decodeURIComponent(relativePath);
   } catch {
-    return refuse();
+    refuseFetch(rawUrl);
   }
   if (decoded.includes("\0")) {
-    refuse();
+    refuseFetch(rawUrl);
   }
-
-  const file = resolve(root, decoded);
-  if (file === root || !file.startsWith(root + sep)) {
-    refuse();
+  const file = path.resolve(workerRoot, decoded);
+  if (file === workerRoot || !file.startsWith(workerRoot + path.sep)) {
+    refuseFetch(rawUrl);
   }
   return file;
 }
-
-/** A fetch that only reads files inside the worker directory. */
-export function createLocalFetch(dir: string): typeof fetch {
-  const root = resolve(dir);
-  const localFetch = async (input: RequestInfo | URL): Promise<Response> => {
-    const candidate = input as { href?: unknown; url?: unknown };
-    const raw: unknown = typeof input === "string" ? input : (candidate.href ?? candidate.url);
-    if (typeof raw !== "string") {
-      throw new Error("Refusing a non-string fetch URL from the textlint worker.");
-    }
-    const file = resolveTextlintFile(root, raw);
-    let bytes: Buffer;
-    try {
-      bytes = await readFile(file);
-    } catch {
-      return new Response("not found", { status: 404 });
-    }
-    return new Response(new Uint8Array(bytes), {
+globalThis.fetch = async (input) => {
+  const raw = typeof input === "string" ? input : input && (input.href ?? input.url);
+  if (typeof raw !== "string") {
+    throw new Error("Refusing a non-string fetch URL from the textlint worker.");
+  }
+  const file = resolveWorkerFile(raw);
+  try {
+    return new Response(fs.readFileSync(file), {
       headers: { "content-type": "application/octet-stream" },
     });
-  };
-  return localFetch as typeof fetch;
-}
+  } catch {
+    return new Response("not found", { status: 404 });
+  }
+};
+`;
 
 function toLintMessages(messages: unknown[]): LintMessage[] {
   const result: LintMessage[] = [];
@@ -172,6 +191,8 @@ function toLintMessages(messages: unknown[]): LintMessage[] {
 /**
  * Runs one lint pass with the worker at `workerFile`. Non-empty synced rules
  * are merged over the built-in config first, exactly like the Web editor.
+ * The worker is terminated on every outcome — success, worker error, and
+ * timeout alike — so no timers or threads outlive the lint.
  */
 export async function runTextlintWorkerFile(
   workerFile: string,
@@ -184,43 +205,41 @@ export async function runTextlintWorkerFile(
   } catch (error) {
     throw failedError(error);
   }
+  const absoluteWorkerFile = resolve(workerFile);
+  const workerDir = dirname(absoluteWorkerFile);
 
   return await new Promise<LintMessage[]>((resolvePromise, rejectPromise) => {
-    const listeners: Array<(event: { data: unknown }) => void> = [];
+    let worker: Worker;
+    try {
+      worker = new Worker(`${WORKER_SHIM}\n${code}`, {
+        eval: true,
+        workerData: { workerDir, workerFile: absoluteWorkerFile },
+      });
+    } catch (error) {
+      rejectPromise(failedError(error));
+      return;
+    }
+
     let settled = false;
-
-    const fail = (cause: unknown): void => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const finish = (settle: () => void): void => {
       if (settled) {
         return;
       }
       settled = true;
-      cleanup();
-      rejectPromise(failedError(cause));
+      clearTimeout(timer);
+      void worker.terminate();
+      settle();
     };
-    const succeed = (messages: LintMessage[]): void => {
-      if (settled) {
-        return;
-      }
-      settled = true;
-      cleanup();
-      resolvePromise(messages);
-    };
+    const fail = (cause: unknown): void => finish(() => rejectPromise(failedError(cause)));
+    const succeed = (messages: LintMessage[]): void => finish(() => resolvePromise(messages));
 
-    const timer = setTimeout(
+    timer = setTimeout(
       () => fail(new Error(`textlint worker did not answer within ${timeoutMs}ms`)),
       timeoutMs,
     );
-    // The worker listens for unhandled rejections in the browser; a vm
-    // context never dispatches that event, so borrow the host event for the
-    // duration of this one lint instead of letting Node crash on it.
-    const onUnhandledRejection = (reason: unknown): void => fail(reason);
-    process.on("unhandledRejection", onUnhandledRejection);
-    function cleanup(): void {
-      clearTimeout(timer);
-      process.off("unhandledRejection", onUnhandledRejection);
-    }
 
-    const handleMessage = (msg: unknown): void => {
+    worker.on("message", (msg: unknown) => {
       if (!isRecord(msg) || settled) {
         return;
       }
@@ -242,57 +261,22 @@ export async function runTextlintWorkerFile(
         fail(isRecord(error) && "cause" in error ? error.cause : error);
       }
       // "init" and anything else need no action.
-    };
-
-    const sandbox: Record<string, unknown> = {};
-    sandbox.self = sandbox;
-    sandbox.globalThis = sandbox;
-    sandbox.location = new URL(pathToFileURL(workerFile).href);
-    // The bundle is a single file; webpack only feature-detects importScripts
-    // (to derive its public path from location), it never calls it.
-    sandbox.importScripts = () => {};
-    sandbox.addEventListener = (type: unknown, listener: unknown) => {
-      if (type === "message" && typeof listener === "function") {
-        listeners.push(listener as (event: { data: unknown }) => void);
+    });
+    worker.on("error", (error) => fail(error));
+    worker.on("messageerror", (error) => fail(error));
+    worker.on("exit", (exitCode) => {
+      if (!settled && exitCode !== 0) {
+        fail(new Error(`textlint worker exited with code ${exitCode}`));
       }
-    };
-    sandbox.postMessage = (msg: unknown) => handleMessage(msg);
-    sandbox.fetch = createLocalFetch(dirname(workerFile));
-    sandbox.console = console;
-    sandbox.setTimeout = setTimeout;
-    sandbox.clearTimeout = clearTimeout;
-    sandbox.setInterval = setInterval;
-    sandbox.clearInterval = clearInterval;
-    sandbox.queueMicrotask = queueMicrotask;
-    sandbox.performance = performance;
-    sandbox.TextEncoder = TextEncoder;
-    sandbox.TextDecoder = TextDecoder;
-    sandbox.URL = URL;
-    sandbox.Blob = Blob;
-    sandbox.DecompressionStream = DecompressionStream;
-    sandbox.Response = Response;
-    sandbox.Request = Request;
-    sandbox.Headers = Headers;
+    });
 
     try {
-      new vm.Script(code, { filename: workerFile }).runInContext(vm.createContext(sandbox), {
-        timeout: 10_000,
-      });
-    } catch (error) {
-      fail(error);
-      return;
-    }
-
-    const send = (data: unknown): void => {
-      for (const listener of listeners) {
-        listener({ data });
-      }
-    };
-    try {
+      // postMessage structured-clones its argument, so the worker receives a
+      // copy of the rules and cannot mutate the host's objects.
       if (Object.keys(input.rules).length > 0) {
-        send({ command: "merge-config", textlintrc: { rules: input.rules } });
+        worker.postMessage({ command: "merge-config", textlintrc: { rules: input.rules } });
       }
-      send({ command: "lint", id: REQUEST_ID, text: input.text, ext: ".md" });
+      worker.postMessage({ command: "lint", id: REQUEST_ID, text: input.text, ext: ".md" });
     } catch (error) {
       fail(error);
     }
