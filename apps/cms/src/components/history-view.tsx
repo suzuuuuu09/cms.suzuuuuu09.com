@@ -202,6 +202,7 @@ export function HistoryView({
   const [restoring, setRestoring] = useState(false);
   const [restoreError, setRestoreError] = useState<string | null>(null);
   const [missingAssetKeys, setMissingAssetKeys] = useState<string[]>([]);
+  const [checkingAssets, setCheckingAssets] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -224,6 +225,7 @@ export function HistoryView({
     setVersion({ status: "loading" });
     setRestoreError(null);
     setMissingAssetKeys([]);
+    setCheckingAssets(false);
 
     // A slower answer for an earlier click must not replace the latest one.
     const show = (next: Load<ArticleVersion>) => {
@@ -251,8 +253,9 @@ export function HistoryView({
           return;
         }
 
-        // A missing key only warns; restore stays allowed, and a failed
-        // index read shows nothing extra rather than blocking it.
+        // The warning must be seen before restore, so restore waits for the
+        // index check; a missing key or a failed read does not block it.
+        setCheckingAssets(true);
         client.api.assets.list
           .$get({ query: { scope: "draft" } })
           .then(readData<IndexedAsset[]>)
@@ -262,10 +265,12 @@ export function HistoryView({
             }
             const present = new Set(assets.map((asset) => asset.key));
             setMissingAssetKeys(referencedKeys.filter((key) => !present.has(key)));
+            setCheckingAssets(false);
           })
           .catch(() => {
             if (selectedRef.current === commit) {
               setMissingAssetKeys([]);
+              setCheckingAssets(false);
             }
           });
       })
@@ -334,6 +339,18 @@ export function HistoryView({
       )}
       {version?.status === "ready" && (
         <div className="flex flex-col gap-2">
+          {missingAssetKeys.length > 0 && (
+            <div role="status" className="flex flex-col gap-2">
+              <p className="text-sm">
+                {`この版が使う非公開の画像のうち ${missingAssetKeys.length} 枚が下書きの画像一覧に見つかりません（未使用として削除された可能性があります）。復元すると画像が表示されないことがあります。`}
+              </p>
+              <ul className="list-disc pl-5 text-sm">
+                {missingAssetKeys.map((key) => (
+                  <li key={key}>{key.slice(key.lastIndexOf("/") + 1)}</li>
+                ))}
+              </ul>
+            </div>
+          )}
           <div className="flex flex-wrap items-center gap-2">
             <h3 className="mr-auto text-sm font-semibold">
               {formatDate(version.data.committedDate)} の版
@@ -341,7 +358,12 @@ export function HistoryView({
             </h3>
             <Button
               size="sm"
-              disabled={restoring || restoreDisabled || fileText(version.data) === currentText}
+              disabled={
+                restoring ||
+                restoreDisabled ||
+                checkingAssets ||
+                fileText(version.data) === currentText
+              }
               onClick={() => void restore(version.data)}
             >
               {restoring ? "復元中…" : "この版を復元"}
@@ -351,18 +373,6 @@ export function HistoryView({
             <p role="alert" className="text-sm text-destructive">
               {restoreError}
             </p>
-          )}
-          {missingAssetKeys.length > 0 && (
-            <>
-              <p role="status" className="text-sm">
-                {`この版が使う非公開の画像のうち ${missingAssetKeys.length} 枚が見つかりません（未使用として削除された可能性があります）。復元しても画像は表示されません。`}
-              </p>
-              <ul className="list-disc pl-5 text-sm">
-                {missingAssetKeys.map((key) => (
-                  <li key={key}>{key.slice(key.lastIndexOf("/") + 1)}</li>
-                ))}
-              </ul>
-            </>
           )}
           <VersionDetail version={version.data} currentText={currentText} />
         </div>
