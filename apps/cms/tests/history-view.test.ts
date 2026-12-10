@@ -52,13 +52,25 @@ const VERSION: ArticleVersion = {
 };
 
 /** Serves the history endpoints and records which ones were asked for. */
-function historyServer() {
+function historyServer(
+  options: {
+    version?: ArticleVersion;
+    versions?: VersionSummary[];
+    versionByCommit?: Record<string, ArticleVersion>;
+    assets?: () => Response | Promise<Response>;
+  } = {},
+) {
   const requests: string[] = [];
   const getImpl = (url: URL) => {
     requests.push(`${url.pathname}?${url.searchParams}`);
     if (url.pathname === "/api/articles/history") return jsonOk(LIFECYCLES);
-    if (url.pathname === "/api/articles/history/versions") return jsonOk(VERSIONS);
-    if (url.pathname === "/api/articles/version") return jsonOk(VERSION);
+    if (url.pathname === "/api/articles/history/versions")
+      return jsonOk(options.versions ?? VERSIONS);
+    if (url.pathname === "/api/articles/version") {
+      const commit = url.searchParams.get("commit") ?? "";
+      return jsonOk(options.versionByCommit?.[commit] ?? options.version ?? VERSION);
+    }
+    if (url.pathname === "/api/assets/list") return options.assets ? options.assets() : jsonOk([]);
     return jsonErr(404, "NOT_FOUND", "unexpected");
   };
   return { requests, getImpl };
@@ -175,11 +187,20 @@ describe("restoring a version from the editor", () => {
       patch?: (body: Record<string, unknown>) => Response;
       getItem?: () => Response;
       restore?: () => Response | Promise<Response>;
+      version?: ArticleVersion;
+      versions?: VersionSummary[];
+      versionByCommit?: Record<string, ArticleVersion>;
+      assets?: () => Response | Promise<Response>;
     },
     typed = "",
   ) {
     await clearUnsyncedChange(ID);
-    const server = historyServer();
+    const server = historyServer({
+      version: impl.version,
+      versions: impl.versions,
+      versionByCommit: impl.versionByCommit,
+      assets: impl.assets,
+    });
     const fake = createFakeClient(
       impl.patch ?? (() => expect.unreachable("nothing to save")),
       undefined,
@@ -205,7 +226,7 @@ describe("restoring a version from the editor", () => {
     await openLifecycle(mounted.host, 0);
     await act(async () => button(mounted.host, "CLI").click());
     await settle();
-    return { ...fake, ...mounted, props };
+    return { ...fake, ...mounted, props, server };
   }
 
   async function clickRestore(host: HTMLElement) {
@@ -323,6 +344,172 @@ describe("restoring a version from the editor", () => {
 
     expect(restoreCalls).toHaveLength(0);
     expect(alertText(host)).toContain("publishedOnce");
+  });
+
+  it("warns about a draft image the shown version references but the index no longer has", async () => {
+    const { host, server } = await mountWithVersion({
+      version: { ...VERSION, body: "![[a-1700000000000.webp]]\n" },
+      assets: () => jsonOk([]),
+    });
+    await settle();
+
+    const region = host.querySelector('[role="region"][aria-label="変更履歴"]');
+    const status = region?.querySelector('[role="status"]');
+    expect(status?.querySelector("p")?.textContent).toBe(
+      "この版が使う非公開の画像のうち 1 枚が下書きの画像一覧に見つかりません（未使用として削除された可能性があります）。復元すると画像が表示されないことがあります。",
+    );
+    expect(
+      [...(status?.querySelectorAll("li") ?? [])].some(
+        (item) => item.textContent === "a-1700000000000.webp",
+      ),
+    ).toBe(true);
+    expect(server.requests.filter((request) => request.startsWith("/api/assets/list"))).toEqual([
+      "/api/assets/list?scope=draft",
+    ]);
+    expect(button(host, "この版を復元").disabled).toBe(false);
+  });
+
+  it("shows no warning when the referenced draft image is still in the index", async () => {
+    const { host } = await mountWithVersion({
+      version: { ...VERSION, body: "![[a-1700000000000.webp]]\n" },
+      assets: () =>
+        jsonOk([
+          {
+            key: "assets/a-1700000000000.webp",
+            scope: "draft",
+            size: 123,
+            contentType: "image/webp",
+            uploadedAt: 1700000000000,
+          },
+        ]),
+    });
+    await settle();
+
+    const region = host.querySelector('[role="region"][aria-label="変更履歴"]');
+    expect(region?.querySelector('[role="status"]')).toBeNull();
+    expect(region?.textContent).not.toContain("見つかりません");
+  });
+
+  it("does not ask for the draft index when the version references only a public image", async () => {
+    const { host, server } = await mountWithVersion({
+      version: { ...VERSION, body: "![[Pasted image.png]]\n" },
+      assets: () => jsonOk([]),
+    });
+    await settle();
+
+    const region = host.querySelector('[role="region"][aria-label="変更履歴"]');
+    expect(server.requests.some((request) => request.startsWith("/api/assets/list"))).toBe(false);
+    expect(region?.querySelector('[role="status"]')).toBeNull();
+  });
+
+  it("shows no warning when the draft index cannot be read", async () => {
+    const { host } = await mountWithVersion({
+      version: { ...VERSION, body: "![[a-1700000000000.webp]]\n" },
+      assets: () => jsonErr(503, "UPSTREAM_UNAVAILABLE", "down"),
+    });
+    await settle();
+
+    const region = host.querySelector('[role="region"][aria-label="変更履歴"]');
+    expect(region?.querySelector('[role="status"]')).toBeNull();
+    expect(button(host, "この版を復元").disabled).toBe(false);
+  });
+
+  it("keeps restore disabled while the draft index is being checked, then enables it", async () => {
+    let answer!: (res: Response) => void;
+    const { host } = await mountWithVersion({
+      version: { ...VERSION, body: "![[a-1700000000000.webp]]\n" },
+      assets: () => new Promise<Response>((resolve) => (answer = resolve)),
+    });
+
+    expect(button(host, "この版を復元").disabled).toBe(true);
+
+    await act(async () => {
+      answer(jsonOk([]));
+      await wait(30);
+    });
+
+    expect(button(host, "この版を復元").disabled).toBe(false);
+    const region = host.querySelector('[role="region"][aria-label="変更履歴"]');
+    expect(region?.querySelector('[role="status"]')?.querySelector("p")?.textContent).toContain(
+      "下書きの画像一覧に見つかりません",
+    );
+  });
+
+  it("enables restore again when the delayed draft index read fails", async () => {
+    let answer!: (res: Response) => void;
+    const { host } = await mountWithVersion({
+      version: { ...VERSION, body: "![[a-1700000000000.webp]]\n" },
+      assets: () => new Promise<Response>((resolve) => (answer = resolve)),
+    });
+
+    expect(button(host, "この版を復元").disabled).toBe(true);
+
+    await act(async () => {
+      answer(jsonErr(503, "UPSTREAM_UNAVAILABLE", "down"));
+      await wait(30);
+    });
+
+    const region = host.querySelector('[role="region"][aria-label="変更履歴"]');
+    expect(region?.querySelector('[role="status"]')).toBeNull();
+    expect(button(host, "この版を復元").disabled).toBe(false);
+  });
+
+  it("does not show the previous version's missing-image warning on the next version", async () => {
+    const commitB = "c".repeat(40);
+    const versionA: ArticleVersion = { ...VERSION, body: "![[a-1700000000000.webp]]\n" };
+    const versionB: ArticleVersion = {
+      ...VERSION,
+      commit: commitB,
+      committedDate: "2026-12-07T09:10:00.000Z",
+      restoredFrom: null,
+      body: "別の本文\n",
+    };
+    let answerA!: (res: Response) => void;
+    let assetsCalls = 0;
+    const { host } = await mountWithVersion({
+      versions: [
+        VERSIONS[0]!,
+        {
+          commit: commitB,
+          committedDate: versionB.committedDate,
+          actor: "cli",
+          restoredFrom: null,
+        },
+      ],
+      versionByCommit: { [COMMIT]: versionA, [commitB]: versionB },
+      assets: () => {
+        assetsCalls += 1;
+        return assetsCalls === 1
+          ? new Promise<Response>((resolve) => (answerA = resolve))
+          : jsonOk([]);
+      },
+    });
+
+    // Version A is shown while its index check is still pending.
+    expect(button(host, "この版を復元").disabled).toBe(true);
+
+    const region = host.querySelector('[role="region"][aria-label="変更履歴"]');
+    const versionButtons = [
+      ...(region?.querySelectorAll<HTMLButtonElement>("details li button") ?? []),
+    ];
+    expect(versionButtons).toHaveLength(2);
+    await act(async () => versionButtons[1]!.click());
+    await settle();
+
+    // Version B references no draft image, so it does not wait for A's check.
+    expect(button(host, "この版を復元").disabled).toBe(false);
+    expect(region?.querySelector('[role="status"]')).toBeNull();
+    expect(region?.textContent).toContain("別の本文");
+
+    await act(async () => {
+      answerA(jsonOk([]));
+      await wait(30);
+    });
+
+    expect(region?.querySelector('[role="status"]')).toBeNull();
+    expect(region?.textContent).not.toContain("下書きの画像一覧に見つかりません");
+    expect(region?.textContent).toContain("別の本文");
+    expect(button(host, "この版を復元").disabled).toBe(false);
   });
 });
 

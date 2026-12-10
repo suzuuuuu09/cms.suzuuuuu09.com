@@ -1,5 +1,11 @@
+import { ASSET_KEY_RE, extractReferencedAssetKeys } from "@cms/api-contract/assets";
 import type { CmsRpcClient } from "@cms/api-contract/client";
-import type { ArticleVersion, LifecycleSummary, VersionSummary } from "@cms/api-contract/schemas";
+import type {
+  ArticleVersion,
+  IndexedAsset,
+  LifecycleSummary,
+  VersionSummary,
+} from "@cms/api-contract/schemas";
 import { useEffect, useRef, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -195,6 +201,8 @@ export function HistoryView({
   const selectedRef = useRef<string | null>(null);
   const [restoring, setRestoring] = useState(false);
   const [restoreError, setRestoreError] = useState<string | null>(null);
+  const [missingAssetKeys, setMissingAssetKeys] = useState<string[]>([]);
+  const [checkingAssets, setCheckingAssets] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -216,6 +224,8 @@ export function HistoryView({
     setSelected(commit);
     setVersion({ status: "loading" });
     setRestoreError(null);
+    setMissingAssetKeys([]);
+    setCheckingAssets(false);
 
     // A slower answer for an earlier click must not replace the latest one.
     const show = (next: Load<ArticleVersion>) => {
@@ -226,7 +236,44 @@ export function HistoryView({
     client.api.articles.version
       .$get({ query: { id: articleId, commit } })
       .then(readData<ArticleVersion>)
-      .then((data) => show({ status: "ready", data }))
+      .then((data) => {
+        show({ status: "ready", data });
+        if (selectedRef.current !== commit) {
+          return;
+        }
+
+        // Only draft-shaped keys are in the draft index; other referenced
+        // names may be public images, which are not indexed (ADR-061).
+        const referencedKeys = [
+          ...extractReferencedAssetKeys([
+            { id: articleId, body: data.body, frontmatterRaw: data.frontmatterRaw },
+          ]).keys(),
+        ].filter((key) => ASSET_KEY_RE.test(key));
+        if (referencedKeys.length === 0) {
+          return;
+        }
+
+        // The warning must be seen before restore, so restore waits for the
+        // index check; a missing key or a failed read does not block it.
+        setCheckingAssets(true);
+        client.api.assets.list
+          .$get({ query: { scope: "draft" } })
+          .then(readData<IndexedAsset[]>)
+          .then((assets) => {
+            if (selectedRef.current !== commit) {
+              return;
+            }
+            const present = new Set(assets.map((asset) => asset.key));
+            setMissingAssetKeys(referencedKeys.filter((key) => !present.has(key)));
+            setCheckingAssets(false);
+          })
+          .catch(() => {
+            if (selectedRef.current === commit) {
+              setMissingAssetKeys([]);
+              setCheckingAssets(false);
+            }
+          });
+      })
       .catch((error: unknown) => show({ status: "error", message: errorMessage(error) }));
   }
 
@@ -292,6 +339,18 @@ export function HistoryView({
       )}
       {version?.status === "ready" && (
         <div className="flex flex-col gap-2">
+          {missingAssetKeys.length > 0 && (
+            <div role="status" className="flex flex-col gap-2">
+              <p className="text-sm">
+                {`この版が使う非公開の画像のうち ${missingAssetKeys.length} 枚が下書きの画像一覧に見つかりません（未使用として削除された可能性があります）。復元すると画像が表示されないことがあります。`}
+              </p>
+              <ul className="list-disc pl-5 text-sm">
+                {missingAssetKeys.map((key) => (
+                  <li key={key}>{key.slice(key.lastIndexOf("/") + 1)}</li>
+                ))}
+              </ul>
+            </div>
+          )}
           <div className="flex flex-wrap items-center gap-2">
             <h3 className="mr-auto text-sm font-semibold">
               {formatDate(version.data.committedDate)} の版
@@ -299,7 +358,12 @@ export function HistoryView({
             </h3>
             <Button
               size="sm"
-              disabled={restoring || restoreDisabled || fileText(version.data) === currentText}
+              disabled={
+                restoring ||
+                restoreDisabled ||
+                checkingAssets ||
+                fileText(version.data) === currentText
+              }
               onClick={() => void restore(version.data)}
             >
               {restoring ? "復元中…" : "この版を復元"}
