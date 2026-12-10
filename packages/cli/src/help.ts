@@ -19,6 +19,8 @@ export const HELP = {
   cms auth login               ブラウザで承認してログインする
   cms auth status              ログインの状態を確認する
   cms auth logout              この端末のログイン情報を消す
+  cms docs list                同梱ドキュメントの一覧を表示する
+  cms docs show <topic>        同梱ドキュメントを表示する
 
 <id> は blog/<name>.md、product/<name>.md、about.md のような記事IDです。
 公開・削除・改名・履歴の操作は Web で行います。
@@ -40,7 +42,9 @@ ${COMMON}
   --limit <件数>     1〜100（既定 20）
   --cursor <値>      前回の結果の続き（meta.nextCursor）
 
-${COMMON}`,
+${COMMON}
+
+詳細: cms docs show article`,
 
   "article get": `使い方: cms article get <id> [オプション]
 
@@ -49,7 +53,9 @@ ${COMMON}`,
   --raw              本文だけをそのまま出す（--json とは併用できない）
   --main             main の内容を取得する
 
-${COMMON}`,
+${COMMON}
+
+詳細: cms docs show article`,
 
   "article create": `使い方: cms article create --type <blog|product> --slug <slug> [オプション]
 
@@ -60,7 +66,9 @@ ${COMMON}`,
   --emoji <絵文字>   blog のみ
 ${BODY}
 
-${COMMON}`,
+${COMMON}
+
+詳細: cms docs show article`,
 
   "article update": `使い方: cms article update <id> --revision <値> [オプション]
 
@@ -76,7 +84,9 @@ ${COMMON}`,
   --slug <slug>          公開したことがない記事だけ変更できる
 ${BODY}
 
-${COMMON}`,
+${COMMON}
+
+詳細: cms docs show article`,
 
   "image upload": `使い方: cms image upload <file> --article <id> [オプション]
 
@@ -86,22 +96,46 @@ ${COMMON}`,
   --article <id>            保存先の記事ID（blog/<name>.md など。必須）
   --idempotency-key <キー>  通信結果が分からないとき、同じキーを付けて再実行できます
 
-${COMMON}`,
+${COMMON}
+
+詳細: cms docs show image`,
 
   "auth login": `使い方: cms auth login
 
 cloudflared でログインします。表示された URL を、利用者がブラウザで承認します。
 
-${COMMON}`,
+${COMMON}
+
+詳細: cms docs show authentication`,
 
   "auth status": `使い方: cms auth status
 
-${COMMON}`,
+${COMMON}
+
+詳細: cms docs show authentication`,
 
   "auth logout": `使い方: cms auth logout
 
 この端末に cloudflared が保存したログイン情報を消します。Web のログインは続きます。
 同じ Access チームのほかのアプリに cloudflared でログインしている場合、次にログインし直す必要があります。
+
+${COMMON}
+
+詳細: cms docs show authentication`,
+
+  "docs list": `使い方: cms docs list
+
+同梱ドキュメントの topic 一覧を表示します。通信も認証もしません。
+
+${COMMON}
+
+詳細: cms docs show <topic>`,
+
+  "docs show": `使い方: cms docs show <topic>
+
+同梱ドキュメントを表示します。通信も認証もしません。
+
+一覧: cms docs list
 
 ${COMMON}`,
 } as const;

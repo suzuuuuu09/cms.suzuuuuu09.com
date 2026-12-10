@@ -14,6 +14,7 @@ import {
   type UpdateArticleInput,
 } from "@cms/api-contract/schemas";
 import { createApi } from "./api";
+import { BUNDLED_DOCS, docTopics, findDoc } from "./docs";
 import { CliError, UsageError } from "./errors";
 import { type CommandName, HELP } from "./help";
 
@@ -72,6 +73,8 @@ const COMMAND_OPTIONS = {
   "auth login": {},
   "auth status": {},
   "auth logout": {},
+  "docs list": {},
+  "docs show": {},
 } as const satisfies Record<CommandName, ParseArgsOptionsConfig>;
 
 export interface CliDeps {
@@ -383,6 +386,37 @@ async function uploadImage(args: string[], connect: () => Api, deps: CliDeps): P
   };
 }
 
+function listDocs(args: string[]): Output {
+  const { positionals } = parse(args, COMMAND_OPTIONS["docs list"]);
+  assertPositionals(positionals, 0);
+
+  return {
+    data: BUNDLED_DOCS.map(({ topic, title }) => ({ topic, title })),
+    human: BUNDLED_DOCS.map(({ topic, title }) => `${topic}\t${title}`).join("\n"),
+  };
+}
+
+function showDoc(args: string[]): Output {
+  const { positionals } = parse(args, COMMAND_OPTIONS["docs show"]);
+  assertPositionals(positionals, 1);
+
+  const topic = positionals[0];
+  if (topic === undefined) {
+    throw new UsageError(`topic を指定してください。利用可能な topic: ${docTopics().join("、")}`);
+  }
+  const doc = findDoc(topic);
+  if (doc === undefined) {
+    throw new UsageError(
+      `未知の topic です: ${topic}。利用可能な topic: ${docTopics().join("、")}`,
+    );
+  }
+
+  return {
+    data: { topic: doc.topic, title: doc.title, body: doc.body },
+    human: doc.body,
+  };
+}
+
 async function authStatus(origin: string, connect: () => Api): Promise<Output> {
   const response = await connect().session.$get();
   const { actor, email } = (await response.json()).data;
@@ -424,6 +458,14 @@ async function run(argv: string[], deps: CliDeps): Promise<Output | string> {
   const { values, positionals } = parse(args, COMMAND_OPTIONS[command]);
   if (values.help) {
     return `${HELP[command]}\n`;
+  }
+
+  // Bundled docs are read locally only: no origin, token, or network is touched.
+  if (command === "docs list") {
+    return listDocs(args);
+  }
+  if (command === "docs show") {
+    return showDoc(args);
   }
 
   const origin = readOrigin(deps.env);

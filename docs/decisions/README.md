@@ -46,6 +46,7 @@
 | [075](075-cjk-spacing-on-manual-save.md) | 手動保存時のCJKスペース整形（「保存」ボタンでだけ本文を整形し、件数表示と1回の取り消しで差分確認に代える） | Accepted |
 | [076](076-link-title-on-paste.md) | URL貼り付け・ドロップ時のリンクタイトル取得（Web限定の取得APIとSSRF・サイズ制限、エディターでのリンク置き換え） | Accepted |
 | [077](077-cli-image-upload.md) | CLIの画像アップロードとBunでの変換（`cms image upload` だけをBunで動かし、保存済みの画像設定で変換する） | Accepted |
+| [079](079-cli-docs-and-agent-skill.md) | CLIの同梱ドキュメント（`cms docs`）と共通Agent Skill（詳細はバイナリ同梱のドキュメントに集約し、Skillは配置しない） | Accepted |
 
 ## 過去のADR（統合済み）
 
@@ -92,6 +93,6 @@
 ## 運用
 
 - `Proposed`、`Accepted`、`Superseded by ADR-XXX`、`Deprecated` を使用する。
-- 判断を変更する場合は新ADRを作り、旧ADRに統合先を記す。削除・番号再利用はしない。次の番号は078。
+- 判断を変更する場合は新ADRを作り、旧ADRに統合先を記す。削除・番号再利用はしない。次の番号は080。
 - 仕様は要件、判断と理由はADR、実装順序は実装計画、未検証事項は未決定事項に記録する。Acceptedは実装済みを意味しない。
 - [テンプレート](template.md)
