@@ -1,6 +1,6 @@
 # 未決定事項・検証項目
 
-現行ADR-037〜045・047〜081は合意済み。進捗は[実装計画](implementation-plan.md)を正とする。既存Obsidianの設定確認は完了（Auto Link Titleは同梱コードの初期値）。以下は未決定・未検証事項の整理。採用済み仕様は [ADR一覧](decisions/README.md)、正準ドメイン語彙は [GLOSSARY.md](../GLOSSARY.md) を参照。
+現行ADR-037〜045・047〜082は合意済み。進捗は[実装計画](implementation-plan.md)を正とする。既存Obsidianの設定確認は完了（Auto Link Titleは同梱コードの初期値）。以下は未決定・未検証事項の整理。採用済み仕様は [ADR一覧](decisions/README.md)、正準ドメイン語彙は [GLOSSARY.md](../GLOSSARY.md) を参照。
 
 | ID | 領域 | 残る確認・設計 | 旧ID |
 | --- | --- | --- | --- |
