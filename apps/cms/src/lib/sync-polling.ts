@@ -9,6 +9,7 @@ export interface ParsedApiError {
   code?: CmsErrorCode;
   message?: string;
   retryAfterSeconds?: number;
+  details?: Record<string, unknown>;
 }
 
 export class ApiResponseError extends Error {
@@ -85,6 +86,7 @@ export async function parseApiErrorResponse(res: Response): Promise<ParsedApiErr
     code: body?.error?.code,
     message: body?.error?.message,
     retryAfterSeconds: typeof rawRetry === "number" && rawRetry > 0 ? rawRetry : undefined,
+    details: body?.error?.details,
   };
 }
 
