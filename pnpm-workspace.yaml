@@ -19,6 +19,11 @@ overrides:
   # Dev-only tools (miniflare, drizzle-kit via void) pull versions with advisories.
   "ws@>=8.0.0 <8.23.0": "8.23.1"
   "@esbuild-kit/core-utils>esbuild": "0.25.12"
+  # textlint only calls globSync (cwd/absolute/nodir/dot/ignore), which glob 14 keeps.
+  "textlint>glob": "14.0.6"
+  # @textlint/script-compiler only calls rimraf.sync(tempDir) on a plain path;
+  # rimraf 3's sync path needs only glob.hasMagic/glob.sync, both kept in glob 14.
+  "rimraf>glob": "14.0.6"
   vite: "npm:@voidzero-dev/vite-plus-core@8.3.8001"
 
 patchedDependencies:
