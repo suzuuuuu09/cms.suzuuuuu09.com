@@ -96,3 +96,13 @@ Accepted
 設定画面の編集範囲を画像と動画にした。動画は`videoBitrateKbps`（整数200〜20000）、`audioBitrateKbps`（整数16〜320）、`maxEdgePx`（整数160〜3840）、`maxFps`（整数1〜120）を編集し、`format`は`mp4`固定で表示しない。保存時は`{ ...loaded.settings, image: imageForm, video: videoForm }`とし、画面に出ないtextlintは読み込んだ値をそのまま送る。競合時（409）の差分一覧には動画の各項目も含め（「項目名: 最新 X / 自分 Y」）、「自分の設定で上書きする」は最新の設定に自分の画像・動画の設定を重ねて送り、textlintはほかの端末の最新値を保つ。「初期値に戻す」は画像に加えて動画も`DEFAULT_CMS_SETTINGS.video`をフォームに反映するだけで、保存はしない。
 
 動画の設定画面はDOMテストまで実装したが、実ブラウザでは未検証である。保存した動画設定を実際の動画変換に反映すること（動画変換）は後続のPRで扱い、この追記の範囲には含めない。
+
+### 追記（2026-12-10）：設定画面でtextlintのルールを変えられるようにした（R-27）
+
+設定画面にtextlintの欄を追加し、`settings.textlint.rules`（初期設定への上書き）をJSONのテキストエリアで編集できるようにした。初期設定（`apps/cms/textlint/textlintrc.json`の`rules`）は同じ欄の`<details>`に読み取り専用で表示し、空の`{}`は初期設定のままを表す。保存前に、JSONとして読めること、`z.record(z.string(), z.union([z.boolean(), z.record(z.string(), z.unknown())]))`に合うこと、トップレベルのキーが初期設定の`rules`のキー（プリセット名を含む）のどれかであることを確認し、違反はフィールドのエラーとして表示して保存しない。バンドルにない任意のルールは追加できない（[ADR-044](044-lint-and-link-title.md)）。
+
+上書きの重ね方は、生成ワーカーの`assignConfig`（`@textlint/script-compiler` 0.18.5の`lib/CodeGenerator/worker-codegen.js`の生成テンプレート、および`patches/@textlint__script-compiler@0.18.5.patch`）と`@textlint/config-partial-parser`の`parseRules`で確認した。指定したルール（プリセット内のサブルールは正規化された名前で言う）の`options`は初期値のオプションと深くマージされず、丸ごと置き換わる（`{ ...rule, ...override }`で`override.options`が前面に出る）。プリセットのオブジェクトで一部のサブルールだけを指定した場合は、指定しなかったサブルールは初期値のままである。プリセット名への`true`/`false`指定は配下の全サブルールに適用される（patchで照合を直した箇所）。欄の説明文にもこの事実を書く。
+
+保存・409競合時の差分表示（「textlintのルール: 最新 … / 自分 …」の1行、JSONはコンパクトに表示）・「自分の設定で上書きする」・「初期値に戻す」にもtextlintを含めた。上書き時は自分の画像・動画・textlintを最新の上に重ねる。「初期値に戻す」はtextlintを`{}`にするだけで保存はしない。保存した設定は、編集画面の状態更新を通じて開いているエディターの次の校正から反映される（エディターは校正のたびに最新の同期ルールを読み、変わっていたらワーカーを作り直して重ね直す。既存のDOMテスト「recreates the worker when synced rules change, including back to empty」で確認済み）。
+
+この追記の範囲はDOMテストまでで、実ブラウザでは未検証である。

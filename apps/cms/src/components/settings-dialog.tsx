@@ -10,6 +10,7 @@ import {
 import { Settings } from "lucide-react";
 import { type FormEvent, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import textlintrcJson from "../../textlint/textlintrc.json";
 
 interface SettingsDialogProps {
   client: CmsRpcClient;
@@ -32,8 +33,20 @@ interface VideoForm {
 
 type ImageField = "quality" | "maxLongEdgePx" | "allowLargerOutput";
 type VideoField = "videoBitrateKbps" | "audioBitrateKbps" | "maxEdgePx" | "maxFps";
-type Field = ImageField | VideoField;
+type TextlintField = "textlintRules";
+type Field = ImageField | VideoField | TextlintField;
 type FieldErrors = Partial<Record<Field, string>>;
+
+// The bundled textlint defaults (textlint/textlintrc.json, ADR-044) are the
+// only rules this build can apply, so they are also the only top-level keys
+// a synced override may name. Anything else would be silently ignored by
+// the generated worker's merge-config, which only maps over bundled rules.
+const INITIAL_TEXTLINT_RULES = textlintrcJson.rules as unknown as Record<
+  string,
+  boolean | Record<string, unknown>
+>;
+const ALLOWED_TEXTLINT_RULE_KEYS = Object.keys(INITIAL_TEXTLINT_RULES);
+const textlintRulesSchema = cmsSettingsSchema.shape.textlint.shape.rules;
 
 const FIELD_MESSAGES: Record<Field, string> = {
   quality: "画質は1〜100の整数で入力してください。",
@@ -43,6 +56,8 @@ const FIELD_MESSAGES: Record<Field, string> = {
   audioBitrateKbps: "音声ビットレートは16〜320の整数で入力してください。",
   maxEdgePx: "幅・高さの上限は160〜3840の整数で入力してください。",
   maxFps: "最大fpsは1〜120の整数で入力してください。",
+  textlintRules:
+    "textlintのルールは「ルール名: true / false またはオプションのオブジェクト」のJSONで入力してください。空の{}は初期設定のままです。",
 };
 
 const FIELD_LABELS: Record<Field, string> = {
@@ -53,6 +68,7 @@ const FIELD_LABELS: Record<Field, string> = {
   audioBitrateKbps: "音声ビットレート",
   maxEdgePx: "幅・高さの上限",
   maxFps: "最大fps",
+  textlintRules: "textlintのルール",
 };
 
 const IMAGE_FIELDS: ImageField[] = ["quality", "maxLongEdgePx", "allowLargerOutput"];
@@ -94,6 +110,42 @@ function videoFromForm(form: VideoForm, base: CmsSettings["video"]): CmsSettings
   };
 }
 
+function textlintRulesTextFrom(rules: CmsSettings["textlint"]["rules"]): string {
+  return JSON.stringify(rules, null, 2);
+}
+
+type TextlintRulesParseResult =
+  | { rules: CmsSettings["textlint"]["rules"]; error: null }
+  | { rules: null; error: string };
+
+// Parses the textarea before a candidate is built, so a bad override is
+// reported against the textlint field instead of failing the whole schema.
+function parseTextlintRules(text: string): TextlintRulesParseResult {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return { rules: null, error: "textlintのルールはJSONとして読み取れませんでした。" };
+  }
+
+  const checked = textlintRulesSchema.safeParse(parsed);
+  if (!checked.success) {
+    return { rules: null, error: FIELD_MESSAGES.textlintRules };
+  }
+
+  const unknownKeys = Object.keys(checked.data).filter(
+    (key) => !ALLOWED_TEXTLINT_RULE_KEYS.includes(key),
+  );
+  if (unknownKeys.length > 0) {
+    return {
+      rules: null,
+      error: `初期設定にないルール・プリセット名です: ${unknownKeys.join(", ")}。バンドルにないルールは追加できません。`,
+    };
+  }
+
+  return { rules: checked.data, error: null };
+}
+
 function validateSettings(
   settings: CmsSettings,
 ): { settings: CmsSettings; errors: null } | { settings: null; errors: FieldErrors } {
@@ -103,7 +155,9 @@ function validateSettings(
   }
   const errors: FieldErrors = {};
   for (const issue of parsed.error.issues) {
-    const field = issue.path[1];
+    // Textlint issues sit at ["textlint", "rules", ...], so path[1] alone
+    // would not name a form field.
+    const field = issue.path[0] === "textlint" ? "textlintRules" : issue.path[1];
     if (typeof field === "string" && field in FIELD_MESSAGES) {
       errors[field as Field] = FIELD_MESSAGES[field as Field];
     }
@@ -144,6 +198,19 @@ function videoDiffLines(latest: CmsSettings["video"], mine: CmsSettings["video"]
   );
 }
 
+function textlintDiffLines(
+  latest: CmsSettings["textlint"]["rules"],
+  mine: CmsSettings["textlint"]["rules"],
+): string[] {
+  if (JSON.stringify(latest) === JSON.stringify(mine)) {
+    return [];
+  }
+  // Compact JSON keeps the whole override on the single diff line.
+  return [
+    `${FIELD_LABELS.textlintRules}: 最新 ${JSON.stringify(latest)} / 自分 ${JSON.stringify(mine)}`,
+  ];
+}
+
 export function SettingsDialog({ client, onSettingsChange }: SettingsDialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const uid = useId().replace(/:/g, "");
@@ -154,11 +221,15 @@ export function SettingsDialog({ client, onSettingsChange }: SettingsDialogProps
   const audioBitrateId = `${uid}-audio-bitrate`;
   const maxEdgeId = `${uid}-max-edge`;
   const maxFpsId = `${uid}-max-fps`;
+  const textlintRulesId = `${uid}-textlint-rules`;
 
   const [loaded, setLoaded] = useState<SettingsDocument | null>(null);
   const [form, setForm] = useState<ImageForm>(() => formFromImage(DEFAULT_CMS_SETTINGS.image));
   const [videoForm, setVideoForm] = useState<VideoForm>(() =>
     formFromVideo(DEFAULT_CMS_SETTINGS.video),
+  );
+  const [textlintRulesText, setTextlintRulesText] = useState(() =>
+    textlintRulesTextFrom(DEFAULT_CMS_SETTINGS.textlint.rules),
   );
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -199,6 +270,7 @@ export function SettingsDialog({ client, onSettingsChange }: SettingsDialogProps
       setLoaded(parsed.data);
       setForm(formFromImage(parsed.data.settings.image));
       setVideoForm(formFromVideo(parsed.data.settings.video));
+      setTextlintRulesText(textlintRulesTextFrom(parsed.data.settings.textlint.rules));
       onSettingsChange?.(parsed.data);
     } catch {
       setLoaded(null);
@@ -215,14 +287,17 @@ export function SettingsDialog({ client, onSettingsChange }: SettingsDialogProps
     void load();
   };
 
-  const buildCandidate = (base: CmsSettings): CmsSettings => {
-    // textlint is not edited here, so it rides along exactly as in the base
-    // (loaded, or the latest on overwrite) instead of reverting another
-    // device's change (ADR-066, ADR-073).
+  const buildCandidate = (
+    base: CmsSettings,
+    textlintRules: CmsSettings["textlint"]["rules"],
+  ): CmsSettings => {
+    // The form supplies image, video and the parsed textlint override; the
+    // base only carries the fixed formats and schema version through.
     return {
       ...base,
       image: imageFromForm(form, base.image),
       video: videoFromForm(videoForm, base.video),
+      textlint: { rules: textlintRules },
     };
   };
 
@@ -259,6 +334,7 @@ export function SettingsDialog({ client, onSettingsChange }: SettingsDialogProps
       setLoaded(document);
       setForm(formFromImage(document.settings.image));
       setVideoForm(formFromVideo(document.settings.video));
+      setTextlintRulesText(textlintRulesTextFrom(document.settings.textlint.rules));
       setConflict(null);
       setFieldErrors({});
       setSaved(true);
@@ -271,7 +347,13 @@ export function SettingsDialog({ client, onSettingsChange }: SettingsDialogProps
   };
 
   const checkedCandidate = (base: CmsSettings): CmsSettings | null => {
-    const validated = validateSettings(buildCandidate(base));
+    const parsedTextlint = parseTextlintRules(textlintRulesText);
+    if (!parsedTextlint.rules) {
+      setFieldErrors({ textlintRules: parsedTextlint.error });
+      setSaved(false);
+      return null;
+    }
+    const validated = validateSettings(buildCandidate(base, parsedTextlint.rules));
     if (!validated.settings) {
       setFieldErrors(validated.errors);
       setSaved(false);
@@ -297,8 +379,7 @@ export function SettingsDialog({ client, onSettingsChange }: SettingsDialogProps
     if (!conflict) {
       return;
     }
-    // Overwriting layers my image/video settings over the latest, so the
-    // latest textlint (not edited here) is kept instead of being reverted.
+    // Overwriting layers my image, video and textlint settings over the latest.
     const settings = checkedCandidate(conflict.settings);
     if (!settings) {
       return;
@@ -314,6 +395,7 @@ export function SettingsDialog({ client, onSettingsChange }: SettingsDialogProps
     setLoaded(latest);
     setForm(formFromImage(latest.settings.image));
     setVideoForm(formFromVideo(latest.settings.video));
+    setTextlintRulesText(textlintRulesTextFrom(latest.settings.textlint.rules));
     setConflict(null);
     setFieldErrors({});
     setSaveError(null);
@@ -324,17 +406,22 @@ export function SettingsDialog({ client, onSettingsChange }: SettingsDialogProps
   const handleReset = () => {
     setForm(formFromImage(DEFAULT_CMS_SETTINGS.image));
     setVideoForm(formFromVideo(DEFAULT_CMS_SETTINGS.video));
+    setTextlintRulesText(textlintRulesTextFrom(DEFAULT_CMS_SETTINGS.textlint.rules));
     setFieldErrors({});
     setSaved(false);
   };
 
   const mineImage = loaded ? imageFromForm(form, loaded.settings.image) : null;
   const mineVideo = loaded ? videoFromForm(videoForm, loaded.settings.video) : null;
+  const mineTextlint = parseTextlintRules(textlintRulesText).rules;
   const diffLines =
     conflict && mineImage && mineVideo
       ? [
           ...imageDiffLines(conflict.settings.image, mineImage),
           ...videoDiffLines(conflict.settings.video, mineVideo),
+          ...(mineTextlint
+            ? textlintDiffLines(conflict.settings.textlint.rules, mineTextlint)
+            : []),
         ]
       : [];
   const settingsDisabled = !loaded || loading || saving;
@@ -559,6 +646,48 @@ export function SettingsDialog({ client, onSettingsChange }: SettingsDialogProps
             )}
           </div>
 
+          <h3 className="text-sm font-semibold">textlint</h3>
+
+          <div className="flex flex-col gap-1">
+            <label htmlFor={textlintRulesId} className="text-sm font-medium">
+              textlintのルール（初期設定への上書き）
+            </label>
+            <p id={`${textlintRulesId}-description`} className="text-sm text-muted-foreground">
+              {
+                "初期設定のルールへの上書きです。空の{}は初期設定のままです。指定したルールのオプションは初期値と深くマージされず丸ごと置き換わります。プリセットで一部のサブルールだけを指定した場合は、指定しなかったサブルールは初期値のままです。プリセット名にtrue / falseを指定すると、配下の全サブルールに適用されます。バンドルにないルールは追加できません。"
+              }
+            </p>
+            <textarea
+              id={textlintRulesId}
+              rows={8}
+              spellCheck={false}
+              value={textlintRulesText}
+              disabled={settingsDisabled}
+              aria-describedby={
+                fieldErrors.textlintRules
+                  ? `${textlintRulesId}-error`
+                  : `${textlintRulesId}-description`
+              }
+              onChange={(event) => setTextlintRulesText(event.target.value)}
+              className="rounded-md border border-border bg-background px-2 py-2 font-mono text-sm"
+            />
+            {fieldErrors.textlintRules && (
+              <p id={`${textlintRulesId}-error`} className="text-sm text-destructive">
+                {fieldErrors.textlintRules}
+              </p>
+            )}
+            <details>
+              <summary className="cursor-pointer text-sm">初期設定のルールを表示</summary>
+              <textarea
+                aria-label="初期設定のtextlintルール"
+                readOnly
+                rows={8}
+                value={JSON.stringify(INITIAL_TEXTLINT_RULES, null, 2)}
+                className="mt-1 w-full rounded-md border border-border bg-muted px-2 py-2 font-mono text-xs"
+              />
+            </details>
+          </div>
+
           {conflict && (
             <div role="alert" className="flex flex-col gap-2 rounded-md border border-border p-3">
               <p className="text-sm">
@@ -571,7 +700,7 @@ export function SettingsDialog({ client, onSettingsChange }: SettingsDialogProps
                   ))}
                 </ul>
               ) : (
-                <p className="text-sm">画像・動画の設定に違いはありません。</p>
+                <p className="text-sm">画像・動画・textlintの設定に違いはありません。</p>
               )}
               <div className="flex flex-wrap gap-2">
                 <Button

@@ -56,7 +56,7 @@ function makeSettings(overrides: Partial<CmsSettings> = {}): CmsSettings {
       maxEdgePx: 1920,
       maxFps: 30,
     },
-    textlint: { rules: { "some-rule": true } },
+    textlint: { rules: { "ja-no-abusage": true } },
     ...overrides,
   };
 }
@@ -139,6 +139,28 @@ async function fillField(host: HTMLElement, labelPart: string, value: string) {
   await act(async () => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, value);
     input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+
+function textlintField(host: HTMLElement): HTMLTextAreaElement {
+  const label = [...dialogOf(host).querySelectorAll("label")].find((item) =>
+    item.textContent?.includes("textlintのルール"),
+  );
+  const control = label?.control as HTMLTextAreaElement | undefined;
+  if (!control) {
+    throw new Error("no textlint field");
+  }
+  return control;
+}
+
+async function fillTextlint(host: HTMLElement, value: string) {
+  const textarea = textlintField(host);
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(
+      textarea,
+      value,
+    );
+    textarea.dispatchEvent(new Event("input", { bubbles: true }));
   });
 }
 
@@ -496,7 +518,7 @@ describe("settings dialog (ADR-073 PR 2)", () => {
     });
   });
 
-  it("overwrites with my image and video settings on conflict, keeping the latest textlint", async () => {
+  it("overwrites with my image, video and textlint settings on conflict", async () => {
     const loaded = makeDocument({
       settings: makeSettings({
         image: { format: "webp", quality: 75, maxLongEdgePx: 1200, allowLargerOutput: true },
@@ -513,7 +535,7 @@ describe("settings dialog (ADR-073 PR 2)", () => {
           maxEdgePx: 2560,
           maxFps: 24,
         },
-        textlint: { rules: { "some-rule": false, "new-rule": true } },
+        textlint: { rules: { "ja-no-abusage": false, "preset-ai-words-ja": true } },
       }),
     };
     let putCalls = 0;
@@ -533,6 +555,7 @@ describe("settings dialog (ADR-073 PR 2)", () => {
 
     await fillField(host, "画質", "80");
     await fillField(host, "映像ビットレート", "4000");
+    await fillTextlint(host, '{"preset-ai-words-ja": false}');
     await clickInDialog(host, "保存");
     await waitFor(
       () => dialogOf(host).textContent?.includes("画質: 最新 90 / 自分 80") ?? false,
@@ -544,6 +567,9 @@ describe("settings dialog (ADR-073 PR 2)", () => {
     expect(dialog.textContent).toContain("音声ビットレート: 最新 96 / 自分 64");
     expect(dialog.textContent).toContain("幅・高さの上限: 最新 2560 / 自分 1920");
     expect(dialog.textContent).toContain("最大fps: 最新 24 / 自分 30");
+    expect(dialog.textContent).toContain(
+      'textlintのルール: 最新 {"ja-no-abusage":false,"preset-ai-words-ja":true} / 自分 {"preset-ai-words-ja":false}',
+    );
 
     await clickInDialog(host, "自分の設定で上書きする");
     await waitFor(
@@ -560,13 +586,183 @@ describe("settings dialog (ADR-073 PR 2)", () => {
       maxLongEdgePx: 1200,
       allowLargerOutput: true,
     });
-    // My video settings layer over the latest; the latest textlint survives.
+    // My video and textlint settings layer over the latest.
     expect(overwritePut.settings.video).toEqual({
       ...loaded.settings.video,
       videoBitrateKbps: 4000,
     });
     expect(overwritePut.settings.video).not.toEqual(latest.settings.video);
-    expect(overwritePut.settings.textlint).toEqual(latest.settings.textlint);
-    expect(overwritePut.settings.textlint).not.toEqual(loaded.settings.textlint);
+    expect(overwritePut.settings.textlint).toEqual({
+      rules: { "preset-ai-words-ja": false },
+    });
+    expect(overwritePut.settings.textlint).not.toEqual(latest.settings.textlint);
+  });
+
+  it("saves the edited textlint override, keeping the loaded image and video", async () => {
+    const loaded = makeDocument();
+    const { client, requests } = createSettingsFakeClient({
+      get: () => jsonOk(loaded),
+      put: (body) => jsonOk({ revision: "rev-2", settings: body.settings }),
+    });
+    const { host, onSettingsChange } = await mountDialog(client);
+
+    await openDialog(host);
+    await waitFor(
+      () => textlintField(host).value === '{\n  "ja-no-abusage": true\n}',
+      "loaded textlint form",
+    );
+
+    const details = dialogOf(host).querySelector("details");
+    expect(details?.querySelector("summary")?.textContent).toContain("初期設定のルール");
+    const initialRules = details?.querySelector("textarea");
+    expect(initialRules?.readOnly).toBe(true);
+    expect(initialRules?.value).toContain('"preset-ja-technical-writing"');
+    expect(initialRules?.value).toContain('"max-kanji-continuous-len"');
+
+    await fillTextlint(
+      host,
+      '{"ja-no-abusage": false, "preset-japanese": {"ja-no-mixed-period": false}}',
+    );
+    await clickInDialog(host, "保存");
+
+    await waitFor(
+      () => dialogOf(host).textContent?.includes("保存しました。") ?? false,
+      "saved notice",
+    );
+
+    expect(puts(requests)).toHaveLength(1);
+    const sent = puts(requests)[0]?.body as { revision: string; settings: CmsSettings };
+    expect(sent.revision).toBe("rev-1");
+    expect(sent.settings.textlint).toEqual({
+      rules: {
+        "ja-no-abusage": false,
+        "preset-japanese": { "ja-no-mixed-period": false },
+      },
+    });
+    expect(sent.settings.image).toEqual(loaded.settings.image);
+    expect(sent.settings.video).toEqual(loaded.settings.video);
+    expect(onSettingsChange).toHaveBeenLastCalledWith({
+      revision: "rev-2",
+      settings: sent.settings,
+    });
+  });
+
+  it("does not send textlint rules that are not JSON and shows the error by the field", async () => {
+    const { client, requests } = createSettingsFakeClient({
+      get: () => jsonOk(makeDocument()),
+      put: () => expect.unreachable("invalid textlint JSON must not be sent"),
+    });
+    const { host } = await mountDialog(client);
+
+    await openDialog(host);
+    await waitFor(
+      () => textlintField(host).value.includes("ja-no-abusage"),
+      "loaded textlint form",
+    );
+
+    await fillTextlint(host, "{not json");
+    await clickInDialog(host, "保存");
+
+    const dialog = dialogOf(host);
+    expect(dialog.textContent).toContain("textlintのルールはJSONとして読み取れませんでした。");
+    expect(dialog.textContent).not.toContain("保存しました。");
+    expect(puts(requests)).toHaveLength(0);
+  });
+
+  it("does not send a textlint rule name outside the bundled defaults", async () => {
+    const { client, requests } = createSettingsFakeClient({
+      get: () => jsonOk(makeDocument()),
+      put: () => expect.unreachable("unknown textlint rules must not be sent"),
+    });
+    const { host } = await mountDialog(client);
+
+    await openDialog(host);
+    await waitFor(
+      () => textlintField(host).value.includes("ja-no-abusage"),
+      "loaded textlint form",
+    );
+
+    await fillTextlint(host, '{"unknown-rule": true}');
+    await clickInDialog(host, "保存");
+
+    const dialog = dialogOf(host);
+    expect(dialog.textContent).toContain("初期設定にないルール・プリセット名です: unknown-rule");
+    expect(dialog.textContent).not.toContain("保存しました。");
+    expect(puts(requests)).toHaveLength(0);
+  });
+
+  it("does not send a textlint rule value that is neither boolean nor object", async () => {
+    const { client, requests } = createSettingsFakeClient({
+      get: () => jsonOk(makeDocument()),
+      put: () => expect.unreachable("wrongly typed textlint rules must not be sent"),
+    });
+    const { host } = await mountDialog(client);
+
+    await openDialog(host);
+    await waitFor(
+      () => textlintField(host).value.includes("ja-no-abusage"),
+      "loaded textlint form",
+    );
+
+    await fillTextlint(host, '{"ja-no-abusage": 42}');
+    await clickInDialog(host, "保存");
+
+    const dialog = dialogOf(host);
+    expect(dialog.textContent).toContain(
+      "textlintのルールは「ルール名: true / false またはオプションのオブジェクト」のJSONで入力してください。",
+    );
+    expect(dialog.textContent).not.toContain("保存しました。");
+    expect(puts(requests)).toHaveLength(0);
+  });
+
+  it("shows the textlint difference on conflict", async () => {
+    const loaded = makeDocument();
+    const latest: SettingsDocument = {
+      revision: "rev-9",
+      settings: makeSettings({ textlint: { rules: { "ja-no-abusage": false } } }),
+    };
+    const { client, requests } = createSettingsFakeClient({
+      get: () => jsonOk(loaded),
+      put: () => jsonErr(409, "REVISION_CONFLICT", "changed elsewhere", { latest }),
+    });
+    const { host } = await mountDialog(client);
+
+    await openDialog(host);
+    await waitFor(
+      () => textlintField(host).value.includes("ja-no-abusage"),
+      "loaded textlint form",
+    );
+
+    await fillTextlint(host, '{"preset-ai-words-ja": false}');
+    await clickInDialog(host, "保存");
+    await waitFor(
+      () => dialogOf(host).textContent?.includes("textlintのルール: 最新") ?? false,
+      "textlint conflict diff",
+    );
+
+    expect(dialogOf(host).textContent).toContain(
+      'textlintのルール: 最新 {"ja-no-abusage":false} / 自分 {"preset-ai-words-ja":false}',
+    );
+    expect(puts(requests)).toHaveLength(1);
+  });
+
+  it("resets the textlint rules to {} without saving", async () => {
+    const { client, requests } = createSettingsFakeClient({
+      get: () => jsonOk(makeDocument()),
+      put: () => expect.unreachable("reset must not save"),
+    });
+    const { host } = await mountDialog(client);
+
+    await openDialog(host);
+    await waitFor(
+      () => textlintField(host).value.includes("ja-no-abusage"),
+      "loaded textlint form",
+    );
+
+    await fillTextlint(host, '{"preset-ai-words-ja": false}');
+    await clickInDialog(host, "初期値に戻す");
+
+    expect(textlintField(host).value).toBe("{}");
+    expect(puts(requests)).toHaveLength(0);
   });
 });
