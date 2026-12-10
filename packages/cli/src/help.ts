@@ -15,6 +15,7 @@ export const HELP = {
   cms article get <id>         記事を取得する
   cms article create           下書きを作る
   cms article update <id>      下書きを更新する
+  cms article lint <id>        保存した記事をローカルで校正する
   cms image upload <file>      画像を変換してアップロードする
   cms auth login               ブラウザで承認してログインする
   cms auth status              ログインの状態を確認する
@@ -83,6 +84,19 @@ ${COMMON}
   --emoji <絵文字>       --clear-emoji        （blog のみ）
   --slug <slug>          公開したことがない記事だけ変更できる
 ${BODY}
+
+${COMMON}
+
+詳細: cms docs show article`,
+
+  "article lint": `使い方: cms article lint <id> [オプション]
+               cms article lint --file <path> [オプション]
+
+記事をローカルで校正します。本文はサーバーへ送りません（設定だけ取得します）。
+指摘があっても終了コードは 0 で、自動修正や保存はしません。
+
+  --file <path>      未保存の Markdown ファイル（Frontmatter は含めない）。記事IDは不要
+  --main             main の内容を校正する（記事IDを指定したときだけ）
 
 ${COMMON}
 

@@ -1,15 +1,6 @@
 import { execFileSync } from "node:child_process";
-import {
-  copyFileSync,
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  statSync,
-} from "node:fs";
-import { createRequire } from "node:module";
-import { dirname, resolve } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import tailwindcss from "@tailwindcss/vite";
 import { voidReact } from "@void/react/plugin";
 import { defineConfig, type Plugin } from "vite-plus";
@@ -103,75 +94,15 @@ const TEXTLINT_WORKER_FILE = resolve(TEXTLINT_OUTPUT_DIR, "textlint-worker.js");
 const TEXTLINT_DICT_DIR = resolve(TEXTLINT_OUTPUT_DIR, "kuromoji-dict");
 const TEXTLINT_DICT_FILE = resolve(TEXTLINT_DICT_DIR, "kuromojin.dict");
 
-// kuromojin is not a direct dependency; it arrives via
-// textlint-rule-ja-no-abusage. Resolve through that package, following the
-// pnpm symlink first (the facade in apps/cms/node_modules cannot see
-// kuromojin). The dictionary is the single kuromojin.dict file shipped in
-// kuromojin's dict/ directory (kuromojin 3.x format, selected by the .dict
-// suffix in its loader).
-function kuromojiDictSource(): string {
-  const abusagePackage = realpathSync(
-    resolve(import.meta.dirname, "node_modules/textlint-rule-ja-no-abusage/package.json"),
-  );
-  const kuromojinMain = createRequire(abusagePackage).resolve("kuromojin");
-  return resolve(dirname(dirname(kuromojinMain)), "dict/kuromojin.dict");
-}
-
-function copyKuromojiDict(): void {
-  let source: string;
-  let sourceSize: number;
-  try {
-    source = kuromojiDictSource();
-    sourceSize = statSync(source).size;
-  } catch (error) {
-    throw new Error(
-      "Locating the kuromoji dictionary in node_modules failed; aborting the build.",
-      { cause: error },
-    );
-  }
-
-  mkdirSync(TEXTLINT_DICT_DIR, { recursive: true });
-  copyFileSync(source, TEXTLINT_DICT_FILE);
-
-  if (!existsSync(TEXTLINT_DICT_FILE) || statSync(TEXTLINT_DICT_FILE).size !== sourceSize) {
-    throw new Error(
-      "Copying the kuromoji dictionary produced no usable output; aborting the build.",
-    );
-  }
-}
-
+// The CLI runs the same generated worker (ADR-081), so generation lives in
+// one script at the repo root instead of being duplicated per build.
 function generateTextlintWorker(): void {
-  const compilerBin = resolve(
-    import.meta.dirname,
-    "node_modules/@textlint/script-compiler/bin/cmd.js",
-  );
-
-  rmSync(TEXTLINT_OUTPUT_DIR, { recursive: true, force: true });
-  mkdirSync(TEXTLINT_OUTPUT_DIR, { recursive: true });
-
   try {
     execFileSync(
       process.execPath,
       [
-        compilerBin,
-        "--cwd",
-        import.meta.dirname,
-        "--textlintrc",
-        // The initial settings live in @cms/api-contract so the shared
-        // settings schema and this worker generation read the same file.
-        resolve(import.meta.dirname, "../../packages/api-contract/src/textlint/textlintrc.json"),
-        "--output-dir",
-        "public/textlint",
-        // apps/cms/package.json has no homepage/version, which the
-        // compiler requires as metadata (see its cli.js validation).
-        "--metadataName",
-        "@cms/web",
-        "--metadataNamespace",
-        "https://cms.suzuuuuu09.com",
-        "--metadataHomepage",
-        "https://cms.suzuuuuu09.com",
-        "--metadataVersion",
-        "0.0.0",
+        resolve(import.meta.dirname, "../../scripts/generate-textlint-worker.mjs"),
+        TEXTLINT_OUTPUT_DIR,
       ],
       { cwd: import.meta.dirname, stdio: "inherit" },
     );
@@ -180,12 +111,6 @@ function generateTextlintWorker(): void {
       cause: error,
     });
   }
-
-  if (!existsSync(TEXTLINT_WORKER_FILE)) {
-    throw new Error("Generating the textlint worker produced no output; aborting the build.");
-  }
-
-  copyKuromojiDict();
 }
 
 function textlintWorkerPlugin(): Plugin {

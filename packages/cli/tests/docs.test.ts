@@ -149,6 +149,7 @@ describe("bundled docs", () => {
     expect(top.exitCode).toBe(0);
     expect(top.stdout).toContain("cms docs list");
     expect(top.stdout).toContain("cms docs show <topic>");
+    expect(top.stdout).toContain("cms article lint <id>");
 
     expect((await cms("docs", "list", "--help")).stdout).toContain("使い方: cms docs list");
     expect((await cms("docs", "show", "--help")).stdout).toContain("使い方: cms docs show <topic>");
@@ -158,6 +159,7 @@ describe("bundled docs", () => {
       [["article", "get"], "article"],
       [["article", "create"], "article"],
       [["article", "update"], "article"],
+      [["article", "lint"], "article"],
       [["image", "upload"], "image"],
       [["auth", "login"], "authentication"],
       [["auth", "status"], "authentication"],

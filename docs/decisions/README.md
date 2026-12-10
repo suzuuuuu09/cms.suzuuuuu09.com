@@ -1,6 +1,6 @@
 # Architecture Decision Records
 
-現行の設計判断は41件。旧ADR-001〜036・046は判断履歴として保持する。文書整理は機能変更・実装完了を意味しない。
+現行の設計判断は44件。旧ADR-001〜036・046は判断履歴として保持する。文書整理は機能変更・実装完了を意味しない。
 
 ## 現行ADR
 
@@ -49,6 +49,7 @@
 | [078](078-browser-textlint.md) | ブラウザでのtextlintの実行方式（script-compilerで生成したWeb Workerを入力停止1秒後に実行し、CodeMirrorに警告を表示する） | Accepted |
 | [079](079-cli-docs-and-agent-skill.md) | CLIの同梱ドキュメント（`cms docs`）と共通Agent Skill（詳細はバイナリ同梱のドキュメントに集約し、Skillは配置しない） | Accepted |
 | [080](080-browser-video-upload.md) | ブラウザでの動画変換とアップロード（mediabunnyでMP4/H.264/AACへ変換し、本文をバッファせずR2へ流して申告SHA-256を照合させる） | Accepted |
+| [081](081-cli-local-lint.md) | CLIのローカル校正（Webと同じ生成ワーカーをnode:vmで動かし、取得はワーカーのディレクトリ内のファイルに限る） | Accepted |
 
 ## 過去のADR（統合済み）
 
@@ -95,6 +96,6 @@
 ## 運用
 
 - `Proposed`、`Accepted`、`Superseded by ADR-XXX`、`Deprecated` を使用する。
-- 判断を変更する場合は新ADRを作り、旧ADRに統合先を記す。削除・番号再利用はしない。次の番号は081。
+- 判断を変更する場合は新ADRを作り、旧ADRに統合先を記す。削除・番号再利用はしない。次の番号は082。
 - 仕様は要件、判断と理由はADR、実装順序は実装計画、未検証事項は未決定事項に記録する。Acceptedは実装済みを意味しない。
 - [テンプレート](template.md)
