@@ -1,0 +1,255 @@
+// The delivery worker (ADR-084) against a real local bucket and Cache
+// API, so the range and cache behaviour is exercised by workerd itself
+// rather than assumed. The test wrapper counts bucket reads; seeding does
+// not go through the counter.
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { convertV4MiniflareOptions, Miniflare } from "miniflare";
+import { build } from "vite-plus";
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vite-plus/test";
+
+const PUBLIC_CACHE_CONTROL = "public, max-age=31536000, immutable";
+
+let script: string;
+let storageDir: string;
+let worker: Miniflare | undefined;
+
+beforeAll(async () => {
+  const output = await build({
+    configFile: false,
+    logLevel: "error",
+    build: {
+      write: false,
+      minify: false,
+      lib: {
+        entry: resolve(import.meta.dirname, "public-assets.worker.ts"),
+        formats: ["es"],
+      },
+      rolldownOptions: { external: ["cloudflare:workers"] },
+    },
+  });
+  const [bundle] = Array.isArray(output) ? output : [output];
+  if (!bundle || !("output" in bundle)) {
+    throw new Error("The public assets worker was not bundled.");
+  }
+  script = bundle.output[0].code;
+});
+
+beforeEach(() => {
+  storageDir = mkdtempSync(join(tmpdir(), "public-assets-"));
+});
+
+afterEach(async () => {
+  await worker?.dispose();
+  worker = undefined;
+  rmSync(storageDir, { recursive: true, force: true });
+});
+
+async function startWorker() {
+  await worker?.dispose();
+  const started = new Miniflare(
+    convertV4MiniflareOptions({
+      modules: true,
+      script,
+      compatibilityDate: "2026-02-24",
+      r2Buckets: { PUBLIC_ASSETS: "public-assets-test" },
+      resourcePersistencePath: storageDir,
+    }),
+  );
+  worker = started;
+  return started;
+}
+
+async function seed(started: Miniflare, key: string, text: string, contentType: string) {
+  const res = await started.dispatchFetch("http://localhost/__seed", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ key, text, contentType }),
+  });
+  expect(res.status).toBe(200);
+}
+
+async function resetCounts(started: Miniflare) {
+  await started.dispatchFetch("http://localhost/__reset", { method: "POST" });
+}
+
+async function counts(started: Miniflare): Promise<{ gets: string[]; heads: string[] }> {
+  const res = await started.dispatchFetch("http://localhost/__counts");
+  return (await res.json()) as { gets: string[]; heads: string[] };
+}
+
+function assetUrl(filename: string): string {
+  return `http://localhost/assets/${encodeURIComponent(filename)}`;
+}
+
+const EXISTING_NAMES = [
+  { filename: "photo-1700000000000.webp", contentType: "image/webp", text: "webp-body" },
+  { filename: "日本語ファイル-1700000000000.webp", contentType: "image/webp", text: "jp-body" },
+  { filename: "photo~1-1700000000000.webp", contentType: "image/webp", text: "tilde-body" },
+  { filename: "clip-1700000000000.webm", contentType: "video/webm", text: "webm-body" },
+  { filename: "clip-1700000000000.mp4", contentType: "video/mp4", text: "mp4-body" },
+];
+
+describe("public asset delivery worker (ADR-084)", () => {
+  it("serves existing asset names with content type, etag and immutable cache control", async () => {
+    const started = await startWorker();
+
+    for (const { filename, contentType, text } of EXISTING_NAMES) {
+      const key = `assets/${filename}`;
+      await seed(started, key, text, contentType);
+      await resetCounts(started);
+
+      const res = await started.dispatchFetch(assetUrl(filename));
+
+      expect(res.status, filename).toBe(200);
+      expect(res.headers.get("content-type"), filename).toBe(contentType);
+      expect(res.headers.get("etag"), filename).toMatch(/^".+"$/);
+      expect(res.headers.get("cache-control"), filename).toBe(PUBLIC_CACHE_CONTROL);
+      expect(res.headers.get("content-length"), filename).toBe(
+        String(new TextEncoder().encode(text).byteLength),
+      );
+      expect(await res.text(), filename).toBe(text);
+      expect(await counts(started), filename).toEqual({ gets: [key], heads: [] });
+    }
+  });
+
+  it("answers a second request from the cache without reading the bucket again", async () => {
+    const started = await startWorker();
+    const filename = "photo-1700000000000.webp";
+    const key = `assets/${filename}`;
+    await seed(started, key, "cached-body", "image/webp");
+    await resetCounts(started);
+
+    const first = await started.dispatchFetch(assetUrl(filename));
+    expect(first.status).toBe(200);
+    expect(await first.text()).toBe("cached-body");
+    expect((await counts(started)).gets).toEqual([key]);
+
+    const second = await started.dispatchFetch(assetUrl(filename));
+    expect(second.status).toBe(200);
+    expect(second.headers.get("cache-control")).toBe(PUBLIC_CACHE_CONTROL);
+    expect(await second.text()).toBe("cached-body");
+    expect((await counts(started)).gets).toEqual([key]);
+  });
+
+  it("answers HEAD with headers only, spending one get and no head", async () => {
+    const started = await startWorker();
+    const filename = "clip-1700000000000.mp4";
+    const key = `assets/${filename}`;
+    const text = "head-body";
+    await seed(started, key, text, "video/mp4");
+    await resetCounts(started);
+
+    const res = await started.dispatchFetch(assetUrl(filename), { method: "HEAD" });
+
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toBe("video/mp4");
+    expect(res.headers.get("etag")).toMatch(/^".+"$/);
+    expect(res.headers.get("cache-control")).toBe(PUBLIC_CACHE_CONTROL);
+    expect(res.headers.get("content-length")).toBe(String(text.length));
+    expect(await res.text()).toBe("");
+    expect(await counts(started)).toEqual({ gets: [key], heads: [] });
+
+    const again = await started.dispatchFetch(assetUrl(filename), { method: "HEAD" });
+    expect(again.status).toBe(200);
+    expect(await again.text()).toBe("");
+    expect(await counts(started)).toEqual({ gets: [key], heads: [] });
+  });
+
+  it("answers Range requests with 206, Content-Range and one read per request", async () => {
+    const started = await startWorker();
+    const filename = "clip-1700000000000.mp4";
+    const key = `assets/${filename}`;
+    const text = "0123456789ABCDEF0123456789ABCDEF";
+    await seed(started, key, text, "video/mp4");
+    await resetCounts(started);
+
+    const ranged = await started.dispatchFetch(assetUrl(filename), {
+      headers: { Range: "bytes=4-9" },
+    });
+    expect(ranged.status).toBe(206);
+    expect(ranged.headers.get("content-range")).toBe(`bytes 4-9/${text.length}`);
+    expect(ranged.headers.get("content-length")).toBe("6");
+    expect(await ranged.text()).toBe(text.slice(4, 10));
+    expect((await counts(started)).gets).toEqual([key]);
+
+    const openEnded = await started.dispatchFetch(assetUrl(filename), {
+      headers: { Range: "bytes=10-" },
+    });
+    expect(openEnded.status).toBe(206);
+    expect(openEnded.headers.get("content-range")).toBe(
+      `bytes 10-${text.length - 1}/${text.length}`,
+    );
+    expect(await openEnded.text()).toBe(text.slice(10));
+
+    const suffix = await started.dispatchFetch(assetUrl(filename), {
+      headers: { Range: "bytes=-4" },
+    });
+    expect(suffix.status).toBe(206);
+    expect(suffix.headers.get("content-range")).toBe(
+      `bytes ${text.length - 4}-${text.length - 1}/${text.length}`,
+    );
+    expect(await suffix.text()).toBe(text.slice(-4));
+    expect((await counts(started)).gets).toHaveLength(3);
+
+    // A full GET caches the body, after which the same range is answered
+    // from the cache with no bucket read at all.
+    const full = await started.dispatchFetch(assetUrl(filename));
+    expect(full.status).toBe(200);
+    expect(await full.text()).toBe(text);
+    await resetCounts(started);
+
+    const fromCache = await started.dispatchFetch(assetUrl(filename), {
+      headers: { Range: "bytes=4-9" },
+    });
+    expect(fromCache.status).toBe(206);
+    expect(fromCache.headers.get("content-range")).toBe(`bytes 4-9/${text.length}`);
+    expect(await fromCache.text()).toBe(text.slice(4, 10));
+    expect(await counts(started)).toEqual({ gets: [], heads: [] });
+  });
+
+  it("caches a missing key as 404 for 60 seconds without re-reading the bucket", async () => {
+    const started = await startWorker();
+    const filename = "missing-1700000000000.webp";
+    const key = `assets/${filename}`;
+    await resetCounts(started);
+
+    const first = await started.dispatchFetch(assetUrl(filename));
+    expect(first.status).toBe(404);
+    expect(first.headers.get("cache-control")).toContain("max-age=60");
+    expect((await counts(started)).gets).toEqual([key]);
+
+    const second = await started.dispatchFetch(assetUrl(filename));
+    expect(second.status).toBe(404);
+    expect(second.headers.get("cache-control")).toContain("max-age=60");
+    expect((await counts(started)).gets).toEqual([key]);
+  });
+
+  it("refuses other paths, traversal, undecodable names and other methods without reading the bucket", async () => {
+    const started = await startWorker();
+    const filename = "photo-1700000000000.webp";
+    await seed(started, `assets/${filename}`, "body", "image/webp");
+    await resetCounts(started);
+
+    const notFound = [
+      "http://localhost/other/photo.webp",
+      "http://localhost/assets/",
+      "http://localhost/assets/sub/photo.webp",
+      "http://localhost/assets/%2e%2e%2fsecret.webp",
+      "http://localhost/assets/%2E%2E%5Csecret.webp",
+      "http://localhost/assets/%ZZ.webp",
+      "http://localhost/assets/%E3%81.webp",
+    ];
+    for (const url of notFound) {
+      const res = await started.dispatchFetch(url);
+      expect(res.status, url).toBe(404);
+    }
+
+    const posted = await started.dispatchFetch(assetUrl(filename), { method: "POST" });
+    expect(posted.status).toBe(405);
+    expect(posted.headers.get("allow")).toBe("GET, HEAD");
+
+    expect(await counts(started)).toEqual({ gets: [], heads: [] });
+  });
+});
