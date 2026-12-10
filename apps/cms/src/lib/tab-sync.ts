@@ -1,6 +1,6 @@
 import type { ArticleDocument } from "@cms/api-contract/schemas";
 
-export const TAB_SYNC_CHANNEL = "cms-article-sync";
+const TAB_SYNC_CHANNEL = "cms-article-sync";
 
 export type TabSyncMessage =
   | { type: "opened"; tabId: string; articleId: string }

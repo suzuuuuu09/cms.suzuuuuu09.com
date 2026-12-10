@@ -10,7 +10,7 @@ function isLowSurrogate(code: number): boolean {
   return code >= 0xdc00 && code <= 0xdfff;
 }
 
-export function applyMinimalBodyPatch(view: EditorView, nextBody: string) {
+function applyMinimalBodyPatch(view: EditorView, nextBody: string) {
   const current = view.state.doc.toString();
   if (current === nextBody) {
     return;

@@ -61,7 +61,7 @@ export class AssetUploadError extends Error {
 }
 
 /** The Japanese reason shown for a server refusal (ADR-070, ADR-080). */
-export function describeAssetUploadError(input: {
+function describeAssetUploadError(input: {
   status: number;
   code?: string;
   reason?: string;
@@ -111,7 +111,7 @@ export function describeAssetUploadError(input: {
     : `アップロードに失敗しました（HTTP ${input.status}）。`;
 }
 
-export function assetUploadUrl(baseUrl: string, articleId: string): string {
+function assetUploadUrl(baseUrl: string, articleId: string): string {
   const base = baseUrl.replace(/\/+$/, "");
   return `${base}/api/assets?articleId=${encodeURIComponent(articleId)}`;
 }

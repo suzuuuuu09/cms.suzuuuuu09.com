@@ -11,7 +11,6 @@
   "devDependencies": {
     "@cms/api-contract": "workspace:*",
     "@types/node": "^24.19.4",
-    "hono": "4.13.19",
     "typescript": "^5.9.3",
     "vite-plus": "^1.8.0"
   }

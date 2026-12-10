@@ -37,7 +37,7 @@ export interface TextlintExtensionOptions {
 const DEFAULT_TIMEOUT_MS = 30_000;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null;
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function clampToDoc(position: number, docLength: number): number {

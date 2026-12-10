@@ -77,7 +77,7 @@ import type { AssetUploadDeps } from "../r2/asset-upload";
 import type { AssetIndexStore } from "../r2/asset-manager";
 import { createAssetStack } from "../r2/asset-stack";
 
-export const ACTOR_TRAILER = "CMS-Actor";
+const ACTOR_TRAILER = "CMS-Actor";
 
 const MAIN_REF = "refs/heads/main";
 const DRAFT_REF_PREFIX = "refs/heads/draft/";
