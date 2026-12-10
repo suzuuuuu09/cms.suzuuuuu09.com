@@ -9,6 +9,7 @@ import type {
   ListArticlesMeta,
   UpdateArticleInput,
 } from "@cms/api-contract/schemas";
+import { formatCjkSpacing } from "@cms/api-contract/formatting";
 import { createApi } from "./api";
 import { CliError, UsageError } from "./errors";
 import { type CommandName, HELP } from "./help";
@@ -147,17 +148,20 @@ async function readBody(
     return undefined;
   }
 
+  let body: string;
   try {
     const bytes = file === undefined ? await deps.readStdin() : await readFile(file);
     // Fatal, so a file in another encoding is refused instead of saved as broken text.
-    const body = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-    return body.replace(/\r\n/g, "\n");
+    body = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
   } catch (error) {
     throw new CliError("INPUT_UNREADABLE", "本文を読み込めません。", {
       hint: "ファイルの場所と、UTF-8 であることを確認してください。",
       cause: error,
     });
   }
+
+  // Same rule as the Web's manual save (ADR-075); the saved body comes back in the output.
+  return formatCjkSpacing(body.replace(/\r\n/g, "\n")).text;
 }
 
 // Picked field by field, so a field added to the API does not change the CLI's output.
