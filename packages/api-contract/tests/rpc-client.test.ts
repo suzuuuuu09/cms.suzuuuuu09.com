@@ -122,7 +122,16 @@ function createTestApiApp(hookOverrides: Partial<CmsApiAuthHooks> = {}) {
       if (!articles.has(query.id)) {
         throw new CmsApiHttpError(404, "NOT_FOUND", "Not found");
       }
-      return { action: "publish" as const, frontmatterIssues: [], referenceIssues: [] };
+      return {
+        action: "publish" as const,
+        frontmatterIssues: [],
+        referenceIssues: [],
+        assetsToCopy: [],
+        missingAssets: [],
+      };
+    },
+    async getDeployStatus() {
+      return { status: "unknown" as const, runUrl: null };
     },
     async unpublishArticle(_principal, input) {
       return { id: input.id, status: "unpublished" as const, commitSha: "def456" };
@@ -337,7 +346,21 @@ describe("@cms/api-contract Hono RPC client and contract", () => {
     });
     expect(publicationCheckRes.status).toBe(200);
     expect(await publicationCheckRes.json()).toEqual({
-      data: { action: "publish", frontmatterIssues: [], referenceIssues: [] },
+      data: {
+        action: "publish",
+        frontmatterIssues: [],
+        referenceIssues: [],
+        assetsToCopy: [],
+        missingAssets: [],
+      },
+    });
+
+    const deployStatusRes = await client.api.articles["deploy-status"].$get({
+      query: { commitSha: "abc123" },
+    });
+    expect(deployStatusRes.status).toBe(200);
+    expect(await deployStatusRes.json()).toEqual({
+      data: { status: "unknown", runUrl: null },
     });
 
     const unpublishRes = await client.api.articles.unpublish.$post({

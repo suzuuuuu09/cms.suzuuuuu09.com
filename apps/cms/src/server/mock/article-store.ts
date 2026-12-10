@@ -56,9 +56,10 @@ import {
   prepareUnpublish,
 } from "../publication";
 import { createLifecycleId, lifecycleStartedAt } from "../github/ref-names";
-import type { AssetUploadDeps } from "../r2/asset-upload";
+import type { AssetBucket, AssetUploadDeps } from "../r2/asset-upload";
 import { createInMemoryAssetIndex, type AssetIndexStore } from "../r2/asset-manager";
 import { createAssetStack } from "../r2/asset-stack";
+import { referencedAssetKeys } from "../r2/publication-assets";
 
 export { createInMemoryAssetIndex };
 
@@ -71,6 +72,8 @@ export interface MockArticleStoreOptions {
   assetUpload?: Pick<AssetUploadDeps, "bucket" | "reserveR2Write" | "now" | "recordAsset"> & {
     /** Index backing for list/orphan/delete/rebuild (ADR-072); in-memory when omitted. */
     assetIndex?: AssetIndexStore;
+    /** Where publishing copies referenced assets (ADR-083); absent stays unconfigured. */
+    publicBucket?: AssetBucket;
   };
 }
 
@@ -345,18 +348,20 @@ export function createMockArticleHandlers(options: MockArticleStoreOptions = {})
     return cloneDocument(doc);
   }
 
-  const { uploadAsset, getAsset, assetManager } = createAssetStack({
-    bucket: options.assetUpload?.bucket,
-    reserveR2Write: options.assetUpload?.reserveR2Write,
-    recordAsset: options.assetUpload?.recordAsset,
-    assetIndex: options.assetUpload?.assetIndex,
-    now: options.assetUpload?.now,
-    loadArticleFrontmatterRaw: async (articleId) => {
-      const entry = records.get(articleId);
-      return entry?.draft?.frontmatterRaw ?? entry?.main?.frontmatterRaw ?? null;
-    },
-    loadAllArticles: async () => allDocuments(),
-  });
+  const { uploadAsset, getAsset, assetManager, planPublicationAssets, copyPublicationAssets } =
+    createAssetStack({
+      bucket: options.assetUpload?.bucket,
+      publicBucket: options.assetUpload?.publicBucket,
+      reserveR2Write: options.assetUpload?.reserveR2Write,
+      recordAsset: options.assetUpload?.recordAsset,
+      assetIndex: options.assetUpload?.assetIndex,
+      now: options.assetUpload?.now,
+      loadArticleFrontmatterRaw: async (articleId) => {
+        const entry = records.get(articleId);
+        return entry?.draft?.frontmatterRaw ?? entry?.main?.frontmatterRaw ?? null;
+      },
+      loadAllArticles: async () => allDocuments(),
+    });
 
   return {
     async listArticles(
@@ -627,6 +632,15 @@ export function createMockArticleHandlers(options: MockArticleStoreOptions = {})
       });
       assertPublishable(preparation);
 
+      // The same copy as the GitHub store, before main changes (ADR-083).
+      await copyPublicationAssets(
+        referencedAssetKeys({
+          id: input.id,
+          body: current.body,
+          frontmatterRaw: preparation.frontmatterRaw,
+        }),
+      );
+
       const nextVersion = entry.version + 1;
       const publishedDoc: ArticleDocument = {
         ...current,
@@ -672,11 +686,25 @@ export function createMockArticleHandlers(options: MockArticleStoreOptions = {})
         mainArticles: mainArticleTexts(),
         now: new Date(),
       });
+      const plan = await planPublicationAssets(
+        referencedAssetKeys({
+          id: query.id,
+          body: current.body,
+          frontmatterRaw: preparation.frontmatterRaw,
+        }),
+      );
       return {
         action: preparation.action,
         frontmatterIssues: preparation.frontmatterIssues,
         referenceIssues: preparation.referenceIssues,
+        assetsToCopy: plan.assetsToCopy,
+        missingAssets: plan.missingAssets,
       };
+    },
+
+    async getDeployStatus() {
+      // The mock store has no GitHub to read runs from, so the state stays unknown.
+      return { status: "unknown" as const, runUrl: null };
     },
 
     async unpublishArticle(principal: CmsApiPrincipal, input: { id: string; revision: string }) {

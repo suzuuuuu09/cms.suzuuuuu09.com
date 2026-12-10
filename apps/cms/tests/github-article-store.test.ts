@@ -1299,3 +1299,174 @@ describe("http gateway sync state", () => {
     });
   });
 });
+
+describe("http gateway workflow runs", () => {
+  const { privateKey } = generateKeyPairSync("rsa", {
+    modulusLength: 2048,
+    privateKeyEncoding: { type: "pkcs8", format: "pem" },
+    publicKeyEncoding: { type: "spki", format: "pem" },
+  });
+
+  function gatewayWithRunsFetch(
+    requestedUrls: string[],
+    tokenBodies: string[],
+    requestAuth: Array<{ url: string; authorization: string | null }> = [],
+  ) {
+    const fetchMock: typeof fetch = async (input, init) => {
+      const url = String(input);
+      requestedUrls.push(url);
+      requestAuth.push({
+        url,
+        authorization: new Headers(init?.headers).get("authorization"),
+      });
+      if (url.endsWith("/installation")) {
+        return new Response(JSON.stringify({ id: 42 }), { status: 200 });
+      }
+      if (url.endsWith("/access_tokens")) {
+        tokenBodies.push(String(init?.body ?? ""));
+        const body = JSON.parse(String(init?.body ?? "{}")) as {
+          permissions?: Record<string, string>;
+        };
+        return new Response(
+          JSON.stringify({
+            token: body.permissions?.actions ? "actions-token" : "main-token",
+            expires_at: "2099-01-01T00:00:00Z",
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.includes("/git/ref/")) {
+        return new Response(JSON.stringify({ ref: "refs/heads/main", object: { sha: "abc123" } }), {
+          status: 200,
+        });
+      }
+      if (url.includes("/actions/runs?head_sha=denied")) {
+        return new Response(JSON.stringify({ message: "Forbidden" }), { status: 403 });
+      }
+      if (url.includes("/actions/runs?head_sha=missing")) {
+        return new Response(JSON.stringify({ message: "Not Found" }), { status: 404 });
+      }
+      if (url.includes("/actions/runs?")) {
+        return new Response(
+          JSON.stringify({
+            total_count: 2,
+            workflow_runs: [
+              {
+                status: "completed",
+                conclusion: "success",
+                html_url: "https://github.com/owner/repo/actions/runs/1",
+              },
+              {
+                status: "in_progress",
+                conclusion: null,
+                html_url: "https://github.com/owner/repo/actions/runs/2",
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    };
+    return createHttpGitHubGateway(
+      { appId: "1", privateKey, owner: "owner", repo: "repo" },
+      fetchMock,
+    );
+  }
+
+  it("reads the push runs with a dedicated Actions read token and keeps the main token free of Actions (ADR-083)", async () => {
+    const requestedUrls: string[] = [];
+    const tokenBodies: string[] = [];
+    const requestAuth: Array<{ url: string; authorization: string | null }> = [];
+    const gateway = gatewayWithRunsFetch(requestedUrls, tokenBodies, requestAuth);
+
+    const runs = await gateway.listRunsForCommit("abc123");
+    // A main-token operation afterwards still issues the unchanged token.
+    expect(await gateway.readRef("refs/heads/main")).toBe("abc123");
+
+    expect(requestedUrls).toContain(
+      "https://api.github.com/repos/owner/repo/actions/runs?head_sha=abc123&event=push",
+    );
+    expect(runs).toEqual([
+      {
+        status: "completed",
+        conclusion: "success",
+        htmlUrl: "https://github.com/owner/repo/actions/runs/1",
+      },
+      {
+        status: "in_progress",
+        conclusion: null,
+        htmlUrl: "https://github.com/owner/repo/actions/runs/2",
+      },
+    ]);
+    // The runs read alone asked for Actions read; the main token never does,
+    // or an App without the permission could not issue a token at all.
+    const [actionsTokenBody, mainTokenBody] = tokenBodies.map(
+      (body) =>
+        JSON.parse(body) as {
+          repositories: string[];
+          permissions: Record<string, string>;
+        },
+    );
+    expect(actionsTokenBody).toEqual({
+      repositories: ["repo"],
+      permissions: { actions: "read", metadata: "read" },
+    });
+    expect(mainTokenBody).toEqual({
+      repositories: ["repo"],
+      permissions: { contents: "write", metadata: "read" },
+    });
+    expect(mainTokenBody?.permissions).not.toHaveProperty("actions");
+
+    expect(
+      requestAuth.find((request) => request.url.includes("/actions/runs?"))?.authorization,
+    ).toBe("Bearer actions-token");
+    expect(requestAuth.find((request) => request.url.includes("/git/ref/"))?.authorization).toBe(
+      "Bearer main-token",
+    );
+  });
+
+  it("answers null when GitHub refuses the Actions token, and the main token still works", async () => {
+    const fetchMock: typeof fetch = async (input, init) => {
+      const url = String(input);
+      if (url.endsWith("/installation")) {
+        return new Response(JSON.stringify({ id: 42 }), { status: 200 });
+      }
+      if (url.endsWith("/access_tokens")) {
+        const body = JSON.parse(String(init?.body ?? "{}")) as {
+          permissions?: Record<string, string>;
+        };
+        if (body.permissions?.actions) {
+          return new Response(
+            JSON.stringify({ message: "App does not have the actions permission" }),
+            { status: 422 },
+          );
+        }
+        return new Response(
+          JSON.stringify({ token: "main-token", expires_at: "2099-01-01T00:00:00Z" }),
+          { status: 200 },
+        );
+      }
+      if (url.includes("/git/ref/")) {
+        return new Response(JSON.stringify({ ref: "refs/heads/main", object: { sha: "abc123" } }), {
+          status: 200,
+        });
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    };
+    const gateway = createHttpGitHubGateway(
+      { appId: "1", privateKey, owner: "owner", repo: "repo" },
+      fetchMock,
+    );
+
+    expect(await gateway.listRunsForCommit("abc123")).toBeNull();
+    expect(await gateway.readRef("refs/heads/main")).toBe("abc123");
+  });
+
+  it("answers null for 403 and 404, which the deploy status reports as unknown", async () => {
+    const gateway = gatewayWithRunsFetch([], []);
+
+    expect(await gateway.listRunsForCommit("denied")).toBeNull();
+    expect(await gateway.listRunsForCommit("missing")).toBeNull();
+  });
+});

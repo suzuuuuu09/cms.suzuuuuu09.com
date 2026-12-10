@@ -7,8 +7,10 @@ import type {
   PublishResult,
   UnpublishResult,
 } from "@cms/api-contract/schemas";
-import { act } from "react";
+import { act, createElement } from "react";
+import { createRoot } from "react-dom/client";
 import { describe, expect, it, vi } from "vite-plus/test";
+import { PublishArticleDialog } from "@/components/publish-article-dialog";
 import { clearUnsyncedChange } from "@/lib/unsynced-changes";
 import {
   alertText,
@@ -35,6 +37,7 @@ interface PublicationHarness {
   deleteArticle?: Responder;
   publicationCheck?: (id: string) => Promise<Response> | Response;
   backlinks?: (id: string) => Promise<Response> | Response;
+  deployStatus?: (commitSha: string) => Promise<Response> | Response;
 }
 
 async function mountPublicationEditor(
@@ -64,6 +67,7 @@ async function mountPublicationEditor(
     harness.deleteArticle,
     harness.publicationCheck,
     harness.backlinks,
+    harness.deployStatus,
   );
   const mounted = await mountEditor({
     articleId: id,
@@ -118,6 +122,8 @@ describe("publishing an article from the editor", () => {
           action: "publish",
           frontmatterIssues: [{ field: "category", message: "カテゴリが未指定です。" }],
           referenceIssues: [],
+          assetsToCopy: [],
+          missingAssets: [],
         }),
       publish: async () => expect.unreachable("publish must not be sent"),
     });
@@ -157,8 +163,11 @@ describe("publishing an article from the editor", () => {
                 message: "未公開の記事を参照しています。",
               },
             ],
+            assetsToCopy: [],
+            missingAssets: [],
           }),
         publish: async () => jsonOk(published),
+        deployStatus: async () => jsonOk({ status: "success", runUrl: null }),
       },
       { onArticlePublished },
     );
@@ -179,6 +188,8 @@ describe("publishing an article from the editor", () => {
     expect(dialog.textContent).toContain("main に反映しました");
     expect(dialog.textContent).toContain(COMMIT_SHA.slice(0, 7));
     expect(dialog.textContent).not.toContain(COMMIT_SHA);
+    expect(fake.deployStatusCalls).toEqual([COMMIT_SHA]);
+    expect(dialog.textContent).toContain("デプロイが成功しました");
   });
 
   it("tells the user to look again when another device changed the article", async () => {
@@ -191,7 +202,13 @@ describe("publishing an article from the editor", () => {
         patch: async () => expect.unreachable("nothing to save"),
         getItem: async () => jsonOk(makeDoc({ id, body: "別端末の内容\n", revision: "rev-9" })),
         publicationCheck: async () =>
-          jsonOk({ action: "publish", frontmatterIssues: [], referenceIssues: [] }),
+          jsonOk({
+            action: "publish",
+            frontmatterIssues: [],
+            referenceIssues: [],
+            assetsToCopy: [],
+            missingAssets: [],
+          }),
         publish: async () => jsonErr(409, "REVISION_CONFLICT", "moved"),
       },
       { onArticlePublished },
@@ -211,7 +228,13 @@ describe("publishing an article from the editor", () => {
     const { host } = await mountPublicationEditor(id, "draft", {
       patch: async () => expect.unreachable("nothing to save"),
       publicationCheck: async () =>
-        jsonOk({ action: "publish", frontmatterIssues: [], referenceIssues: [] }),
+        jsonOk({
+          action: "publish",
+          frontmatterIssues: [],
+          referenceIssues: [],
+          assetsToCopy: [],
+          missingAssets: [],
+        }),
       publish: async () =>
         jsonErr(422, "INVALID_FRONTMATTER", "invalid", {
           issues: [{ field: "slug", message: "スラッグが重複しています。" }],
@@ -260,7 +283,13 @@ describe("publishing an article from the editor", () => {
         patch: async () => expect.unreachable("nothing to save"),
         getItem: async () => jsonOk(makeDoc({ id, body: "別端末の内容\n", revision: "rev-9" })),
         publicationCheck: async () =>
-          jsonOk({ action: "publish", frontmatterIssues: [], referenceIssues: [] }),
+          jsonOk({
+            action: "publish",
+            frontmatterIssues: [],
+            referenceIssues: [],
+            assetsToCopy: [],
+            missingAssets: [],
+          }),
         publish: async () => {
           attempts += 1;
           return attempts === 1 ? jsonErr(409, "REVISION_CONFLICT", "moved") : jsonOk(published);
@@ -289,6 +318,51 @@ describe("publishing an article from the editor", () => {
     ]);
     expect(onArticlePublished).toHaveBeenCalledTimes(1);
     expect(reopened.textContent).toContain("main に反映しました");
+  });
+
+  it("shows the assets a publish will copy and still allows publishing", async () => {
+    const id = "blog/publish-copies-assets.md";
+    const { host } = await mountPublicationEditor(id, "draft", {
+      patch: async () => expect.unreachable("nothing to save"),
+      publicationCheck: async () =>
+        jsonOk({
+          action: "publish",
+          frontmatterIssues: [],
+          referenceIssues: [],
+          assetsToCopy: ["assets/publish-copies-assets-1700000000000.webp"],
+          missingAssets: [],
+        }),
+      publish: async () => expect.unreachable("publish must not be sent"),
+    });
+
+    const dialog = await openDialog(host, "公開");
+
+    expect(dialog.textContent).toContain("コピーする画像");
+    expect(dialog.textContent).toContain("assets/publish-copies-assets-1700000000000.webp");
+    expect(dialogButton(dialog, "公開する")?.disabled).toBe(false);
+  });
+
+  it("shows missing assets and cannot publish", async () => {
+    const id = "blog/publish-missing-assets.md";
+    const { host, fake } = await mountPublicationEditor(id, "draft", {
+      patch: async () => expect.unreachable("nothing to save"),
+      publicationCheck: async () =>
+        jsonOk({
+          action: "publish",
+          frontmatterIssues: [],
+          referenceIssues: [],
+          assetsToCopy: [],
+          missingAssets: ["assets/publish-missing-assets-1700000000000.webp"],
+        }),
+      publish: async () => expect.unreachable("publish must not be sent"),
+    });
+
+    const dialog = await openDialog(host, "公開");
+
+    expect(dialog.textContent).toContain("見つからない画像");
+    expect(dialog.textContent).toContain("assets/publish-missing-assets-1700000000000.webp");
+    expect(dialogButton(dialog, "公開する")?.disabled).toBe(true);
+    expect(fake.publishCalls).toHaveLength(0);
   });
 });
 
@@ -622,5 +696,82 @@ describe("deleting an article from the editor", () => {
       { onMain: false },
     );
     expect(buttonNamed(draftOnly.host, "削除")).toBeUndefined();
+  });
+});
+
+describe("deploy status polling in the publish dialog", () => {
+  it("polls every ten seconds and links to the failed run, then stops", async () => {
+    vi.useFakeTimers();
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    const runUrl = "https://github.com/owner/repo/actions/runs/42";
+    const loadDeployStatus = vi
+      .fn()
+      .mockResolvedValueOnce({ status: "pending", runUrl: null })
+      .mockResolvedValue({ status: "failure", runUrl });
+
+    try {
+      await act(async () => {
+        root.render(
+          createElement(PublishArticleDialog, {
+            published: false,
+            disabled: false,
+            onPrepare: async () => ({
+              kind: "ready" as const,
+              check: {
+                action: "publish" as const,
+                frontmatterIssues: [],
+                referenceIssues: [],
+                assetsToCopy: [],
+                missingAssets: [],
+              },
+            }),
+            onPublish: async () => ({ kind: "success" as const, commitSha: COMMIT_SHA }),
+            onLoadDeployStatus: loadDeployStatus,
+          }),
+        );
+      });
+
+      await act(async () => {
+        buttonNamed(host, "公開")?.click();
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      const dialog = host.querySelector<HTMLDialogElement>("dialog[open]");
+      if (!dialog) {
+        throw new Error("publish dialog did not open");
+      }
+
+      await act(async () => {
+        dialogButton(dialog, "公開する")?.click();
+        await vi.advanceTimersByTimeAsync(0);
+      });
+
+      expect(dialog.textContent).toContain("main に反映しました");
+      expect(dialog.textContent).toContain("デプロイの状態を確認中");
+      expect(loadDeployStatus).toHaveBeenCalledTimes(1);
+      expect(loadDeployStatus).toHaveBeenCalledWith(COMMIT_SHA);
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(10_000);
+      });
+
+      expect(loadDeployStatus).toHaveBeenCalledTimes(2);
+      expect(dialog.textContent).toContain("デプロイが失敗しました");
+      const link = dialog.querySelector<HTMLAnchorElement>(`a[href="${runUrl}"]`);
+      expect(link?.textContent).toContain("GitHub の実行を見る");
+
+      // A settled status ends the polling (ADR-083).
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(60_000);
+      });
+      expect(loadDeployStatus).toHaveBeenCalledTimes(2);
+    } finally {
+      await act(async () => {
+        root.unmount();
+      });
+      host.remove();
+      vi.useRealTimers();
+    }
   });
 });

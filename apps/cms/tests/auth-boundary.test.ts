@@ -279,6 +279,16 @@ describe("Access JWT authentication, actor separation, and origin boundary", () 
       "FORBIDDEN_FOR_CLI",
     );
 
+    // Nor read the deploy status (ADR-083)
+    const deployStatusRes = await app.request(
+      `https://${TEST_CLI_HOST}/api/articles/deploy-status?commitSha=abc123`,
+      { headers: { "cf-access-jwt-assertion": cliToken } },
+    );
+    expect(deployStatusRes.status).toBe(403);
+    expect(((await deployStatusRes.json()) as { error: { code: string } }).error.code).toBe(
+      "FORBIDDEN_FOR_CLI",
+    );
+
     for (const path of ["/api/articles/unpublish", "/api/articles/delete"]) {
       const res = await app.request(`https://${TEST_CLI_HOST}${path}`, {
         method: "POST",
@@ -626,7 +636,13 @@ describe("Access JWT authentication, actor separation, and origin boundary", () 
     );
     expect(checkRes.status).toBe(200);
     expect(await checkRes.json()).toEqual({
-      data: { action: "publish", frontmatterIssues: [], referenceIssues: [] },
+      data: {
+        action: "publish",
+        frontmatterIssues: [],
+        referenceIssues: [],
+        assetsToCopy: [],
+        missingAssets: [],
+      },
     });
 
     const publishRes = await app.request(`https://${TEST_WEB_HOST}/api/articles/publish`, {
@@ -635,6 +651,17 @@ describe("Access JWT authentication, actor separation, and origin boundary", () 
       body: JSON.stringify({ id: created.data.id, revision: created.data.revision }),
     });
     expect(publishRes.status).toBe(200);
+    const publishedBody = (await publishRes.json()) as { data: { commitSha: string } };
+
+    const deployStatusRes = await app.request(
+      `https://${TEST_WEB_HOST}/api/articles/deploy-status?commitSha=${publishedBody.data.commitSha}`,
+      { headers: webHeaders },
+    );
+    expect(deployStatusRes.status).toBe(200);
+    // The mock store has no GitHub runs to read, so the state is unknown (ADR-083).
+    expect(await deployStatusRes.json()).toEqual({
+      data: { status: "unknown", runUrl: null },
+    });
 
     const updateCheckRes = await app.request(
       `https://${TEST_WEB_HOST}/api/articles/publication-check?id=${created.data.id}`,

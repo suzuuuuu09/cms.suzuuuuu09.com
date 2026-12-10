@@ -43,6 +43,9 @@ import {
   type DeleteArticleInput,
   deleteArticleInputSchema,
   type DeleteArticleResult,
+  type DeployStatusResult,
+  type GetDeployStatusQuery,
+  getDeployStatusQuerySchema,
   type GetPublicationCheckQuery,
   getPublicationCheckQuerySchema,
   type PublishArticleInput,
@@ -137,11 +140,16 @@ export interface CmsApiHandlers {
   ): Promise<ArticleDocument>;
   updateArticle(principal: CmsApiPrincipal, input: UpdateArticleInput): Promise<ArticleDocument>;
   publishArticle(principal: CmsApiPrincipal, input: PublishArticleInput): Promise<PublishResult>;
-  /** Runs the publish transition and validation without writing (ADR-082). Web only. */
+  /** Runs the publish transition and validation without writing (ADR-082, ADR-083). Web only. */
   getPublicationCheck(
     principal: CmsApiPrincipal,
     query: GetPublicationCheckQuery,
   ): Promise<PublicationCheckResult>;
+  /** The deploy state of one pushed commit, read from GitHub Actions without storing it (ADR-083). Web only. */
+  getDeployStatus(
+    principal: CmsApiPrincipal,
+    query: GetDeployStatusQuery,
+  ): Promise<DeployStatusResult>;
   /** Unpublishes the main version only; a draft is left alone (ADR-082). Web only. */
   unpublishArticle(
     principal: CmsApiPrincipal,
@@ -412,6 +420,18 @@ export function createCmsApiApp({ hooks, handlers, fetchLinkTitle }: CreateCmsAp
       zValidator("query", getPublicationCheckQuerySchema, validationHook),
       async (c) => {
         const result = await handlers.getPublicationCheck(c.get("principal"), c.req.valid("query"));
+        return c.json({ data: result }, 200);
+      },
+    )
+    // Web only: deploy state is part of the publish screen (ADR-083).
+    .get(
+      "/articles/deploy-status",
+      authenticate,
+      enforceOrigin,
+      requireActor(["web"]),
+      zValidator("query", getDeployStatusQuerySchema, validationHook),
+      async (c) => {
+        const result = await handlers.getDeployStatus(c.get("principal"), c.req.valid("query"));
         return c.json({ data: result }, 200);
       },
     )

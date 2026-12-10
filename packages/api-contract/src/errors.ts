@@ -29,6 +29,8 @@ export const CMS_ERROR_CODES = [
   "NOT_PUBLISHED",
   // Deleting needs an article on main; a draft-only article is discarded instead (ADR-082).
   "NOT_ON_MAIN",
+  // Publishing references an asset stored in neither bucket (ADR-083).
+  "MISSING_ASSETS",
   "INVALID_FRONTMATTER",
   // Stored settings cannot be parsed or use an unsupported schema version (ADR-073).
   "INVALID_SETTINGS",

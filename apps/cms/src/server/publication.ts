@@ -6,6 +6,7 @@ import {
   type ArticleType,
   checkDraftFrontmatter,
   CmsApiHttpError,
+  type DeployStatusResult,
   editFrontmatterField,
   type FrontmatterIssue,
   MANAGED_FIXED_PAGES,
@@ -26,6 +27,7 @@ import {
   fixedPageFrontmatterSchema,
   productPublicationFrontmatterSchema,
 } from "@suzuuuuu09/portfolio-core/schema";
+import type { WorkflowRunInfo } from "./github/gateway";
 
 export type PublicationCheckAction = "publish" | "update" | "page";
 
@@ -284,6 +286,28 @@ export function assertPublishable(preparation: PublicationPreparation): void {
       details: { issues: preparation.frontmatterIssues },
     });
   }
+}
+
+const NON_FAILURE_CONCLUSIONS = new Set(["success", "skipped", "neutral"]);
+
+/**
+ * Folds one commit's workflow runs into the deploy status the publish dialog
+ * shows (ADR-083): no runs or any run still going is `pending`, a completed
+ * run that did not succeed is `failure` (first such run's URL), unreadable
+ * runs are `unknown`.
+ */
+export function deployStatusFromRuns(runs: readonly WorkflowRunInfo[] | null): DeployStatusResult {
+  if (runs === null) {
+    return { status: "unknown", runUrl: null };
+  }
+  if (runs.length === 0 || runs.some((run) => run.status !== "completed")) {
+    return { status: "pending", runUrl: null };
+  }
+  const failed = runs.find((run) => !NON_FAILURE_CONCLUSIONS.has(run.conclusion ?? ""));
+  if (failed) {
+    return { status: "failure", runUrl: failed.htmlUrl !== "" ? failed.htmlUrl : null };
+  }
+  return { status: "success", runUrl: null };
 }
 
 export function notPublished(id: string): CmsApiHttpError {

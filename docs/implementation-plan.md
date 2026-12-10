@@ -74,8 +74,9 @@
 ### Phase 5・6
 
 - Phase 5のサーバーとAPI契約は、GitHubストアとモックストアの純粋関数・単体テスト・HTTP認証境界テストまで実装済み（[ADR-082](decisions/082-publication-on-github-store.md)）：`POST /api/articles/publish`（既存。main更新・履歴ref作成・下書きref削除を1回の`updateRefs`で行う）、`GET /api/articles/publication-check`、`POST /api/articles/unpublish`、`POST /api/articles/delete`（いずれもWeb限定）。公開時の検証（`422 INVALID_FRONTMATTER`）、非公開化の`409 NOT_PUBLISHED`、削除の`409 NOT_ON_MAIN`、削除後の「破棄・削除済み」一覧と復元を含む。
-- Phase 5のWeb UI（エディターの「公開」・公開済み記事の「更新を公開」・「非公開にする」・「削除」の確認ダイアログ、公開前のFrontmatter違反と参照の警告の表示、記事一覧の公開状態バッジ）も、DOMテストまで実装した（実ブラウザ未検証）。旧PoC画面の「Publish (Web Only)」ボタンはそのまま残している。公開時のアセットコピーとデプロイ状態の表示・再試行は、利用者の承認が要るため未実装である（[ADR-082](decisions/082-publication-on-github-store.md)の対象外）。テスト用リポジトリでの結合確認も未実施である。
-- Phase 6は未着手。
+- 公開時のアセットコピーとデプロイ状態の表示は[ADR-083](decisions/083-publication-assets-and-deploy-status.md)で決定し、偽R2・偽GitHub・DOMテストまで実装した。コピーは公開用バケット（`PUBLIC_ASSETS`。`void.config.ts`には宣言せず、接続はPhase 6）へ予約付きで main 更新の前に行い（`422 MISSING_ASSETS`、公開用バケット未設定や予約拒否のときは503）、公開前の確認にもコピー対象と見つからない画像を返す。デプロイ状態は `GET /api/articles/deploy-status`（Web限定）で GitHub Actions の実行を読み（403・404は `unknown`）、画面は10秒ごとに最大10分取得して、失敗時に GitHub の実行へのリンクを出す。再試行は GitHub の画面で行う。GitHub App への「Actions: Read」権限の付与は利用者の作業が残り、それまでは状態が `unknown` になる。
+- Phase 5のWeb UI（エディターの「公開」・公開済み記事の「更新を公開」・「非公開にする」・「削除」の確認ダイアログ、公開前のFrontmatter違反と参照の警告の表示、記事一覧の公開状態バッジ）も、DOMテストまで実装した（実ブラウザ未検証）。旧PoC画面の「Publish (Web Only)」ボタンはそのまま残している。テスト用リポジトリでの結合確認も未実施である。
+- Phase 6は未着手（`PUBLIC_ASSETS` への接続と実R2でのコピー確認を含む）。
 
 この計画は本番デプロイ・課金・公開・削除の実行許可ではない。
 

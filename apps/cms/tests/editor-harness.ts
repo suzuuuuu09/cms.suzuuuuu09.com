@@ -67,6 +67,7 @@ export function createFakeClient(
   deleteArticleImpl?: (body: Record<string, unknown>) => Promise<Response> | Response,
   publicationCheckImpl?: (id: string) => Promise<Response> | Response,
   backlinksImpl?: (id: string) => Promise<Response> | Response,
+  deployStatusImpl?: (commitSha: string) => Promise<Response> | Response,
 ) {
   const patchCalls: Array<Record<string, unknown>> = [];
   const postCalls: Array<Record<string, unknown>> = [];
@@ -77,6 +78,7 @@ export function createFakeClient(
   const deleteCalls: Array<Record<string, unknown>> = [];
   const publicationCheckCalls: string[] = [];
   const backlinksCalls: string[] = [];
+  const deployStatusCalls: string[] = [];
 
   const client = createCmsRpcClient("http://cms.local", {
     fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -139,6 +141,11 @@ export function createFakeClient(
         backlinksCalls.push(id);
         return backlinksImpl(id);
       }
+      if (url.pathname === "/api/articles/deploy-status" && method === "GET" && deployStatusImpl) {
+        const commitSha = url.searchParams.get("commitSha") ?? "";
+        deployStatusCalls.push(commitSha);
+        return deployStatusImpl(commitSha);
+      }
       if (method === "GET" && getImpl) {
         return getImpl(url);
       }
@@ -157,6 +164,7 @@ export function createFakeClient(
     deleteCalls,
     publicationCheckCalls,
     backlinksCalls,
+    deployStatusCalls,
   };
 }
 
