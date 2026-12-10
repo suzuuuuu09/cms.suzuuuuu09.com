@@ -104,14 +104,18 @@ function validationError(message: string, hint: string): CmsApiHttpError {
 
 /**
  * Whether a bucket `put` failed because R2 rejected the declared SHA-256.
- * workerd throws a plain `Error` naming the mismatch and ending in error
- * code (10037) — verified against Miniflare — while a storage or network
- * failure throws something else entirely, and must stay a server failure
- * rather than be blamed on the caller's declaration (ADR-080).
+ * Both halves are required: workerd throws a plain `Error` naming the
+ * mismatch and ending in error code (10037) — verified against Miniflare —
+ * while a storage or network failure throws something else entirely, and
+ * must stay a server failure rather than be blamed on the caller's
+ * declaration (ADR-080). The wording alone is not enough: another error
+ * that merely quotes it must not be read as R2's checksum verdict.
  */
 function isSha256MismatchError(error: unknown): boolean {
   return (
-    error instanceof Error && error.message.includes("SHA-256 checksum you specified did not match")
+    error instanceof Error &&
+    error.message.includes("SHA-256 checksum you specified did not match") &&
+    error.message.includes("(10037)")
   );
 }
 

@@ -533,6 +533,43 @@ describe("uploading one MP4 video as a stream (ADR-080)", () => {
     expect(bucket.objects.get(VIDEO_KEY)?.body).toEqual(VIDEO_BODY);
   });
 
+  it("propagates an error that quotes the mismatch wording without code 10037, keeping the record", async () => {
+    const bucket = new FakeAssetBucket();
+    const workingPut = bucket.put.bind(bucket);
+    const quoted = new Error(
+      "proxy failure: SHA-256 checksum you specified did not match what we received (upstream said so)",
+    );
+    bucket.put = async (key, value, options) => {
+      if (key === VIDEO_KEY) {
+        throw quoted;
+      }
+      return workingPut(key, value, options);
+    };
+    const { upload } = setup({ bucket });
+
+    let caught: unknown;
+    try {
+      await upload(await videoInput());
+    } catch (error) {
+      caught = error;
+    }
+
+    // The wording alone is not R2's verdict: without error code 10037 the
+    // original exception surfaces untouched and no 400 is invented.
+    expect(caught).toBe(quoted);
+    expect(caught).not.toBeInstanceOf(CmsApiHttpError);
+
+    const recordKey = bucket.puts[0]?.key ?? "";
+    expect(bucket.objects.has(recordKey)).toBe(true);
+    expect(bucket.objects.has(VIDEO_KEY)).toBe(false);
+    expect(bucket.deletes).toEqual([]);
+
+    bucket.put = workingPut;
+    const retry = await upload(await videoInput());
+    expect(retry).toEqual({ key: VIDEO_KEY, created: false });
+    expect(bucket.objects.get(VIDEO_KEY)?.body).toEqual(VIDEO_BODY);
+  });
+
   it("rejects an over-limit declared length with 413 before reserving or writing", async () => {
     const { bucket, reserve, upload } = setup();
 
