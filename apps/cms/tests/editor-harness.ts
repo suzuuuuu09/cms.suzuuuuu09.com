@@ -42,6 +42,7 @@ export function makeDoc(overrides: Partial<ArticleDocument> = {}): ArticleDocume
     tags: ["cms"],
     status: "draft",
     hasDraft: true,
+    onMain: false,
     revision: "rev-1",
     updatedAt: "2026-12-06T00:00:00.000Z",
     updatedBy: "web",
@@ -61,11 +62,21 @@ export function createFakeClient(
   getImpl?: (url: URL) => Promise<Response> | Response,
   restoreImpl?: (body: Record<string, unknown>) => Promise<Response> | Response,
   duplicateImpl?: (body: Record<string, unknown>) => Promise<Response> | Response,
+  publishImpl?: (body: Record<string, unknown>) => Promise<Response> | Response,
+  unpublishImpl?: (body: Record<string, unknown>) => Promise<Response> | Response,
+  deleteArticleImpl?: (body: Record<string, unknown>) => Promise<Response> | Response,
+  publicationCheckImpl?: (id: string) => Promise<Response> | Response,
+  backlinksImpl?: (id: string) => Promise<Response> | Response,
 ) {
   const patchCalls: Array<Record<string, unknown>> = [];
   const postCalls: Array<Record<string, unknown>> = [];
   const discardCalls: Array<Record<string, unknown>> = [];
   const restoreCalls: Array<Record<string, unknown>> = [];
+  const publishCalls: Array<Record<string, unknown>> = [];
+  const unpublishCalls: Array<Record<string, unknown>> = [];
+  const deleteCalls: Array<Record<string, unknown>> = [];
+  const publicationCheckCalls: string[] = [];
+  const backlinksCalls: string[] = [];
 
   const client = createCmsRpcClient("http://cms.local", {
     fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -99,6 +110,35 @@ export function createFakeClient(
       if (url.pathname === "/api/articles/duplicate" && method === "POST" && duplicateImpl) {
         return duplicateImpl(JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>);
       }
+      if (url.pathname === "/api/articles/publish" && method === "POST" && publishImpl) {
+        const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+        publishCalls.push(body);
+        return publishImpl(body);
+      }
+      if (url.pathname === "/api/articles/unpublish" && method === "POST" && unpublishImpl) {
+        const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+        unpublishCalls.push(body);
+        return unpublishImpl(body);
+      }
+      if (url.pathname === "/api/articles/delete" && method === "POST" && deleteArticleImpl) {
+        const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+        deleteCalls.push(body);
+        return deleteArticleImpl(body);
+      }
+      if (
+        url.pathname === "/api/articles/publication-check" &&
+        method === "GET" &&
+        publicationCheckImpl
+      ) {
+        const id = url.searchParams.get("id") ?? "";
+        publicationCheckCalls.push(id);
+        return publicationCheckImpl(id);
+      }
+      if (url.pathname === "/api/articles/backlinks" && method === "GET" && backlinksImpl) {
+        const id = url.searchParams.get("id") ?? "";
+        backlinksCalls.push(id);
+        return backlinksImpl(id);
+      }
       if (method === "GET" && getImpl) {
         return getImpl(url);
       }
@@ -106,7 +146,18 @@ export function createFakeClient(
     },
   });
 
-  return { client, patchCalls, postCalls, discardCalls, restoreCalls };
+  return {
+    client,
+    patchCalls,
+    postCalls,
+    discardCalls,
+    restoreCalls,
+    publishCalls,
+    unpublishCalls,
+    deleteCalls,
+    publicationCheckCalls,
+    backlinksCalls,
+  };
 }
 
 export async function mountEditor(

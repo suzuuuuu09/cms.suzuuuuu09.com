@@ -61,6 +61,7 @@ export function toSummary(doc: ArticleDocument): ArticleSummary {
     tags: [...doc.tags],
     status: doc.status,
     hasDraft: doc.hasDraft,
+    onMain: doc.onMain,
     revision: doc.revision,
     updatedAt: doc.updatedAt,
     updatedBy: doc.updatedBy,
@@ -197,6 +198,7 @@ export function newDraftDocument(
     ...metadata,
     status: "draft",
     hasDraft: true,
+    onMain: false,
     ref: "draft",
   };
 }

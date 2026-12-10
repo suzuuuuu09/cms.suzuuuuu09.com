@@ -56,6 +56,7 @@ function makeDoc(id: string, body: string, revision: string, hasDraft = true): A
     tags: [],
     status: hasDraft ? "draft" : "published",
     hasDraft,
+    onMain: !hasDraft,
     revision,
     updatedAt: "2026-12-06T00:00:00.000Z",
     updatedBy: "web",

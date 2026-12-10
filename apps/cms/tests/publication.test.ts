@@ -204,7 +204,7 @@ describe("publication on the mock store", () => {
     const main = await handlers.getArticle(web, { id: created.id, ref: "main" });
     expect(main.frontmatterRaw).toContain("isPublish: true\n");
     expect(main.frontmatterRaw).toContain("publishedOnce: true\n");
-    expect(main).toMatchObject({ status: "published", hasDraft: false });
+    expect(main).toMatchObject({ status: "published", hasDraft: false, onMain: true });
 
     const invalid = await handlers.createArticle(web, {
       type: "blog",
@@ -229,6 +229,7 @@ describe("publication on the mock store", () => {
     // Nothing was published: the draft is still the current version.
     expect(await handlers.getArticle(web, { id: invalid.id, ref: "draft" })).toMatchObject({
       hasDraft: true,
+      onMain: false,
       revision: edited.revision,
     });
   });
@@ -261,7 +262,7 @@ describe("publication on the mock store", () => {
     expect(main.frontmatterRaw).toContain("publishedOnce: true\n");
     expect(main.status).toBe("unpublished");
     const current = await handlers.getArticle(web, { id: created.id, ref: "draft" });
-    expect(current).toMatchObject({ body: "Edited.\n", hasDraft: true });
+    expect(current).toMatchObject({ body: "Edited.\n", hasDraft: true, onMain: true });
   });
 
   it("answers NOT_PUBLISHED for an article that is not published on main", async () => {
@@ -290,6 +291,7 @@ describe("publication on the mock store", () => {
     expect((await rejectionOf(handlers.getArticle(web, { id, ref: "draft" }))).status).toBe(404);
     const removed = await handlers.listArticles(web, { removed: true, limit: 20 });
     expect(removed.items.map((item) => item.id)).toEqual([id, "blog/discarded-idea.md"]);
+    expect(removed.items.map((item) => item.onMain)).toEqual([false, false]);
 
     const [lifecycle] = await handlers.listHistory(web, { id });
     const [version] = await handlers.listVersions(web, {
@@ -301,7 +303,7 @@ describe("publication on the mock store", () => {
       revision: null,
       commit: version?.commit ?? "",
     });
-    expect(restored).toMatchObject({ id, status: "draft", hasDraft: true });
+    expect(restored).toMatchObject({ id, status: "draft", hasDraft: true, onMain: false });
     expect(restored.body).toContain("Sample Portfolio Product");
   });
 

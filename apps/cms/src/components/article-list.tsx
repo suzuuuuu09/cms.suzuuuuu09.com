@@ -25,6 +25,16 @@ const STATUS_OPTIONS: ReadonlyArray<{ status: ArticleStatus; label: string }> = 
   { status: "unpublished", label: "非公開" },
 ];
 
+// Runs beside the title so a row's publication state reads at a glance (ADR-082).
+const STATUS_BADGES: Record<
+  ArticleStatus,
+  { label: string; variant: "default" | "secondary" | "outline" }
+> = {
+  draft: { label: "下書き", variant: "outline" },
+  published: { label: "公開中", variant: "default" },
+  unpublished: { label: "非公開", variant: "secondary" },
+};
+
 const SORT_ORDERS = {
   "updated-desc": {
     label: "更新が新しい順",
@@ -314,6 +324,12 @@ export function ArticleList({
               <span className="font-medium">{article.title || "（無題）"}</span>
               <span className="flex items-center gap-1 text-xs text-muted-foreground">
                 <code>{article.id}</code>
+                {/* Removed articles carry no main state, so their rows get no publication badge. */}
+                {!view.removed && (
+                  <Badge variant={STATUS_BADGES[article.status].variant}>
+                    {STATUS_BADGES[article.status].label}
+                  </Badge>
+                )}
                 {/* A draft is always being edited, so only an edit to a released article is worth flagging. */}
                 {article.status !== "draft" && article.hasDraft && (
                   <Badge variant="outline">編集中</Badge>

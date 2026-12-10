@@ -1,10 +1,13 @@
 import { type CmsRpcClient, createCmsRpcClient } from "@cms/api-contract/client";
 import {
   type ArticleDocument,
+  type ArticleStatus,
   type ArticleSummary,
   type ArticleSyncState,
   type ArticleType,
+  type PublishResult,
   type SettingsDocument,
+  type UnpublishResult,
   readFrontmatter,
   validateArticleId,
 } from "@cms/api-contract/schemas";
@@ -52,6 +55,8 @@ type OpenArticle =
       remote: RemoteArticle;
       remoteMissing: boolean;
       hasDraft: boolean;
+      articleStatus: ArticleStatus;
+      onMain: boolean;
       isPublishedOnMain: boolean;
     };
 
@@ -273,6 +278,8 @@ export default function EditPage({
               },
               remoteMissing: true,
               hasDraft: false,
+              articleStatus: "draft",
+              onMain: false,
               isPublishedOnMain: false,
             });
             return;
@@ -308,6 +315,8 @@ export default function EditPage({
         remote: { body: doc.body, frontmatterRaw: doc.frontmatterRaw, revision: doc.revision },
         remoteMissing: false,
         hasDraft: doc.hasDraft,
+        articleStatus: doc.status,
+        onMain: doc.onMain,
         isPublishedOnMain: doc.status !== "draft",
       });
     },
@@ -588,6 +597,8 @@ export default function EditPage({
         remote: { body: doc.body, frontmatterRaw: doc.frontmatterRaw, revision: doc.revision },
         remoteMissing: false,
         hasDraft: doc.hasDraft,
+        articleStatus: doc.status,
+        onMain: doc.onMain,
         isPublishedOnMain: doc.status !== "draft",
       };
     });
@@ -620,6 +631,45 @@ export default function EditPage({
     },
     [applySyncedDocument, client, fetchBacklinks],
   );
+
+  const refreshArticleList = useCallback(async () => {
+    if (!client) {
+      return;
+    }
+    try {
+      const items = await listAllArticles(client);
+      setListError(null);
+      setArticles(items);
+    } catch (error: unknown) {
+      setListError(error instanceof Error ? error.message : String(error));
+    }
+  }, [client]);
+
+  // Publishing and unpublishing change main, so the list and the open article
+  // are refetched rather than waiting for the next poll (ADR-082).
+  const handleArticlePublished = useCallback(
+    (result: PublishResult) => {
+      void refreshArticleList();
+      if (client) {
+        void fetchArticleDocument(client, result.id).catch(() => {});
+      }
+    },
+    [client, fetchArticleDocument, refreshArticleList],
+  );
+
+  const handleArticleUnpublished = useCallback(
+    (result: UnpublishResult) => {
+      void refreshArticleList();
+      if (client) {
+        void fetchArticleDocument(client, result.id).catch(() => {});
+      }
+    },
+    [client, fetchArticleDocument, refreshArticleList],
+  );
+
+  const handleArticleDeleted = useCallback(() => {
+    window.location.href = "/edit";
+  }, []);
 
   const handleStopPolling = useCallback(
     (notice: PollNotice) => {
@@ -828,6 +878,8 @@ export default function EditPage({
                 remote={openArticle.remote}
                 remoteMissing={openArticle.remoteMissing}
                 hasDraft={openArticle.hasDraft}
+                articleStatus={openArticle.articleStatus}
+                onMain={openArticle.onMain}
                 isPublishedOnMain={openArticle.isPublishedOnMain}
                 syncPausedReason={syncPausedReason}
                 articles={articles}
@@ -850,6 +902,9 @@ export default function EditPage({
                 }
                 syncTimings={syncTimings}
                 onUnsyncedChange={handleUnsyncedChange}
+                onArticlePublished={handleArticlePublished}
+                onArticleUnpublished={handleArticleUnpublished}
+                onArticleDeleted={handleArticleDeleted}
                 onRemoteSynced={handleRemoteSynced}
                 onArticleRecreated={handleArticleRecreated}
                 onArticleDuplicated={(doc) => openArticlePage(doc.id)}
