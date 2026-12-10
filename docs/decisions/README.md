@@ -1,6 +1,6 @@
 # Architecture Decision Records
 
-現行の設計判断は44件。旧ADR-001〜036・046は判断履歴として保持する。文書整理は機能変更・実装完了を意味しない。
+現行の設計判断は46件。旧ADR-001〜036・046は判断履歴として保持する。文書整理は機能変更・実装完了を意味しない。
 
 ## 現行ADR
 
@@ -51,6 +51,7 @@
 | [080](080-browser-video-upload.md) | ブラウザでの動画変換とアップロード（mediabunnyでMP4/H.264/AACへ変換し、本文をバッファせずR2へ流して申告SHA-256を照合させる） | Accepted |
 | [081](081-cli-local-lint.md) | CLIのローカル校正（Webと同じ生成ワーカーをworker_threadsで動かし、本文は送らず設定だけ取得する） | Accepted |
 | [082](082-publication-on-github-store.md) | GitHub記事ストアでの公開・非公開化・削除（遷移はportfolio-coreで計算し、main更新・履歴ref作成・下書き削除を1回の`updateRefs`で行う） | Accepted |
+| [083](083-publication-assets-and-deploy-status.md) | 公開時のアセットのコピーとデプロイ状態の表示（公開用R2へ予約付きでコピーし、Actionsの実行をRead権限だけで読む） | Accepted |
 
 ## 過去のADR（統合済み）
 
@@ -97,6 +98,6 @@
 ## 運用
 
 - `Proposed`、`Accepted`、`Superseded by ADR-XXX`、`Deprecated` を使用する。
-- 判断を変更する場合は新ADRを作り、旧ADRに統合先を記す。削除・番号再利用はしない。次の番号は083。
+- 判断を変更する場合は新ADRを作り、旧ADRに統合先を記す。削除・番号再利用はしない。次の番号は084。
 - 仕様は要件、判断と理由はADR、実装順序は実装計画、未検証事項は未決定事項に記録する。Acceptedは実装済みを意味しない。
 - [テンプレート](template.md)
