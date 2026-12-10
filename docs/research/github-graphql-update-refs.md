@@ -297,7 +297,7 @@ ADR-039 が競合制御の第一候補とした「`updateRefs` と `beforeOid` �
 
 ### まだ確かめていない項目
 
-項目2（workflow を含む差分と Workflows 権限）、項目3 の ref 名不正、項目9（結果不明時の再送で二重に実行されないか）、項目7（不正なオブジェクト）、項目8 の上限（106 件は 1 回で通った）、項目10 の残り（名前の長さの正確な上限。下記）、項目11・12（ルールセット）、項目13・14（main 更新による Actions 起動、Squash 相当の tree）、項目16（コンテンツ生成の二次制限）、項目18（公開と自動保存の競合）、項目20（参照されないコミットの残留）。このうち項目13・11・12 は、公開（Phase 5）の実装前に確かめる。項目19 の対策と項目10 の使用可能文字は、下の 2 回目の PoC で確かめた。
+項目2（workflow を含む差分と Workflows 権限）、項目3 の ref 名不正、項目9（結果不明時の再送で二重に実行されないか）、項目7（不正なオブジェクト）、項目8 の上限（106 件は 1 回で通った）、項目10 の残り（名前の長さの正確な上限。下記）、項目11・12（ルールセット）、項目13・14（main 更新による Actions 起動、Squash 相当の tree）、項目16（コンテンツ生成の二次制限）、項目18（公開と自動保存の競合）、項目20（参照されないコミットの残留）。このうち項目13・11・12 は、公開（Phase 5）の実装前に確かめる。項目19 の対策と項目10 の使用可能文字は、下の 2 回目の PoC で確かめた。項目11・12・13 は、下の 3 回目の PoC で利用者のトークンにより確かめた。GitHub App のトークンでのルールセットの適用と Actions の起動、既定でないブランチでの Restrict deletions の適用は、まだ確かめていない。
 
 
 ## PoC 結果（2026-12-06、2 回目：ライフサイクルと履歴 ref）
@@ -323,3 +323,30 @@ ADR-039 が競合制御の第一候補とした「`updateRefs` と `beforeOid` �
 
 - **GraphQL では `refs/history/` の ref が見えない。** `repository.ref(qualifiedName:)` は `refs/history/...` に対して null を返し、`repository.refs(refPrefix: "refs/history/...")` は 0 件を返した。同じ ref は REST の `GET /git/ref/...` と `GET /git/matching-refs/...` で読めた。`refs/heads/` の ref は、削除前の下書きで確かめたところ GraphQL でも読めた。ADR-055 は、履歴一覧を GraphQL の `refs` で全ページ取得する前提だったので、REST で取得する方式に改める（[ADR-057](../decisions/057-history-refs-over-rest.md)）。
 - **ref 名の長さには、git より厳しい上限がある。** ASCII だけの下書き ref は、名前全体が 242 バイトなら通り、262 バイト以上は `type: "UNPROCESSABLE"`（"Can not update references"）で拒否された。一方、日本語を含む下書き ref は名前全体が 271 バイト（ファイル名の要素は 249 バイト）でも通り、ファイル名の要素が 252 バイトのものは汎用エラーで拒否された。文字数とバイト数の両方に別々の上限があるように見えるが、正確な値は確かめていない。既存の記事IDで最長の履歴 ref 名は 131 バイト、新規の slug の上限（120 文字）でも 168 バイトで、通ることを確かめた 242 バイトに収まる。この範囲を単体テストで確かめる。
+
+## PoC 結果（2026-12-10、3 回目：ルールセットと Actions の起動）
+
+### 実施条件
+
+- 1 回目と同じ非公開のテストリポジトリで行った。`portfolio-content` には触れていない。
+- 手元の `op` がサインインしていなかったため、PoC 用の GitHub App ではなく、利用者の `gh` のトークンで `updateRefs` と REST を呼んだ。App のトークンで起動するかは、下の公式資料で補った。
+- main に、ルールセット（対象は既定のブランチ、ルールは Block force pushes と Restrict deletions、バイパスなし）を設定した。
+- main に、`push` で `echo` だけを実行する workflow（`.github/workflows/poc-push.yml`）を置いた。
+- ルールセットと workflow は、Phase 5 の結合テストで本番に近い条件を保つため、テストリポジトリに残した。テストリポジトリの main への push のたびに、Actions が数秒だけ動く。非公開リポジトリなので、Free の無料枠の分数を消費する。
+
+### 結果
+
+| 確かめたこと | 結果 |
+| --- | --- |
+| 非公開リポジトリでのルールセット（項目12） | 個人の Free プランで、非公開のテストリポジトリにルールセットを作成でき、下の操作で実際に適用された。有料プランは不要だった |
+| ルールセットの `updateRefs` への適用（項目11） | 適用された。`force: true` で main を祖先にないコミットへ動かすと、`type: "UNPROCESSABLE"`、`message: "Branch 'refs/heads/main' is protected: Cannot force-push to this branch."` で拒否された。REST の `PATCH /git/refs`（`force: true`）も `422`「Repository rule violations found」で拒否された |
+| 違反時の原子性（項目11） | 全件拒否された。履歴 ref の作成と、違反する main の強制更新を 1 回で送ると、履歴 ref も作成されなかった |
+| main の削除 | `type: "UNPROCESSABLE"`、`message: "Cannot delete the default branch"` で拒否された（既定のブランチなので、ルールセットとは別の理由でも拒否される） |
+| main の fast-forward 更新（ADR-040 手順3） | 通った。最新の main を単一の親とするコミットを REST `POST /git/commits` で作り、`beforeOid` を main にした `updateRefs` で main を進められた |
+| main 更新による Actions の起動（項目13） | 起動した。`updateRefs` で進めた main のコミットに対して、`event: push` の workflow が実行され、成功した |
+
+### ほかに分かったこと
+
+- **ルールセット違反は、条件不一致と区別できる。** 違反の拒否は `type: "UNPROCESSABLE"` と具体的な `message` を返した。1 回目で確かめた条件不一致（`type` なし、汎用文言）とは形が違う。ただし、公開の処理は 1 回目の結論どおり、エラーの形で分岐せず、ref を読み直して成否を判定する。
+- **App のトークンでの起動は、公式資料からの推論である。** GitHub は、`GITHUB_TOKEN` による push では workflow を起動しないとし、起動したい場合は「GitHub App installation access token または personal access token を `GITHUB_TOKEN` の代わりに使う」と案内している（[Triggering a workflow](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow)、2026-12-10 確認）。CMS は App の installation token で main を更新するので、起動すると見込む。App のトークンでの実際の起動は、Phase 5 の結合テストで確かめる。
+- `portfolio-content` は非公開で、2026-12-10 時点でルールセットはない。main への push で Workers Builds を呼ぶ workflow（`rebuild-portfolio.yml`）がある。本番にルールセットを設定するかは、Phase 6 で利用者が判断する。
