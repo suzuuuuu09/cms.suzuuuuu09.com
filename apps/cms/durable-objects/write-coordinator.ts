@@ -23,8 +23,8 @@ export function recordIndexedAsset(entry: IndexedAsset): Promise<void> {
   return WriteCoordinator.get("account").recordIndexedAsset(entry);
 }
 
-export function deleteIndexedAsset(key: string): Promise<void> {
-  return WriteCoordinator.get("account").deleteIndexedAsset(key);
+export function deleteIndexedAsset(key: string, scope: AssetScope): Promise<void> {
+  return WriteCoordinator.get("account").deleteIndexedAsset(key, scope);
 }
 
 export function listIndexedAssets(filter: AssetIndexListFilter = {}): Promise<IndexedAsset[]> {

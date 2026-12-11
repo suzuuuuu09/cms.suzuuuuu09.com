@@ -2,6 +2,7 @@
 import "fake-indexeddb/auto";
 import { createCmsRpcClient } from "@cms/api-contract/client";
 import { CMS_API_VERSION, DEFAULT_CMS_SETTINGS } from "@cms/api-contract/schemas";
+import { EditorView } from "@codemirror/view";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
@@ -774,5 +775,162 @@ describe("Frontmatter guidance from the editor", () => {
     (document.activeElement as HTMLElement)?.blur();
     await clickButton(buttonByText(host, "記事情報で修正"));
     expect(document.activeElement?.id).toBe("frontmatter-category");
+  });
+});
+
+// #108: under the phone preview the editor subtree is display:none, but the
+// header portals stay usable. Opening the 記事情報 sheet from there must
+// return to the editor first, or the sheet's dialog opens invisibly and the
+// whole page stays inert behind it.
+describe("phone preview and the article-info sheet (#108)", () => {
+  async function mountPhoneEditPage(
+    id: string,
+    patch: (body: Record<string, unknown>) => Promise<Response> | Response,
+  ) {
+    await clearUnsyncedChange(id).catch(() => {});
+    const patchCalls: Array<Record<string, unknown>> = [];
+    const doc = makeDoc({
+      id,
+      title: "スマホのプレビュー",
+      slug: "preview-reveal",
+      revision: "rev-1",
+      frontmatterRaw: "title: スマホのプレビュー\nslug: preview-reveal\n",
+    });
+    const { body: _body, frontmatterRaw: _frontmatterRaw, ref: _ref, ...summary } = doc;
+    const listOk = (data: unknown) =>
+      new Response(JSON.stringify({ data, meta: { total: 1, nextCursor: null } }), {
+        status: 200,
+        headers: { "content-type": "application/json", "x-cms-api-version": CMS_API_VERSION },
+      });
+    const ok = (data: unknown) =>
+      new Response(JSON.stringify({ data }), {
+        status: 200,
+        headers: { "content-type": "application/json", "x-cms-api-version": CMS_API_VERSION },
+      });
+    const client = createCmsRpcClient("http://cms.local", {
+      fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = new URL(typeof input === "string" ? input : input.toString());
+        const method = init?.method ?? "GET";
+        if (url.pathname === "/api/articles" && method === "GET") {
+          return listOk([summary]);
+        }
+        if (url.pathname === "/api/articles/sync-state" && method === "GET") {
+          return ok({ mainVersion: "main-v1", drafts: { [id]: doc.revision } });
+        }
+        if (url.pathname === "/api/articles/item" && method === "GET") {
+          return ok(doc);
+        }
+        if (url.pathname === "/api/articles/item" && method === "PATCH") {
+          const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+          patchCalls.push(body);
+          return patch(body);
+        }
+        if (url.pathname === "/api/articles/backlinks" && method === "GET") {
+          return ok([]);
+        }
+        if (url.pathname === "/api/settings" && method === "GET") {
+          return ok({ revision: "settings-rev-1", settings: DEFAULT_CMS_SETTINGS });
+        }
+        throw new Error(`Unexpected request: ${method} ${url.pathname}`);
+      },
+    });
+
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    await act(async () => {
+      root.render(
+        createElement(EditPage, {
+          client,
+          initialArticleId: id,
+          pollIntervalMs: 60_000,
+          syncTimings: { ...FAST_TIMINGS, remoteSaveDelayMs: 5_000, remoteSaveMaxWaitMs: 10_000 },
+        }),
+      );
+    });
+    cleanups.push(async () => {
+      await act(async () => root.unmount());
+      host.remove();
+      await wait(20);
+    });
+    await waitFor(
+      () =>
+        host.querySelector("header summary") !== null && previewToggleOf(host)?.disabled === false,
+      "phone header with an enabled preview toggle",
+    );
+    return { host, patchCalls };
+  }
+
+  function previewToggleOf(host: HTMLElement): HTMLButtonElement | undefined {
+    return host.querySelector<HTMLButtonElement>("header button[aria-pressed]") ?? undefined;
+  }
+
+  async function openPreview(host: HTMLElement) {
+    await clickButton(previewToggleOf(host));
+    await waitFor(
+      () => previewToggleOf(host)?.getAttribute("aria-pressed") === "true",
+      "preview open",
+    );
+  }
+
+  function sheetDialog(host: HTMLElement): HTMLDialogElement | undefined {
+    return host.querySelector<HTMLDialogElement>('dialog[aria-label="記事情報"]') ?? undefined;
+  }
+
+  function expectSheetOpenVisibleAndPreviewClosed(host: HTMLElement) {
+    const dialog = sheetDialog(host);
+    expect(dialog?.open).toBe(true);
+    // Not inside the display:none preview wrapper: no ancestor carries the
+    // `hidden` class that edit.tsx puts on the editor under the preview.
+    for (let node: HTMLElement | null = dialog ?? null; node; node = node.parentElement) {
+      expect(node.classList.contains("hidden")).toBe(false);
+    }
+    expect(previewToggleOf(host)?.getAttribute("aria-pressed")).toBe("false");
+    expect(host.querySelector('[aria-label="公開前プレビュー"]')).toBeNull();
+  }
+
+  it("choosing 記事情報 from the ⋯ menu under the preview closes the preview and shows the sheet", async () => {
+    const { host } = await mountPhoneEditPage("blog/preview-reveal-info.md", async () =>
+      jsonOk({}),
+    );
+    await openPreview(host);
+
+    await openPhoneArticleInfo(host.querySelector<HTMLElement>("header") as HTMLElement);
+    await waitFor(() => sheetDialog(host)?.open === true, "article-info sheet to open");
+
+    expectSheetOpenVisibleAndPreviewClosed(host);
+  });
+
+  it("a manual save answered with a frontmatter problem under the preview closes the preview and shows the sheet", async () => {
+    const id = "blog/preview-reveal-save.md";
+    let releasePatch: (response: Response) => void = () => {};
+    const patchGate = new Promise<Response>((resolve) => {
+      releasePatch = resolve;
+    });
+    const { host, patchCalls } = await mountPhoneEditPage(id, () => patchGate);
+
+    // An unsynced edit turns the header status into the manual-save button.
+    const contentDom = host.querySelector<HTMLElement>(".cm-content");
+    const view = contentDom ? EditorView.findFromDOM(contentDom) : null;
+    expect(view).not.toBeNull();
+    await typeAtEnd(view as EditorView, "追記");
+    const header = host.querySelector<HTMLElement>("header") as HTMLElement;
+    await waitFor(() => statusSaveButton(header) !== undefined, "status save button");
+
+    // Start the save, open the preview while it is in flight, then let the
+    // server answer with a frontmatter refusal (#108): the panel must come
+    // back to the editor instead of opening invisibly underneath it.
+    await clickButton(statusSaveButton(header));
+    await waitFor(() => patchCalls.length === 1, "manual save to reach the server");
+    await openPreview(host);
+
+    await act(async () => {
+      releasePatch(jsonErr(422, "INVALID_FRONTMATTER", "Frontmatter cannot be saved."));
+      await wait(30);
+    });
+    await waitFor(() => sheetDialog(host)?.open === true, "frontmatter sheet to open");
+
+    expect(patchCalls).toHaveLength(1);
+    expectSheetOpenVisibleAndPreviewClosed(host);
   });
 });

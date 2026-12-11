@@ -5,6 +5,7 @@ import {
   checkDraftFrontmatter,
   duplicateFrontmatter,
   editFrontmatterField,
+  InvalidFrontmatterError,
   readFrontmatter,
 } from "../src/frontmatter";
 
@@ -56,6 +57,12 @@ updateDate:
     expect(readFrontmatter(renamed)).toMatchObject({ fields: { title: "続編" } });
     expect(emptied).toContain("\ntitle:\n");
   });
+
+  it("refuses broken YAML instead of rewriting only the part that parsed", () => {
+    expect(() =>
+      duplicateFrontmatter("title: a\nbad: key: value\nslug: s\n", { slug: "copy" }),
+    ).toThrow(InvalidFrontmatterError);
+  });
 });
 
 describe("editFrontmatterField", () => {
@@ -75,6 +82,33 @@ describe("editFrontmatterField", () => {
     const edited = editFrontmatterField("title: a\n", "careerTitle", "賞");
 
     expect(edited).toBe("title: a\ncareerTitle: 賞\n");
+  });
+
+  it("starts a field in empty frontmatter", () => {
+    expect(editFrontmatterField("", "title", "題名")).toBe("title: 題名\n");
+  });
+
+  it("refuses broken YAML instead of rewriting only the part that parsed", () => {
+    const broken = "title: a\nbad: key: value\nslug: s\ncustomUnknownField: keep me\n";
+
+    let caught: unknown;
+    try {
+      editFrontmatterField(broken, "title", "新タイトル");
+    } catch (error) {
+      caught = error;
+    }
+
+    expect(caught).toBeInstanceOf(InvalidFrontmatterError);
+    expect(caught).toMatchObject({ line: 2 });
+  });
+
+  it("refuses frontmatter that is not a key-value mapping", () => {
+    expect(() => editFrontmatterField("- a\n- b\n", "title", "題名")).toThrow(
+      InvalidFrontmatterError,
+    );
+    expect(() => editFrontmatterField("- a\n- b\n", "title", "題名")).toThrow(
+      "Frontmatter must be key: value pairs.",
+    );
   });
 });
 

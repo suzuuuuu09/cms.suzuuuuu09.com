@@ -252,7 +252,9 @@ export function applyUpdate(
       );
     }
   } catch {
-    // yaml throws when the root is not a map; the check below reports that as 422, not 500.
+    // Broken YAML is refused before it can be re-serialized, and yaml itself
+    // throws on a non-map root; checking the text as sent below reports both
+    // as 422, not 500, and nothing is saved.
     frontmatterRaw = baseRaw;
   }
 

@@ -1,6 +1,6 @@
 # Architecture Decision Records
 
-現行の設計判断は55件。旧ADR-001〜036・046は判断履歴として保持する。文書整理は機能変更・実装完了を意味しない。
+現行の設計判断は56件。旧ADR-001〜036・046は判断履歴として保持する。文書整理は機能変更・実装完了を意味しない。
 
 ## 現行ADR
 
@@ -60,6 +60,7 @@
 | [089](089-phone-first-screens.md) | 残りの画面をスマホ主体で整え要素を減らす（ダイアログは下からのシート、主な操作は下端、色の役割、選択状態の統一、説明は畳む、部品の見た目を定数に） | Accepted |
 | [090](090-phone-editor-single-bar.md) | スマホの編集画面を1段の上部と本文だけに（保存ボタンは状態の表示が兼ねる、「⋯」にまとめる、ツールバーは編集中だけ、リンクは下線だけ） | Accepted |
 | [091](091-cli-docs-english-and-discovery.md) | CLIドキュメントの英語化と発見可能性（同梱ドキュメントとSkillは英語、各topicに `description` を付け、`cms --version` とヘルプ・エラーから `cms docs` へ案内する） | Accepted |
+| [092](092-asset-index-key-and-scope.md) | asset_index の行を (key, scope) で識別する（公開で同一キーが両スコープに共存するため、単一主キーによる相互上書きを複合主キーと移行で解消する） | Accepted |
 | [093](093-edit-lock-claimed-by-local-input.md) | 編集ロックはこのタブでの入力だけが主張する（IndexedDB から復元した未同期の変更では主張しない。ADR-060 §5・ADR-086 Decision 2 の主張条件を置き換え） | Accepted |
 
 ## 過去のADR（統合済み）

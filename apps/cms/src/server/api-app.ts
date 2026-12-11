@@ -113,7 +113,7 @@ function createHandlersFromEnv(env: Record<string, unknown>): CmsApiHandlers {
   // The index lives in the write coordinator's SQLite (ADR-072).
   const assetIndex: AssetIndexStore = {
     record: (entry) => recordIndexedAsset(entry),
-    remove: (key) => deleteIndexedAsset(key),
+    remove: (key, scope) => deleteIndexedAsset(key, scope),
     list: (filter) => listIndexedAssets(filter),
     replaceScope: (scope, entries) => replaceIndexedScopeAssets(scope, entries),
   };
