@@ -24,6 +24,7 @@ Accepted
 ### 実行環境
 
 - CLIはNode.jsのまま動かし、`image upload` だけをBunで動かす。Nodeで起動されたときは、同じCLIのファイルを `bun` で起動し直し、引数・入出力・終了コードをそのまま引き継ぐ。`bun` が見つからないときは `BUN_REQUIRED` で止まる。
+- 追記（[PR #118](https://github.com/suzuuuuu09/cms.suzuuuuu09.com/pull/118) / [issue #111](https://github.com/suzuuuuu09/cms.suzuuuuu09.com/issues/111)）: Nodeで起動された場合は、まずNode側でコマンドを解析して検証し、`--help` と引数エラー（必須引数不足・不正な `--timeout`・不正な `CMS_API_URL`）をBunなしで処理する。Bunへの再起動は、検証を通ったアップロードだけが行い、変換の直前に限る。
 - Bunは利用者の端末にNixで入れる。CIでは入れず、変換の部分を差し替えてテストする。
 
 ### 変換

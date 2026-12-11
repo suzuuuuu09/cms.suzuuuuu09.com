@@ -291,7 +291,20 @@ async function listArticles(args: string[], connect: () => Api): Promise<Output>
   });
   const { data, meta } = await readApiJson(
     response,
-    (body) => Array.isArray(body.data) && isRecord(body.meta),
+    (body) =>
+      Array.isArray(body.data) &&
+      // listOutput dereferences id/status/title per entry; anything less
+      // would crash or print `undefined` instead of failing cleanly.
+      body.data.every(
+        (item) =>
+          isRecord(item) &&
+          typeof item.id === "string" &&
+          typeof item.status === "string" &&
+          typeof item.title === "string",
+      ) &&
+      isRecord(body.meta) &&
+      typeof body.meta.total === "number" &&
+      (body.meta.nextCursor === null || typeof body.meta.nextCursor === "string"),
   );
   return listOutput(data as ArticleSummary[], meta as ListArticlesMeta);
 }
@@ -619,14 +632,31 @@ function readTimeout(value: string | undefined, defaultSeconds = 30): number {
 function detectJson(argv: string[]): boolean {
   const [group, action, ...args] = argv;
   const name = `${group} ${action}`;
-  const known = Object.hasOwn(COMMAND_OPTIONS, name);
-  const options: ParseArgsOptionsConfig = known
-    ? { ...COMMAND_OPTIONS[name as CommandName], ...COMMON_OPTIONS }
-    : {};
-  const tokens = known ? args : argv;
+  if (!Object.hasOwn(COMMAND_OPTIONS, name)) {
+    // No command means no known option arities, so --json only counts as a
+    // top-level token: before any other option it cannot be an option value
+    // (`cms foo --title --json` must stay human output).
+    let seenOption = false;
+    for (const token of argv) {
+      if (token === "--") {
+        break;
+      }
+      if (token === "--json") {
+        return !seenOption;
+      }
+      if (token.startsWith("-") && token !== "-") {
+        seenOption = true;
+      }
+    }
+    return false;
+  }
 
+  const options: ParseArgsOptionsConfig = {
+    ...COMMAND_OPTIONS[name as CommandName],
+    ...COMMON_OPTIONS,
+  };
   let skipNext = false;
-  for (const token of tokens) {
+  for (const token of args) {
     if (skipNext) {
       skipNext = false;
       continue;
@@ -637,7 +667,7 @@ function detectJson(argv: string[]): boolean {
     if (token === "--json") {
       return true;
     }
-    if (known && token.startsWith("--") && !token.includes("=")) {
+    if (token.startsWith("--") && !token.includes("=")) {
       if (options[token.slice(2)]?.type === "string") {
         skipNext = true;
       }
@@ -767,7 +797,10 @@ export interface BunReexecPlan {
  * help and usage errors stay on Node so they exit 0/2 without Bun, and
  * only an invocation that would actually convert an image crosses over.
  */
-export function imageUploadNeedsBun(argv: string[]): BunReexecPlan {
+export function imageUploadNeedsBun(
+  argv: string[],
+  env: Record<string, string | undefined>,
+): BunReexecPlan {
   const [group, action, ...args] = argv;
   if (`${group} ${action}` !== "image upload") {
     return { needsBun: false, json: false };
@@ -778,6 +811,11 @@ export function imageUploadNeedsBun(argv: string[]): BunReexecPlan {
     if (values.help || positionals.length !== 1 || values.article === undefined) {
       return { needsBun: false, json };
     }
+    // The same origin/timeout validation run() applies before any upload
+    // work, so a bad CMS_API_URL or --timeout is a usage error on Node
+    // (exit 2), not BUN_REQUIRED (exit 1).
+    readOrigin(env);
+    readTimeout(values.timeout);
     return { needsBun: true, json };
   } catch {
     // Let runCli on Node report the usage error itself.

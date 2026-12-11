@@ -59,24 +59,40 @@ export function login(origin: string, signal: AbortSignal): Promise<void> {
 
     // The browser approval wait is the deadline too: ending cloudflared here
     // keeps `auth login` from hanging until the user kills it by hand.
+    // Whichever settles first wins, so a child that already exited 0 is not
+    // flipped to TIMEOUT by a deadline firing right afterwards.
+    let settled = false;
+    let killTimer: ReturnType<typeof setTimeout> | undefined;
     const onAbort = () => {
+      if (settled) {
+        return;
+      }
+      settled = true;
       child.kill();
+      // SIGTERM can be ignored; escalate so the child cannot outlive login.
+      killTimer = setTimeout(() => child.kill("SIGKILL"), 2000);
       reject(timeoutError());
     };
     signal.addEventListener("abort", onAbort, { once: true });
-    const cleanup = () => signal.removeEventListener("abort", onAbort);
 
     child.on("error", (error) => {
-      cleanup();
+      if (settled) {
+        return;
+      }
+      settled = true;
+      signal.removeEventListener("abort", onAbort);
       reject(cloudflaredFailed(error));
     });
     child.on("exit", (code) => {
-      cleanup();
-      // `exit` also fires after onAbort killed the child, but the promise is
-      // already settled with TIMEOUT then, so this only wins on its own end.
-      if (signal.aborted) {
-        reject(timeoutError());
-      } else if (code === 0) {
+      if (killTimer !== undefined) {
+        clearTimeout(killTimer);
+      }
+      if (settled) {
+        return;
+      }
+      settled = true;
+      signal.removeEventListener("abort", onAbort);
+      if (code === 0) {
         resolve();
       } else {
         reject(cloudflaredFailed(new Error(`cloudflared exited with ${code}`)));

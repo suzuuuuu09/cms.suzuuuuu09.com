@@ -1,4 +1,4 @@
-import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MAX_ASSET_UPLOAD_BYTES } from "@cms/api-contract/assets";
@@ -314,6 +314,20 @@ describe("command line", () => {
     expect(() => JSON.parse(result.stderr)).toThrow();
   });
 
+  it("only accepts --json as a top-level token for an unknown command", async () => {
+    const { cms } = setup();
+
+    // `--json` after --title can only be that option's value here.
+    const asValue = await cms("foo", "--title", "--json");
+    expect(asValue.exitCode).toBe(2);
+    expect(asValue.stdout).toBe("");
+    expect(asValue.stderr.startsWith("USAGE_ERROR:")).toBe(true);
+
+    const topLevel = await cms("foo", "--json");
+    expect(topLevel.exitCode).toBe(2);
+    expect(JSON.parse(topLevel.stderr).error.code).toBe("USAGE_ERROR");
+  });
+
   it("shows image upload help and usage errors without a Bun converter", async () => {
     const { cms, errorCode } = setup();
 
@@ -335,22 +349,39 @@ describe("image upload Bun restart decision", () => {
     ["an extra argument", ["image", "upload", "a.png", "b.png", "--article", "blog/post.md"]],
     ["an unknown option", ["image", "upload", "photo.png", "--article", "blog/post.md", "--wat"]],
   ])("keeps %s on Node without Bun", (_name, argv) => {
-    expect(imageUploadNeedsBun(argv).needsBun).toBe(false);
+    expect(imageUploadNeedsBun(argv, {}).needsBun).toBe(false);
   });
 
   it("restarts only a validated upload under Bun", () => {
     expect(
-      imageUploadNeedsBun(["image", "upload", "photo.png", "--article", "blog/post.md"]),
+      imageUploadNeedsBun(["image", "upload", "photo.png", "--article", "blog/post.md"], {}),
     ).toEqual({ needsBun: true, json: false });
     expect(
-      imageUploadNeedsBun(["image", "upload", "photo.png", "--article", "blog/post.md", "--json"]),
+      imageUploadNeedsBun(
+        ["image", "upload", "photo.png", "--article", "blog/post.md", "--json"],
+        {},
+      ),
     ).toEqual({ needsBun: true, json: true });
     // `--json` as an option value is not JSON mode.
-    expect(imageUploadNeedsBun(["image", "upload", "photo.png", "--article=--json"])).toEqual({
+    expect(imageUploadNeedsBun(["image", "upload", "photo.png", "--article=--json"], {})).toEqual({
       needsBun: true,
       json: false,
     });
-    expect(imageUploadNeedsBun(["article", "list"])).toEqual({ needsBun: false, json: false });
+    expect(imageUploadNeedsBun(["article", "list"], {})).toEqual({
+      needsBun: false,
+      json: false,
+    });
+  });
+
+  it("keeps an upload with a bad --timeout or CMS_API_URL on Node as a usage error", () => {
+    const upload = ["image", "upload", "photo.png", "--article", "blog/post.md"];
+    expect(imageUploadNeedsBun([...upload, "--timeout", "0"], {}).needsBun).toBe(false);
+    expect(imageUploadNeedsBun(upload, { CMS_API_URL: "http://cms.example.com" }).needsBun).toBe(
+      false,
+    );
+    expect(imageUploadNeedsBun(upload, { CMS_API_URL: "https://cms.example.com" }).needsBun).toBe(
+      true,
+    );
   });
 });
 
@@ -368,6 +399,21 @@ describe("malformed successful responses", () => {
   it("reports a wrong-shaped list response as UNEXPECTED_RESPONSE", async () => {
     const { errorCode, fetchMock } = setup();
     fetchMock.mockResolvedValue(Response.json({ data: {}, meta: {} }));
+
+    expect(await errorCode("article", "list")).toEqual({
+      exitCode: 1,
+      code: "UNEXPECTED_RESPONSE",
+    });
+  });
+
+  it.each([
+    ["a null entry", { data: [null], meta: {} }],
+    ["an entry without the listed fields", { data: [{}], meta: { total: 0, nextCursor: null } }],
+    ["meta without total and nextCursor", { data: [], meta: {} }],
+    ["a non-string nextCursor", { data: [], meta: { total: 0, nextCursor: 42 } }],
+  ])("reports a list response with %s as UNEXPECTED_RESPONSE", async (_name, body) => {
+    const { errorCode, fetchMock } = setup();
+    fetchMock.mockResolvedValue(Response.json(body));
 
     expect(await errorCode("article", "list")).toEqual({
       exitCode: 1,
@@ -482,6 +528,64 @@ describe("auth login timeout", () => {
       vi.restoreAllMocks();
     }
   });
+
+  it("escalates to SIGKILL when cloudflared ignores SIGTERM", async () => {
+    const pidFile = join(dir, "cloudflared.pid");
+    // A shell fake starts fast enough that its SIGTERM trap is installed
+    // long before the 1s deadline below, even under parallel test load.
+    await writeFile(
+      join(dir, "cloudflared"),
+      [
+        "#!/bin/sh",
+        "trap '' TERM",
+        `printf '%s' "$$" > "$FAKE_CLOUDFLARED_PID_FILE"`,
+        "while true; do sleep 1; done",
+        "",
+      ].join("\n"),
+      { mode: 0o755 },
+    );
+    const originalPath = process.env.PATH;
+    process.env.PATH = `${dir}:${originalPath ?? ""}`;
+    process.env.FAKE_CLOUDFLARED_PID_FILE = pidFile;
+    const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+    let pid: number | undefined;
+    try {
+      const pending = login("https://cms-cli.example.com", AbortSignal.timeout(1000));
+      // The fake writes its pid only after installing the SIGTERM handler,
+      // so waiting for the file proves the deadline will exercise escalation.
+      for (let attempt = 0; pid === undefined && attempt < 200; attempt++) {
+        pid = Number(await readFile(pidFile, "utf8").catch(() => "")) || undefined;
+        if (pid === undefined) {
+          await wait(25);
+        }
+      }
+      expect(pid).toBeDefined();
+      await expect(pending).rejects.toMatchObject({ code: "TIMEOUT" });
+
+      let alive = true;
+      for (let attempt = 0; alive && attempt < 120; attempt++) {
+        try {
+          process.kill(pid ?? 0, 0);
+        } catch {
+          alive = false;
+        }
+        if (alive) {
+          await wait(50);
+        }
+      }
+      expect(alive).toBe(false);
+    } finally {
+      if (pid !== undefined) {
+        try {
+          process.kill(pid, "SIGKILL");
+        } catch {
+          // Already gone.
+        }
+      }
+      process.env.PATH = originalPath;
+      delete process.env.FAKE_CLOUDFLARED_PID_FILE;
+    }
+  }, 15_000);
 
   it("fails login with TIMEOUT at once when the signal is already aborted", async () => {
     await expect(

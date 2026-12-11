@@ -12,7 +12,7 @@ const runningUnderBun = (globalThis as { Bun?: unknown }).Bun !== undefined;
 // Only `image upload` needs Bun (ADR-077); the rest of the CLI stays on
 // Node. The command is parsed on Node first, so --help and usage errors
 // exit 0/2 here without Bun, and only a validated upload is restarted.
-const bunPlan = runningUnderBun ? undefined : imageUploadNeedsBun(argv);
+const bunPlan = runningUnderBun ? undefined : imageUploadNeedsBun(argv, process.env);
 
 if (bunPlan?.needsBun) {
   const result = spawnSync("bun", [process.argv[1] ?? "", ...argv], { stdio: "inherit" });
