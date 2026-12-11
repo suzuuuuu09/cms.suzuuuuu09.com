@@ -190,6 +190,55 @@ describe("discarding a draft in the mock store", () => {
     expect(saved.frontmatterRaw).not.toContain("publishedOnce");
   });
 
+  it("restores a version without publishedOnce onto a draft-only article that carries it", async () => {
+    const handlers = createMockArticleHandlers();
+    const created = await handlers.createArticle(web, {
+      type: "blog",
+      slug: "other",
+      body: "Other.",
+    });
+    const [version] = await handlers.listVersions(web, { id: created.id });
+    const marked = await handlers.updateArticle(web, {
+      id: created.id,
+      revision: created.revision,
+      frontmatterRaw: `${created.frontmatterRaw}publishedOnce: true\n`,
+    });
+
+    const restored = await handlers.restoreVersion(web, {
+      id: created.id,
+      revision: marked.revision,
+      commit: version?.commit ?? "",
+    });
+
+    expect(restored).toMatchObject({ status: "draft", hasDraft: true, onMain: false });
+    expect(restored.frontmatterRaw).not.toContain("publishedOnce");
+  });
+
+  it("restores a deleted fixed page without adding publication fields", async () => {
+    const handlers = createMockArticleHandlers();
+    const main = await handlers.getArticle(web, { id: "about.md", ref: "draft" });
+    await handlers.deleteArticle(web, { id: "about.md", revision: main.revision });
+    const [lifecycle] = await handlers.listHistory(web, { id: "about.md" });
+    const [version] = await handlers.listVersions(web, {
+      id: "about.md",
+      lifecycle: lifecycle?.lifecycleId ?? undefined,
+    });
+
+    const restored = await handlers.restoreVersion(web, {
+      id: "about.md",
+      revision: null,
+      commit: version?.commit ?? "",
+    });
+
+    expect(restored.frontmatterRaw).toBe(main.frontmatterRaw);
+    expect(restored).toMatchObject({
+      status: "draft",
+      hasDraft: true,
+      onMain: false,
+      slug: "about",
+    });
+  });
+
   it("starts an edited published article's history from its published text", async () => {
     const handlers = createMockArticleHandlers();
     const main = await handlers.getArticle(web, { id: PUBLISHED_ID, ref: "draft" });

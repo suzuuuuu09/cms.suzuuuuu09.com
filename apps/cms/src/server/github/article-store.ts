@@ -871,14 +871,19 @@ export function createGitHubArticleHandlers(
           );
         }
 
-        assertSavableFrontmatter(validated.type, version.frontmatterRaw, current);
+        // Without main there is no published text to inherit a slug lock from,
+        // so the restored draft is checked as a new article, not as an edit
+        // of the current draft, whose publishedOnce may be the thing removed.
+        const previous = article.main !== undefined ? current : undefined;
+        assertSavableFrontmatter(validated.type, version.frontmatterRaw, previous);
         const frontmatterRaw = frontmatterForRestore(
+          validated.type,
           version.frontmatterRaw,
           fallbackSlug,
           article.main !== undefined,
         );
         if (frontmatterRaw !== version.frontmatterRaw) {
-          assertSavableFrontmatter(validated.type, frontmatterRaw, current);
+          assertSavableFrontmatter(validated.type, frontmatterRaw, previous);
         }
 
         const text = joinArticleFile(frontmatterRaw, version.body);

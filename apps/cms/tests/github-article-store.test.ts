@@ -1241,6 +1241,53 @@ describe("restoring a version on GitHub", () => {
     expect(saved).not.toContain("publishedOnce");
   });
 
+  it("restores a version without publishedOnce onto a draft-only article that carries it", async () => {
+    const { handlers } = setup();
+    const created = await handlers.createArticle(web, { type: "blog", slug: "fresh" });
+    const commit = created.revision.slice("v1:d:".length);
+    const marked = await handlers.updateArticle(web, {
+      id: created.id,
+      revision: created.revision,
+      frontmatterRaw: `${created.frontmatterRaw}publishedOnce: true\n`,
+    });
+
+    const restored = await handlers.restoreVersion(web, {
+      id: created.id,
+      revision: marked.revision,
+      commit,
+    });
+
+    expect(restored).toMatchObject({ status: "draft", hasDraft: true, onMain: false });
+    expect(restored.frontmatterRaw).not.toContain("publishedOnce");
+  });
+
+  it("restores a deleted fixed page without adding publication fields", async () => {
+    const github = new FakeGitHub({ "about.md": "---\ntitle: About\n---\nAbout body.\n" });
+    const handlers = createGitHubArticleHandlers(github);
+    const main = await handlers.getArticle(web, { id: "about.md", ref: "draft" });
+    await handlers.deleteArticle(web, { id: "about.md", revision: main.revision });
+    const [historyRef] = await github.listRefs(historyRefPrefix("about.md"));
+    const lifecycleId = historyRef?.name.split("/").at(-1) ?? "";
+    const [version] = await handlers.listVersions(web, {
+      id: "about.md",
+      lifecycle: lifecycleId,
+    });
+
+    const restored = await handlers.restoreVersion(web, {
+      id: "about.md",
+      revision: null,
+      commit: version?.commit ?? "",
+    });
+
+    expect(restored.frontmatterRaw).toBe(main.frontmatterRaw);
+    expect(restored).toMatchObject({
+      status: "draft",
+      hasDraft: true,
+      onMain: false,
+      slug: "about",
+    });
+  });
+
   it("does not overwrite an article recreated under the removed ID", async () => {
     const context = setup();
     const commit = await discardedFresh(context);

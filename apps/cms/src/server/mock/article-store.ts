@@ -597,14 +597,19 @@ export function createMockArticleHandlers(options: MockArticleStoreOptions = {})
         );
       }
 
-      assertSavableFrontmatter(validated.type, frontmatterRaw, current);
+      // Without main there is no published text to inherit a slug lock from,
+      // so the restored draft is checked as a new article, not as an edit
+      // of the current draft, whose publishedOnce may be the thing removed.
+      const previous = entry.main !== undefined ? current : undefined;
+      assertSavableFrontmatter(validated.type, frontmatterRaw, previous);
       const restoredFrontmatterRaw = frontmatterForRestore(
+        validated.type,
         frontmatterRaw,
         fallbackSlug,
         entry.main !== undefined,
       );
       if (restoredFrontmatterRaw !== frontmatterRaw) {
-        assertSavableFrontmatter(validated.type, restoredFrontmatterRaw, current);
+        assertSavableFrontmatter(validated.type, restoredFrontmatterRaw, previous);
       }
 
       const nextVersion = entry.version + 1;

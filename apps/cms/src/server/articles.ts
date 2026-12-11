@@ -261,14 +261,16 @@ export function assertSavableFrontmatter(
  * A version restored onto an article main does not hold becomes a new draft,
  * so publication fields a formerly published text carries would make it look
  * published or lock its slug; reset them as duplication does (#127). Callers
- * validate the version first, because the reset re-parses the YAML.
+ * validate the version first, because the reset re-parses the YAML. A fixed
+ * page needs no reset: its file name is its identity, not its frontmatter.
  */
 export function frontmatterForRestore(
+  type: ArticleType,
   frontmatterRaw: string,
   fallbackSlug: string,
   onMain: boolean,
 ): string {
-  if (onMain) {
+  if (onMain || type === "page") {
     return frontmatterRaw;
   }
   return duplicateFrontmatter(frontmatterRaw, {
