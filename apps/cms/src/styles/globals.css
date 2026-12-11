@@ -181,6 +181,28 @@
   }
 }
 
+/* ADR-097: the outer .article-scroll scrolls so the title above the body
+   scrolls away with it. The measure variable is repeated here because the
+   title sits outside .atomic-cm-editor, where it would otherwise be
+   undefined. */
+.article-scroll {
+  --atomic-editor-measure: none;
+}
+
+@media (min-width: 64rem) {
+  .article-scroll {
+    --atomic-editor-measure: calc(42em + 4rem);
+  }
+}
+
+.article-scroll .atomic-cm-editor {
+  height: auto;
+}
+
+.article-scroll .atomic-cm-editor .cm-editor {
+  height: auto;
+}
+
 /* ADR-090 Decisions 6-7 are phone-only; the desktop keeps the package's
    link and heading look. */
 @media (max-width: 63.999rem) {
