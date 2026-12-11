@@ -141,7 +141,7 @@ describe("Access JWT authentication, actor separation, and origin boundary", () 
     expect(published.data.status).toBe("published");
   });
 
-  it("rejects a JSON body over 5 MiB with 413 in the standard error shape", async () => {
+  it("rejects a JSON body over 8 MiB with 413 in the standard error shape", async () => {
     const app = createCmsServerApi({ resolveConfig: () => testAuth.authConfig });
     const webToken = await testAuth.signAccessJwt({ aud: TEST_WEB_AUD, email: TEST_EMAIL });
 
@@ -156,7 +156,7 @@ describe("Access JWT authentication, actor separation, and origin boundary", () 
       body: JSON.stringify({
         type: "blog",
         slug: "oversized-json",
-        body: "x".repeat(5 * 1024 * 1024 + 1),
+        body: "x".repeat(8 * 1024 * 1024 + 1),
       }),
     });
 
@@ -165,9 +165,44 @@ describe("Access JWT authentication, actor separation, and origin boundary", () 
       error: {
         code: "PAYLOAD_TOO_LARGE",
         message: "The request body is too large.",
-        hint: `Send a JSON body of at most ${5 * 1024 * 1024} bytes.`,
+        hint: `Send a JSON body of at most ${8 * 1024 * 1024} bytes.`,
       },
     });
+  });
+
+  it("accepts an update whose 1,000,000-character body escapes to six bytes per character", async () => {
+    const app = createCmsServerApi({ resolveConfig: () => testAuth.authConfig });
+    const webToken = await testAuth.signAccessJwt({ aud: TEST_WEB_AUD, email: TEST_EMAIL });
+    const headers = {
+      cookie: `CF_Authorization=${webToken}`,
+      origin: TEST_WEB_ORIGIN,
+      "sec-fetch-site": "same-origin",
+      "content-type": "application/json",
+    };
+
+    const createRes = await app.request(`https://${TEST_WEB_HOST}/api/articles`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ type: "blog", slug: "escaped-body" }),
+    });
+    expect(createRes.status).toBe(201);
+    const created = (await createRes.json()) as { data: { id: string; revision: string } };
+
+    // U+0001 is a valid body character at the schema maximum, and JSON
+    // escapes it as \u0001: six bytes per character, past the old 5 MiB cap.
+    const body = String.fromCharCode(1).repeat(1_000_000);
+    const payload = JSON.stringify({ id: created.data.id, revision: created.data.revision, body });
+    expect(new TextEncoder().encode(payload).byteLength).toBeGreaterThan(5 * 1024 * 1024);
+
+    const res = await app.request(`https://${TEST_WEB_HOST}/api/articles/item`, {
+      method: "PATCH",
+      headers,
+      body: payload,
+    });
+
+    expect(res.status).toBe(200);
+    const updated = (await res.json()) as { data: { body: string } };
+    expect(updated.data.body).toBe(body);
   });
 
   it("enforces Origin and Sec-Fetch-Site protection on Web state-changing endpoints", async () => {

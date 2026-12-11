@@ -240,12 +240,15 @@ const validationHook = (
 };
 
 /**
- * The largest JSON body a route accepts. Article bodies cap at 1,000,000
- * characters (`schemas.ts`), at most ~4 MiB in UTF-8, so 5 MiB leaves room
- * for the JSON wrapper and the other fields while still stopping an
- * oversized body before it is buffered whole.
+ * The largest JSON body a route accepts. The largest strings any route
+ * takes are `body` (1,000,000 characters) and `frontmatterRaw` (100,000)
+ * on the update route (`schemas.ts`): 1,100,000 UTF-16 units in all. In
+ * JSON a unit can cost six bytes when it is escaped as `\uXXXX`, so a
+ * schema-valid body can reach ~6.6 MB before the other fields and the
+ * JSON wrapper. 8 MiB sits above that worst case while still stopping a
+ * body that no schema would accept before it is buffered whole.
  */
-const MAX_JSON_BODY_BYTES = 5 * 1024 * 1024;
+const MAX_JSON_BODY_BYTES = 8 * 1024 * 1024;
 
 const jsonBodyLimit = bodyLimit({
   maxSize: MAX_JSON_BODY_BYTES,
@@ -272,9 +275,10 @@ function imageTooLargeError(): CmsApiHttpError {
  * Reads an image body counting bytes as they arrive, and stops at
  * `MAX_ASSET_UPLOAD_BYTES`: a declared `Content-Length` over the limit is
  * rejected before any read, and a streamed body is abandoned as soon as
- * the running total passes it, so one upload cannot consume the Worker
- * memory limit. A body up to the limit is returned whole for the store's
- * own checks; no body arrives as empty and lets the store judge it.
+ * the running total passes it, so the chunks kept here never add up to
+ * more than the limit. A body up to the limit is returned whole for the
+ * store's own checks. When the request has no body, this returns an
+ * empty array and the store's checks reject it.
  */
 async function readImageBodyBounded(request: Request): Promise<Uint8Array> {
   const lengthHeader = request.headers.get("content-length")?.trim() ?? null;
