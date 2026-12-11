@@ -152,7 +152,7 @@ Cloudflare の Workers & Pages > `cms-web` > Settings > Variables and Secrets �
 
 ## Phase 6：本番接続
 
-記事の保存先を、テスト用リポジトリから `portfolio-content` に切り替えるまでの手順。**各手順は、その場で利用者の承認を得てから行う。** この節は2026-12-11に用意したもので、同日に手順1を読み取りだけで行った（結果は [ADR-056](decisions/056-zero-cost-configuration.md) の2026-12-11の追記）。Workers Builds が月の上限で止まることは確かめられず、Workers Paid の契約がないことから、未確認のまま進めると利用者が決めた。同日に、手順2のうち Access の外からの `302`・Web 用のポリシーの2段階認証（設定）・`cloudflared` での `"actor":"cli"` と、手順3（clone して最新の main を確認）、手順6-1（ルールセット `cms-main-protection`）、手順6-2のうち GitHub App への Actions: Read の追加と承認を行った。手順4も同日に行い、公開バケットのカスタムドメインを外してから Worker をデプロイするまで約6秒で、`assets/` の231件が Worker 経由で `200` と `Cache-Control: public, max-age=31536000, immutable` を返し、公開バケットのカスタムドメインは0件、`r2.dev` は無効（`401`）であることを確かめた。デプロイには、Workers Scripts・Workers Routes・DNS の書き込みだけを持つ期限3時間のアカウントのトークンを作って使い、終わった後に削除した。残りは、手順2の Web 用ログインで2段階認証のコードを求められることと Service Token で `403` になることの確認、手順5、手順6-2のうちインストール先を `portfolio-content` だけに変えること（手順6-4の直前に行う）、手順6-3〜6-6である。
+記事の保存先を、テスト用リポジトリから `portfolio-content` に切り替えるまでの手順。**各手順は、その場で利用者の承認を得てから行う。** この節は2026-12-11に用意したもので、同日に手順1を読み取りだけで行った（結果は [ADR-056](decisions/056-zero-cost-configuration.md) の2026-12-11の追記）。Workers Builds が月の上限で止まることは確かめられず、Workers Paid の契約がないことから、未確認のまま進めると利用者が決めた。同日に、手順2のうち Access の外からの `302`・Web 用のポリシーの2段階認証（設定）・`cloudflared` での `"actor":"cli"` と、手順3（clone して最新の main を確認）、手順6-1（ルールセット `cms-main-protection`）、手順6-2のうち GitHub App への Actions: Read の追加と承認を行った。手順4も同日に行い、公開バケットのカスタムドメインを外してから Worker をデプロイするまで約6秒で、`assets/` の231件が Worker 経由で `200` と `Cache-Control: public, max-age=31536000, immutable` を返し、公開バケットのカスタムドメインは0件、`r2.dev` は無効（`401`）であることを確かめた。デプロイには、Workers Scripts・Workers Routes・DNS の書き込みだけを持つ期限3時間のアカウントのトークンを作って使い、終わった後に削除した。同日に、手順2の Service Token の確認（`main` のデプロイ後の CI ステップが成功）、手順5（利用者が端末のサイトデータを削除）、手順6-2のインストール先の変更（利用者）、手順6-3・6-4を行った。Secret の切り替えは `cf workers secrets bulk-edit` で2つを1回で変え、`preserve` は前の版の `workers/message` をつけた版を作り直して戻した（下の「ドメイン設定を引き継ぐ状態に戻す」）。`DEPLOY_ENABLED` を戻した後の CI の `deploy` と Service Token の確認は成功した。手順6-5のうち、CLI 用のホストの記事一覧（`GET /api/articles`）が `portfolio-content` の32件を返すことを書き込みなしで確かめた。残りは、手順2の Web 用ログインで2段階認証のコードを求められることの確認、手順6-5の Web 画面での確認（記事一覧と公開の確認ダイアログ）、手順6-6である。
 
 ### 着手前に確かめたこと（2026-12-11、読み取りのみ）
 
@@ -244,7 +244,7 @@ Cloudflare の Workers & Pages > `cms-web` > Settings > Variables and Secrets �
   1. `void.config.ts` に `preview_urls` がないことを確かめ、`.void/project.json` があれば消す。
   2. 最新の版が稼働中の版でなければ、手順3と同じ方法で一度デプロイする。
   3. `pnpm exec void deploy` を実行し、既存の Worker へのリンクに「Yes」と答える。`last updated via the script API` で止まったら、次へ進む。
-  4. `cf workers versions create --prebuilt` を実行し、最後の更新が自分のデプロイだと確かめてから続行する。`cf workers versions get` で、Secret の名前が前の版と同じことを確かめる。
+  4. `cf workers versions create --prebuilt` を実行し、最後の更新が自分のデプロイだと確かめてから続行する。Void は `preserve` を稼働中の**版**の `workers/message` から読むため、デプロイにだけ注釈をつけても足りない。2026-12-11 は、`apps/cms` で `pnpm build` の後、`--message` に `"preserve":true` を含む前の版の `workers/message` をそのまま渡して版を作った（確認の問いがあるため端末で実行する。手順3の `void deploy` は省いた）。`cf workers versions get` で、Secret の名前が前の版と同じことを確かめる。
   5. `cf workers deployments create` でその版に100%切り替え、`pnpm exec void deploy --platform cloudflare` を実行する。
 - **端末をなくした**：Cloudflare のパスワードを変え、Zero Trust の Team & Resources > Users で自分のセッションを無効にする（Revoke）。
 - **認証アプリを使えなくなった**：Zero Trust の Team & Resources > Users で自分の MFA devices を消し、手順2の6で登録し直す。
