@@ -36,7 +36,8 @@ const STATUS_BADGES: Record<
   { label: string; variant: "default" | "secondary" | "outline" }
 > = {
   draft: { label: "下書き", variant: "outline" },
-  published: { label: "公開中", variant: "default" },
+  // The glossary term, matching the status filter above, not a second wording.
+  published: { label: "公開済み", variant: "default" },
   unpublished: { label: "非公開", variant: "secondary" },
 };
 
@@ -264,6 +265,9 @@ export function ArticleList({
             size="sm"
             variant={view.type === type ? "secondary" : "ghost"}
             aria-pressed={view.type === type}
+            // The secondary tint alone is nearly invisible in light mode, so
+            // the chosen tab also gets weight and an underline (not colour only).
+            className={view.type === type ? "font-bold underline underline-offset-4" : undefined}
             onClick={() => update({ type })}
           >
             {label}
@@ -383,7 +387,15 @@ export function ArticleList({
                 aria-current={article.id === currentId ? "page" : undefined}
                 className="flex min-w-0 flex-1 flex-col gap-1 px-4 py-2 text-sm hover:bg-muted aria-[current=page]:bg-muted"
               >
-                <span className="font-medium">{article.title || "（無題）"}</span>
+                <span
+                  className={
+                    article.id === currentId
+                      ? "font-bold underline underline-offset-2"
+                      : "font-medium"
+                  }
+                >
+                  {article.title || "（無題）"}
+                </span>
                 <span className="flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
                   <code>{article.id}</code>
                   {/* Removed articles carry no main state, so their rows get no publication badge. */}

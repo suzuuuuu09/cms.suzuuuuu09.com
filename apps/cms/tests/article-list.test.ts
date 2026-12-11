@@ -215,7 +215,7 @@ describe("finding articles in the list", () => {
       ]),
     );
 
-    expect(rowsByTitle.get("いろは")).toContain("公開中");
+    expect(rowsByTitle.get("いろは")).toContain("公開済み");
     expect(rowsByTitle.get("かきく")).toContain("非公開");
     expect(rowsByTitle.get("あいう")).toContain("下書き");
   });

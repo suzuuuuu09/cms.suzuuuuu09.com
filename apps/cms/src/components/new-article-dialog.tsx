@@ -16,8 +16,15 @@ interface NewArticleDialogProps {
   onCreated: (articleId: string) => void;
 }
 
+// Shown names match the article list tabs; the stored values stay blog/product.
+const TYPE_LABELS: Record<CreatableArticleType, string> = {
+  blog: "ブログ",
+  product: "作品",
+};
+
 export function NewArticleDialog({ client, onCreated }: NewArticleDialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const openerRef = useRef<HTMLButtonElement | null>(null);
   const [type, setType] = useState<CreatableArticleType>("blog");
   const [slug, setSlug] = useState("");
   const [title, setTitle] = useState("");
@@ -59,7 +66,14 @@ export function NewArticleDialog({ client, onCreated }: NewArticleDialogProps) {
 
   return (
     <>
-      <Button variant="ghost" size="sm" onClick={() => dialogRef.current?.showModal()}>
+      <Button
+        variant="ghost"
+        size="sm"
+        onClick={(event) => {
+          openerRef.current = event.currentTarget;
+          dialogRef.current?.showModal();
+        }}
+      >
         <Plus className="h-4 w-4" />
         新規作成
       </Button>
@@ -67,6 +81,7 @@ export function NewArticleDialog({ client, onCreated }: NewArticleDialogProps) {
       <dialog
         ref={dialogRef}
         aria-labelledby="new-article-heading"
+        onClose={() => openerRef.current?.focus()}
         // Closing now would not stop the request, which then opens the new article unexpectedly.
         onCancel={(event) => submitting && event.preventDefault()}
         className="m-auto w-[min(28rem,calc(100%-2rem))] rounded-lg border border-border bg-background p-4 text-foreground backdrop:bg-black/40"
@@ -79,7 +94,10 @@ export function NewArticleDialog({ client, onCreated }: NewArticleDialogProps) {
           <fieldset className="flex gap-4 text-sm">
             <legend className="mb-1 text-sm font-medium">コレクション</legend>
             {creatableArticleTypeSchema.options.map((option) => (
-              <label key={option} className="flex items-center gap-1">
+              <label
+                key={option}
+                className={`flex items-center gap-1 ${type === option ? "font-bold" : ""}`}
+              >
                 <input
                   type="radio"
                   name="type"
@@ -87,7 +105,7 @@ export function NewArticleDialog({ client, onCreated }: NewArticleDialogProps) {
                   checked={type === option}
                   onChange={() => setType(option)}
                 />
-                {option}
+                {TYPE_LABELS[option]}
               </label>
             ))}
           </fieldset>

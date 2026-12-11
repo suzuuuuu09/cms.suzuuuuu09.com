@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { MouseEvent, ReactNode } from "react";
 import { useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 
@@ -77,7 +77,12 @@ export function ConfirmActionDialog<T>({
   children,
 }: ConfirmActionDialogProps<T>) {
   const dialogRef = useRef<HTMLDialogElement>(null);
+  // The browser returns focus to the opener only when it held focus, which a
+  // mouse or touch tap does not guarantee; remembering it makes closing land
+  // back on the trigger on every path (button, Esc, or a body's close control).
+  const openerRef = useRef<HTMLButtonElement | null>(null);
   const headingId = useId();
+  const descriptionId = useId();
   const [preparation, setPreparation] = useState<T | null>(null);
   const [preparing, setPreparing] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -110,7 +115,8 @@ export function ConfirmActionDialog<T>({
     }
   };
 
-  const open = () => {
+  const open = (event: MouseEvent<HTMLButtonElement>) => {
+    openerRef.current = event.currentTarget;
     setPreparation(null);
     setError(null);
     setActionError(null);
@@ -159,6 +165,8 @@ export function ConfirmActionDialog<T>({
       <dialog
         ref={dialogRef}
         aria-labelledby={headingId}
+        aria-describedby={descriptionId}
+        onClose={() => openerRef.current?.focus()}
         // Closing now would not stop the preparation or the action request.
         onCancel={(event) => busy && event.preventDefault()}
         className="m-auto w-[min(28rem,calc(100%-2rem))] rounded-lg border border-border bg-background p-4 text-foreground backdrop:bg-black/40"
@@ -168,7 +176,9 @@ export function ConfirmActionDialog<T>({
             {heading}
           </h2>
           {targetLabel && <p className="break-words text-sm font-medium">{targetLabel}</p>}
-          <p className="text-xs text-muted-foreground">{description}</p>
+          <p id={descriptionId} className="text-xs text-muted-foreground">
+            {description}
+          </p>
 
           {preparing && (
             <p role="status" className="text-sm text-muted-foreground">

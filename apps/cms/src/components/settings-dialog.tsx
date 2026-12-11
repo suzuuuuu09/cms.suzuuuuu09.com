@@ -7,7 +7,7 @@ import {
   TEXTLINT_INITIAL_RULES,
 } from "@cms/api-contract/schemas";
 import { Settings } from "lucide-react";
-import { type FormEvent, useEffect, useId, useRef, useState } from "react";
+import { type FormEvent, type MouseEvent, useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   type FieldErrors,
@@ -52,6 +52,7 @@ interface SettingsDialogProps {
 
 export function SettingsDialog({ client, onSettingsChange }: SettingsDialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const openerRef = useRef<HTMLButtonElement | null>(null);
   const conflictRef = useRef<HTMLDivElement>(null);
   const uid = useId().replace(/:/g, "");
   const qualityId = `${uid}-quality`;
@@ -122,7 +123,8 @@ export function SettingsDialog({ client, onSettingsChange }: SettingsDialogProps
     }
   };
 
-  const open = () => {
+  const open = (event: MouseEvent<HTMLButtonElement>) => {
+    openerRef.current = event.currentTarget;
     dialogRef.current?.showModal();
     void load();
   };
@@ -307,6 +309,7 @@ export function SettingsDialog({ client, onSettingsChange }: SettingsDialogProps
       <dialog
         ref={dialogRef}
         aria-labelledby={`${uid}-heading`}
+        onClose={() => openerRef.current?.focus()}
         // Closing now would not stop the request; the save outcome would be lost.
         // With unsaved edits, Esc asks first, like the close button does.
         onCancel={(event) => {
