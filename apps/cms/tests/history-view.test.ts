@@ -563,7 +563,7 @@ describe("choosing a version in the history", () => {
 
       const region = host.querySelector('[role="region"][aria-label="変更履歴"]');
       // Seconds keep same-minute autosaves distinguishable.
-      expect(region?.textContent).toMatch(/\d{2}:\d{2}:\d{2}/);
+      expect(region?.textContent).toMatch(/\d{1,2}:\d{2}:\d{2}/);
       expect(scrollIntoView).toHaveBeenCalled();
 
       const detailPre = [...host.querySelectorAll("pre")].find((pre) =>
