@@ -18,25 +18,62 @@ import { wait } from "./test-utils";
 const originalMatchMedia = window.matchMedia;
 let screenWide = false;
 let coarsePointer = false;
+const mediaQueryEntries: Array<{
+  query: string;
+  listeners: Set<(event: MediaQueryListEvent) => void>;
+}> = [];
 
 beforeEach(() => {
   screenWide = false;
   coarsePointer = false;
-  window.matchMedia = ((query: string) => ({
-    matches: query.includes("min-width")
-      ? screenWide
-      : query.includes("pointer: coarse")
-        ? coarsePointer
-        : false,
-    media: query,
-    onchange: null,
-    addEventListener() {},
-    removeEventListener() {},
-    dispatchEvent() {
-      return false;
-    },
-  })) as unknown as typeof window.matchMedia;
+  mediaQueryEntries.length = 0;
+  window.matchMedia = ((query: string) => {
+    const entry = {
+      query,
+      listeners: new Set<(event: MediaQueryListEvent) => void>(),
+    };
+    mediaQueryEntries.push(entry);
+    return {
+      get matches() {
+        return query.includes("min-width")
+          ? screenWide
+          : query.includes("pointer: coarse")
+            ? coarsePointer
+            : false;
+      },
+      media: query,
+      onchange: null,
+      addEventListener(_type: string, callback: (event: MediaQueryListEvent) => void) {
+        entry.listeners.add(callback);
+      },
+      removeEventListener(_type: string, callback: (event: MediaQueryListEvent) => void) {
+        entry.listeners.delete(callback);
+      },
+      dispatchEvent() {
+        return false;
+      },
+    };
+  }) as unknown as typeof window.matchMedia;
 });
+
+// Fires the width-query listeners, as a rotation/resize that crosses a
+// breakpoint would. Other queries (CodeMirror's, for example) are left
+// alone: their listeners expect events shaped for them.
+function fireMediaChange() {
+  for (const entry of mediaQueryEntries) {
+    if (!entry.query.includes("min-width")) {
+      continue;
+    }
+    const event = {
+      type: "change",
+      matches: screenWide,
+      media: entry.query,
+    } as MediaQueryListEvent;
+    for (const listener of entry.listeners) {
+      listener(event);
+    }
+  }
+}
 
 afterEach(() => {
   window.matchMedia = originalMatchMedia;
@@ -116,7 +153,87 @@ describe("editor top bar on a narrow screen (ADR-086 Decision 6)", () => {
 
     expect(details?.open).toBe(true);
   });
+
+  it("closes on an outside tap, on Esc (back to the summary), and when a dialog starts", async () => {
+    const { host } = await mountPublishedEditor("blog/mobile-ux-menu-close.md");
+    const summary = Array.from(host.querySelectorAll("summary")).find(
+      (element) => element.textContent === "その他",
+    );
+    const details = summary?.closest("details");
+    expect(details).toBeDefined();
+
+    await clickButton(summary ?? undefined);
+    expect(details?.open).toBe(true);
+
+    // A pointerdown on the body, outside the menu, closes it.
+    await act(async () => {
+      host.querySelector(".cm-editor")?.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+      await wait(20);
+    });
+    expect(details?.open).toBe(false);
+
+    // Esc closes it and returns focus to the summary.
+    await clickButton(summary ?? undefined);
+    expect(details?.open).toBe(true);
+    await act(async () => {
+      summary?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      await wait(20);
+    });
+    expect(details?.open).toBe(false);
+    expect(document.activeElement).toBe(summary);
+
+    // Starting the publish dialog closes the menu, but the dialog itself
+    // is in the top layer and stays open and displayed.
+    await clickButton(summary ?? undefined);
+    await clickButton(buttonByText(details as HTMLElement, "更新を公開"));
+    expect(details?.open).toBe(false);
+    const dialog = details?.querySelector<HTMLDialogElement>("dialog");
+    expect(dialog?.open).toBe(true);
+
+    // A pointerdown inside the open dialog does not close the dialog.
+    await act(async () => {
+      dialog?.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+      await wait(20);
+    });
+    expect(dialog?.open).toBe(true);
+
+    // Cancelling the dialog returns focus to the summary.
+    const cancel = Array.from(dialog?.querySelectorAll("button") ?? []).find(
+      (button) => button.textContent === "キャンセル",
+    );
+    await clickButton(cancel);
+    expect(dialog?.open).toBe(false);
+    expect(document.activeElement).toBe(summary);
+  });
+
+  it("restores the single-row original order at lg", async () => {
+    const { host } = await mountPublishedEditor("blog/mobile-ux-pc-order.md");
+
+    const badge = Array.from(host.querySelectorAll('[role="status"]')).find((element) =>
+      element.textContent?.includes("GitHub と一致"),
+    );
+    const saveButton = buttonByText(host, "保存");
+    const statusRow = badge?.parentElement;
+    const headerBlock = statusRow?.parentElement;
+
+    expect(headerBlock?.className).toContain("lg:flex");
+    expect(saveButton?.parentElement?.className).toContain("lg:contents");
+    expect(statusRow?.className).toContain("lg:contents");
+
+    expect(badge?.className).toContain("lg:order-1");
+    expect(saveButton?.className).toContain("lg:order-2");
+    expect(buttonByText(host, "下書きを破棄")?.className).toContain("lg:order-4");
+    expect(buttonByText(host, "画像")?.className).toContain("lg:order-5");
+    expect(buttonByText(host, "記事情報")?.className).toContain("lg:order-13");
+
+    const publishTrigger = buttonByText(detailsHost(host), "更新を公開");
+    expect(publishTrigger?.parentElement?.className).toContain("lg:[&>button]:order-8");
+  });
 });
+
+function detailsHost(host: HTMLElement): HTMLElement {
+  return host.querySelector("details") as HTMLElement;
+}
 
 describe("phone Markdown toolbar", () => {
   it("wraps instead of hiding buttons off-screen, and labels every icon button", async () => {
@@ -166,6 +283,37 @@ describe("focus handoff around the side sheet and history", () => {
 
     expect(dialog?.open).toBe(false);
     expect(view.hasFocus).toBe(true);
+  });
+
+  it("does not focus the editor when the first width determination is narrow", async () => {
+    localStorage.setItem("cms.pane.frontmatter", "open");
+    const { view } = await mountPublishedEditor("blog/mobile-ux-initial-narrow.md");
+    await act(async () => {
+      await wait(50);
+    });
+
+    expect(view.hasFocus).toBe(false);
+  });
+
+  it("does not focus the editor when the window rotates from wide to narrow", async () => {
+    screenWide = true;
+    localStorage.setItem("cms.pane.frontmatter", "open");
+    const { host, view } = await mountPublishedEditor("blog/mobile-ux-rotation.md");
+    await act(async () => {
+      await wait(30);
+    });
+    expect(view.hasFocus).toBe(false);
+
+    await act(async () => {
+      screenWide = false;
+      fireMediaChange();
+      await wait(50);
+    });
+
+    expect(view.hasFocus).toBe(false);
+    expect(host.querySelector<HTMLDialogElement>('dialog[aria-label="記事情報"]')?.open).toBe(
+      false,
+    );
   });
 
   it("focuses the history view on open and the editor again on close", async () => {
