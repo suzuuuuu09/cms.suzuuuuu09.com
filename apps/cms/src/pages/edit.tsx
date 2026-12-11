@@ -912,7 +912,7 @@ export default function EditPage({
               // Below lg this is the icon-only ghost button of ADR-090
               // Decision 4 (the coarse-pointer rule gives it 44px); the lg
               // sizes restore the labelled sm button the desktop had.
-              className={`${previewOpen ? "bg-accent text-accent-foreground " : ""}lg:h-8 lg:w-auto lg:px-3`}
+              className={`${previewOpen ? "bg-accent text-accent-foreground " : ""}pointer-coarse:w-11 lg:h-8 lg:w-auto lg:px-3`}
               aria-label={previewOpen ? "編集" : "プレビュー"}
               aria-pressed={previewOpen}
               disabled={!editorReady && !previewOpen}

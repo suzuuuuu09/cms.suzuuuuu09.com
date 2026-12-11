@@ -2970,9 +2970,8 @@ export function ArticleEditor({
   // ADR-090 Decisions 1-3: on a phone the page header's single row hosts the
   // save status and the "…" menu through the slots edit.tsx provides, and
   // the editor's own top row is not rendered there at all.
-  const showStatusInPhoneHeader = sidePane.isOverlay && statusSlot !== null;
-  const showMenuInPhoneHeader = sidePane.isOverlay && menuSlot !== null;
-  const usePhoneHeader = sidePane.isOverlay;
+  // Without both slots the editor keeps its own row, so nothing goes missing.
+  const usePhoneHeader = sidePane.isOverlay && statusSlot !== null && menuSlot !== null;
   // The status doubles as the save button only while an unsynced change can
   // actually be pushed; saveDisabled already covers 保存中 (ADR-090 Decision 2).
   const statusActsAsSave = hasUnsyncedChange && Boolean(client) && !saveDisabled;
@@ -3023,7 +3022,7 @@ export function ArticleEditor({
     <span role="status" aria-live="polite">
       <button
         type="button"
-        className="inline-flex min-w-0 items-center gap-1.5 rounded-full border border-border bg-card px-2 py-0.5 text-xs font-medium text-foreground hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="inline-flex min-w-0 items-center gap-1.5 rounded-full bg-accent px-2 py-0.5 text-xs font-medium text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         aria-label={`今すぐ GitHub に保存（状態：${syncStatus.long}）`}
         onClick={() => void handleManualSave()}
       >
@@ -3145,6 +3144,10 @@ export function ArticleEditor({
     </Button>
   );
 
+  const hasPublicationActions = Boolean(
+    publishAction || unpublishAction || deleteAction || discardAction,
+  );
+
   // The details element is the positioning context (the page header is not
   // relative), so the menu box hangs from its right edge, under the header.
   const phoneMenu = (
@@ -3158,7 +3161,7 @@ export function ArticleEditor({
       <summary
         ref={dangerousSummaryRef}
         aria-label="その他の操作"
-        className="inline-flex h-9 w-9 cursor-pointer list-none items-center justify-center rounded-md hover:bg-accent [&::-webkit-details-marker]:hidden"
+        className="inline-flex h-9 w-9 pointer-coarse:w-11 cursor-pointer list-none items-center justify-center rounded-md hover:bg-accent [&::-webkit-details-marker]:hidden"
       >
         <MoreHorizontal aria-hidden="true" className="h-5 w-5" />
         <span className="sr-only">その他</span>
@@ -3171,13 +3174,21 @@ export function ArticleEditor({
         <span className="px-3 py-2 text-sm text-muted-foreground tabular-nums">
           <DocumentCountShort count={count} />
         </span>
-        <hr className="border-border" />
-        {duplicateAction}
-        <hr className="border-border" />
-        {publishAction}
-        {unpublishAction}
-        {deleteAction}
-        {discardAction}
+        {duplicateAction && (
+          <>
+            <hr className="border-border" />
+            {duplicateAction}
+          </>
+        )}
+        {hasPublicationActions && (
+          <>
+            <hr className="border-border" />
+            {publishAction}
+            {unpublishAction}
+            {deleteAction}
+            {discardAction}
+          </>
+        )}
       </div>
     </details>
   );
@@ -3208,12 +3219,8 @@ export function ArticleEditor({
     >
       {/* ADR-090: on a phone the status and menu live in the page header's
           single row, portalled into the slots edit.tsx owns. */}
-      {showStatusInPhoneHeader && statusSlot && createPortal(phoneStatus, statusSlot)}
-      {showMenuInPhoneHeader &&
-        client &&
-        !effectiveMissing &&
-        menuSlot &&
-        createPortal(phoneMenu, menuSlot)}
+      {usePhoneHeader && statusSlot && createPortal(phoneStatus, statusSlot)}
+      {usePhoneHeader && menuSlot && createPortal(phoneMenu, menuSlot)}
       {/* Below lg this is one row — status, count, 保存, その他, 記事情報 —
           with situational notices in the row below it when any appear
           (ADR-087). At lg the inner rows become contents of this one flex
