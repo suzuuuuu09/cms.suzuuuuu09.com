@@ -840,6 +840,71 @@ describe("ArticleEditor autosync and protections", () => {
     expect(patchCalls.at(-1)?.body).toBe(`${remote.body}解錠後`);
   });
 
+  it("keeps input typed before yielding to a lower-id tab on screen, flagged unsaved and copyable", async () => {
+    // ADR-086 Decision 2 (review amendment): both tabs typed before hearing of
+    // each other, so the lower tab id keeps the article. This tab (higher id)
+    // becomes read-only, but its just-typed input is not discarded: it stays
+    // visible, is flagged as not yet saved, and can be copied out.
+    const id = "blog/yield-keeps-input.md";
+    await clearUnsyncedChange(id);
+    const remote = makeDoc({ id });
+    const { client, patchCalls } = createFakeClient(async (input) =>
+      jsonOk(makeDoc({ id, body: String(input.body), revision: "rev-2" })),
+    );
+    const { view, host, handle } = await mountEditor({
+      articleId: id,
+      articleType: "blog",
+      remote,
+      client,
+      // Long local-save windows keep the typed text in memory only, exactly
+      // the not-yet-in-IndexedDB state the amendment covers.
+      syncTimings: { ...FAST_TIMINGS, localSaveDelayMs: 10_000, localSaveMaxWaitMs: 10_000 },
+    });
+    const otherTab = new BroadcastChannel("cms-article-sync");
+    cleanups.push(() => otherTab.close());
+
+    await typeAtEnd(view, "譲る前の入力");
+    expect(await loadUnsyncedChange(id)).toBeUndefined();
+
+    // "\u0000-owner" sorts before any generated tab id, so this tab yields.
+    await act(async () => {
+      otherTab.postMessage({ type: "local-edit", tabId: "\u0000-owner", articleId: id });
+      await wait(30);
+    });
+
+    expect(view.state.readOnly).toBe(true);
+    expect(handle.getMarkdown()).toBe(`${remote.body}譲る前の入力`);
+    expect(alertText(host)).toContain("このタブの入力はまだ保存されていません");
+    expect(await loadUnsyncedChange(id)).toBeUndefined();
+    expect(patchCalls).toHaveLength(0);
+
+    const writeText = vi.fn(async (_text: string) => {});
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    });
+    const copyButton = [...host.querySelectorAll("button")].find((b) =>
+      b.textContent?.includes("本文と Frontmatter をコピー"),
+    );
+    expect(copyButton).toBeDefined();
+    await act(async () => {
+      copyButton?.click();
+      await wait(20);
+    });
+    expect(writeText).toHaveBeenCalledTimes(1);
+    const copied = String(writeText.mock.calls[0]?.[0] ?? "");
+    expect(copied).toContain("譲る前の入力");
+    expect(copied).toContain(remote.frontmatterRaw.trim());
+
+    // Once the owner lets go, this tab can edit again and the text is still there.
+    await act(async () => {
+      otherTab.postMessage({ type: "cleared", tabId: "\u0000-owner", articleId: id });
+      await wait(20);
+    });
+    expect(view.state.readOnly).toBe(false);
+    expect(handle.getMarkdown()).toBe(`${remote.body}譲る前の入力`);
+  });
+
   it("stops waiting for another tab that went silent without saying goodbye", async () => {
     const id = "blog/other-tab-crashed.md";
     await clearUnsyncedChange(id);

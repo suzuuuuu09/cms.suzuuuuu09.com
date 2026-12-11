@@ -126,7 +126,7 @@ const REMOTE_SAVE_MAX_WAIT_MS = 5 * 60 * 1000;
 export { BACKOFF_INITIAL_MS, BACKOFF_MAX_MS };
 
 const STORAGE_SAVE_LEAVE_MESSAGE =
-  "端末に保存できていない編集があります。このまま移動すると編集が失われる可能性があります。移動しますか？";
+  "端末に保存できていない編集があります。移動すると、端末に書けていない入力は失われます。移動しますか？";
 
 // Set when an in-app confirmation already approved leaving, so the
 // beforeunload handler for the following full-page navigation does not ask a
@@ -1263,25 +1263,16 @@ export function ArticleEditor({
       }
 
       editingTabIdsRef.current.set(tabId, Date.now());
+      // ADR-086 Decision 2 replaces ADR-060 §5's "save the stopped tab's input
+      // later": nothing is written to the shared record while the other tab
+      // owns it, so the pending write is dropped. But input typed before the
+      // lock was heard of is not discarded either — it stays on screen in the
+      // read-only editor, and the banner above the body says it is not saved
+      // yet and offers the copy-out, because the owning tab overwriting the
+      // record (or this tab closing) would otherwise lose it silently.
       pendingEdit.current = null;
       clearLocalTimers();
       clearRemoteTimers();
-      // ADR-086 Decision 2 replaces ADR-060 §5's "save the stopped tab's input
-      // later": this tab is read-only from here on, so anything it typed before
-      // hearing of the lock is turned back to the remote text instead of being
-      // kept in memory for a later save. The owning tab's text arrives through
-      // its synced remote.
-      const currentRemote = remoteRef.current;
-      if (differsFromRemote(latestContent.current, currentRemote)) {
-        latestContent.current = {
-          body: currentRemote.body,
-          frontmatterRaw: currentRemote.frontmatterRaw,
-        };
-        setFrontmatterRaw(currentRemote.frontmatterRaw);
-        applyRemoteBody(currentRemote.body);
-        updateHasUnsynced(false);
-        setLocalSavePending(false);
-      }
     };
 
     const releaseEditLock = (tabId: string) => {
@@ -1371,7 +1362,6 @@ export function ArticleEditor({
       tabSyncRef.current = null;
     };
   }, [
-    applyRemoteBody,
     applyRemoteUpdate,
     articleId,
     clearLocalTimers,
@@ -1379,7 +1369,6 @@ export function ArticleEditor({
     onRemoteSynced,
     runWhenNotComposing,
     syncTabFlags,
-    updateHasUnsynced,
   ]);
 
   const retryUnavailableNow = useCallback(() => {
@@ -1460,7 +1449,11 @@ export function ArticleEditor({
     flushRef.current();
     const savedLocally = otherTabEditingRef.current || (await localWriteRef.current);
     if (!savedLocally || pendingEdit.current) {
-      if (!window.confirm(STORAGE_SAVE_LEAVE_MESSAGE)) {
+      if (
+        !window.confirm(
+          "端末に保存できていない編集があります。再ログインすると、端末に書けていない入力は失われます。再ログインしますか？",
+        )
+      ) {
         return;
       }
     }
@@ -2752,7 +2745,7 @@ export function ArticleEditor({
               className="ml-2 h-6"
               onClick={() => void handleCopyArticleText()}
             >
-              本文をコピー
+              本文と Frontmatter をコピー
             </Button>
             {copyNotice && (
               <span role="status" className="ml-2">
@@ -2845,6 +2838,27 @@ export function ArticleEditor({
           className="border-b border-destructive/40 bg-destructive/10 px-4 py-2 text-sm font-medium text-destructive"
         >
           別タブで同じ記事を編集中のため、このタブでは編集できません。編集するには、もう一方のタブを閉じるか、編集中扱いが解除されるのを待ってください。
+          {/* ADR-086 Decision 2 (review amendment): input typed before this tab
+              yielded has not reached IndexedDB, so it stays visible here with a
+              copy-out instead of being silently dropped. */}
+          {localSavePending && hasUnsyncedChange && (
+            <span className="block pt-1">
+              このタブの入力はまだ保存されていません。
+              <Button
+                size="sm"
+                variant="outline"
+                className="ml-2 h-6"
+                onClick={() => void handleCopyArticleText()}
+              >
+                本文と Frontmatter をコピー
+              </Button>
+              {copyNotice && (
+                <span role="status" className="ml-2">
+                  {copyNotice}
+                </span>
+              )}
+            </span>
+          )}
         </div>
       )}
 

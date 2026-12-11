@@ -164,7 +164,7 @@ describe("when device storage fails", () => {
       value: { writeText },
     });
     const copyButton = [...host.querySelectorAll("button")].find((b) =>
-      b.textContent?.includes("本文をコピー"),
+      b.textContent?.includes("本文と Frontmatter をコピー"),
     );
     expect(copyButton).toBeDefined();
     await act(async () => {
