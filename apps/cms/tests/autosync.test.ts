@@ -582,8 +582,16 @@ describe("ArticleEditor autosync and protections", () => {
       expect(onFatalSyncError).toHaveBeenCalledWith(
         code,
         code === "UPSTREAM_MISCONFIGURED"
-          ? "サーバーの設定に問題があります。 管理者にお知らせください。（UPSTREAM_MISCONFIGURED）"
-          : "サーバーと画面のバージョンが合いません。 画面を再読み込みしても解決しない場合は、管理者にお知らせください。（INCOMPATIBLE_API_VERSION）",
+          ? {
+              message: "サーバーの設定に問題があります。",
+              nextStep: "管理者にお知らせください。",
+              code: "UPSTREAM_MISCONFIGURED",
+            }
+          : {
+              message: "サーバーと画面のバージョンが合いません。",
+              nextStep: "画面を再読み込みしても解決しない場合は、管理者にお知らせください。",
+              code: "INCOMPATIBLE_API_VERSION",
+            },
       );
       expect(alertText(mounted.host)).toContain(code);
       await mounted.close();

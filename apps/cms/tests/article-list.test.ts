@@ -347,6 +347,29 @@ describe("removed articles in the list", () => {
     expect(document.querySelector('[role="alert"]')).toBeNull();
   });
 
+  it("refetches the removed articles when the reload button is pressed", async () => {
+    let loads = 0;
+    const list = renderList(null, defaultArticles, async () => {
+      loads += 1;
+      if (loads === 1) {
+        throw new Error("offline");
+      }
+      return removed;
+    });
+    list.select("公開状態", "removed");
+    await act(async () => {});
+    expect(list.host.querySelector('[role="alert"]')?.textContent).toContain(
+      "破棄・削除済みの記事を取得できませんでした。",
+    );
+
+    list.choose("再読み込み");
+    await act(async () => {});
+
+    expect(loads).toBe(2);
+    expect(list.titles()).toEqual(["破棄した記事"]);
+    expect(list.host.querySelector('[role="alert"]')).toBeNull();
+  });
+
   it("is not offered without a way to fetch them", () => {
     expect(renderList().options("公開状態")).not.toContain("破棄・削除済み");
   });

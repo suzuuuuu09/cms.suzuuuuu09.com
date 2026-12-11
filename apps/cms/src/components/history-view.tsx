@@ -7,9 +7,15 @@ import type {
   VersionSummary,
 } from "@cms/api-contract/schemas";
 import { useEffect, useRef, useState } from "react";
+import { ApiErrorText } from "@/components/api-error-text";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { describeThrownError, formatApiErrorDisplay } from "@/lib/api-error-display";
+import {
+  describeThrownError,
+  describeThrownErrorParts,
+  formatApiErrorDisplay,
+  type ApiErrorDisplayParts,
+} from "@/lib/api-error-display";
 import { diffHunks } from "@/lib/article-merge";
 import { ApiResponseError, parseApiErrorResponse } from "@/lib/sync-polling";
 
@@ -26,7 +32,7 @@ interface HistoryViewProps {
 
 type Load<T> =
   | { status: "loading" }
-  | { status: "error"; message: string }
+  | { status: "error"; parts: ApiErrorDisplayParts }
   | { status: "ready"; data: T };
 
 const STATE_LABELS: Record<LifecycleSummary["state"], string> = {
@@ -89,7 +95,9 @@ function VersionList({
       .$get({ query })
       .then(readData<VersionSummary[]>)
       .then((data) => setVersions({ status: "ready", data }))
-      .catch((error: unknown) => setVersions({ status: "error", message: errorMessage(error) }));
+      .catch((error: unknown) =>
+        setVersions({ status: "error", parts: describeThrownErrorParts(error) }),
+      );
   }
 
   return (
@@ -113,7 +121,8 @@ function VersionList({
       )}
       {versions?.status === "error" && (
         <p role="alert" className="flex items-center gap-2 px-3 pb-2 text-xs text-destructive">
-          版の一覧を取得できませんでした。{versions.message}
+          版の一覧を取得できませんでした。
+          <ApiErrorText parts={versions.parts} />
           <Button size="sm" variant="outline" className="h-6" onClick={load}>
             再試行
           </Button>
@@ -235,7 +244,7 @@ export function HistoryView({
       .then((data) => !cancelled && setLifecycles({ status: "ready", data }))
       .catch(
         (error: unknown) =>
-          !cancelled && setLifecycles({ status: "error", message: errorMessage(error) }),
+          !cancelled && setLifecycles({ status: "error", parts: describeThrownErrorParts(error) }),
       );
     return () => {
       cancelled = true;
@@ -297,7 +306,7 @@ export function HistoryView({
             }
           });
       })
-      .catch((error: unknown) => show({ status: "error", message: errorMessage(error) }));
+      .catch((error: unknown) => show({ status: "error", parts: describeThrownErrorParts(error) }));
   }
 
   async function restore(chosen: ArticleVersion) {
@@ -334,7 +343,10 @@ export function HistoryView({
       )}
       {lifecycles.status === "error" && (
         <p role="alert" className="flex flex-wrap items-center gap-2 text-sm text-destructive">
-          <span>変更履歴を取得できませんでした。{lifecycles.message}</span>
+          <span>
+            変更履歴を取得できませんでした。
+            <ApiErrorText parts={lifecycles.parts} />
+          </span>
           <Button
             size="sm"
             variant="outline"
@@ -365,7 +377,10 @@ export function HistoryView({
       )}
       {version?.status === "error" && (
         <p role="alert" className="flex flex-wrap items-center gap-2 text-sm text-destructive">
-          <span>版を取得できませんでした。{version.message}</span>
+          <span>
+            版を取得できませんでした。
+            <ApiErrorText parts={version.parts} />
+          </span>
           <Button
             size="sm"
             variant="outline"

@@ -11,7 +11,12 @@ import {
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { DEPLOY_STATUS_UNKNOWN_REASON, describeThrownError } from "@/lib/api-error-display";
+import { ApiErrorText } from "@/components/api-error-text";
+import {
+  DEPLOY_STATUS_UNKNOWN_REASON,
+  describeThrownErrorParts,
+  type ApiErrorDisplayParts,
+} from "@/lib/api-error-display";
 import {
   getDeployStatusSnapshot,
   subscribeDeployStatuses,
@@ -210,7 +215,10 @@ export function ArticleList({
 
   const storedView = loadedView ?? DEFAULT_VIEW;
   const [removedArticles, setRemovedArticles] = useState<ArticleSummary[] | null>(null);
-  const [removedError, setRemovedError] = useState<string | null>(null);
+  const [removedError, setRemovedError] = useState<ApiErrorDisplayParts | null>(null);
+  // Bumped by the retry button: after a failure removedArticles is still
+  // null, so setting it again would not retrigger the fetch effect.
+  const [removedReloadKey, setRemovedReloadKey] = useState(0);
   const showRemoved = storedView.removed && loadRemovedArticles !== undefined;
 
   useEffect(() => {
@@ -223,13 +231,13 @@ export function ArticleList({
       .then((items) => !cancelled && setRemovedArticles(items))
       .catch((error: unknown) => {
         if (!cancelled) {
-          setRemovedError(describeThrownError(error));
+          setRemovedError(describeThrownErrorParts(error));
         }
       });
     return () => {
       cancelled = true;
     };
-  }, [showRemoved, removedArticles, loadRemovedArticles]);
+  }, [showRemoved, removedArticles, loadRemovedArticles, removedReloadKey]);
 
   const sourceArticles = showRemoved ? (removedArticles ?? []) : articles;
   const articlesOfType = sourceArticles.filter((article) => article.type === storedView.type);
@@ -343,7 +351,8 @@ export function ArticleList({
       {view.removed && removedError && (
         <div className="flex flex-wrap items-center gap-2 px-4 py-2">
           <p role="alert" className="text-sm text-destructive">
-            破棄・削除済みの記事を取得できませんでした。{removedError}
+            破棄・削除済みの記事を取得できませんでした。
+            <ApiErrorText parts={removedError} />
           </p>
           <Button
             size="sm"
@@ -351,7 +360,7 @@ export function ArticleList({
             className="h-6"
             onClick={() => {
               setRemovedError(null);
-              setRemovedArticles(null);
+              setRemovedReloadKey((key) => key + 1);
             }}
           >
             再読み込み
@@ -393,10 +402,9 @@ export function ArticleList({
         {visibleArticles.map((article) => {
           const deploy = view.removed ? undefined : deploySnapshot.get(article.id);
           const badge = deploy ? deployBadge(deploy) : null;
-          const runUrl =
-            deploy?.status?.status === "failure" || deploy?.status?.status === "unknown"
-              ? deploy.status.runUrl
-              : null;
+          // Only a failure carries a run to link to; `unknown` stops
+          // polling without one (ADR-083), so its rows get no link.
+          const runUrl = deploy?.status?.status === "failure" ? deploy.status.runUrl : null;
           const deployUnknown = deploy?.status?.status === "unknown";
           return (
             <li key={article.id} className="flex items-start">

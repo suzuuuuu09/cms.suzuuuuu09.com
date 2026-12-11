@@ -136,11 +136,23 @@ export const NETWORK_ERROR_MESSAGE =
 
 /** Why a deploy can still be `unknown` after polling stops (ADR-083, ADR-086 Decision 5). */
 export const DEPLOY_STATUS_UNKNOWN_REASON =
-  "権限がない、10分で確定しなかった、GitHub の実行が見つからないといった理由が考えられます。";
+  "GitHub の実行を読み取れなかった（権限がないなど）か、10分で確定しなかった可能性があります。";
 
 export interface ApiErrorDisplayInput {
   code?: string;
   hint?: string;
+  /** HTTP status of a reply that carried no usable error body (e.g. a non-JSON 502). */
+  status?: number;
+}
+
+/**
+ * One server error as separate pieces, so the screen can render the code
+ * small (ADR-086 Decision 5) instead of taking one flat string.
+ */
+export interface ApiErrorDisplayParts {
+  readonly message: string;
+  readonly nextStep?: string;
+  readonly code?: string;
 }
 
 const JAPANESE_TEXT = /[぀-ヿ一-鿿]/;
@@ -150,23 +162,46 @@ function isCmsErrorCode(code: string | undefined): code is CmsErrorCode {
 }
 
 /**
- * The reader-facing sentence for one parsed API error. A code the table
- * does not know yet still gets Japanese words plus the raw code, so a new
- * server code degrades visibly instead of showing the English message;
- * no code at all means the reply never arrived in usable form.
+ * The pieces of one parsed API error. A code the table does not know yet
+ * still gets Japanese words plus the raw code, so a new server code
+ * degrades visibly instead of showing the English message. A reply with
+ * an HTTP status but no code (a non-JSON gateway error) is a server
+ * failure, not a lost connection; only a failure with neither — the
+ * request itself never landed — is the communication failure sentence.
  */
-export function formatApiErrorDisplay(input: ApiErrorDisplayInput): string {
-  const { code, hint } = input;
+export function describeApiError(input: ApiErrorDisplayInput): ApiErrorDisplayParts {
+  const { code, hint, status } = input;
+  const trimmedHint = hint?.trim();
+  const japaneseHint = trimmedHint && JAPANESE_TEXT.test(trimmedHint) ? trimmedHint : undefined;
   if (isCmsErrorCode(code)) {
     const entry = API_ERROR_DISPLAY[code];
-    const trimmedHint = hint?.trim();
-    const nextStep = trimmedHint && JAPANESE_TEXT.test(trimmedHint) ? trimmedHint : entry.hint;
-    return `${entry.message} ${nextStep}（${code}）`;
+    return { message: entry.message, nextStep: japaneseHint ?? entry.hint, code };
   }
   if (code) {
-    return `サーバーでエラーが発生しました。もう一度お試しください。（${code}）`;
+    return {
+      message: "サーバーでエラーが発生しました。",
+      nextStep: japaneseHint ?? "もう一度お試しください。",
+      code,
+    };
   }
-  return NETWORK_ERROR_MESSAGE;
+  if (status !== undefined) {
+    return {
+      message: `サーバーでエラーが起きました（HTTP ${status}）。`,
+      nextStep: "時間をおいてもう一度お試しください。",
+    };
+  }
+  return { message: NETWORK_ERROR_MESSAGE };
+}
+
+/** Joins the pieces into the one flat sentence text-only places still need. */
+export function formatApiErrorParts(parts: ApiErrorDisplayParts): string {
+  const sentences = [parts.message, parts.nextStep].filter(Boolean).join(" ");
+  return parts.code ? `${sentences}（${parts.code}）` : sentences;
+}
+
+/** The reader-facing sentence for one parsed API error, as flat text. */
+export function formatApiErrorDisplay(input: ApiErrorDisplayInput): string {
+  return formatApiErrorParts(describeApiError(input));
 }
 
 /**
@@ -176,29 +211,33 @@ export function formatApiErrorDisplay(input: ApiErrorDisplayInput): string {
  * written; anything else — a dropped fetch, a browser's English network
  * error — becomes the communication failure sentence.
  */
-export function describeThrownError(error: unknown): string {
+export function describeThrownErrorParts(error: unknown): ApiErrorDisplayParts {
   if (error !== null && typeof error === "object") {
     const parsed = (error as { parsed?: unknown }).parsed;
     if (parsed !== null && typeof parsed === "object") {
-      return formatApiErrorDisplay(parsed as ApiErrorDisplayInput);
+      return describeApiError(parsed as ApiErrorDisplayInput);
     }
   }
   if (error instanceof Error) {
     if (JAPANESE_TEXT.test(error.message)) {
-      return error.message;
+      return { message: error.message };
     }
     const code = (error as { code?: unknown }).code;
     if (typeof code === "string" && isCmsErrorCode(code)) {
       const hint = (error as { hint?: unknown }).hint;
-      return formatApiErrorDisplay({
+      return describeApiError({
         code,
         hint: typeof hint === "string" ? hint : undefined,
       });
     }
-    return NETWORK_ERROR_MESSAGE;
+    return describeApiError({});
   }
   if (typeof error === "string" && JAPANESE_TEXT.test(error)) {
-    return error;
+    return { message: error };
   }
-  return NETWORK_ERROR_MESSAGE;
+  return describeApiError({});
+}
+
+export function describeThrownError(error: unknown): string {
+  return formatApiErrorParts(describeThrownErrorParts(error));
 }

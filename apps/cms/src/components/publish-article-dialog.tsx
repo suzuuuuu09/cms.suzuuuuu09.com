@@ -223,16 +223,6 @@ export function PublishArticleDialog({
               {deployStatus?.status === "unknown" && (
                 <p role="status" className="text-sm text-muted-foreground">
                   デプロイの状態は取得できませんでした。{DEPLOY_STATUS_UNKNOWN_REASON}
-                  {deployStatus.runUrl && (
-                    <a
-                      href={deployStatus.runUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="underline"
-                    >
-                      GitHub の実行を見る
-                    </a>
-                  )}
                 </p>
               )}
             </div>

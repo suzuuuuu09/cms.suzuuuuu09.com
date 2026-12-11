@@ -1,5 +1,5 @@
 import type { ArticleSyncState, CmsErrorCode } from "@cms/api-contract/schemas";
-import { formatApiErrorDisplay } from "@/lib/api-error-display";
+import { describeApiError, type ApiErrorDisplayParts } from "@/lib/api-error-display";
 
 export const POLL_INTERVAL_MS = 10_000;
 export const BACKOFF_INITIAL_MS = 10_000;
@@ -27,9 +27,13 @@ export class ApiResponseError extends Error {
 export type SyncFailureAction =
   | { kind: "auth" }
   | { kind: "conflict" }
-  | { kind: "invalid-frontmatter"; message: string }
+  | { kind: "invalid-frontmatter"; parts: ApiErrorDisplayParts }
   | { kind: "missing" }
-  | { kind: "fatal"; code: "UPSTREAM_MISCONFIGURED" | "INCOMPATIBLE_API_VERSION"; message: string }
+  | {
+      kind: "fatal";
+      code: "UPSTREAM_MISCONFIGURED" | "INCOMPATIBLE_API_VERSION";
+      parts: ApiErrorDisplayParts;
+    }
   | { kind: "unavailable"; retryAfterSeconds?: number };
 
 export function classifySyncError(parsed: ParsedApiError): SyncFailureAction {
@@ -44,9 +48,10 @@ export function classifySyncError(parsed: ParsedApiError): SyncFailureAction {
   if (parsed.status === 422 || parsed.code === "INVALID_FRONTMATTER") {
     return {
       kind: "invalid-frontmatter",
-      message: formatApiErrorDisplay({
+      parts: describeApiError({
         code: parsed.code ?? "INVALID_FRONTMATTER",
         hint: parsed.hint,
+        status: parsed.status,
       }),
     };
   }
@@ -57,7 +62,7 @@ export function classifySyncError(parsed: ParsedApiError): SyncFailureAction {
     return {
       kind: "fatal",
       code: parsed.code,
-      message: formatApiErrorDisplay({ code: parsed.code, hint: parsed.hint }),
+      parts: describeApiError({ code: parsed.code, hint: parsed.hint, status: parsed.status }),
     };
   }
   return { kind: "unavailable", retryAfterSeconds: parsed.retryAfterSeconds };

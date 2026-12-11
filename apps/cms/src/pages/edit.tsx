@@ -29,7 +29,14 @@ import { ResponsivePane, usePane } from "@/components/responsive-pane";
 import { SettingsDialog } from "@/components/settings-dialog";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Button } from "@/components/ui/button";
-import { describeThrownError, formatApiErrorDisplay } from "@/lib/api-error-display";
+import { ApiErrorText } from "@/components/api-error-text";
+import {
+  describeApiError,
+  describeThrownError,
+  describeThrownErrorParts,
+  formatApiErrorDisplay,
+  type ApiErrorDisplayParts,
+} from "@/lib/api-error-display";
 import { listAllArticles } from "@/lib/list-all-articles";
 import { requestRestore } from "@/lib/restore-version";
 import {
@@ -53,7 +60,7 @@ type OpenArticle =
   | { status: "none" }
   | { status: "loading" }
   | { status: "missing"; id: string; message: string }
-  | { status: "error"; message: string }
+  | { status: "error"; parts: ApiErrorDisplayParts }
   | {
       status: "ready";
       id: string;
@@ -70,7 +77,7 @@ type OpenArticle =
 type PollNotice =
   | { kind: "auth"; message: string }
   | { kind: "unavailable"; message: string }
-  | { kind: "fatal"; message: string };
+  | { kind: "fatal"; parts: ApiErrorDisplayParts };
 
 // Synced settings drive image conversion (ADR-073). Until they load — or if
 // loading fails — the editor falls back to the schema defaults, while the
@@ -129,7 +136,7 @@ export default function EditPage({
   // True only until the first list answer arrives, so "no articles yet" is
   // not shown as an empty list; later refetches keep the list on screen.
   const [listLoading, setListLoading] = useState(true);
-  const [listError, setListError] = useState<string | null>(null);
+  const [listError, setListError] = useState<ApiErrorDisplayParts | null>(null);
   const [unsyncedIds, setUnsyncedIds] = useState<Set<string>>(new Set());
   const [activeArticleId, setActiveArticleId] = useState<string | null>(null);
   const [openArticle, setOpenArticle] = useState<OpenArticle>({ status: "none" });
@@ -332,7 +339,7 @@ export default function EditPage({
         if (openArticleRef.current.status !== "ready" || openArticleRef.current.id !== id) {
           setOpenArticle({
             status: "error",
-            message: formatApiErrorDisplay(parsed),
+            parts: describeApiError(parsed),
           });
         }
         return;
@@ -384,7 +391,7 @@ export default function EditPage({
       })
       .catch((error: unknown) => {
         if (!cancelled) {
-          setListError(describeThrownError(error));
+          setListError(describeThrownErrorParts(error));
         }
       })
       .finally(() => {
@@ -419,9 +426,9 @@ export default function EditPage({
     }
 
     setOpenArticle({ status: "loading" });
-    void fetchArticleDocument(client, activeArticleId).catch(() => {
+    void fetchArticleDocument(client, activeArticleId).catch((error: unknown) => {
       if (!cancelled && activeArticleIdRef.current === activeArticleId) {
-        setOpenArticle({ status: "error", message: "記事を取得できません。" });
+        setOpenArticle({ status: "error", parts: describeThrownErrorParts(error) });
       }
     });
 
@@ -469,7 +476,7 @@ export default function EditPage({
       }
       if (action.kind === "fatal") {
         pollStoppedRef.current = true;
-        updatePollNotice({ kind: "fatal", message: action.message });
+        updatePollNotice({ kind: "fatal", parts: action.parts });
         return;
       }
 
@@ -705,7 +712,7 @@ export default function EditPage({
       setListError(null);
       setArticles(items);
     } catch (error: unknown) {
-      setListError(describeThrownError(error));
+      setListError(describeThrownErrorParts(error));
     }
   }, [client]);
 
@@ -827,7 +834,8 @@ export default function EditPage({
           {listError && (
             <div className="flex flex-wrap items-center gap-2 px-4 py-2">
               <p role="alert" className="text-sm text-destructive">
-                記事一覧を取得できませんでした。{listError}
+                記事一覧を取得できませんでした。
+                <ApiErrorText parts={listError} />
                 {/* /__dev/login exists only on the dev server. */}
                 {import.meta.env.DEV && (
                   <a className="underline" href="/__dev/login">
@@ -888,7 +896,11 @@ export default function EditPage({
             role="alert"
             className="border-b border-border bg-muted px-4 py-1.5 text-xs text-destructive"
           >
-            {pollNotice.message}
+            {pollNotice.kind === "fatal" ? (
+              <ApiErrorText parts={pollNotice.parts} />
+            ) : (
+              pollNotice.message
+            )}
             {pollNotice.kind === "auth" && (
               <Button
                 size="sm"
@@ -964,7 +976,7 @@ export default function EditPage({
           {openArticle.status === "error" && (
             <div className="flex flex-wrap items-center gap-2 p-4">
               <p role="alert" className="text-sm text-destructive">
-                {openArticle.message}
+                <ApiErrorText parts={openArticle.parts} />
               </p>
               {client && activeArticleId && (
                 <Button
@@ -973,9 +985,12 @@ export default function EditPage({
                   className="h-6"
                   onClick={() => {
                     setOpenArticle({ status: "loading" });
-                    void fetchArticleDocument(client, activeArticleId).catch(() => {
+                    void fetchArticleDocument(client, activeArticleId).catch((error: unknown) => {
                       if (activeArticleIdRef.current === activeArticleId) {
-                        setOpenArticle({ status: "error", message: "記事を取得できません。" });
+                        setOpenArticle({
+                          status: "error",
+                          parts: describeThrownErrorParts(error),
+                        });
                       }
                     });
                   }}
@@ -1050,7 +1065,7 @@ export default function EditPage({
                     message: "認証が切れています。再ログインしてください。",
                   })
                 }
-                onFatalSyncError={(_code, message) => handleStopPolling({ kind: "fatal", message })}
+                onFatalSyncError={(_code, parts) => handleStopPolling({ kind: "fatal", parts })}
                 onRefreshBacklinks={() => {
                   if (client) {
                     void fetchBacklinks(client, openArticle.id);

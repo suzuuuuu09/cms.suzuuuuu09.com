@@ -25,7 +25,8 @@ import {
   videoDiffLines,
   videoFromForm,
 } from "@/lib/settings-form";
-import { NETWORK_ERROR_MESSAGE, formatApiErrorDisplay } from "@/lib/api-error-display";
+import { ApiErrorText } from "@/components/api-error-text";
+import { describeApiError, type ApiErrorDisplayParts } from "@/lib/api-error-display";
 import { parseApiErrorResponse } from "@/lib/sync-polling";
 
 // The initial rules never change at runtime, so the read-only display in
@@ -44,6 +45,15 @@ const ERROR_FIELD_LABELS: ReadonlyArray<readonly [keyof FieldErrors, string]> = 
   ["maxFps", "最大fps"],
   ["textlintRules", "textlintのルール"],
 ];
+
+/** A load failure: the shared error pieces plus the sentence that follows them. */
+interface LoadError {
+  parts: ApiErrorDisplayParts;
+  suffix: string;
+}
+
+/** A save failure from the server (pieces) or already a finished Japanese sentence. */
+type SaveError = { kind: "api"; parts: ApiErrorDisplayParts } | { kind: "text"; text: string };
 
 interface SettingsDialogProps {
   client: CmsRpcClient;
@@ -75,8 +85,8 @@ export function SettingsDialog({ client, onSettingsChange }: SettingsDialogProps
   );
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [saveError, setSaveError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<LoadError | null>(null);
+  const [saveError, setSaveError] = useState<SaveError | null>(null);
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [conflict, setConflict] = useState<SettingsDocument | null>(null);
   const [saved, setSaved] = useState(false);
@@ -93,20 +103,20 @@ export function SettingsDialog({ client, onSettingsChange }: SettingsDialogProps
       if (!res.ok) {
         const error = await parseApiErrorResponse(res);
         setLoaded(null);
-        setLoadError(
-          error?.code === "INVALID_SETTINGS"
-            ? `設定を読み込めませんでした。保存された設定に問題があります（INVALID_SETTINGS）。初期値では上書きしません。`
-            : `設定を読み込めませんでした。${formatApiErrorDisplay(error)} 初期値では上書きしません。`,
-        );
+        setLoadError({
+          parts: describeApiError(error),
+          suffix: " 初期値では上書きしません。",
+        });
         return;
       }
       const document = (await res.json()).data;
       const parsed = settingsDocumentSchema.safeParse(document);
       if (!parsed.success) {
         setLoaded(null);
-        setLoadError(
-          "設定を読み込めませんでした。保存された設定に問題があります。初期値では上書きしません。",
-        );
+        setLoadError({
+          parts: { message: "保存された設定に問題があります。" },
+          suffix: " 初期値では上書きしません。",
+        });
         return;
       }
       setLoaded(parsed.data);
@@ -116,9 +126,10 @@ export function SettingsDialog({ client, onSettingsChange }: SettingsDialogProps
       onSettingsChange?.(parsed.data);
     } catch {
       setLoaded(null);
-      setLoadError(
-        `設定を読み込めませんでした。${NETWORK_ERROR_MESSAGE}「再読込」を押してください。初期値では上書きしません。`,
-      );
+      setLoadError({
+        parts: describeApiError({}),
+        suffix: "「再読込」を押してください。初期値では上書きしません。",
+      });
     } finally {
       setLoading(false);
     }
@@ -160,13 +171,14 @@ export function SettingsDialog({ client, onSettingsChange }: SettingsDialogProps
           if (latest) {
             setConflict(latest);
           } else {
-            setSaveError(
-              "設定がほかの端末で変更されていましたが、最新の内容を確認できませんでした。「再読込」を押してください。",
-            );
+            setSaveError({
+              kind: "text",
+              text: "設定がほかの端末で変更されていましたが、最新の内容を確認できませんでした。「再読込」を押してください。",
+            });
           }
           return;
         }
-        setSaveError(`保存できませんでした。${formatApiErrorDisplay(error)}`);
+        setSaveError({ kind: "api", parts: describeApiError(error) });
         return;
       }
       const document = (await res.json()).data;
@@ -179,7 +191,10 @@ export function SettingsDialog({ client, onSettingsChange }: SettingsDialogProps
       setSaved(true);
       onSettingsChange?.(document);
     } catch {
-      setSaveError("保存できませんでした。通信状態を確認してもう一度お試しください。");
+      setSaveError({
+        kind: "text",
+        text: "保存できませんでした。通信状態を確認してもう一度お試しください。",
+      });
     } finally {
       setSaving(false);
     }
@@ -331,7 +346,11 @@ export function SettingsDialog({ client, onSettingsChange }: SettingsDialogProps
 
           {loadError && (
             <div role="alert" className="flex flex-col items-start gap-2 text-sm text-destructive">
-              <p>{loadError}</p>
+              <p>
+                設定を読み込めませんでした。
+                <ApiErrorText parts={loadError.parts} />
+                {loadError.suffix}
+              </p>
               <Button
                 type="button"
                 variant="outline"
@@ -346,7 +365,14 @@ export function SettingsDialog({ client, onSettingsChange }: SettingsDialogProps
 
           {saveError && (
             <p role="alert" className="text-sm text-destructive">
-              {saveError}
+              {saveError.kind === "api" ? (
+                <>
+                  保存できませんでした。
+                  <ApiErrorText parts={saveError.parts} />
+                </>
+              ) : (
+                saveError.text
+              )}
             </p>
           )}
 

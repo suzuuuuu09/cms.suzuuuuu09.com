@@ -58,10 +58,12 @@ import {
 } from "@/components/text-count-status";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { ApiErrorText } from "@/components/api-error-text";
 import {
   NETWORK_ERROR_MESSAGE,
   describeThrownError,
   formatApiErrorDisplay,
+  type ApiErrorDisplayParts,
 } from "@/lib/api-error-display";
 import { describeCreateError, SLUG_FORMAT_MESSAGE } from "@/lib/article-creation";
 import {
@@ -259,8 +261,8 @@ type SyncBlock =
   | { kind: "auth" }
   | { kind: "unavailable" }
   | { kind: "missing" }
-  | { kind: "invalid-frontmatter"; message: string }
-  | { kind: "fatal"; code: "UPSTREAM_MISCONFIGURED" | "INCOMPATIBLE_API_VERSION"; message: string };
+  | { kind: "invalid-frontmatter"; parts: ApiErrorDisplayParts }
+  | { kind: "fatal"; parts: ApiErrorDisplayParts };
 
 /** One editor image or video upload's retry state, kept out of React state (ADR-070, ADR-080). */
 interface InternalImageJob {
@@ -340,7 +342,7 @@ interface ArticleEditorProps {
   onAuthExpired?: () => void;
   onFatalSyncError?: (
     code: "UPSTREAM_MISCONFIGURED" | "INCOMPATIBLE_API_VERSION",
-    message: string,
+    parts: ApiErrorDisplayParts,
   ) => void;
   onRefreshBacklinks?: () => void;
   onOpenList?: () => void;
@@ -1026,7 +1028,7 @@ export function ArticleEditor({
     );
     if (issue) {
       clearRemoteTimers();
-      updateSyncBlock({ kind: "invalid-frontmatter", message: issue });
+      updateSyncBlock({ kind: "invalid-frontmatter", parts: { message: issue } });
       if (manual) {
         openFrontmatterForIssue(
           checkDraftFrontmatter(
@@ -1096,7 +1098,7 @@ export function ArticleEditor({
           return;
         }
         if (action.kind === "invalid-frontmatter") {
-          updateSyncBlock({ kind: "invalid-frontmatter", message: action.message });
+          updateSyncBlock({ kind: "invalid-frontmatter", parts: action.parts });
           if (manual) {
             openFrontmatterForIssue(
               checkDraftFrontmatter(
@@ -1114,8 +1116,8 @@ export function ArticleEditor({
           return;
         }
         if (action.kind === "fatal") {
-          updateSyncBlock({ kind: "fatal", code: action.code, message: action.message });
-          onFatalSyncError?.(action.code, action.message);
+          updateSyncBlock({ kind: "fatal", parts: action.parts });
+          onFatalSyncError?.(action.code, action.parts);
           return;
         }
 
@@ -1422,7 +1424,7 @@ export function ArticleEditor({
           isPublishedOnMainRef.current,
         );
         if (issue) {
-          updateSyncBlock({ kind: "invalid-frontmatter", message: issue });
+          updateSyncBlock({ kind: "invalid-frontmatter", parts: { message: issue } });
         } else {
           scheduleRemoteSave();
         }
@@ -1459,8 +1461,7 @@ export function ArticleEditor({
       if (syncBlockRef.current?.kind !== "fatal") {
         updateSyncBlock({
           kind: "fatal",
-          code: "UPSTREAM_MISCONFIGURED",
-          message: "API 側のエラーにより同期を停止しています。",
+          parts: { message: "API 側のエラーにより同期を停止しています。" },
         });
       }
     }
@@ -1536,7 +1537,7 @@ export function ArticleEditor({
       );
       if (issue) {
         clearRemoteTimers();
-        updateSyncBlock({ kind: "invalid-frontmatter", message: issue });
+        updateSyncBlock({ kind: "invalid-frontmatter", parts: { message: issue } });
       } else {
         if (syncBlockRef.current?.kind === "invalid-frontmatter") {
           updateSyncBlock(null);
@@ -1828,7 +1829,7 @@ export function ArticleEditor({
       );
       if (issue) {
         clearRemoteTimers();
-        updateSyncBlock({ kind: "invalid-frontmatter", message: issue });
+        updateSyncBlock({ kind: "invalid-frontmatter", parts: { message: issue } });
       } else {
         if (syncBlockRef.current?.kind === "invalid-frontmatter") {
           updateSyncBlock(null);
@@ -3197,7 +3198,7 @@ export function ArticleEditor({
           {syncBlock?.kind === "invalid-frontmatter" && (
             <span role="alert" className="text-destructive lg:order-20">
               Frontmatter に不備があるため GitHub への自動保存を一時停止しています。
-              {syncBlock.message}
+              <ApiErrorText parts={syncBlock.parts} />
               <Button
                 size="sm"
                 variant="outline"
@@ -3212,7 +3213,8 @@ export function ArticleEditor({
           )}
           {syncBlock?.kind === "fatal" && (
             <span role="alert" className="text-destructive lg:order-21">
-              同期を停止しました。{syncBlock.message}
+              同期を停止しました。
+              <ApiErrorText parts={syncBlock.parts} />
             </span>
           )}
         </div>

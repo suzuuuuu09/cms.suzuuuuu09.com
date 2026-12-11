@@ -4,10 +4,11 @@ import {
   API_ERROR_DISPLAY,
   DEPLOY_STATUS_UNKNOWN_REASON,
   NETWORK_ERROR_MESSAGE,
+  describeApiError,
   describeThrownError,
   formatApiErrorDisplay,
 } from "@/lib/api-error-display";
-import { ApiResponseError } from "@/lib/sync-polling";
+import { ApiResponseError, parseApiErrorResponse } from "@/lib/sync-polling";
 
 describe("API error display (ADR-086 Decision 5)", () => {
   it("has Japanese wording for every server error code", () => {
@@ -56,6 +57,44 @@ describe("API error display (ADR-086 Decision 5)", () => {
     expect(text).toContain("（SOME_FUTURE_CODE）");
   });
 
+  it("uses a Japanese hint even for a code the table does not know yet", () => {
+    expect(formatApiErrorDisplay({ code: "SOME_FUTURE_CODE", hint: "日本語の指示です。" })).toBe(
+      "サーバーでエラーが発生しました。 日本語の指示です。（SOME_FUTURE_CODE）",
+    );
+    expect(formatApiErrorDisplay({ code: "SOME_FUTURE_CODE", hint: "Do something." })).toBe(
+      "サーバーでエラーが発生しました。 もう一度お試しください。（SOME_FUTURE_CODE）",
+    );
+  });
+
+  it("separates HTTP failures without a code from communication failures", () => {
+    expect(describeApiError({ status: 502 })).toEqual({
+      message: "サーバーでエラーが起きました（HTTP 502）。",
+      nextStep: "時間をおいてもう一度お試しください。",
+    });
+    const text = formatApiErrorDisplay({ status: 502 });
+    expect(text).toContain("HTTP 502");
+    expect(text).not.toContain("通信できませんでした");
+  });
+
+  it("does not call a non-JSON HTTP reply a communication failure", async () => {
+    const parsed = await parseApiErrorResponse(
+      new Response("<html><body>Bad Gateway</body></html>", { status: 502 }),
+    );
+    expect(parsed.status).toBe(502);
+    const text = formatApiErrorDisplay(parsed);
+    expect(text).toContain("サーバーでエラーが起きました（HTTP 502）。");
+    expect(text).not.toContain(NETWORK_ERROR_MESSAGE);
+  });
+
+  it("splits a coded error into message, next step, and code", () => {
+    expect(describeApiError({ code: "REVISION_CONFLICT", status: 409 })).toEqual({
+      message: "ほかの端末で更新されていました。",
+      nextStep: "最新の内容を読み込み直してから、もう一度お試しください。",
+      code: "REVISION_CONFLICT",
+    });
+    expect(describeApiError({})).toEqual({ message: NETWORK_ERROR_MESSAGE });
+  });
+
   it("reports a missing or unreadable reply as a communication failure", () => {
     expect(formatApiErrorDisplay({})).toBe(NETWORK_ERROR_MESSAGE);
     expect(describeThrownError(new TypeError("Failed to fetch"))).toBe(NETWORK_ERROR_MESSAGE);
@@ -77,8 +116,9 @@ describe("API error display (ADR-086 Decision 5)", () => {
   });
 
   it("names the possible reasons an unknown deploy state happens", () => {
-    expect(DEPLOY_STATUS_UNKNOWN_REASON).toContain("権限がない");
+    expect(DEPLOY_STATUS_UNKNOWN_REASON).toContain("GitHub の実行を読み取れなかった");
+    expect(DEPLOY_STATUS_UNKNOWN_REASON).toContain("権限がないなど");
     expect(DEPLOY_STATUS_UNKNOWN_REASON).toContain("10分で確定しなかった");
-    expect(DEPLOY_STATUS_UNKNOWN_REASON).toContain("GitHub の実行が見つからない");
+    expect(DEPLOY_STATUS_UNKNOWN_REASON).not.toContain("見つからない");
   });
 });
