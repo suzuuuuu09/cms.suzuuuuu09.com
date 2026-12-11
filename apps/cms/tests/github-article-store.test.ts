@@ -1176,6 +1176,118 @@ describe("restoring a version on GitHub", () => {
     expect(removed.items).toEqual([]);
   });
 
+  it("refuses to restore a removed article whose slug another article now uses", async () => {
+    const context = setup();
+    const commit = await discardedFresh(context);
+    const other = await context.handlers.createArticle(web, {
+      type: "blog",
+      slug: "other",
+      body: "Other.",
+    });
+    await context.handlers.updateArticle(web, {
+      id: other.id,
+      revision: other.revision,
+      slug: "fresh",
+    });
+    const before = context.github.createdCommits;
+
+    const error = await rejectionOf(
+      context.handlers.restoreVersion(web, { id: FRESH_ID, revision: null, commit }),
+    );
+
+    expect(error).toMatchObject({ status: 409, code: "SLUG_ALREADY_USED" });
+    expect(context.github.createdCommits).toBe(before);
+    const gone = await rejectionOf(
+      context.handlers.getArticle(web, { id: FRESH_ID, ref: "draft" }),
+    );
+    expect(gone.code).toBe("NOT_FOUND");
+  });
+
+  it("restores a deleted published article as an unpublished draft", async () => {
+    const file = PUBLISHED_FILE.replace(
+      "publishedOnce: true\n",
+      "updateDate: 2026-02-03\npublishedOnce: true\nmodifiedDate: 2026-02-04\n",
+    );
+    const github = new FakeGitHub({ [PUBLISHED_ID]: file });
+    const handlers = createGitHubArticleHandlers(github);
+    const main = await handlers.getArticle(web, { id: PUBLISHED_ID, ref: "draft" });
+    await handlers.deleteArticle(web, { id: PUBLISHED_ID, revision: main.revision });
+    const [historyRef] = await github.listRefs(historyRefPrefix(PUBLISHED_ID));
+    const lifecycleId = historyRef?.name.split("/").at(-1) ?? "";
+    const [version] = await handlers.listVersions(web, {
+      id: PUBLISHED_ID,
+      lifecycle: lifecycleId,
+    });
+
+    const restored = await handlers.restoreVersion(web, {
+      id: PUBLISHED_ID,
+      revision: null,
+      commit: version?.commit ?? "",
+    });
+    const saved = github.fileAt(draftRefName(PUBLISHED_ID), PUBLISHED_ID);
+
+    expect(restored).toMatchObject({
+      status: "draft",
+      hasDraft: true,
+      onMain: false,
+      slug: "hello",
+    });
+    expect(restored.frontmatterRaw).toContain("isPublish: false\n");
+    expect(restored.frontmatterRaw).toContain("publishDate:\n");
+    expect(restored.frontmatterRaw).toContain("updateDate:\n");
+    expect(restored.frontmatterRaw).not.toContain("publishedOnce");
+    expect(restored.frontmatterRaw).not.toContain("modifiedDate");
+    expect(saved).toContain("isPublish: false\n");
+    expect(saved).not.toContain("publishedOnce");
+  });
+
+  it("restores a version without publishedOnce onto a draft-only article that carries it", async () => {
+    const { handlers } = setup();
+    const created = await handlers.createArticle(web, { type: "blog", slug: "fresh" });
+    const commit = created.revision.slice("v1:d:".length);
+    const marked = await handlers.updateArticle(web, {
+      id: created.id,
+      revision: created.revision,
+      frontmatterRaw: `${created.frontmatterRaw}publishedOnce: true\n`,
+    });
+
+    const restored = await handlers.restoreVersion(web, {
+      id: created.id,
+      revision: marked.revision,
+      commit,
+    });
+
+    expect(restored).toMatchObject({ status: "draft", hasDraft: true, onMain: false });
+    expect(restored.frontmatterRaw).not.toContain("publishedOnce");
+  });
+
+  it("restores a deleted fixed page without adding publication fields", async () => {
+    const github = new FakeGitHub({ "about.md": "---\ntitle: About\n---\nAbout body.\n" });
+    const handlers = createGitHubArticleHandlers(github);
+    const main = await handlers.getArticle(web, { id: "about.md", ref: "draft" });
+    await handlers.deleteArticle(web, { id: "about.md", revision: main.revision });
+    const [historyRef] = await github.listRefs(historyRefPrefix("about.md"));
+    const lifecycleId = historyRef?.name.split("/").at(-1) ?? "";
+    const [version] = await handlers.listVersions(web, {
+      id: "about.md",
+      lifecycle: lifecycleId,
+    });
+
+    const restored = await handlers.restoreVersion(web, {
+      id: "about.md",
+      revision: null,
+      commit: version?.commit ?? "",
+    });
+
+    expect(restored.frontmatterRaw).toBe(main.frontmatterRaw);
+    expect(restored).toMatchObject({
+      status: "draft",
+      hasDraft: true,
+      onMain: false,
+      slug: "about",
+    });
+  });
+
   it("does not overwrite an article recreated under the removed ID", async () => {
     const context = setup();
     const commit = await discardedFresh(context);

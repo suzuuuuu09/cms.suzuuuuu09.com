@@ -124,6 +124,121 @@ describe("discarding a draft in the mock store", () => {
     expect((await handlers.getArticle(web, { id: DRAFT_ONLY_ID, ref: "draft" })).body).toBe("New.");
   });
 
+  it("refuses to restore a discarded draft whose slug another article now uses", async () => {
+    const handlers = createMockArticleHandlers();
+    const draft = await handlers.getArticle(web, { id: DRAFT_ONLY_ID, ref: "draft" });
+    const { lifecycleId } = await handlers.discardDraft(web, {
+      id: DRAFT_ONLY_ID,
+      revision: draft.revision,
+    });
+    const [version] = await handlers.listVersions(web, {
+      id: DRAFT_ONLY_ID,
+      lifecycle: lifecycleId,
+    });
+    const other = await handlers.createArticle(web, {
+      type: "blog",
+      slug: "other",
+      body: "Other.",
+    });
+    await handlers.updateArticle(web, {
+      id: other.id,
+      revision: other.revision,
+      slug: "phase0-hello-world",
+    });
+
+    const refused = await rejectionOf(
+      handlers.restoreVersion(web, {
+        id: DRAFT_ONLY_ID,
+        revision: null,
+        commit: version?.commit ?? "",
+      }),
+    );
+
+    expect(refused).toMatchObject({ status: 409, code: "SLUG_ALREADY_USED" });
+    const gone = await rejectionOf(handlers.getArticle(web, { id: DRAFT_ONLY_ID, ref: "draft" }));
+    expect(gone.code).toBe("NOT_FOUND");
+  });
+
+  it("restores a deleted published article as an unpublished draft", async () => {
+    const handlers = createMockArticleHandlers();
+    const main = await handlers.getArticle(web, { id: PUBLISHED_ID, ref: "draft" });
+    await handlers.deleteArticle(web, { id: PUBLISHED_ID, revision: main.revision });
+    const [lifecycle] = await handlers.listHistory(web, { id: PUBLISHED_ID });
+    const [version] = await handlers.listVersions(web, {
+      id: PUBLISHED_ID,
+      lifecycle: lifecycle?.lifecycleId ?? undefined,
+    });
+
+    const restored = await handlers.restoreVersion(web, {
+      id: PUBLISHED_ID,
+      revision: null,
+      commit: version?.commit ?? "",
+    });
+
+    expect(restored).toMatchObject({
+      status: "draft",
+      hasDraft: true,
+      onMain: false,
+      slug: "sample-project",
+    });
+    expect(restored.frontmatterRaw).toContain("isPublish: false\n");
+    expect(restored.frontmatterRaw).toContain("publishDate:\n");
+    expect(restored.frontmatterRaw).toContain("updateDate:\n");
+    expect(restored.frontmatterRaw).not.toContain("publishedOnce");
+    const saved = await handlers.getArticle(web, { id: PUBLISHED_ID, ref: "draft" });
+    expect(saved.frontmatterRaw).toContain("isPublish: false\n");
+    expect(saved.frontmatterRaw).not.toContain("publishedOnce");
+  });
+
+  it("restores a version without publishedOnce onto a draft-only article that carries it", async () => {
+    const handlers = createMockArticleHandlers();
+    const created = await handlers.createArticle(web, {
+      type: "blog",
+      slug: "other",
+      body: "Other.",
+    });
+    const [version] = await handlers.listVersions(web, { id: created.id });
+    const marked = await handlers.updateArticle(web, {
+      id: created.id,
+      revision: created.revision,
+      frontmatterRaw: `${created.frontmatterRaw}publishedOnce: true\n`,
+    });
+
+    const restored = await handlers.restoreVersion(web, {
+      id: created.id,
+      revision: marked.revision,
+      commit: version?.commit ?? "",
+    });
+
+    expect(restored).toMatchObject({ status: "draft", hasDraft: true, onMain: false });
+    expect(restored.frontmatterRaw).not.toContain("publishedOnce");
+  });
+
+  it("restores a deleted fixed page without adding publication fields", async () => {
+    const handlers = createMockArticleHandlers();
+    const main = await handlers.getArticle(web, { id: "about.md", ref: "draft" });
+    await handlers.deleteArticle(web, { id: "about.md", revision: main.revision });
+    const [lifecycle] = await handlers.listHistory(web, { id: "about.md" });
+    const [version] = await handlers.listVersions(web, {
+      id: "about.md",
+      lifecycle: lifecycle?.lifecycleId ?? undefined,
+    });
+
+    const restored = await handlers.restoreVersion(web, {
+      id: "about.md",
+      revision: null,
+      commit: version?.commit ?? "",
+    });
+
+    expect(restored.frontmatterRaw).toBe(main.frontmatterRaw);
+    expect(restored).toMatchObject({
+      status: "draft",
+      hasDraft: true,
+      onMain: false,
+      slug: "about",
+    });
+  });
+
   it("starts an edited published article's history from its published text", async () => {
     const handlers = createMockArticleHandlers();
     const main = await handlers.getArticle(web, { id: PUBLISHED_ID, ref: "draft" });

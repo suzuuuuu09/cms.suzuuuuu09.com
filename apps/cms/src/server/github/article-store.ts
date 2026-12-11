@@ -42,9 +42,11 @@ import {
   applyUpdate,
   assertCreatable,
   assertRestorable,
+  assertRestoreSlugAvailable,
   assertSavableFrontmatter,
   buildDuplicate,
   findBacklinks,
+  frontmatterForRestore,
   joinArticleFile,
   listPage,
   type NewArticle,
@@ -854,7 +856,38 @@ export function createGitHubArticleHandlers(
           return current;
         }
 
-        const text = joinArticleFile(version.frontmatterRaw, version.body);
+        const validated = validateArticleId(input.id);
+        if (!validated.ok) {
+          throw notFound(input.id);
+        }
+        const fileName = input.id.split("/").at(-1) ?? input.id;
+        const fallbackSlug = fileName.replace(/\.md$/, "");
+        // A removed article is created again, so its slug must still be free (#127).
+        if (!current) {
+          const { articles } = await loadAll();
+          assertRestoreSlugAvailable(
+            allDocuments(articles),
+            validated.type,
+            summaryFields(version.frontmatterRaw, fallbackSlug).slug,
+          );
+        }
+
+        // Without main there is no published text to inherit a slug lock from,
+        // so the restored draft is checked as a new article, not as an edit
+        // of the current draft, whose publishedOnce may be the thing removed.
+        const previous = article.main !== undefined ? current : undefined;
+        assertSavableFrontmatter(validated.type, version.frontmatterRaw, previous);
+        const frontmatterRaw = frontmatterForRestore(
+          validated.type,
+          version.frontmatterRaw,
+          fallbackSlug,
+          article.main !== undefined,
+        );
+        if (frontmatterRaw !== version.frontmatterRaw) {
+          assertSavableFrontmatter(validated.type, frontmatterRaw, previous);
+        }
+
+        const text = joinArticleFile(frontmatterRaw, version.body);
         const restored = documentFromFile(input.id, { path: input.id, blobOid: "", text }, () => ({
           status: statusFromMain(article.main?.doc.frontmatterRaw),
           hasDraft: true,
@@ -864,7 +897,6 @@ export function createGitHubArticleHandlers(
           updatedBy: principal.actor,
           ref: "draft",
         }));
-        assertSavableFrontmatter(restored.type, restored.frontmatterRaw, current);
 
         const headOid = await saveDraft(input.id, loaded, {
           subject: `Restore ${input.id}`,
