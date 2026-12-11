@@ -559,6 +559,9 @@ export function ArticleEditor({
 
   const [hasUnsyncedChange, setHasUnsyncedChange] = useState(false);
   const hasUnsyncedRef = useRef(false);
+  // True only for input typed in this tab. Text restored from IndexedDB is
+  // unsynced without this tab having edited, so it must not claim the lock.
+  const editedLocallyRef = useRef(false);
   const updateHasUnsynced = useCallback((next: boolean) => {
     hasUnsyncedRef.current = next;
     setHasUnsyncedChange(next);
@@ -1371,6 +1374,7 @@ export function ArticleEditor({
     updateConflict(null);
     otherTabIdsRef.current.clear();
     editingTabIdsRef.current.clear();
+    editedLocallyRef.current = false;
     syncTabFlags();
     consecutiveFailuresRef.current = 0;
 
@@ -1425,8 +1429,13 @@ export function ArticleEditor({
       updateHasUnsynced(next.hasUnsyncedChange);
       setRecreateSlug(defaultSlugOf(articleId, next.frontmatterRaw));
 
+      // Restored text alone does not claim the article: only input typed in
+      // this tab may announce a lock, and never over a tab already editing.
       if (otherTabIdsRef.current.size > 0) {
-        tabSyncRef.current?.postPresence(articleId, next.hasUnsyncedChange);
+        tabSyncRef.current?.postPresence(
+          articleId,
+          next.hasUnsyncedChange && editedLocallyRef.current && editingTabIdsRef.current.size === 0,
+        );
       }
 
       if (conflictInProgress) {
@@ -1499,7 +1508,8 @@ export function ArticleEditor({
     const holdEditLock = (tabId: string) => {
       // Two tabs that both typed before hearing of each other would hold each
       // other forever; the lower tab id keeps the article and says so.
-      const ownsArticle = hasUnsyncedRef.current && editingTabIdsRef.current.size === 0;
+      const ownsArticle =
+        hasUnsyncedRef.current && editedLocallyRef.current && editingTabIdsRef.current.size === 0;
       if (ownsArticle && channel.tabId < tabId) {
         channel.postPresence(articleId, true);
         return;
@@ -1548,6 +1558,7 @@ export function ArticleEditor({
       setLocalSavePending(true);
       flushRef.current();
       updateHasUnsynced(true);
+      editedLocallyRef.current = true;
       onUnsyncedChange?.(articleId, true);
       channel.postLocalEdit(articleId);
       const issue = formatFrontmatterIssue(
@@ -1579,7 +1590,7 @@ export function ArticleEditor({
       if (message.type === "opened") {
         otherTabIdsRef.current.add(message.tabId);
         syncTabFlags();
-        channel.postPresence(articleId, hasUnsyncedRef.current);
+        channel.postPresence(articleId, hasUnsyncedRef.current && editedLocallyRef.current);
         return;
       }
       if (message.type === "presence") {
@@ -1629,7 +1640,8 @@ export function ArticleEditor({
     // tell a live lock from one left behind by a crashed tab.
     const timeoutMs = timingsRef.current.otherTabTimeoutMs;
     const heartbeat = setInterval(() => {
-      const ownsArticle = hasUnsyncedRef.current && editingTabIdsRef.current.size === 0;
+      const ownsArticle =
+        hasUnsyncedRef.current && editedLocallyRef.current && editingTabIdsRef.current.size === 0;
       if (ownsArticle && otherTabIdsRef.current.size > 0) {
         channel.postPresence(articleId, true);
       }
@@ -1841,6 +1853,7 @@ export function ArticleEditor({
     }
 
     if (unsynced) {
+      editedLocallyRef.current = true;
       tabSyncRef.current?.postLocalEdit(articleId);
       const issue = formatFrontmatterIssue(
         articleType,

@@ -1155,6 +1155,143 @@ describe("ArticleEditor autosync and protections", () => {
 
     expect(patchCalls.at(-1)?.body).toBe(`${remote.body}先に入力`);
   });
+
+  // The next tab-sync client created while the stub is installed takes this
+  // id; restored in a finally by the caller.
+  const stubTabId = (tabId: string) => {
+    const original = globalThis.crypto.randomUUID;
+    Object.defineProperty(globalThis.crypto, "randomUUID", {
+      configurable: true,
+      value: () => tabId,
+    });
+    return () => {
+      Object.defineProperty(globalThis.crypto, "randomUUID", {
+        configurable: true,
+        value: original,
+      });
+    };
+  };
+
+  const mountAsTab = async (tabId: string, props: Parameters<typeof mountEditor>[0]) => {
+    const restoreTabId = stubTabId(tabId);
+    try {
+      return await mountEditor(props);
+    } finally {
+      restoreTabId();
+    }
+  };
+
+  const expectRestoringTabYieldsToEditingTab = async (
+    editingTabId: string,
+    restoringTabId: string,
+    id: string,
+  ) => {
+    await clearUnsyncedChange(id);
+    const remote = makeDoc({ id });
+    const { client, patchCalls } = createFakeClient(async (input) =>
+      jsonOk(makeDoc({ id, body: String(input.body), revision: "rev-2" })),
+    );
+    // Both timers must outlast the test, or the editing tab's max-wait save
+    // syncs (and unlocks the restoring tab) before the assertions run.
+    const syncTimings = { ...FAST_TIMINGS, remoteSaveDelayMs: 5_000, remoteSaveMaxWaitMs: 5_000 };
+
+    const editingTab = await mountAsTab(editingTabId, {
+      articleId: id,
+      articleType: "blog",
+      remote,
+      client,
+      syncTimings,
+    });
+    await typeAtEnd(editingTab.view, "編集中タブの入力");
+    await act(() => wait(FAST_TIMINGS.localSaveDelayMs + 80));
+    expect((await loadUnsyncedChange(id))?.body).toBe(`${remote.body}編集中タブの入力`);
+
+    const restoringTab = await mountAsTab(restoringTabId, {
+      articleId: id,
+      articleType: "blog",
+      remote,
+      client,
+      syncTimings,
+    });
+    await act(() => wait(60));
+
+    // The second tab restored the editing tab's text from IndexedDB without
+    // typing anything itself, so exactly the editing tab stays editable.
+    expect(restoringTab.handle.getMarkdown()).toBe(`${remote.body}編集中タブの入力`);
+    expect(editingTab.view.state.readOnly).toBe(false);
+    expect(restoringTab.view.state.readOnly).toBe(true);
+    expect(alertText(restoringTab.host)).toContain("このタブでは編集できません");
+    expect(alertText(editingTab.host)).not.toContain("このタブでは編集できません");
+    expect(patchCalls).toHaveLength(0);
+  };
+
+  it("keeps the editing tab editable when a tab with a smaller id restores its unsynced text", async () => {
+    await expectRestoringTabYieldsToEditingTab(
+      "tab-m-editing",
+      "tab-a-restoring",
+      "blog/restore-smaller-id.md",
+    );
+  });
+
+  it("keeps the editing tab editable when a tab with a larger id restores its unsynced text", async () => {
+    await expectRestoringTabYieldsToEditingTab(
+      "tab-m-editing",
+      "tab-z-restoring",
+      "blog/restore-larger-id.md",
+    );
+  });
+
+  it("does not let text restored from IndexedDB win the tie-break against an editing tab", async () => {
+    const id = "blog/restored-loses-tiebreak.md";
+    await clearUnsyncedChange(id);
+    const remote = makeDoc({ id });
+    await recordEdit(
+      id,
+      { body: `${remote.body}復元された入力`, frontmatterRaw: remote.frontmatterRaw },
+      remote,
+      remote.revision,
+    );
+    const { client } = createFakeClient(async () => jsonOk(remote));
+    const mounted = await mountEditor({
+      articleId: id,
+      articleType: "blog",
+      remote,
+      client,
+      syncTimings: { ...FAST_TIMINGS, remoteSaveDelayMs: 5_000, remoteSaveMaxWaitMs: 5_000 },
+    });
+    // Restore happened, but nothing was typed in this tab.
+    expect(mounted.handle.getMarkdown()).toBe(`${remote.body}復元された入力`);
+
+    const otherTab = new BroadcastChannel("cms-article-sync");
+    cleanups.push(() => otherTab.close());
+    const claims: Array<{ type?: string; hasUnsynced?: boolean }> = [];
+    otherTab.addEventListener("message", (event: MessageEvent) => {
+      claims.push(event.data as { type?: string; hasUnsynced?: boolean });
+    });
+
+    // "\uffff" sorts after any generated tab id, so the id tie-break alone
+    // would let this restored-only tab keep the article. It must yield
+    // instead, because the other tab is the one actually editing.
+    await act(async () => {
+      otherTab.postMessage({ type: "opened", tabId: "\uffff-editing-tab", articleId: id });
+      await wait(30);
+    });
+    expect(claims.some((m) => m.type === "presence" && m.hasUnsynced === true)).toBe(false);
+
+    await act(async () => {
+      otherTab.postMessage({
+        type: "presence",
+        tabId: "\uffff-editing-tab",
+        articleId: id,
+        hasUnsynced: true,
+      });
+      await wait(40);
+    });
+
+    expect(mounted.view.state.readOnly).toBe(true);
+    expect(alertText(mounted.host)).toContain("このタブでは編集できません");
+    expect(claims.some((m) => m.type === "presence" && m.hasUnsynced === true)).toBe(false);
+  });
 });
 
 describe("classifySyncError", () => {
