@@ -338,19 +338,38 @@ export function createAccessAuthHooks(resolveConfig: AccessAuthConfigResolver): 
     },
 
     enforceOrigin: async (c, next) => {
+      const principal = c.get("principal") as CmsApiPrincipal | undefined;
+      const secFetchSite = c.req.header("sec-fetch-site")?.trim().toLowerCase();
+
       if (!MUTATING_METHODS.has(c.req.method.toUpperCase())) {
+        // Safe methods can still spend server resources (e.g. fetching an
+        // arbitrary URL for link-title) on the strength of the ambient Web
+        // cookie, and same-origin GETs carry no Origin header to check.
+        // Reject only an explicit cross-site/same-site browser read here;
+        // header-less and CLI requests are left to authenticate.
+        if (
+          principal?.actor === "web" &&
+          secFetchSite !== undefined &&
+          secFetchSite !== "same-origin" &&
+          secFetchSite !== "none"
+        ) {
+          throw new CmsApiHttpError(
+            403,
+            "ORIGIN_MISMATCH",
+            "Cross-site browser reads are rejected.",
+          );
+        }
+
         await next();
         return;
       }
 
       const config = resolveConfig(c);
-      const principal = c.get("principal") as CmsApiPrincipal | undefined;
       if (!principal) {
         throw new CmsApiHttpError(401, "UNAUTHORIZED", "Authentication principal is missing.");
       }
 
       const origin = c.req.header("origin")?.trim();
-      const secFetchSite = c.req.header("sec-fetch-site")?.trim().toLowerCase();
 
       if (principal.actor === "web") {
         if (!origin || origin !== config.webOrigin) {

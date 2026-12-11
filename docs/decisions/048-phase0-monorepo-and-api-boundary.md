@@ -73,3 +73,10 @@ Accepted
 - 実環境のCloudflare Access（`cloudflared` 非対話動作・別アプリ `aud` 発行・カスタムドメインDNS設定）およびCloudflare Workers本番デプロイ・無料枠使用量。
 - GitHub Appインストールトークン・GraphQL `updateRefs` 原子性（Phase 3前PoC）。
 - Atomic Editor・日本語IME・モバイルレイアウト（Phase 2）、共通パッケージ（Phase 1）、Bun CLIランタイム実機検証（Phase 3以降）。
+
+## 追記（2026-12-11、#122）
+
+安全なメソッドにも、Web principalに対する `Sec-Fetch-Site` の検査を広げた。
+別サイトのページがWeb Cookie付きで `GET /api/link-title` を出させるとWorkerに任意URLを取得させられ、`GET /api/articles/deploy-status` は毎回GitHubトークンを発行するためである。
+同一オリジンのGETには `Origin` が付かないため安全なメソッドでは `Origin` を見ず、値が `same-origin` と `none` のどちらでもない明示的なブラウザ読み取りだけを `403 ORIGIN_MISMATCH` で拒否する。
+`Sec-Fetch-Site` のないリクエストとCLI principalは従来どおり通し、認証自体は `authenticate` が担う。
