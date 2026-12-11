@@ -64,7 +64,7 @@ export function assetBucketFromEnv(env: Record<string, unknown>): AssetBucket | 
 
 /**
  * The public bucket publishing copies into (ADR-083), read by binding name.
- * Tests and local runs may lack the binding; an absent binding is not an
+ * Tests may inject an env without the binding; an absent binding is not an
  * error by itself, only a publish that needs a copy answers 503.
  */
 export function publicAssetBucketFromEnv(env: Record<string, unknown>): AssetBucket | undefined {
