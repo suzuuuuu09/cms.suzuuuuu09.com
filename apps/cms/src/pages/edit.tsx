@@ -860,7 +860,7 @@ export default function EditPage({
       </ResponsivePane>
 
       <main className="flex min-w-0 flex-1 flex-col">
-        <header className="flex items-center gap-2 border-b border-border px-2 py-1">
+        <header className="flex items-center gap-2 border-b border-border bg-background px-2 py-1">
           <Button
             variant="ghost"
             size="icon"
@@ -870,13 +870,16 @@ export default function EditPage({
           >
             <Menu className="h-4 w-4" />
           </Button>
-          <span className="min-w-0 flex-1 truncate text-sm font-medium">
+          <span className="min-w-0 flex-1 truncate text-base font-semibold leading-tight text-foreground">
             {openArticle.status === "ready" ? openArticle.title || "（無題）" : "記事を選択"}
           </span>
           {openArticle.status === "ready" && (
             <Button
               size="sm"
-              variant={previewOpen ? "secondary" : "ghost"}
+              variant="ghost"
+              // The open state reads as an accent tint on ghost rather than the
+              // secondary fill, so it matches the other selected-state cues.
+              className={previewOpen ? "bg-accent text-accent-foreground" : undefined}
               aria-pressed={previewOpen}
               disabled={!editorReady && !previewOpen}
               onClick={togglePreview}

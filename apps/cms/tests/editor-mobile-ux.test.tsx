@@ -301,6 +301,23 @@ describe("editor top bar on a narrow screen (ADR-086 Decision 6)", () => {
       ),
     ).toBe(true);
   });
+
+  it("colours the status dot for the synced state (ADR-088)", async () => {
+    const { host } = await mountPublishedEditor("blog/mobile-ux-status-dot.md");
+
+    const badge = Array.from(host.querySelectorAll('[role="status"]')).find((element) =>
+      element.textContent?.includes("GitHub と一致"),
+    );
+    expect(badge).toBeDefined();
+
+    const dot = Array.from(badge?.querySelectorAll("span") ?? []).find((span) =>
+      span.className.includes("rounded-full"),
+    );
+    expect(dot?.getAttribute("aria-hidden")).toBe("true");
+    expect(dot?.className).toContain("h-2");
+    expect(dot?.className).toContain("w-2");
+    expect(dot?.className).toContain("bg-success");
+  });
 });
 
 function detailsHost(host: HTMLElement): HTMLElement {

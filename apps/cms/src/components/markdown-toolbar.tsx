@@ -154,7 +154,7 @@ export function MarkdownToolbar({
     <div
       role="toolbar"
       aria-label="Markdown"
-      className="flex flex-nowrap shrink-0 gap-1 overflow-x-auto border-t border-border bg-background py-1 pl-2 pr-8 [-webkit-mask-image:linear-gradient(to_right,black_calc(100%_-_2rem),transparent)] [mask-image:linear-gradient(to_right,black_calc(100%_-_2rem),transparent)] lg:hidden"
+      className="flex flex-nowrap shrink-0 gap-1 overflow-x-auto border-t border-border bg-card py-1 pl-2 pr-8 [-webkit-mask-image:linear-gradient(to_right,black_calc(100%_-_2rem),transparent)] [mask-image:linear-gradient(to_right,black_calc(100%_-_2rem),transparent)] lg:hidden"
     >
       {buttons.map(({ label, Icon, action }) => (
         <button
@@ -165,9 +165,9 @@ export function MarkdownToolbar({
           // Taking focus would close the on-screen keyboard after every tap.
           onPointerDown={(event) => event.preventDefault()}
           onClick={action}
-          className="flex h-11 min-w-11 shrink-0 items-center justify-center rounded-md hover:bg-muted"
+          className="flex h-11 min-w-11 shrink-0 items-center justify-center rounded-md text-foreground transition-colors hover:bg-accent hover:text-accent-foreground active:bg-accent"
         >
-          <Icon className="h-4 w-4" />
+          <Icon className="h-5 w-5" />
         </button>
       ))}
       {onImagesSelected && (
@@ -177,9 +177,9 @@ export function MarkdownToolbar({
           variant="ghost"
           size="icon"
           keepKeyboardOpen
-          className="h-11 min-w-11 shrink-0 hover:bg-muted"
+          className="h-11 min-w-11 shrink-0 text-foreground hover:bg-accent hover:text-accent-foreground active:bg-accent"
         >
-          <ImagePlus className="h-4 w-4" />
+          <ImagePlus className="h-5 w-5" />
         </ImageUploadButton>
       )}
       {onVideosSelected && (
@@ -190,9 +190,9 @@ export function MarkdownToolbar({
           variant="ghost"
           size="icon"
           keepKeyboardOpen
-          className="h-11 min-w-11 shrink-0 hover:bg-muted"
+          className="h-11 min-w-11 shrink-0 text-foreground hover:bg-accent hover:text-accent-foreground active:bg-accent"
         >
-          <Video className="h-4 w-4" />
+          <Video className="h-5 w-5" />
         </ImageUploadButton>
       )}
     </div>
