@@ -135,6 +135,9 @@ describe("editor top bar on a narrow screen (ADR-086 Decision 6)", () => {
     expect(grouped).toContain("更新を公開");
     expect(grouped).toContain("非公開にする");
     expect(grouped).toContain("削除");
+    // In the menu, publishing is listed first and discarding the draft last,
+    // so the destructive action is not the first tap target.
+    expect(grouped.indexOf("下書きを破棄")).toBeGreaterThan(grouped.indexOf("更新を公開"));
 
     // Daily actions stay in the toolbar row, outside the menu.
     expect(buttonByText(host, "保存")?.closest("details")).toBeNull();
@@ -222,7 +225,11 @@ describe("editor top bar on a narrow screen (ADR-086 Decision 6)", () => {
 
     expect(badge?.className).toContain("lg:order-1");
     expect(saveButton?.className).toContain("lg:order-2");
-    expect(buttonByText(host, "下書きを破棄")?.className).toContain("lg:order-4");
+    // Chromium does not apply display:contents to <details>, so the group
+    // itself carries the order after 複製 instead of flattening into the row.
+    expect(detailsHost(host).className).toContain("lg:order-8");
+    expect(detailsHost(host).className).toContain("lg:flex");
+    expect(buttonByText(host, "下書きを破棄")?.className).toContain("lg:order-11");
     expect(buttonByText(host, "画像")?.className).toContain("lg:order-5");
     expect(buttonByText(host, "記事情報")?.className).toContain("lg:order-13");
 

@@ -2990,7 +2990,7 @@ export function ArticleEditor({
               onImagesSelected={(files) => enqueueImageFilesRef.current(files)}
             >
               <ImagePlus className="h-4 w-4" />
-              画像
+              <span className="sr-only sm:not-sr-only">画像</span>
             </ImageUploadButton>
           )}
           {client && (
@@ -3003,7 +3003,7 @@ export function ArticleEditor({
               onImagesSelected={(files) => enqueueImageFilesRef.current(files)}
             >
               <Video className="h-4 w-4" />
-              動画
+              <span className="sr-only sm:not-sr-only">動画</span>
             </ImageUploadButton>
           )}
           {client && articleType !== "page" && !effectiveMissing && (
@@ -3019,7 +3019,7 @@ export function ArticleEditor({
           {client && !effectiveMissing && (
             <details
               ref={dangerousMenuRef}
-              className="lg:contents"
+              className="lg:order-8 lg:flex lg:items-center lg:gap-2"
               open={dangerousMenuExpanded}
               onToggle={(event) => {
                 if (sidePane.isOverlay) {
@@ -3059,17 +3059,6 @@ export function ArticleEditor({
                   }
                 }}
               >
-                {hasDraft && (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    className="lg:order-4"
-                    disabled={discarding || discarded || saveDisabled}
-                    onClick={() => void handleDiscardDraft()}
-                  >
-                    下書きを破棄
-                  </Button>
-                )}
                 <span className="contents lg:[&>button]:order-8">
                   <PublishArticleDialog
                     published={articleStatus === "published" && articleType !== "page"}
@@ -3105,6 +3094,17 @@ export function ArticleEditor({
                       onDelete={handleDeleteConfirmed}
                     />
                   </span>
+                )}
+                {hasDraft && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="lg:order-11"
+                    disabled={discarding || discarded || saveDisabled}
+                    onClick={() => void handleDiscardDraft()}
+                  >
+                    下書きを破棄
+                  </Button>
                 )}
               </div>
             </details>

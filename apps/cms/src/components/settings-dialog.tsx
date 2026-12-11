@@ -63,6 +63,7 @@ interface SettingsDialogProps {
 
 export function SettingsDialog({ client, onSettingsChange }: SettingsDialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
   const openerRef = useRef<HTMLButtonElement | null>(null);
   const conflictRef = useRef<HTMLDivElement>(null);
   const uid = useId().replace(/:/g, "");
@@ -138,6 +139,7 @@ export function SettingsDialog({ client, onSettingsChange }: SettingsDialogProps
   const open = (event: MouseEvent<HTMLButtonElement>) => {
     openerRef.current = event.currentTarget;
     dialogRef.current?.showModal();
+    headingRef.current?.focus();
     void load();
   };
 
@@ -338,7 +340,12 @@ export function SettingsDialog({ client, onSettingsChange }: SettingsDialogProps
           className="flex flex-col gap-4"
           onSubmit={(event) => void handleSubmit(event)}
         >
-          <h2 id={`${uid}-heading`} className="text-base font-semibold">
+          <h2
+            id={`${uid}-heading`}
+            ref={headingRef}
+            tabIndex={-1}
+            className="text-base font-semibold"
+          >
             設定
           </h2>
 
@@ -656,6 +663,7 @@ export function SettingsDialog({ client, onSettingsChange }: SettingsDialogProps
               type="button"
               variant="outline"
               size="sm"
+              className="w-full sm:w-auto"
               disabled={settingsDisabled}
               onClick={handleReset}
             >

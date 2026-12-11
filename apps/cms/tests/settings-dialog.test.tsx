@@ -189,6 +189,29 @@ function gets(requests: RecordedRequest[]) {
 }
 
 describe("settings dialog (ADR-073 PR 2)", () => {
+  it("focuses the heading on open, before the loaded settings enable the inputs", async () => {
+    // While loading every input is disabled, so showModal() would otherwise
+    // focus the first enabled element near the bottom and scroll there.
+    let resolveGet: ((response: Response) => void) | undefined;
+    const { client } = createSettingsFakeClient({
+      get: () =>
+        new Promise<Response>((resolve) => {
+          resolveGet = resolve;
+        }),
+    });
+    const { host } = await mountDialog(client);
+
+    await openDialog(host);
+
+    const heading = dialogOf(host).querySelector("h2");
+    expect(heading?.textContent).toBe("設定");
+    expect(document.activeElement).toBe(heading);
+
+    resolveGet?.(jsonOk(makeDocument()));
+    await waitFor(() => fieldByLabel(dialogOf(host), "画質").value === "80", "loaded form");
+    expect(document.activeElement).toBe(heading);
+  });
+
   it("blocks saving when settings cannot be loaded, then recovers on reload", async () => {
     const document = makeDocument();
     let getCalls = 0;
