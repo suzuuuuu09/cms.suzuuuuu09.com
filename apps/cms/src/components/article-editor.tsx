@@ -21,6 +21,7 @@ import {
   slugSchema,
 } from "@cms/api-contract/schemas";
 import { isolateHistory } from "@codemirror/commands";
+import { EditorState, Transaction } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { ImagePlus, Video, X } from "lucide-react";
 import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -124,6 +125,39 @@ const REMOTE_SAVE_DELAY_MS = 30_000;
 const REMOTE_SAVE_MAX_WAIT_MS = 5 * 60 * 1000;
 export { BACKOFF_INITIAL_MS, BACKOFF_MAX_MS };
 
+const STORAGE_SAVE_LEAVE_MESSAGE =
+  "端末に保存できていない編集があります。このまま移動すると編集が失われる可能性があります。移動しますか？";
+
+// Set when an in-app confirmation already approved leaving, so the
+// beforeunload handler for the following full-page navigation does not ask a
+// second time (ADR-086 Decision 3). The beforeunload handler consumes it.
+let storageLeaveConfirmed = false;
+
+export function markStorageLeaveConfirmed(): void {
+  storageLeaveConfirmed = true;
+}
+
+/**
+ * The leave confirmation shown only while the device save is failing
+ * (ADR-086 Decision 3). Returns whether the caller may leave.
+ */
+export function confirmLeaveWhenStorageSaveFailed(hasStorageSaveProblem: boolean): boolean {
+  if (!hasStorageSaveProblem || storageLeaveConfirmed) {
+    return true;
+  }
+  const leave = window.confirm(STORAGE_SAVE_LEAVE_MESSAGE);
+  if (leave) {
+    storageLeaveConfirmed = true;
+  }
+  return leave;
+}
+
+function formatSaveClock(date: Date): string {
+  const hours = String(date.getHours()).padStart(2, "0");
+  const minutes = String(date.getMinutes()).padStart(2, "0");
+  return `${hours}:${minutes}`;
+}
+
 export interface SyncTimings {
   localSaveDelayMs: number;
   localSaveMaxWaitMs: number;
@@ -194,6 +228,8 @@ interface ArticleEditorProps {
   articles?: ArticleSummary[];
   backlinks?: { articles: ArticleSummary[] | null; failed: boolean };
   onUnsyncedChange?: (articleId: string, hasUnsyncedChange: boolean) => void;
+  /** Reports a failing device save so the page can guard article switching (ADR-086 Decision 3). */
+  onStorageSaveProblemChange?: (hasStorageSaveProblem: boolean) => void;
   editorHandleRef?: RefObject<AtomicCodeMirrorEditorHandle | null>;
   client?: CmsRpcClient;
   /** Synced image settings (ADR-073); the defaults apply until they load. */
@@ -354,6 +390,7 @@ export function ArticleEditor({
   articles = [],
   backlinks = { articles: null, failed: false },
   onUnsyncedChange,
+  onStorageSaveProblemChange,
   editorHandleRef,
   client,
   imageSettings,
@@ -435,6 +472,11 @@ export function ArticleEditor({
   }, []);
 
   const [saving, setSaving] = useState(false);
+  // True between an edit and its IndexedDB write landing, so the status can
+  // tell "not yet on this device" from "on this device, waiting for GitHub".
+  const [localSavePending, setLocalSavePending] = useState(false);
+  const [lastRemoteSavedAt, setLastRemoteSavedAt] = useState<Date | null>(null);
+  const [copyNotice, setCopyNotice] = useState<string | null>(null);
   const [formattedCount, setFormattedCount] = useState(0);
   const savingInFlightRef = useRef(false);
   const queuedManualSaveRef = useRef(false);
@@ -600,8 +642,29 @@ export function ArticleEditor({
   // extension is a module-level StateField, so this reference is stable.
   const wikiImageExtension = useMemo(() => wikiImageBlocks(), []);
 
+  // ADR-086 Decision 2: while another tab edits, this tab's document must not
+  // change at all. The readOnly prop stops keyboard input, but programmatic
+  // dispatches (toolbar commands, paste handlers) would still land, so user
+  // transactions are filtered out here. Remote patches are marked
+  // addToHistory=false by useRemoteEditorSync and must still land, or the
+  // editor would keep showing the pre-lock remote text after unlocking.
+  const otherTabEditBlockExtension = useMemo(
+    () =>
+      EditorState.transactionFilter.of((tr) => {
+        if (!otherTabEditingRef.current || !tr.docChanged) {
+          return tr;
+        }
+        if (tr.annotation(Transaction.addToHistory) === false) {
+          return tr;
+        }
+        return [];
+      }),
+    [],
+  );
+
   const editorExtensions = useMemo(
     () => [
+      otherTabEditBlockExtension,
       countExtension,
       outline.extension,
       remoteSyncExtension,
@@ -615,6 +678,7 @@ export function ArticleEditor({
       wikiImageExtension,
     ],
     [
+      otherTabEditBlockExtension,
       countExtension,
       outline.extension,
       remoteSyncExtension,
@@ -659,7 +723,9 @@ export function ArticleEditor({
   }, []);
 
   // Settles when the last IndexedDB write does, so a discard can clear the record after it.
-  const localWriteRef = useRef<Promise<void>>(Promise.resolve());
+  // Resolves to whether that write landed, which the re-login path (ADR-086
+  // Decision 4) needs before it reloads the page.
+  const localWriteRef = useRef<Promise<boolean>>(Promise.resolve(true));
   const flushRef = useRef<() => void>(() => {});
   flushRef.current = () => {
     clearLocalTimers();
@@ -677,19 +743,25 @@ export function ArticleEditor({
       edit.baseRevision,
       edit.baseContent,
     ).then(
-      () => setStorageProblem((problem) => (problem === "save" ? null : problem)),
+      () => {
+        setStorageProblem((problem) => (problem === "save" ? null : problem));
+        if (pendingEdit.current === null) {
+          setLocalSavePending(false);
+        }
+        return true;
+      },
       () => {
         // Put the edit back unless newer text replaced it, so the next flush
         // (typing, hiding the page) retries instead of losing it silently.
         pendingEdit.current ??= edit;
         setStorageProblem("save");
+        setLocalSavePending(true);
+        return false;
       },
     );
   };
 
   const tabSyncRef = useRef<TabSyncClient | null>(null);
-  // Lets the tab channel re-run the edit handling with the current render's state.
-  const handleContentChangeRef = useRef<(change: Partial<ArticleContent>) => void>(() => {});
 
   const scheduleRemoteSave = useCallback(() => {
     if (!clientRef.current || remoteMissingRef.current || syncPausedReasonRef.current !== null) {
@@ -853,6 +925,7 @@ export function ArticleEditor({
         frontmatterRaw: savedDoc.frontmatterRaw,
       };
       updateSyncBlock(null);
+      setLastRemoteSavedAt(new Date());
       editingTabIdsRef.current.clear();
       syncTabFlags();
       tabSyncRef.current?.postSynced(savedDoc);
@@ -869,6 +942,7 @@ export function ArticleEditor({
         flushRef.current();
       } else {
         pendingEdit.current = null;
+        setLocalSavePending(false);
         await clearUnsyncedChange(articleId).catch(() => {});
         updateHasUnsynced(false);
         onUnsyncedChange?.(articleId, false);
@@ -918,6 +992,7 @@ export function ArticleEditor({
       baseRevision: nextRemote.revision,
       baseContent: { body: nextRemote.body, frontmatterRaw: nextRemote.frontmatterRaw },
     };
+    setLocalSavePending(true);
     flushRef.current();
 
     const unsynced = differsFromRemote(content, nextRemote);
@@ -999,6 +1074,7 @@ export function ArticleEditor({
           frontmatterRaw: nextRemote.frontmatterRaw,
         };
         pendingEdit.current = null;
+        setLocalSavePending(false);
         clearLocalTimers();
         clearRemoteTimers();
         void clearUnsyncedChange(articleId).catch(() => {});
@@ -1190,23 +1266,27 @@ export function ArticleEditor({
       pendingEdit.current = null;
       clearLocalTimers();
       clearRemoteTimers();
-    };
-
-    // Typing while another tab held the article only reached memory, so it
-    // is stored and scheduled once no tab holds the article any more.
-    const resumeOwnEditsIfFree = () => {
-      syncTabFlags();
-      if (editingTabIdsRef.current.size === 0) {
-        handleContentChangeRef.current({});
+      // ADR-086 Decision 2 replaces ADR-060 §5's "save the stopped tab's input
+      // later": this tab is read-only from here on, so anything it typed before
+      // hearing of the lock is turned back to the remote text instead of being
+      // kept in memory for a later save. The owning tab's text arrives through
+      // its synced remote.
+      const currentRemote = remoteRef.current;
+      if (differsFromRemote(latestContent.current, currentRemote)) {
+        latestContent.current = {
+          body: currentRemote.body,
+          frontmatterRaw: currentRemote.frontmatterRaw,
+        };
+        setFrontmatterRaw(currentRemote.frontmatterRaw);
+        applyRemoteBody(currentRemote.body);
+        updateHasUnsynced(false);
+        setLocalSavePending(false);
       }
     };
 
     const releaseEditLock = (tabId: string) => {
-      if (editingTabIdsRef.current.delete(tabId)) {
-        resumeOwnEditsIfFree();
-      } else {
-        syncTabFlags();
-      }
+      editingTabIdsRef.current.delete(tabId);
+      syncTabFlags();
     };
 
     const channel = createTabSync((message) => {
@@ -1236,21 +1316,17 @@ export function ArticleEditor({
         return;
       }
       if (message.type === "synced") {
-        const wasHeld = editingTabIdsRef.current.delete(message.tabId);
+        editingTabIdsRef.current.delete(message.tabId);
         syncTabFlags();
+        setLastRemoteSavedAt(new Date());
         const syncedRemote = {
           body: message.doc.body,
           frontmatterRaw: message.doc.frontmatterRaw,
           revision: message.doc.revision,
         };
         onRemoteSynced?.(message.doc);
-        // Held-back typing is stored only after the synced remote is adopted,
-        // or it would be saved against the older remote and answer 409.
         runWhenNotComposing(() => {
           applyRemoteUpdate(syncedRemote);
-          if (wasHeld) {
-            resumeOwnEditsIfFree();
-          }
         });
         return;
       }
@@ -1284,7 +1360,7 @@ export function ArticleEditor({
         }
       }
       if (expired) {
-        resumeOwnEditsIfFree();
+        syncTabFlags();
       }
     }, timeoutMs / 3);
 
@@ -1295,6 +1371,7 @@ export function ArticleEditor({
       tabSyncRef.current = null;
     };
   }, [
+    applyRemoteBody,
     applyRemoteUpdate,
     articleId,
     clearLocalTimers,
@@ -1302,6 +1379,7 @@ export function ArticleEditor({
     onRemoteSynced,
     runWhenNotComposing,
     syncTabFlags,
+    updateHasUnsynced,
   ]);
 
   const retryUnavailableNow = useCallback(() => {
@@ -1349,21 +1427,79 @@ export function ArticleEditor({
     };
   }, [articleId, clearRemoteTimers, retryUnavailableNow]);
 
+  // ADR-086 Decision 3: only while the device save keeps failing does leaving
+  // need a confirmation. ADR-060's no-beforeunload decision assumed the save
+  // succeeds, so it is lifted exactly for that failure window and put back
+  // once a save lands.
+  useEffect(() => {
+    onStorageSaveProblemChange?.(storageProblem === "save");
+    return () => onStorageSaveProblemChange?.(false);
+  }, [onStorageSaveProblemChange, storageProblem]);
+
+  useEffect(() => {
+    if (storageProblem !== "save") {
+      storageLeaveConfirmed = false;
+      return;
+    }
+    const warnOnLeave = (event: BeforeUnloadEvent) => {
+      if (storageLeaveConfirmed) {
+        storageLeaveConfirmed = false;
+        return;
+      }
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", warnOnLeave);
+    return () => window.removeEventListener("beforeunload", warnOnLeave);
+  }, [storageProblem]);
+
+  // ADR-086 Decision 4: reloading is the way back through Access, but only
+  // once unsynced edits are on this device. Anything still pending is flushed
+  // first; if that cannot land either, Decision 3's confirmation goes first.
+  const handleRelogin = useCallback(async () => {
+    flushRef.current();
+    const savedLocally = otherTabEditingRef.current || (await localWriteRef.current);
+    if (!savedLocally || pendingEdit.current) {
+      if (!window.confirm(STORAGE_SAVE_LEAVE_MESSAGE)) {
+        return;
+      }
+    }
+    markStorageLeaveConfirmed();
+    window.location.reload();
+  }, []);
+
+  // ADR-086 Decision 3: while the device save fails, the whole article
+  // (frontmatter included) can be copied out by hand.
+  const handleCopyArticleText = useCallback(async () => {
+    try {
+      await navigator.clipboard.writeText(fileText(latestContent.current));
+      setCopyNotice("コピーしました。");
+    } catch {
+      setCopyNotice("コピーできませんでした。");
+    }
+  }, []);
+
   const handleContentChange = (change: Partial<ArticleContent>) => {
     if (applyingRemoteRef.current || !resumed) {
       return;
     }
 
-    const content = { ...latestContent.current, ...change };
-    latestContent.current = content;
-
-    // Prevent overwriting another tab's IndexedDB record while it holds unsynced edits.
+    // ADR-086 Decision 2: while another tab edits, this tab accepts no input.
+    // Body changes are already filtered out before reaching here; frontmatter
+    // edits are turned back so nothing accumulates in memory to save later.
+    // (This also guards against overwriting the owning tab's IndexedDB record.)
     if (otherTabEditingRef.current) {
+      if (change.frontmatterRaw !== undefined) {
+        setFrontmatterRaw(latestContent.current.frontmatterRaw);
+      }
       pendingEdit.current = null;
       clearLocalTimers();
       clearRemoteTimers();
       return;
     }
+
+    const content = { ...latestContent.current, ...change };
+    latestContent.current = content;
 
     const currentRemote = remoteRef.current;
     const base = baseRef.current;
@@ -1377,6 +1513,7 @@ export function ArticleEditor({
         : {}),
     };
 
+    setLocalSavePending(true);
     clearTimeout(localSaveTimer.current);
     localSaveTimer.current = setTimeout(
       () => flushRef.current(),
@@ -1423,8 +1560,6 @@ export function ArticleEditor({
       }
     }
   };
-
-  handleContentChangeRef.current = handleContentChange;
 
   // ADR-070: converting, uploading, and inserting one picked, pasted, or
   // dropped image. The insert position is captured per file and mapped
@@ -1649,7 +1784,7 @@ export function ArticleEditor({
   };
 
   enqueueImageFilesRef.current = (files: File[], pos?: number) => {
-    if (files.length === 0 || imageUnmountedRef.current) {
+    if (files.length === 0 || imageUnmountedRef.current || otherTabEditingRef.current) {
       return;
     }
     const view = getEditorView();
@@ -1815,6 +1950,10 @@ export function ArticleEditor({
   };
 
   const handleDiscardLocal = async () => {
+    // The owning tab holds this article's record; discarding here would clear it under that tab.
+    if (otherTabEditingRef.current) {
+      return;
+    }
     const wasMissing = remoteMissingRef.current || syncBlockRef.current?.kind === "missing";
     updateConflict(null);
     void clearPendingConflict(articleId).catch(() => {});
@@ -2387,7 +2526,7 @@ export function ArticleEditor({
   // on screen is not the editable draft (discarded, conflict, history), the
   // panel reports the insert as refused instead of writing into it.
   const handleInsertAsset = (key: string): boolean => {
-    if (discarded || conflict !== null || historyText !== null) {
+    if (discarded || conflict !== null || historyText !== null || otherTabEditingRef.current) {
       return false;
     }
     const view = getEditorView();
@@ -2406,6 +2545,9 @@ export function ArticleEditor({
   // spaces. Autosave and the pre-action saves call saveToRemoteRef directly
   // and keep their text unformatted.
   const handleManualSave = async () => {
+    if (otherTabEditingRef.current) {
+      return;
+    }
     const view = getEditorView();
     let editCount = 0;
 
@@ -2441,21 +2583,54 @@ export function ArticleEditor({
     saving ||
     restoring ||
     effectiveMissing ||
+    otherTabEditing ||
     syncPausedReason === "fatal" ||
     syncBlock?.kind === "conflict" ||
     syncBlock?.kind === "fatal";
 
+  // ADR-086 / ux-states-errors: the status distinguishes not-yet-on-this-device
+  // from on-this-device-waiting-for-GitHub, and stamps the last GitHub save.
+  const syncStatusText = saving
+    ? "GitHub に保存中…"
+    : hasUnsyncedChange
+      ? localSavePending
+        ? "端末に未保存"
+        : "端末に保存済み・GitHub 待ち"
+      : effectiveMissing
+        ? "リモートに記事なし"
+        : lastRemoteSavedAt
+          ? `GitHub と一致（${formatSaveClock(lastRemoteSavedAt)} 保存）`
+          : "GitHub と一致";
+
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div
+      className="flex h-full min-h-0 flex-col"
+      // ADR-086 Decision 3: links inside the editor (backlinks, the missing
+      // article banner) are in-app navigation too, so they get the same leave
+      // confirmation while the device save is failing. The page-level handler
+      // in edit.tsx covers the article list; the shared confirmed flag keeps
+      // the two from asking twice.
+      onClickCapture={(event) => {
+        if (storageProblem !== "save") {
+          return;
+        }
+        const anchor = (event.target as Element | null)?.closest?.("a[href]");
+        if (!anchor) {
+          return;
+        }
+        if (!confirmLeaveWhenStorageSaveFailed(true)) {
+          event.preventDefault();
+          event.stopPropagation();
+        }
+      }}
+    >
       <div className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-2 text-xs">
-        <Badge variant={hasUnsyncedChange ? "secondary" : "outline"}>
-          {saving
-            ? "GitHub へ保存中…"
-            : hasUnsyncedChange
-              ? "未同期の変更あり"
-              : effectiveMissing
-                ? "リモートに記事なし"
-                : "リモートと一致"}
+        <Badge
+          variant={hasUnsyncedChange || saving ? "secondary" : "outline"}
+          role="status"
+          aria-live="polite"
+        >
+          {syncStatusText}
         </Badge>
         {client && (
           <Button
@@ -2571,16 +2746,24 @@ export function ArticleEditor({
         {storageProblem === "save" && (
           <span role="alert" className="text-destructive">
             端末に保存できませんでした。このまま閉じると編集が失われます。
+            <Button
+              size="sm"
+              variant="outline"
+              className="ml-2 h-6"
+              onClick={() => void handleCopyArticleText()}
+            >
+              本文をコピー
+            </Button>
+            {copyNotice && (
+              <span role="status" className="ml-2">
+                {copyNotice}
+              </span>
+            )}
           </span>
         )}
         {otherTabOpen && !otherTabEditing && (
           <span role="status" className="text-muted-foreground">
             別タブでも同じ記事を開いています。
-          </span>
-        )}
-        {otherTabEditing && (
-          <span role="alert" className="text-destructive">
-            別タブで同じ記事を編集中です。IndexedDB への保存と自動保存を一時停止しています。
           </span>
         )}
         {syncBlock?.kind === "conflict" && !conflict && (
@@ -2590,15 +2773,15 @@ export function ArticleEditor({
         )}
         {(syncBlock?.kind === "auth" || syncPausedReason === "auth") && (
           <span role="alert" className="text-destructive">
-            認証が切れています。端末内の変更を保持したまま自動保存を停止しました。再ログインしてください。
-            {import.meta.env.DEV && (
-              <>
-                {" "}
-                <a className="underline" href="/__dev/login">
-                  再ログイン
-                </a>
-              </>
-            )}
+            認証が切れています。端末内の変更を保持したまま自動保存を停止しました。
+            <Button
+              size="sm"
+              variant="outline"
+              className="ml-2 h-6"
+              onClick={() => void handleRelogin()}
+            >
+              再ログインする
+            </Button>
           </span>
         )}
         {syncBlock?.kind === "unavailable" && (
@@ -2655,18 +2838,30 @@ export function ArticleEditor({
         />
       )}
 
+      {/* ADR-086 Decision 2: the reason this tab cannot edit, directly above the body. */}
+      {otherTabEditing && (
+        <div
+          role="alert"
+          className="border-b border-destructive/40 bg-destructive/10 px-4 py-2 text-sm font-medium text-destructive"
+        >
+          別タブで同じ記事を編集中のため、このタブでは編集できません。編集するには、もう一方のタブを閉じるか、編集中扱いが解除されるのを待ってください。
+        </div>
+      )}
+
       {/* Hidden rather than unmounted so the editor keeps its state and receives the resolution. */}
       {/* inert while discarding: text typed now would be cleared without reaching the history ref. */}
+      {/* inert while another tab edits: frontmatter and the side panes accept no input either (ADR-086 Decision 2). */}
       <div
         className="flex min-h-0 flex-1"
         hidden={conflict !== null || historyText !== null}
-        inert={discarding || discarded}
+        inert={discarding || discarded || otherTabEditing}
       >
         <div className="min-h-0 min-w-0 flex-1">
           <AtomicCodeMirrorEditor
             key={articleId}
             documentId={articleId}
             markdownSource={resumed.body}
+            readOnly={otherTabEditing}
             onMarkdownChange={(body) => handleContentChange({ body })}
             editorHandleRef={handleRef}
             extensions={editorExtensions}
@@ -2790,7 +2985,10 @@ export function ArticleEditor({
         onClose={handleCloseImageJob}
       />
 
-      <div hidden={conflict !== null || historyText !== null} inert={discarding || discarded}>
+      <div
+        hidden={conflict !== null || historyText !== null}
+        inert={discarding || discarded || otherTabEditing}
+      >
         <MarkdownToolbar
           editorHandleRef={handleRef}
           onImagesSelected={client ? (files) => enqueueImageFilesRef.current(files) : undefined}

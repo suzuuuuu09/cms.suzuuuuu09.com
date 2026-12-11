@@ -50,7 +50,9 @@ afterEach(() => {
   storage.written = [];
 });
 
-async function openEditor() {
+type EditorExtraProps = Pick<Parameters<typeof ArticleEditor>[0], "syncPausedReason" | "backlinks">;
+
+async function openEditor(extraProps: EditorExtraProps = {}) {
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
@@ -63,6 +65,7 @@ async function openEditor() {
         articleType: "blog",
         remote,
         editorHandleRef: handleRef,
+        ...extraProps,
       }),
     );
   });
@@ -119,5 +122,182 @@ describe("when device storage fails", () => {
 
     expect(storage.written.at(-1)?.body).toBe(`${remote.body}追記`);
     expect(alertText(host)).not.toContain("端末に保存できませんでした");
+  });
+
+  it("distinguishes not-yet-saved from device-saved in the announced status", async () => {
+    const { view, host } = await openEditor();
+    const statusText = () => host.querySelector('[aria-live="polite"]')?.textContent;
+
+    await act(async () => {
+      view.dispatch({ selection: { anchor: view.state.doc.length } });
+      typeText(view, "追記");
+    });
+
+    // Before the device write lands, the status says so, and it is a live region.
+    expect(statusText()).toBe("端末に未保存");
+    expect(host.querySelector('[aria-live="polite"]')?.getAttribute("role")).toBe("status");
+
+    await act(() => wait(LOCAL_SAVE_DELAY_MS + 100));
+    expect(statusText()).toBe("端末に保存済み・GitHub 待ち");
+  });
+
+  it("guards leaving and offers copying the full text while the device save fails", async () => {
+    storage.writeFails = true;
+    const { view, host } = await openEditor();
+
+    await act(async () => {
+      view.dispatch({ selection: { anchor: view.state.doc.length } });
+      typeText(view, "追記");
+    });
+    await act(() => wait(LOCAL_SAVE_DELAY_MS + 100));
+    expect(alertText(host)).toContain("端末に保存できませんでした");
+
+    // beforeunload is registered only for the failure window (ADR-086 Decision 3).
+    const blocked = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(blocked);
+    expect(blocked.defaultPrevented).toBe(true);
+
+    // The copy button hands over the whole article, frontmatter included.
+    const writeText = vi.fn(async (_text: string) => {});
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    });
+    const copyButton = [...host.querySelectorAll("button")].find((b) =>
+      b.textContent?.includes("本文をコピー"),
+    );
+    expect(copyButton).toBeDefined();
+    await act(async () => {
+      copyButton?.click();
+      await wait(20);
+    });
+    expect(writeText).toHaveBeenCalledTimes(1);
+    const copied = String(writeText.mock.calls[0]?.[0] ?? "");
+    expect(copied).toContain("title: a");
+    expect(copied).toContain(`${remote.body}追記`);
+    expect(host.textContent).toContain("コピーしました");
+
+    // Once a save lands, the leave guard comes off again.
+    storage.writeFails = false;
+    await act(async () => {
+      window.dispatchEvent(new Event("pagehide"));
+      await wait(30);
+    });
+    expect(alertText(host)).not.toContain("端末に保存できませんでした");
+    const allowed = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(allowed);
+    expect(allowed.defaultPrevented).toBe(false);
+  });
+
+  it("asks before following an in-app link while the device save fails", async () => {
+    storage.writeFails = true;
+    const { view, host } = await openEditor({
+      backlinks: {
+        articles: [{ id: "blog/other.md", title: "別記事" } as never],
+        failed: false,
+      },
+    });
+
+    await act(async () => {
+      view.dispatch({ selection: { anchor: view.state.doc.length } });
+      typeText(view, "追記");
+    });
+    await act(() => wait(LOCAL_SAVE_DELAY_MS + 100));
+
+    await act(async () => {
+      [...host.querySelectorAll("button")].find((b) => b.textContent === "バックリンク")?.click();
+    });
+    const link = host.querySelector('a[href="/edit?id=blog%2Fother.md"]');
+    expect(link).not.toBeNull();
+
+    const confirm = vi.fn(() => false);
+    Object.assign(window, { confirm });
+    await act(async () => {
+      link?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+      await wait(10);
+    });
+    expect(confirm).toHaveBeenCalledTimes(1);
+
+    // Approving the question suppresses the follow-up beforeunload prompt.
+    confirm.mockImplementation(() => true);
+    await act(async () => {
+      link?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+      await wait(10);
+    });
+    expect(confirm).toHaveBeenCalledTimes(2);
+    const allowed = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(allowed);
+    expect(allowed.defaultPrevented).toBe(false);
+  });
+
+  it("reloads for re-login without asking once the edits are on this device", async () => {
+    const reload = vi.fn();
+    Object.defineProperty(window.location, "reload", {
+      configurable: true,
+      value: reload,
+    });
+    const confirm = vi.fn(() => true);
+    Object.assign(window, { confirm });
+    const { view, host } = await openEditor({ syncPausedReason: "auth" });
+
+    await act(async () => {
+      view.dispatch({ selection: { anchor: view.state.doc.length } });
+      typeText(view, "追記");
+    });
+    await act(() => wait(LOCAL_SAVE_DELAY_MS + 100));
+    expect(storage.written.at(-1)?.body).toBe(`${remote.body}追記`);
+
+    const reloginButton = [...host.querySelectorAll("button")].find((b) =>
+      b.textContent?.includes("再ログインする"),
+    );
+    expect(reloginButton).toBeDefined();
+    await act(async () => {
+      reloginButton?.click();
+      await wait(20);
+    });
+
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(confirm).not.toHaveBeenCalled();
+    // Consume the leave confirmation the reload path set.
+    window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+  });
+
+  it("confirms before re-login reload when the edits cannot be saved on this device", async () => {
+    storage.writeFails = true;
+    const reload = vi.fn();
+    Object.defineProperty(window.location, "reload", {
+      configurable: true,
+      value: reload,
+    });
+    const confirm = vi.fn(() => false);
+    Object.assign(window, { confirm });
+    const { view, host } = await openEditor({ syncPausedReason: "auth" });
+
+    await act(async () => {
+      view.dispatch({ selection: { anchor: view.state.doc.length } });
+      typeText(view, "追記");
+    });
+    await act(() => wait(LOCAL_SAVE_DELAY_MS + 100));
+
+    const reloginButton = [...host.querySelectorAll("button")].find((b) =>
+      b.textContent?.includes("再ログインする"),
+    );
+    expect(reloginButton).toBeDefined();
+
+    await act(async () => {
+      reloginButton?.click();
+      await wait(20);
+    });
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(reload).not.toHaveBeenCalled();
+
+    confirm.mockImplementation(() => true);
+    await act(async () => {
+      reloginButton?.click();
+      await wait(20);
+    });
+    expect(reload).toHaveBeenCalledTimes(1);
+    // Consume the leave confirmation the reload path set.
+    window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
   });
 });

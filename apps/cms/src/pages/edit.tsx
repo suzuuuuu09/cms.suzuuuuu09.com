@@ -14,7 +14,12 @@ import {
 import type { AtomicCodeMirrorEditorHandle } from "@atomic-editor/editor";
 import { Eye, Menu, Pencil, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArticleEditor, type SyncTimings } from "@/components/article-editor";
+import {
+  ArticleEditor,
+  confirmLeaveWhenStorageSaveFailed,
+  markStorageLeaveConfirmed,
+  type SyncTimings,
+} from "@/components/article-editor";
 import { ArticlePreview, type PreviewHtmlRenderer } from "@/components/article-preview";
 import { ArticleList } from "@/components/article-list";
 import { HistoryView } from "@/components/history-view";
@@ -421,7 +426,7 @@ export default function EditPage({
         pollStoppedRef.current = true;
         updatePollNotice({
           kind: "auth",
-          message: "認証が切れています。再ログイン後に再読み込みしてください。",
+          message: "認証が切れています。再ログインしてください。",
         });
         return;
       }
@@ -564,6 +569,28 @@ export default function EditPage({
     updatePollNotice,
   ]);
 
+  // ADR-086 Decision 3: while the open article's device save is failing, the
+  // editor reports it here so page-level navigation (the article list, which
+  // navigates by full-page links) can ask before leaving.
+  const storageSaveProblemRef = useRef(false);
+  const handleStorageSaveProblemChange = useCallback((hasStorageSaveProblem: boolean) => {
+    storageSaveProblemRef.current = hasStorageSaveProblem;
+  }, []);
+
+  const leaveForArticle = useCallback((articleId: string) => {
+    if (!confirmLeaveWhenStorageSaveFailed(storageSaveProblemRef.current)) {
+      return;
+    }
+    openArticlePage(articleId);
+  }, []);
+
+  // Deleting and discarding are already confirmed operations whose local
+  // record is gone by the time they navigate, so no second question is asked.
+  const leaveForEditList = useCallback(() => {
+    markStorageLeaveConfirmed();
+    window.location.href = "/edit";
+  }, []);
+
   const handleUnsyncedChange = useCallback((articleId: string, hasUnsyncedChange: boolean) => {
     setUnsyncedIds((previous) => {
       const next = new Set(previous);
@@ -668,8 +695,8 @@ export default function EditPage({
   );
 
   const handleArticleDeleted = useCallback(() => {
-    window.location.href = "/edit";
-  }, []);
+    leaveForEditList();
+  }, [leaveForEditList]);
 
   const handleStopPolling = useCallback(
     (notice: PollNotice) => {
@@ -714,7 +741,27 @@ export default function EditPage({
     pollNotice?.kind === "auth" || pollNotice?.kind === "fatal" ? pollNotice.kind : null;
 
   return (
-    <div className="flex h-dvh">
+    <div
+      className="flex h-dvh"
+      // ADR-086 Decision 3: article links (the list, and editor links handled
+      // again inside ArticleEditor) ask before leaving while the device save
+      // is failing. The shared confirmed flag keeps nested handlers from
+      // asking twice, and suppresses the beforeunload prompt that would
+      // otherwise follow a confirmed full-page navigation.
+      onClickCapture={(event) => {
+        if (!storageSaveProblemRef.current) {
+          return;
+        }
+        const anchor = (event.target as Element | null)?.closest?.("a[href]");
+        if (!anchor) {
+          return;
+        }
+        if (!confirmLeaveWhenStorageSaveFailed(true)) {
+          event.preventDefault();
+          event.stopPropagation();
+        }
+      }}
+    >
       {/* PC: left pane. Narrower screens: the same list as a drawer over the body (ADR-043). */}
       <ResponsivePane
         pane={navPane}
@@ -726,7 +773,7 @@ export default function EditPage({
         <nav aria-label="記事一覧" className="flex flex-col">
           <div className="flex items-center gap-1 border-b border-border px-4 py-2">
             <span className="mr-auto text-sm font-semibold">記事</span>
-            {client && <NewArticleDialog client={client} onCreated={openArticlePage} />}
+            {client && <NewArticleDialog client={client} onCreated={leaveForArticle} />}
             <Button
               variant="ghost"
               size="icon"
@@ -788,12 +835,24 @@ export default function EditPage({
           <ThemeToggle />
         </header>
 
-        {pollNotice && (
+        {/* While an article is open the editor shows the auth notice itself
+            (ADR-086 Decision 4), so the page banner would only duplicate it. */}
+        {pollNotice && !(pollNotice.kind === "auth" && openArticle.status === "ready") && (
           <div
             role="alert"
             className="border-b border-border bg-muted px-4 py-1.5 text-xs text-destructive"
           >
             {pollNotice.message}
+            {pollNotice.kind === "auth" && (
+              <Button
+                size="sm"
+                variant="outline"
+                className="ml-2 h-6"
+                onClick={() => window.location.reload()}
+              >
+                再ログインする
+              </Button>
+            )}
           </div>
         )}
 
@@ -849,7 +908,7 @@ export default function EditPage({
                       return result.message;
                     }
                     // A fresh load also drops the article from the fetched removed list.
-                    openArticlePage(version.id);
+                    leaveForArticle(version.id);
                     return null;
                   }}
                 />
@@ -902,19 +961,20 @@ export default function EditPage({
                 }
                 syncTimings={syncTimings}
                 onUnsyncedChange={handleUnsyncedChange}
+                onStorageSaveProblemChange={handleStorageSaveProblemChange}
                 onArticlePublished={handleArticlePublished}
                 onArticleUnpublished={handleArticleUnpublished}
                 onArticleDeleted={handleArticleDeleted}
                 onRemoteSynced={handleRemoteSynced}
                 onArticleRecreated={handleArticleRecreated}
-                onArticleDuplicated={(doc) => openArticlePage(doc.id)}
+                onArticleDuplicated={(doc) => leaveForArticle(doc.id)}
                 onDraftDiscarded={(article) => {
                   // A fresh load is the one path that starts the editor from main;
                   // it keeps the discarded text in refs and is keyed by article ID.
                   if (article) {
-                    openArticlePage(article.id);
+                    leaveForArticle(article.id);
                   } else {
-                    window.location.href = "/edit";
+                    leaveForEditList();
                   }
                 }}
                 onAuthExpired={() =>

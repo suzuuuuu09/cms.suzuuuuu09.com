@@ -517,5 +517,8 @@ describe("EditPage common polling and selective refetch", () => {
     await act(() => wait(120));
     expect(backendListFail.counts.syncState).toBe(stoppedSyncCount);
     expect(listFailPage.host.textContent).toContain("認証が切れています");
+    // ADR-086 Decision 4: with an article open, the editor shows the auth
+    // notice once; the page-level polling banner must not duplicate it.
+    expect(listFailPage.host.textContent?.match(/認証が切れています/g)).toHaveLength(1);
   });
 });
