@@ -27,9 +27,10 @@ export function BacklinksPanel({ backlinks, failed }: BacklinksPanelProps) {
     <ul className="flex flex-col py-2 text-sm">
       {backlinks.map((article) => (
         <li key={article.id}>
+          {/* An anchor, so globals.css's coarse-pointer rule for buttons does not cover it. */}
           <a
             href={`/edit?id=${encodeURIComponent(article.id)}`}
-            className="flex flex-col gap-0.5 px-4 py-1.5 hover:bg-muted"
+            className="flex flex-col gap-0.5 px-4 py-1.5 hover:bg-muted pointer-coarse:min-h-11 pointer-coarse:justify-center"
           >
             <span className="truncate">{article.title || "（無題）"}</span>
             <code className="truncate text-xs text-muted-foreground">{article.id}</code>

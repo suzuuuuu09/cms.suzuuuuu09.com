@@ -143,6 +143,8 @@ export default function EditPage({
   // editor behind it stays mounted so its undo history and caret survive.
   const [previewOpen, setPreviewOpen] = useState(false);
   const [previewMarkdown, setPreviewMarkdown] = useState("");
+  const previewRegionRef = useRef<HTMLDivElement>(null);
+  const wasPreviewOpenRef = useRef(false);
   const editorHandleRef = useRef<AtomicCodeMirrorEditorHandle | null>(null);
   // True only once the editor shows the resumed body. Before that there is
   // no handle to read, and the remote body would miss unsynced edits.
@@ -150,6 +152,32 @@ export default function EditPage({
   const handleEditorReadyChange = useCallback((ready: boolean) => {
     setEditorReady(ready);
   }, []);
+
+  const previewOpenerRef = useRef<Element | null>(null);
+
+  // Opening the preview hides the editor, which would drop focus on the
+  // body; closing it returns focus to the button that opened it instead of
+  // leaving it on the hidden view. (Focusing the just-unhidden editor here
+  // lands inside the update that unhiding started.) Switching articles
+  // resets previewOpen while the new editor is not ready yet, so that path
+  // must not steal focus.
+  useEffect(() => {
+    const wasOpen = wasPreviewOpenRef.current;
+    wasPreviewOpenRef.current = previewOpen;
+    if (previewOpen && !wasOpen) {
+      previewOpenerRef.current = document.activeElement;
+      previewRegionRef.current?.focus({ preventScroll: true });
+    } else if (!previewOpen && wasOpen && editorReady) {
+      const opener = previewOpenerRef.current;
+      if (opener instanceof HTMLElement && opener.isConnected && opener !== document.body) {
+        opener.focus();
+      } else {
+        // The toggle was clicked without taking focus (a touch tap), so
+        // fall back to the toggle itself: it is the header's only pressed-state button.
+        document.querySelector<HTMLElement>("header button[aria-pressed]")?.focus();
+      }
+    }
+  }, [previewOpen, editorReady]);
 
   // Created after mount, not during render: the page is server-rendered, and a
   // client-only value in the first render would not match the server HTML.
@@ -780,6 +808,7 @@ export default function EditPage({
         side="left"
         label="記事一覧"
         className="w-72 overflow-y-auto border-r border-border"
+        initialFocusSelector='input[type="search"][aria-label="記事を検索"]'
       >
         {/* The pane is an aside or a dialog, so the navigation landmark is kept inside it. */}
         <nav aria-label="記事一覧" className="flex flex-col">
@@ -860,7 +889,7 @@ export default function EditPage({
               <Button
                 size="sm"
                 variant="outline"
-                className="ml-2 h-6"
+                className="ml-2"
                 onClick={() => window.location.reload()}
               >
                 再ログインする
@@ -878,7 +907,7 @@ export default function EditPage({
                 variant="outline"
                 size="sm"
                 className="lg:hidden"
-                onClick={() => navPane.setOpen(true)}
+                onClick={(event) => navPane.setOpen(true, event.currentTarget)}
               >
                 記事一覧を開く
               </Button>
@@ -901,7 +930,7 @@ export default function EditPage({
                   variant="outline"
                   size="sm"
                   className="text-foreground"
-                  onClick={() => navPane.setOpen(true)}
+                  onClick={(event) => navPane.setOpen(true, event.currentTarget)}
                 >
                   記事一覧を開く
                 </Button>
@@ -934,10 +963,12 @@ export default function EditPage({
             </p>
           )}
           {openArticle.status === "ready" && previewOpen && (
-            <ArticlePreview
-              markdown={previewMarkdown}
-              {...(renderPreviewHtml ? { renderPreviewHtml } : {})}
-            />
+            <div ref={previewRegionRef} tabIndex={-1} className="h-full outline-none">
+              <ArticlePreview
+                markdown={previewMarkdown}
+                {...(renderPreviewHtml ? { renderPreviewHtml } : {})}
+              />
+            </div>
           )}
           {openArticle.status === "ready" && (
             /* Hidden under the preview, not unmounted: undo history and caret survive (ADR-074). */

@@ -46,6 +46,11 @@ export function usePane(storageKey: string) {
   const isDesktop = useIsDesktop();
   const [desktopOpen, setDesktopOpen] = useState(true);
   const [overlayOpen, setOverlayOpen] = useState(false);
+  // The element that opened the pane, recorded at click time. Reading
+  // document.activeElement when the overlay opens is not enough: a tap on
+  // iOS Safari does not focus the tapped button, so it still points at the
+  // body and the return focus would have nowhere to go.
+  const openerRef = useRef<HTMLElement | null>(null);
 
   // Layout effect: applied before the first paint, so a pane the user closed
   // does not flash open. Reading during render would mismatch the server HTML.
@@ -63,7 +68,10 @@ export function usePane(storageKey: string) {
 
   const open = isOverlay ? overlayOpen : desktopOpen;
 
-  const setOpen = (next: boolean) => {
+  const setOpen = (next: boolean, opener?: HTMLElement | null) => {
+    if (next && opener) {
+      openerRef.current = opener;
+    }
     if (isOverlay) {
       setOverlayOpen(next);
       return;
@@ -72,7 +80,15 @@ export function usePane(storageKey: string) {
     storeOpen(storageKey, next);
   };
 
-  return { isOverlay, open, setOpen, toggle: () => setOpen(!open) };
+  // Passed straight to a button's onClick, which supplies the event whose
+  // currentTarget is the toggle button itself — recorded even when the
+  // tap never focused it (iOS Safari).
+  const toggle = (event?: { currentTarget?: EventTarget | null }) => {
+    const target = event?.currentTarget;
+    setOpen(!open, !open && target instanceof HTMLElement ? target : undefined);
+  };
+
+  return { isOverlay, open, setOpen, toggle, openerRef };
 }
 
 export type Pane = ReturnType<typeof usePane>;
@@ -90,11 +106,28 @@ interface ResponsivePaneProps {
   label: string;
   /** Layout of the docked desktop pane (width, border). */
   className: string;
+  /**
+   * Where focus goes when the overlay opens, as a selector scoped to the
+   * dialog. Without it the browser puts focus on the first focusable
+   * element, which in the article list drawer is the New Article button
+   * rather than the list itself.
+   */
+  initialFocusSelector?: string;
   children: ReactNode;
 }
 
-export function ResponsivePane({ pane, side, label, className, children }: ResponsivePaneProps) {
+export function ResponsivePane({
+  pane,
+  side,
+  label,
+  className,
+  initialFocusSelector,
+  children,
+}: ResponsivePaneProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
+  // Captured before showModal so closing can put focus back on the button
+  // that opened the pane, instead of dropping it on the body.
+  const returnFocusRef = useRef<Element | null>(null);
 
   // showModal gives focus trapping, Esc and the backdrop without a dialog library.
   // isOverlay is a dependency because the dialog element only exists once it is true.
@@ -105,11 +138,26 @@ export function ResponsivePane({ pane, side, label, className, children }: Respo
     }
 
     if (pane.open && !dialog.open) {
+      const recordedOpener = pane.openerRef.current;
+      returnFocusRef.current =
+        recordedOpener && recordedOpener.isConnected ? recordedOpener : document.activeElement;
       dialog.showModal();
+      if (initialFocusSelector) {
+        const target =
+          dialog.querySelector<HTMLElement>(initialFocusSelector) ??
+          dialog.querySelector<HTMLElement>('input[type="search"]');
+        target?.focus();
+      }
     } else if (!pane.open && dialog.open) {
       dialog.close();
+      const previous = returnFocusRef.current;
+      if (previous instanceof HTMLElement && previous.isConnected) {
+        try {
+          previous.focus();
+        } catch {}
+      }
     }
-  }, [pane.open, pane.isOverlay]);
+  }, [pane.open, pane.isOverlay, initialFocusSelector]);
 
   if (!pane.isOverlay) {
     // Before the width is known, `hidden lg:flex` decides alone, so a desktop

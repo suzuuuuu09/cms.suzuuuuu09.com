@@ -169,3 +169,81 @@ describe("narrow-screen overlay", () => {
     expect(page.overlay()?.open).toBe(true);
   });
 });
+
+describe("overlay focus", () => {
+  beforeEach(() => {
+    screenIsWide = false;
+  });
+
+  function renderFocusPage() {
+    function PaneWithFocus() {
+      const pane = usePane("test.focuspane");
+      return createElement(
+        Fragment,
+        null,
+        createElement("button", { type: "button", onClick: pane.toggle }, "開くボタン"),
+        createElement(ResponsivePane, {
+          pane,
+          side: "left",
+          label: "フォーカス",
+          className: "",
+          initialFocusSelector: 'input[type="search"]',
+          children: createElement(
+            Fragment,
+            null,
+            createElement("button", { type: "button" }, "新規作成の代わり"),
+            createElement("input", { type: "search", "aria-label": "検索" }),
+            createElement(
+              "button",
+              { type: "button", onClick: () => pane.setOpen(false) },
+              "閉じるボタン",
+            ),
+          ),
+        }),
+      );
+    }
+
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    act(() => root.render(createElement(PaneWithFocus)));
+    cleanups.push(() => {
+      act(() => root.unmount());
+      host.remove();
+    });
+    const button = (text: string) =>
+      Array.from(host.querySelectorAll("button")).find((b) => b.textContent === text);
+    return { host, button };
+  }
+
+  it("puts the first focus on the requested element, not the first button", () => {
+    const { host, button } = renderFocusPage();
+    const opener = button("開くボタン");
+    act(() => opener?.focus());
+    act(() => opener?.click());
+
+    expect(document.activeElement).toBe(host.querySelector('input[type="search"]'));
+  });
+
+  it("returns focus to the button that opened the pane when it closes", () => {
+    const { button } = renderFocusPage();
+    const opener = button("開くボタン");
+    act(() => opener?.focus());
+    act(() => opener?.click());
+    act(() => button("閉じるボタン")?.click());
+
+    expect(document.activeElement).toBe(opener);
+  });
+
+  it("returns focus to the tapped button even when the tap never focused it (iOS Safari)", () => {
+    const { button } = renderFocusPage();
+    const opener = button("開くボタン");
+    // No focus() before the click: a tap on iOS Safari leaves
+    // document.activeElement on the body, so reading it at showModal time
+    // would lose the opener. The toggle's click records it instead.
+    act(() => opener?.click());
+    act(() => button("閉じるボタン")?.click());
+
+    expect(document.activeElement).toBe(opener);
+  });
+});

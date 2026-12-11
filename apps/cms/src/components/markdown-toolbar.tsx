@@ -144,11 +144,16 @@ export function MarkdownToolbar({
     { label: "やり直す", Icon: Redo2, action: () => editorHandleRef.current?.redo() },
   ];
 
+  // Wrapping instead of a horizontally scrolling row: on a phone every
+  // button stays visible (the last ones used to sit off-screen with no cue
+  // that scrolling sideways would reveal them). Buttons are 44px tall, the
+  // coarse-pointer minimum of ADR-086 Decision 6, since this toolbar only
+  // shows below the desktop breakpoint.
   return (
     <div
       role="toolbar"
       aria-label="Markdown"
-      className="flex shrink-0 gap-1 overflow-x-auto border-t border-border bg-background px-2 py-1 lg:hidden"
+      className="flex flex-wrap shrink-0 gap-1 border-t border-border bg-background px-2 py-1 lg:hidden"
     >
       {buttons.map(({ label, Icon, action }) => (
         <button
@@ -159,7 +164,7 @@ export function MarkdownToolbar({
           // Taking focus would close the on-screen keyboard after every tap.
           onPointerDown={(event) => event.preventDefault()}
           onClick={action}
-          className="flex h-9 min-w-9 items-center justify-center rounded-md hover:bg-muted"
+          className="flex h-11 min-w-11 items-center justify-center rounded-md hover:bg-muted"
         >
           <Icon className="h-4 w-4" />
         </button>
@@ -171,7 +176,7 @@ export function MarkdownToolbar({
           variant="ghost"
           size="icon"
           keepKeyboardOpen
-          className="min-w-9 hover:bg-muted"
+          className="h-11 min-w-11 hover:bg-muted"
         >
           <ImagePlus className="h-4 w-4" />
         </ImageUploadButton>
@@ -184,7 +189,7 @@ export function MarkdownToolbar({
           variant="ghost"
           size="icon"
           keepKeyboardOpen
-          className="min-w-9 hover:bg-muted"
+          className="h-11 min-w-11 hover:bg-muted"
         >
           <Video className="h-4 w-4" />
         </ImageUploadButton>

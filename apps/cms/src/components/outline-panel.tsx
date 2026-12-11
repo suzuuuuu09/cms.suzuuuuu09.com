@@ -12,6 +12,20 @@ export interface OutlineHeading {
 
 const HEADING_NODE = /^(ATXHeading|SetextHeading)([1-6])$/;
 
+/**
+ * True on touch-first devices, where focusing the editor after an outline
+ * jump would open the on-screen keyboard over the heading being read.
+ * Callers that also close a sheet on the way back use this to keep that
+ * return focus from reopening the keyboard (ADR-086 / mobile editor).
+ */
+export function isCoarsePointer(): boolean {
+  return (
+    typeof window !== "undefined" &&
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(pointer: coarse)").matches
+  );
+}
+
 // The editor parses lazily around the viewport; without this a long article's
 // later headings would be missing until scrolled to.
 const FULL_PARSE_BUDGET_MS = 50;
@@ -100,7 +114,11 @@ export function useOutline() {
       selection: { anchor: heading.from },
       effects: EditorView.scrollIntoView(heading.from, { y: "start" }),
     });
-    view.focus();
+    // A touch jump is for reading: focusing would raise the keyboard over
+    // the heading. Fine pointers keep the editor focus to type straight on.
+    if (!isCoarsePointer()) {
+      view.focus();
+    }
   };
 
   return { headings, extension, jumpTo };

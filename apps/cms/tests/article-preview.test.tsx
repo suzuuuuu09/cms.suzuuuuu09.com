@@ -404,6 +404,25 @@ describe("pre-publication preview in the editor (ADR-074)", () => {
   );
 
   it(
+    "moves focus into the preview on open and back to its toggle on close",
+    { timeout: 30_000 },
+    async () => {
+      const { host } = await mountEditPage("# 見出し\n\n本文\n");
+
+      await openPreview(host);
+
+      const focusedInPreview = document.activeElement as HTMLElement | null;
+      expect(focusedInPreview?.tabIndex).toBe(-1);
+      expect(host.contains(focusedInPreview)).toBe(true);
+      expect(focusedInPreview?.textContent).toContain("本文");
+
+      await closePreview(host);
+
+      expect(document.activeElement).toBe(previewToggle(host));
+    },
+  );
+
+  it(
     "shows an alert and lets the user return to editing when rendering fails",
     { timeout: 30_000 },
     async () => {

@@ -96,7 +96,10 @@ export function NewArticleDialog({ client, onCreated }: NewArticleDialogProps) {
             {creatableArticleTypeSchema.options.map((option) => (
               <label
                 key={option}
-                className={`flex items-center gap-1 ${type === option ? "font-bold" : ""}`}
+                // The label is the tap target, so it takes the 44px coarse-pointer
+                // height (#93's rule covers buttons and inputs, not labels);
+                // the radio itself keeps its own size.
+                className={`flex items-center gap-1 pointer-coarse:min-h-11 ${type === option ? "font-bold" : ""}`}
               >
                 <input
                   type="radio"

@@ -6,7 +6,7 @@ import {
   isBlogCategory,
   readFrontmatter,
 } from "@cms/api-contract/schemas";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 
 type FieldKind = "text" | "list" | "category";
@@ -47,8 +47,9 @@ const EDITABLE_FIELDS: Record<ArticleType, FieldDef[]> = {
 // Set by the publish operations (ADR-040), so the form only shows them.
 const MANAGED_FIELDS = ["isPublish", "publishDate", "updateDate", "publishedOnce", "modifiedDate"];
 
+// text-base (16px) keeps iOS Safari from zooming the page on focus.
 const inputClass =
-  "w-full rounded-md border border-input bg-background px-2 py-1 text-sm read-only:bg-muted read-only:text-muted-foreground";
+  "w-full rounded-md border border-input bg-background px-2 py-1 text-base read-only:bg-muted read-only:text-muted-foreground";
 
 function displayValue(value: unknown): string {
   if (value === null || value === undefined) {
@@ -150,7 +151,7 @@ function ListField({ id, value, onCommit, suggestions = [] }: ListFieldProps) {
               key={item}
               size="sm"
               variant="outline"
-              className="h-6 px-2 text-xs"
+              className="px-2 text-xs"
               // Keeps focus in the box, which would otherwise re-render from the YAML mid-edit.
               onMouseDown={(event) => event.preventDefault()}
               onClick={() => pick(item)}
@@ -206,6 +207,32 @@ export function FrontmatterPanel({
   const fields = read.ok ? read.fields : {};
   const otherKeys = Object.keys(fields).filter((key) => !editableKeys.has(key));
 
+  // An issue entry moves focus to the field it names; fields without a form
+  // input (or a YAML view that is not showing yet) land in the YAML box,
+  // which is where those values can actually be changed.
+  const yamlRef = useRef<HTMLTextAreaElement>(null);
+  const pendingYamlFocusRef = useRef(false);
+
+  useEffect(() => {
+    if (pendingYamlFocusRef.current && !showForm) {
+      pendingYamlFocusRef.current = false;
+      yamlRef.current?.focus();
+    }
+  }, [showForm]);
+
+  const focusIssue = (field: string | null) => {
+    if (field && showForm && editableKeys.has(field)) {
+      document.getElementById(`frontmatter-${field}`)?.focus();
+      return;
+    }
+    if (!showForm) {
+      yamlRef.current?.focus();
+      return;
+    }
+    pendingYamlFocusRef.current = true;
+    setMode("yaml");
+  };
+
   return (
     <section aria-label="Frontmatter" className="flex flex-col gap-3 p-4 text-sm">
       <div className="flex gap-1" role="group" aria-label="編集方法">
@@ -213,6 +240,8 @@ export function FrontmatterPanel({
           size="sm"
           variant={showForm ? "secondary" : "ghost"}
           aria-pressed={showForm}
+          // Not colour alone: the secondary tint is nearly the background in light mode.
+          className={showForm ? "font-bold underline underline-offset-4" : undefined}
           // YAML that does not parse cannot fill the form; the alert below says why.
           onClick={() => {
             if (read.ok) {
@@ -226,6 +255,7 @@ export function FrontmatterPanel({
           size="sm"
           variant={showForm ? "ghost" : "secondary"}
           aria-pressed={!showForm}
+          className={!showForm ? "font-bold underline underline-offset-4" : undefined}
           onClick={() => setMode("yaml")}
         >
           YAML
@@ -236,7 +266,15 @@ export function FrontmatterPanel({
         <ul role="alert" className="flex flex-col gap-1 text-destructive">
           {issues.map((issue) => (
             <li key={`${issue.field}:${issue.message}`}>
-              {issue.field ? <code>{issue.field}</code> : "YAML"}：{issue.message}
+              <button
+                type="button"
+                className="text-left underline underline-offset-2"
+                title="修正する項目へ移動"
+                onClick={() => focusIssue(issue.field)}
+              >
+                {issue.field ? <code>{issue.field}</code> : "YAML"}：{issue.message}
+                （修正する項目へ移動）
+              </button>
             </li>
           ))}
         </ul>
@@ -244,6 +282,8 @@ export function FrontmatterPanel({
 
       {!showForm && (
         <textarea
+          ref={yamlRef}
+          id="frontmatter-yaml"
           aria-label="Frontmatter（YAML）"
           spellCheck={false}
           rows={14}
@@ -269,9 +309,19 @@ export function FrontmatterPanel({
                     id={id}
                     className={inputClass}
                     readOnly={field.key === "slug" && slugLocked}
+                    aria-describedby={
+                      field.key === "slug" && slugLocked ? `${id}-description` : undefined
+                    }
                     value={displayValue(value)}
                     onChange={(event) => setField(field.key, event.target.value || null)}
                   />
+                )}
+                {/* ADR-065: a published slug is fixed because changing it would break links to the public URL. */}
+                {field.key === "slug" && slugLocked && (
+                  <p id={`${id}-description`} className="text-xs text-muted-foreground">
+                    公開されたことがある記事のため、変更できません。slug
+                    を変えると公開URLへの参照が切れます。
+                  </p>
                 )}
                 {field.kind === "category" && (
                   <select
