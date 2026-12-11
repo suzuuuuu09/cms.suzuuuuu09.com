@@ -16,7 +16,7 @@ import { invalidAssetKeyError, storageUnavailable } from "./asset-errors";
 /** The index surface the manager needs; the Durable Object and the mock both fit. */
 export interface AssetIndexStore {
   record(entry: IndexedAsset): Promise<void> | void;
-  remove(key: string): Promise<void> | void;
+  remove(key: string, scope: AssetScope): Promise<void> | void;
   list(filter?: { scope?: AssetScope; query?: string }): Promise<IndexedAsset[]> | IndexedAsset[];
   replaceScope(scope: AssetScope, entries: IndexedAsset[]): Promise<void> | void;
 }
@@ -57,15 +57,20 @@ function uploadedAtOf(uploaded: Date | string | number | undefined, fallback: nu
   return fallback;
 }
 
+/** The (scope, key) pair identifying one in-memory row, mirroring the SQLite primary key (ADR-092). */
+function entryId(scope: AssetScope, key: string): string {
+  return `${scope}:${key}`;
+}
+
 /** In-memory index for tests and stores without a Durable Object binding. */
 export function createInMemoryAssetIndex(): AssetIndexStore {
   const entries = new Map<string, IndexedAsset>();
   return {
     record(entry: IndexedAsset): void {
-      entries.set(entry.key, { ...entry });
+      entries.set(entryId(entry.scope, entry.key), { ...entry });
     },
-    remove(key: string): void {
-      entries.delete(key);
+    remove(key: string, scope: AssetScope): void {
+      entries.delete(entryId(scope, key));
     },
     list(filter: { scope?: AssetScope; query?: string } = {}): IndexedAsset[] {
       const query = filter.query?.toLowerCase();
@@ -78,13 +83,13 @@ export function createInMemoryAssetIndex(): AssetIndexStore {
         .map((entry) => ({ ...entry }));
     },
     replaceScope(scope: AssetScope, replacements: IndexedAsset[]): void {
-      for (const [key, entry] of entries) {
+      for (const [id, entry] of entries) {
         if (entry.scope === scope) {
-          entries.delete(key);
+          entries.delete(id);
         }
       }
       for (const entry of replacements) {
-        entries.set(entry.key, { ...entry, scope });
+        entries.set(entryId(scope, entry.key), { ...entry, scope });
       }
     },
   };
@@ -148,7 +153,9 @@ export function createAssetManager(deps: AssetManagerDeps) {
       }
 
       await bucket.delete(key);
-      await deps.assetIndex.remove(key);
+      // Only the draft row: the public copy in PUBLIC_ASSETS is a different
+      // object (ADR-083), so its index row must survive a draft deletion.
+      await deps.assetIndex.remove(key, "draft");
       return { deleted: true, key };
     },
 

@@ -167,6 +167,12 @@ export default function EditPage({
     setEditorReady(ready);
   }, []);
 
+  // The editor asks for this before opening its sheet from the header portals
+  // while the preview hides it (#108); the editor itself stays mounted.
+  const handleRevealEditor = useCallback(() => {
+    setPreviewOpen(false);
+  }, []);
+
   const previewOpenerRef = useRef<Element | null>(null);
 
   // Opening the preview hides the editor, which would drop focus on the
@@ -1111,6 +1117,7 @@ export default function EditPage({
                 }}
                 onOpenList={() => navPane.setOpen(true)}
                 onEditorReadyChange={handleEditorReadyChange}
+                onRevealEditor={handleRevealEditor}
               />
             </div>
           )}

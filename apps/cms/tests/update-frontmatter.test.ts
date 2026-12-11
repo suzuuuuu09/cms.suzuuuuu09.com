@@ -1,6 +1,8 @@
 import type { CmsApiPrincipal } from "@cms/api-contract/server";
 import { describe, expect, it } from "vite-plus/test";
+import { createGitHubArticleHandlers } from "@/server/github/article-store";
 import { createMockArticleHandlers } from "@/server/mock/article-store";
+import { FakeGitHub } from "./fake-github";
 
 const web: CmsApiPrincipal = { actor: "web", email: "owner@example.com", aud: "web-aud" };
 
@@ -100,5 +102,37 @@ describe("saving frontmatter as YAML text", () => {
     });
 
     expect(saved.frontmatterRaw).toBe(created.frontmatterRaw.replace("title:\n", "title: 題名\n"));
+  });
+
+  it("refuses a single-field update of broken YAML and keeps the stored text", async () => {
+    // Broken YAML can sit on main (written outside the CMS); the mock store
+    // cannot hold it, so this goes through the GitHub store sharing applyUpdate.
+    const brokenFile =
+      "---\ntitle: a\nbad: key: value\nslug: broken\ncustomUnknownField: keep me\n---\nBody.\n";
+    const github = new FakeGitHub({ "blog/broken.md": brokenFile });
+    const handlers = createGitHubArticleHandlers(github);
+    const original = await handlers.getArticle(web, { id: "blog/broken.md", ref: "draft" });
+
+    await expect(
+      handlers.updateArticle(web, {
+        id: original.id,
+        revision: original.revision,
+        title: "新タイトル",
+      }),
+    ).rejects.toMatchObject({
+      status: 422,
+      code: "INVALID_FRONTMATTER",
+      details: {
+        issues: [
+          expect.objectContaining({ field: null, message: expect.stringContaining("(line 2)") }),
+        ],
+      },
+    });
+
+    const reloaded = await handlers.getArticle(web, { id: "blog/broken.md", ref: "draft" });
+    expect(reloaded.frontmatterRaw).toBe(original.frontmatterRaw);
+    expect(reloaded.body).toBe(original.body);
+    expect(reloaded.revision).toBe(original.revision);
+    expect(github.createdCommits).toBe(0);
   });
 });

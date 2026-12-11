@@ -27,7 +27,7 @@ Accepted
 
 ### SQLite 索引
 
-- 書き込み調整役の SQLite に `asset_index` テーブルを置く。列は `key`（主キー）、`scope`、`size`、`content_type`、`uploaded_at`（Unixミリ秒）とする。
+- 書き込み調整役の SQLite に `asset_index` テーブルを置く。列は `key`（主キー）、`scope`、`size`、`content_type`、`uploaded_at`（Unixミリ秒）とする。追記：主キーの定義は [ADR-092](092-asset-index-key-and-scope.md) で `(key, scope)` の複合キーに改めた。
 - `scope` は `"draft" | "public"` とする。Phase 5で公開バケットの索引に広げるための予約であり、PR 1では `"draft"` だけを書き込む。現時点で公開側の索引は作らない。
 - 操作は `record`（キーに対する upsert）、`remove`、`list`（`scope` の絞り込みと、`key` に対する大文字小文字を区別しない部分一致検索。`uploaded_at DESC, key ASC` 順）、`replaceScope`（対象 scope の行を消して全件を入れ直す）とする。
 
