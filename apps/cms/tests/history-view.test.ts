@@ -561,6 +561,12 @@ describe("choosing a version in the history", () => {
       await act(async () => button(host, "CLI").click());
       await settle();
 
+      // The chosen version is marked with weight and underline, not colour alone.
+      const versionButton = button(host, "CLI");
+      expect(versionButton.getAttribute("aria-pressed")).toBe("true");
+      expect(versionButton.className).toContain("font-bold");
+      expect(versionButton.className).toContain("underline");
+
       const region = host.querySelector('[role="region"][aria-label="変更履歴"]');
       // Seconds keep same-minute autosaves distinguishable.
       expect(region?.textContent).toMatch(/\d{1,2}:\d{2}:\d{2}/);

@@ -126,7 +126,9 @@ function VersionList({
                 type="button"
                 aria-pressed={selected === version.commit}
                 onClick={() => onSelect(version.commit)}
-                className="flex w-full flex-wrap items-center gap-2 px-3 py-1.5 text-left text-xs hover:bg-muted aria-pressed:bg-muted"
+                className={`flex w-full flex-wrap items-center gap-2 px-3 py-1.5 text-left text-xs hover:bg-muted aria-pressed:bg-muted ${
+                  selected === version.commit ? "font-bold underline underline-offset-4" : ""
+                }`}
               >
                 <span>{formatDate(version.committedDate)}</span>
                 <span className="text-muted-foreground">

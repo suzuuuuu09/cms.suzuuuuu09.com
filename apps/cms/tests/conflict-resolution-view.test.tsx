@@ -143,6 +143,23 @@ describe("conflict resolution view (remaining hunks and reasons)", () => {
     }
   });
 
+  it("marks the chosen side with weight and underline, not colour alone", async () => {
+    const view = await mountView(baseProps());
+    try {
+      const localButtons = [...view.host.querySelectorAll("button")].filter(
+        (button) => button.textContent === "この端末を採用",
+      );
+      // The first hunk already has the local side chosen.
+      expect(localButtons[0]?.getAttribute("aria-pressed")).toBe("true");
+      expect(localButtons[0]?.className).toContain("font-bold");
+      expect(localButtons[0]?.className).toContain("underline");
+      expect(localButtons[1]?.getAttribute("aria-pressed")).toBe("false");
+      expect(localButtons[1]?.className).not.toContain("underline");
+    } finally {
+      await view.unmount();
+    }
+  });
+
   it("offers no resolve-later exit even though choices are saved on the device", async () => {
     const view = await mountView(baseProps());
     try {

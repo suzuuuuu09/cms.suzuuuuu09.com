@@ -14,14 +14,16 @@
   --secondary: oklch(0.96 0 0);
   --secondary-foreground: oklch(0.205 0 0);
   --muted: oklch(0.96 0 0);
-  --muted-foreground: oklch(0.556 0 0);
+  --muted-foreground: oklch(0.5 0 0);
   --accent: oklch(0.96 0 0);
   --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
+  /* Darker than the previous 0.577 so destructive text reaches WCAG AA (4.5:1)
+     on the background, on muted surfaces, and under its own foreground. */
+  --destructive: oklch(0.52 0.2 27.325);
   --destructive-foreground: oklch(0.985 0 0);
   --border: oklch(0.922 0 0);
   --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
+  --ring: oklch(0.6 0 0);
   --radius: 0.625rem;
   color-scheme: light;
 }
@@ -42,7 +44,10 @@
   --accent: oklch(0.269 0 0);
   --accent-foreground: oklch(0.985 0 0);
   --destructive: oklch(0.704 0.191 22.216);
-  --destructive-foreground: oklch(0.985 0 0);
+  /* Near-white text on this light red was only about 2.8:1; dark text on it
+     keeps destructive buttons and badges readable while the red itself stays
+     light enough to read as text on the dark background. */
+  --destructive-foreground: oklch(0.145 0 0);
   --border: oklch(1 0 0 / 12%);
   --input: oklch(1 0 0 / 16%);
   --ring: oklch(0.556 0 0);
@@ -88,10 +93,15 @@
   }
 }
 
-/* Hard line breaks (R-19) shown as ↵, as Obsidian's enter2.css did. A mid-tone
-   sky blue reads on both the light and the dark theme. */
+/* Hard line breaks (R-19) shown as ↵, as Obsidian's enter2.css did. The light
+   theme uses a darker sky blue than the dark theme so the mark stays visible
+   on a light background, not just on a dark one. */
 .cm-hard-break::before {
   content: "↵";
+  color: oklch(0.55 0.12 230);
+}
+
+.dark .cm-hard-break::before {
   color: oklch(0.68 0.12 230);
 }
 
@@ -124,6 +134,31 @@
   .cm-hard-break::before {
     font-size: 1.4em;
     line-height: 1;
+  }
+
+  /* ADR-086 Decision 6: operation targets are at least 44px tall with a touch
+     pointer. One rule here covers the shared Button sizes, the h-6 overrides
+     scattered through the components (min-height wins over their fixed height),
+     raw buttons, selects, text inputs, and disclosure summaries, so no
+     component has to restyle itself; fine pointers keep the current sizes. */
+  button,
+  summary,
+  select,
+  input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="hidden"]) {
+    min-height: 2.75rem;
+  }
+}
+
+/* Users who asked the OS for less motion get no animated transitions; the
+   only motion in this app is colour transitions on shared controls. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }
 

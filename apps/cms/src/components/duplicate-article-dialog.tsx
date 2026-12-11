@@ -1,5 +1,5 @@
 import { type CreatableArticleType, slugSchema } from "@cms/api-contract/schemas";
-import { type FormEvent, useId, useRef, useState } from "react";
+import { type FormEvent, type MouseEvent, useId, useRef, useState } from "react";
 import { SlugAndTitleFields } from "@/components/slug-and-title-fields";
 import { Button } from "@/components/ui/button";
 import { SLUG_FORMAT_MESSAGE } from "@/lib/article-creation";
@@ -20,6 +20,7 @@ export function DuplicateArticleDialog({
   onDuplicate,
 }: DuplicateArticleDialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const openerRef = useRef<HTMLButtonElement | null>(null);
   const headingId = useId();
   const [slug, setSlug] = useState("");
   const [sourceTitle, setSourceTitle] = useState("");
@@ -27,7 +28,8 @@ export function DuplicateArticleDialog({
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
-  const open = () => {
+  const open = (event: MouseEvent<HTMLButtonElement>) => {
+    openerRef.current = event.currentTarget;
     const current = readSourceTitle();
     setSlug("");
     setSourceTitle(current);
@@ -62,6 +64,7 @@ export function DuplicateArticleDialog({
       <dialog
         ref={dialogRef}
         aria-labelledby={headingId}
+        onClose={() => openerRef.current?.focus()}
         // Closing now would not stop the request, which then opens the copy unexpectedly.
         onCancel={(event) => submitting && event.preventDefault()}
         className="m-auto w-[min(28rem,calc(100%-2rem))] rounded-lg border border-border bg-background p-4 text-foreground backdrop:bg-black/40"

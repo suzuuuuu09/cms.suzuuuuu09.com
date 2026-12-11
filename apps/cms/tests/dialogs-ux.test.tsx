@@ -9,10 +9,13 @@ import { act, createElement, Fragment } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { ArticleList } from "@/components/article-list";
+import { ConfirmActionDialog } from "@/components/confirm-action-dialog";
 import { DeleteArticleDialog } from "@/components/delete-article-dialog";
+import { DuplicateArticleDialog } from "@/components/duplicate-article-dialog";
 import { MissingArticleBanner } from "@/components/missing-article-banner";
 import { NewArticleDialog } from "@/components/new-article-dialog";
 import { PublishArticleDialog } from "@/components/publish-article-dialog";
+import { SettingsDialog } from "@/components/settings-dialog";
 import { SlugAndTitleFields } from "@/components/slug-and-title-fields";
 import { watchDeployStatus } from "@/lib/deploy-status-store";
 import { wait } from "./test-utils";
@@ -428,5 +431,122 @@ describe("recent deploy status after the publish dialog closes (ADR-086 Decision
       host.remove();
       vi.useRealTimers();
     }
+  });
+});
+
+describe("dialogs returning focus to their opener", () => {
+  it("returns focus to the confirm dialog's trigger and describes the dialog", async () => {
+    const host = mount(
+      createElement(ConfirmActionDialog<string>, {
+        triggerLabel: "対象操作",
+        disabled: false,
+        heading: "確認",
+        description: "実行前の説明です。",
+        preparingLabel: "準備中…",
+        prepareErrorMessage: "準備に失敗しました。",
+        actionErrorMessage: "実行に失敗しました。",
+        successLabel: "完了しました",
+        confirmLabel: "実行する",
+        confirmingLabel: "実行中…",
+        onPrepare: async () => ({ kind: "ready" as const, value: "ready" }),
+        onAction: async () => expect.unreachable("not acting"),
+        children: () => null,
+      }),
+    );
+    const trigger = buttonNamed(host, "対象操作");
+    await click(trigger);
+    const dialog = dialogOf(host);
+    expect(dialog.open).toBe(true);
+
+    const describedBy = dialog.getAttribute("aria-describedby") ?? "";
+    expect(document.getElementById(describedBy)?.textContent).toContain("実行前の説明です。");
+
+    await click(buttonNamed(dialog, "キャンセル"));
+
+    expect(dialog.open).toBe(false);
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  it("returns focus to the new-article trigger and names the kinds in Japanese", async () => {
+    const client = createCmsRpcClient("http://cms.local", {
+      fetch: () => new Promise<Response>(() => {}),
+    });
+    const host = mount(createElement(NewArticleDialog, { client, onCreated: () => {} }));
+    const trigger = [...host.querySelectorAll("button")].find((button) =>
+      button.textContent?.includes("新規作成"),
+    );
+    await click(trigger);
+    const dialog = dialogOf(host);
+
+    const radios = [...dialog.querySelectorAll<HTMLInputElement>('input[type="radio"]')];
+    expect(radios.map((radio) => radio.value)).toEqual(["blog", "product"]);
+    expect(dialog.textContent).toContain("ブログ");
+    expect(dialog.textContent).toContain("作品");
+
+    await click(buttonNamed(dialog, "キャンセル"));
+
+    expect(dialog.open).toBe(false);
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  it("returns focus to the duplicate dialog's trigger", async () => {
+    const host = mount(
+      createElement(DuplicateArticleDialog, {
+        type: "blog",
+        disabled: false,
+        readSourceTitle: () => "元の題名",
+        onDuplicate: async () => null,
+      }),
+    );
+    const trigger = buttonNamed(host, "複製");
+    await click(trigger);
+    const dialog = dialogOf(host);
+    expect(dialog.open).toBe(true);
+
+    await click(buttonNamed(dialog, "キャンセル"));
+
+    expect(dialog.open).toBe(false);
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  it("returns focus to the settings dialog's icon trigger", async () => {
+    const client = createCmsRpcClient("http://cms.local", {
+      fetch: () => new Promise<Response>(() => {}),
+    });
+    const host = mount(createElement(SettingsDialog, { client }));
+    const trigger = host.querySelector<HTMLButtonElement>('button[aria-label="設定"]');
+    await click(trigger);
+    const dialog = dialogOf(host);
+    expect(dialog.open).toBe(true);
+
+    await click(buttonNamed(dialog, "閉じる"));
+
+    expect(dialog.open).toBe(false);
+    expect(document.activeElement).toBe(trigger);
+  });
+});
+
+describe("selected states that do not rely on colour alone", () => {
+  it("marks the chosen kind tab and the open article with weight and underline", () => {
+    const host = mount(
+      createElement(ArticleList, {
+        articles: [article("blog/open.md", { title: "開いている記事" })],
+        currentId: "blog/open.md",
+        currentType: "blog",
+        unsyncedIds: new Set<string>(),
+      }),
+    );
+
+    const chosenTab = buttonNamed(host, "ブログ");
+    expect(chosenTab?.getAttribute("aria-pressed")).toBe("true");
+    expect(chosenTab?.className).toContain("font-bold");
+    expect(chosenTab?.className).toContain("underline");
+    expect(buttonNamed(host, "作品")?.className).not.toContain("underline");
+
+    const currentRow = host.querySelector('a[aria-current="page"]');
+    expect(currentRow).not.toBeNull();
+    const title = currentRow?.querySelector("span");
+    expect(title?.className).toContain("font-bold");
+    expect(title?.textContent).toContain("開いている記事");
   });
 });

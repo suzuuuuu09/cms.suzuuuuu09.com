@@ -93,6 +93,11 @@ function HunkCard({
             size="sm"
             variant={choice === option.choice ? "secondary" : "outline"}
             aria-pressed={choice === option.choice}
+            // Weight and underline, not the secondary tint alone, mark the pick
+            // in light mode where that tint barely differs from the background.
+            className={
+              choice === option.choice ? "font-bold underline underline-offset-4" : undefined
+            }
             onClick={() => onChoose(option.choice)}
           >
             {option.label}
@@ -102,6 +107,7 @@ function HunkCard({
           size="sm"
           variant={manual ? "secondary" : "outline"}
           aria-pressed={manual !== null}
+          className={manual ? "font-bold underline underline-offset-4" : undefined}
           onClick={() => onChoose(manual ?? { manual: hunk.local })}
         >
           手で編集
