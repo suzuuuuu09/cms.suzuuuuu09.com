@@ -724,7 +724,7 @@ export function ArticleEditor({
 
   // Settles when the last IndexedDB write does, so a discard can clear the record after it.
   // Resolves to whether that write landed, which the re-login path (ADR-086
-  // Decision 4) needs before it reloads the page.
+  // Context) needs before it reloads the page.
   const localWriteRef = useRef<Promise<boolean>>(Promise.resolve(true));
   const flushRef = useRef<() => void>(() => {});
   flushRef.current = () => {
@@ -1442,7 +1442,7 @@ export function ArticleEditor({
     return () => window.removeEventListener("beforeunload", warnOnLeave);
   }, [storageProblem]);
 
-  // ADR-086 Decision 4: reloading is the way back through Access, but only
+  // ADR-086 Context (re-login): reloading is the way back through Access, but only
   // once unsynced edits are on this device. Anything still pending is flushed
   // first; if that cannot land either, Decision 3's confirmation goes first.
   const handleRelogin = useCallback(async () => {

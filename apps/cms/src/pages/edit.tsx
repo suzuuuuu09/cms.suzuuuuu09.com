@@ -836,7 +836,7 @@ export default function EditPage({
         </header>
 
         {/* While an article is open the editor shows the auth notice itself
-            (ADR-086 Decision 4), so the page banner would only duplicate it. */}
+            (ADR-086 Context), so the page banner would only duplicate it. */}
         {pollNotice && !(pollNotice.kind === "auth" && openArticle.status === "ready") && (
           <div
             role="alert"
