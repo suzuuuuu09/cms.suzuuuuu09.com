@@ -67,12 +67,5 @@ jobs:
         env:
           CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
           CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
-        run: |
-          status=$(curl -s -o /dev/null -w '%{http_code}' --max-time 30 \
-            -H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" \
-            -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET" \
-            https://cms.suzuuuuu09.com/api/articles) || status="000"
-          if [ "$status" != "403" ]; then
-            echo "::error::Expected the Service Token to be refused with 403 by the articles API, but got $status"
-            exit 1
-          fi
+          CF_ACCESS_READINESS_ORIGIN: https://cms.suzuuuuu09.com
+        run: scripts/check-service-token-refused.sh
