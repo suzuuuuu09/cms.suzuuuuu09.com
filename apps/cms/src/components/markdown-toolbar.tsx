@@ -146,14 +146,15 @@ export function MarkdownToolbar({
 
   // One horizontally scrolling row (ADR-087): wrapping made the toolbar
   // two rows tall and left little room for the body above the keyboard.
-  // The faded right edge cues that more buttons follow. Buttons stay
+  // The faded right edge cues that more buttons follow; pr-8 matches the
+  // fade so the last button scrolls clear of it. Buttons stay
   // 44px tall (ADR-086 Decision 6), since this toolbar only shows below
   // the desktop breakpoint.
   return (
     <div
       role="toolbar"
       aria-label="Markdown"
-      className="flex flex-nowrap shrink-0 gap-1 overflow-x-auto border-t border-border bg-background px-2 py-1 [-webkit-mask-image:linear-gradient(to_right,black_calc(100%_-_2rem),transparent)] [mask-image:linear-gradient(to_right,black_calc(100%_-_2rem),transparent)] lg:hidden"
+      className="flex flex-nowrap shrink-0 gap-1 overflow-x-auto border-t border-border bg-background py-1 pl-2 pr-8 [-webkit-mask-image:linear-gradient(to_right,black_calc(100%_-_2rem),transparent)] [mask-image:linear-gradient(to_right,black_calc(100%_-_2rem),transparent)] lg:hidden"
     >
       {buttons.map(({ label, Icon, action }) => (
         <button
