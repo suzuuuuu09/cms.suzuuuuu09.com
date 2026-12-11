@@ -1095,6 +1095,11 @@ export default function EditPage({
                 onArticleRecreated={handleArticleRecreated}
                 onArticleDuplicated={(doc) => leaveForArticle(doc.id)}
                 onDraftDiscarded={(article) => {
+                  // The discard was already confirmed in the editor and its
+                  // local record is gone, so leaving is part of that same
+                  // confirmation: asking again would strand the user on the
+                  // inert discarded editor if they cancel the second prompt.
+                  markStorageLeaveConfirmed();
                   // A fresh load is the one path that starts the editor from main;
                   // it keeps the discarded text in refs and is keyed by article ID.
                   if (article) {

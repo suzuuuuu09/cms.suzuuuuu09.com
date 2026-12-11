@@ -322,6 +322,60 @@ describe("publishing an article from the editor", () => {
     expect(reopened.textContent).toContain("main に反映しました");
   });
 
+  it("sends the revision checked when the dialog was prepared, not one polled in afterwards", async () => {
+    const id = "blog/publish-prepared-revision.md";
+    const published = {
+      id,
+      status: "published",
+      publishedAt: "2026-12-10T00:00:00+09:00",
+      commitSha: COMMIT_SHA,
+    };
+    const onArticlePublished = vi.fn();
+    const { host, fake, rerender } = await mountPublicationEditor(
+      id,
+      "draft",
+      {
+        patch: async () => expect.unreachable("nothing to save"),
+        getItem: async () => jsonOk(makeDoc({ id, body: "別端末の内容\n", revision: "rev-9" })),
+        publicationCheck: async () =>
+          jsonOk({
+            action: "publish",
+            frontmatterIssues: [],
+            referenceIssues: [],
+            assetsToCopy: [],
+            missingAssets: [],
+          }),
+        publish: async (input) =>
+          input.revision === "rev-1"
+            ? jsonErr(409, "REVISION_CONFLICT", "moved")
+            : jsonOk(published),
+      },
+      { onArticlePublished },
+    );
+
+    const dialog = await openDialog(host, "公開");
+
+    // Another device's update is polled in while the confirmation is open.
+    await rerender({
+      articleId: id,
+      articleType: "blog",
+      remote: makeDoc({ id, body: "別端末の内容\n", revision: "rev-9" }),
+      client: fake.client,
+      syncTimings: SLOW_REMOTE,
+      articleStatus: "draft",
+      onMain: false,
+      hasDraft: true,
+      onArticlePublished,
+    });
+    await act(() => wait(30));
+
+    await clickDialogButton(dialog, "公開する");
+
+    expect(fake.publishCalls).toEqual([{ id, revision: "rev-1" }]);
+    expect(onArticlePublished).not.toHaveBeenCalled();
+    expect(alertText(dialog)).toContain("もう一度公開してください");
+  });
+
   it("shows the assets a publish will copy and still allows publishing", async () => {
     const id = "blog/publish-copies-assets.md";
     const { host } = await mountPublicationEditor(id, "draft", {
@@ -435,6 +489,62 @@ describe("unpublishing an article from the editor", () => {
     expect(fake.unpublishCalls).toHaveLength(0);
     expect(dialogButton(dialog, "非公開にする")?.disabled).toBe(true);
     expect(alertText(dialog)).toContain("バックリンクを取得できませんでした");
+  });
+
+  it("sends the revision checked when the dialog was prepared, not one polled in afterwards", async () => {
+    const id = "blog/unpublish-prepared-revision.md";
+    const unpublished = { id, status: "unpublished", commitSha: COMMIT_SHA };
+    const onArticleUnpublished = vi.fn();
+    const { host, fake, rerender } = await mountPublicationEditor(
+      id,
+      "published",
+      {
+        patch: async () => expect.unreachable("nothing to save"),
+        getItem: async () =>
+          jsonOk(
+            makeDoc({
+              id,
+              body: "別端末の内容\n",
+              revision: "rev-9",
+              status: "published",
+              onMain: true,
+            }),
+          ),
+        backlinks: async () => jsonOk([]),
+        unpublish: async (input) =>
+          input.revision === "rev-1"
+            ? jsonErr(409, "REVISION_CONFLICT", "moved")
+            : jsonOk(unpublished),
+      },
+      { onArticleUnpublished },
+    );
+
+    const dialog = await openDialog(host, "非公開にする");
+
+    await rerender({
+      articleId: id,
+      articleType: "blog",
+      remote: makeDoc({
+        id,
+        body: "別端末の内容\n",
+        revision: "rev-9",
+        status: "published",
+        onMain: true,
+      }),
+      client: fake.client,
+      syncTimings: SLOW_REMOTE,
+      articleStatus: "published",
+      onMain: true,
+      hasDraft: true,
+      onArticleUnpublished,
+    });
+    await act(() => wait(30));
+
+    await clickDialogButton(dialog, "非公開にする");
+
+    expect(fake.unpublishCalls).toEqual([{ id, revision: "rev-1" }]);
+    expect(onArticleUnpublished).not.toHaveBeenCalled();
+    expect(alertText(dialog)).toContain("もう一度非公開化してください");
   });
 
   it("shows an error when unpublishing is refused as not published", async () => {
@@ -660,6 +770,60 @@ describe("deleting an article from the editor", () => {
       { id, revision: "rev-9" },
     ]);
     expect(reopened.textContent).toContain("削除しました");
+  });
+
+  it("sends the revision checked when the dialog was prepared, not one polled in afterwards", async () => {
+    const id = "blog/delete-prepared-revision.md";
+    const deleted = { id, commitSha: COMMIT_SHA };
+    const onArticleDeleted = vi.fn();
+    const { host, fake, rerender } = await mountPublicationEditor(
+      id,
+      "published",
+      {
+        patch: async () => expect.unreachable("nothing to save"),
+        getItem: async () =>
+          jsonOk(
+            makeDoc({
+              id,
+              body: "別端末の内容\n",
+              revision: "rev-9",
+              status: "published",
+              onMain: true,
+            }),
+          ),
+        backlinks: async () => jsonOk([]),
+        deleteArticle: async (input) =>
+          input.revision === "rev-1" ? jsonErr(409, "REVISION_CONFLICT", "moved") : jsonOk(deleted),
+      },
+      { onArticleDeleted },
+    );
+
+    const dialog = await openDialog(host, "削除");
+
+    await rerender({
+      articleId: id,
+      articleType: "blog",
+      remote: makeDoc({
+        id,
+        body: "別端末の内容\n",
+        revision: "rev-9",
+        status: "published",
+        onMain: true,
+      }),
+      client: fake.client,
+      syncTimings: SLOW_REMOTE,
+      articleStatus: "published",
+      onMain: true,
+      hasDraft: true,
+      onArticleDeleted,
+    });
+    await act(() => wait(30));
+
+    await clickDialogButton(dialog, "削除する");
+
+    expect(fake.deleteCalls).toEqual([{ id, revision: "rev-1" }]);
+    expect(onArticleDeleted).not.toHaveBeenCalled();
+    expect(alertText(dialog)).toContain("もう一度削除してください");
   });
 
   it("offers deleting for an article on main before publishing and for a fixed page", async () => {
