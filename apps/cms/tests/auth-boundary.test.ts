@@ -188,6 +188,52 @@ describe("Access JWT authentication, actor separation, and origin boundary", () 
     );
   });
 
+  it("rejects cross-site and same-site browser reads on safe Web requests while allowing same-origin, none, and header-less reads", async () => {
+    const app = createCmsServerApi({ resolveConfig: () => testAuth.authConfig });
+    const webToken = await testAuth.signAccessJwt({ aud: TEST_WEB_AUD, email: TEST_EMAIL });
+
+    for (const secFetchSite of ["cross-site", "same-site"]) {
+      const res = await app.request(`https://${TEST_WEB_HOST}/api/session`, {
+        headers: {
+          cookie: `CF_Authorization=${webToken}`,
+          "sec-fetch-site": secFetchSite,
+        },
+      });
+      expect(res.status, secFetchSite).toBe(403);
+      expect(((await res.json()) as { error: { code: string } }).error.code).toBe(
+        "ORIGIN_MISMATCH",
+      );
+    }
+
+    for (const secFetchSite of ["same-origin", "none"]) {
+      const res = await app.request(`https://${TEST_WEB_HOST}/api/session`, {
+        headers: {
+          cookie: `CF_Authorization=${webToken}`,
+          "sec-fetch-site": secFetchSite,
+        },
+      });
+      expect(res.status, secFetchSite).toBe(200);
+    }
+
+    const withoutHeader = await app.request(`https://${TEST_WEB_HOST}/api/session`, {
+      headers: { cookie: `CF_Authorization=${webToken}` },
+    });
+    expect(withoutHeader.status).toBe(200);
+  });
+
+  it("allows CLI safe requests without a Sec-Fetch-Site header", async () => {
+    const app = createCmsServerApi({ resolveConfig: () => testAuth.authConfig });
+    const cliToken = await testAuth.signAccessJwt({ aud: TEST_CLI_AUD, email: TEST_EMAIL });
+
+    const res = await app.request(`https://${TEST_CLI_HOST}/api/session`, {
+      headers: { "cf-access-jwt-assertion": cliToken },
+    });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      data: { actor: "cli", email: TEST_EMAIL, apiVersion: "1" },
+    });
+  });
+
   it("permits CLI draft read/create/update via header, but rejects publish, cookies, browser Origin, and wrong host", async () => {
     const app = createCmsServerApi({ resolveConfig: () => testAuth.authConfig });
     const cliToken = await testAuth.signAccessJwt({ aud: TEST_CLI_AUD, email: TEST_EMAIL });
