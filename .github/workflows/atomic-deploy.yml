@@ -40,6 +40,12 @@ jobs:
           CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
           CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
           CF_ACCESS_READINESS_ORIGIN: https://cms.suzuuuuu09.com
+      - name: Service Token is refused by the articles API (ADR-062)
+        env:
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+          CF_ACCESS_READINESS_ORIGIN: https://cms.suzuuuuu09.com
+        run: scripts/check-service-token-refused.sh
       - name: Check non-secret void.lock.json changes
         run: |
           node -e '
