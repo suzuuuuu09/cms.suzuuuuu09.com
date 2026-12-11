@@ -1,13 +1,14 @@
 import type { CmsRpcClient } from "@cms/api-contract/client";
 import {
-  type CmsErrorCode,
   type CreatableArticleType,
   creatableArticleTypeSchema,
   slugSchema,
 } from "@cms/api-contract/schemas";
 import { Plus } from "lucide-react";
 import { type FormEvent, useRef, useState } from "react";
+import { describeThrownError, formatApiErrorDisplay } from "@/lib/api-error-display";
 import { SLUG_FORMAT_MESSAGE, describeCreateError } from "@/lib/article-creation";
+import { parseApiErrorResponse } from "@/lib/sync-polling";
 import { SlugAndTitleFields } from "@/components/slug-and-title-fields";
 import { Button } from "@/components/ui/button";
 
@@ -47,18 +48,16 @@ export function NewArticleDialog({ client, onCreated }: NewArticleDialogProps) {
       });
 
       if (!res.ok) {
-        const err = (await res.json().catch(() => null)) as {
-          error?: { code?: CmsErrorCode };
-        } | null;
-        setSlugError(describeCreateError(err?.error?.code, type, slug));
+        const parsed = await parseApiErrorResponse(res);
+        setSlugError(describeCreateError(parsed.code, type, slug, formatApiErrorDisplay(parsed)));
         return;
       }
 
       const created = (await res.json()).data;
       dialogRef.current?.close();
       onCreated(created.id);
-    } catch {
-      setSlugError("CMS API に接続できませんでした。");
+    } catch (error) {
+      setSlugError(describeThrownError(error));
     } finally {
       setSubmitting(false);
     }

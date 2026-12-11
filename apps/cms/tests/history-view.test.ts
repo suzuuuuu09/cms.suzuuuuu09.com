@@ -180,6 +180,93 @@ describe("history view in the editor", () => {
       `/api/articles/history/versions?id=${encodeURIComponent(ID)}&lifecycle=20261201T090000Z-def456`,
     );
   });
+
+  it("refetches the lifecycles when the reload button is pressed", async () => {
+    await clearUnsyncedChange(ID);
+    const server = historyServer();
+    let historyCalls = 0;
+    const getImpl = (url: URL) => {
+      if (url.pathname === "/api/articles/history" && ++historyCalls === 1) {
+        return jsonErr(503, "UPSTREAM_UNAVAILABLE", "GitHub is not available right now.");
+      }
+      return server.getImpl(url);
+    };
+    const { client } = createFakeClient(
+      async () => expect.unreachable("no save while the history is open"),
+      undefined,
+      undefined,
+      undefined,
+      getImpl,
+    );
+    const { host } = await mountEditor({
+      articleId: ID,
+      articleType: "blog",
+      remote: makeDoc({ id: ID }),
+      hasDraft: true,
+      client,
+    });
+
+    await act(async () => button(host, "変更履歴").click());
+    await settle();
+
+    const region = host.querySelector('[role="region"][aria-label="変更履歴"]');
+    expect(region?.textContent).toContain("変更履歴を取得できませんでした。");
+    expect(region?.textContent).toContain("サーバーに一時的に接続できませんでした。");
+    const codeSpan = [...(region?.querySelectorAll("span") ?? [])].find(
+      (el) => el.textContent?.trim() === "（UPSTREAM_UNAVAILABLE）",
+    );
+    expect(codeSpan?.className).toContain("text-xs");
+    expect(codeSpan?.className).toContain("text-muted-foreground");
+
+    await act(async () => button(host, "再読み込み").click());
+    await settle();
+
+    expect(historyCalls).toBe(2);
+    expect(region?.textContent).toContain("編集中");
+    expect(region?.textContent).not.toContain("取得できませんでした");
+  });
+
+  it("refetches a version when its reload button is pressed", async () => {
+    await clearUnsyncedChange(ID);
+    const server = historyServer();
+    let versionCalls = 0;
+    const getImpl = (url: URL) => {
+      if (url.pathname === "/api/articles/version" && ++versionCalls === 1) {
+        return jsonErr(503, "UPSTREAM_UNAVAILABLE", "GitHub is not available right now.");
+      }
+      return server.getImpl(url);
+    };
+    const { client } = createFakeClient(
+      async () => expect.unreachable("no save while the history is open"),
+      undefined,
+      undefined,
+      undefined,
+      getImpl,
+    );
+    const { host } = await mountEditor({
+      articleId: ID,
+      articleType: "blog",
+      remote: makeDoc({ id: ID }),
+      hasDraft: true,
+      client,
+    });
+
+    await act(async () => button(host, "変更履歴").click());
+    await settle();
+    await openLifecycle(host, 0);
+    await act(async () => button(host, "CLI").click());
+    await settle();
+
+    const region = host.querySelector('[role="region"][aria-label="変更履歴"]');
+    expect(region?.textContent).toContain("版を取得できませんでした。");
+
+    await act(async () => button(host, "再読み込み").click());
+    await settle();
+
+    expect(versionCalls).toBe(2);
+    expect(region?.textContent).toContain("の版");
+    expect(region?.textContent).not.toContain("取得できませんでした");
+  });
 });
 
 describe("restoring a version from the editor", () => {
@@ -641,5 +728,116 @@ describe("history of an article that no longer exists", () => {
 
     expect(restoreCalls).toEqual([{ id: ID, revision: null, commit: COMMIT }]);
     expect(alertText(host)).toContain("同じ記事IDの記事がすでにあります");
+  });
+});
+
+describe("reloading after a failed read (ADR-086 review)", () => {
+  async function mountPage(client: ReturnType<typeof createFakeClient>["client"]) {
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    cleanups.push(async () => {
+      await act(async () => root.unmount());
+      host.remove();
+    });
+    await act(async () => {
+      root.render(
+        createElement(EditPage, { client, initialArticleId: ID, pollIntervalMs: 60_000 }),
+      );
+    });
+    await settle();
+    await settle();
+    return host;
+  }
+
+  // Several reload buttons can be on screen at once (the list has one too);
+  // pick the one beside the alert being retried.
+  function reloadButtonNear(host: HTMLElement, alertText: string) {
+    const alert = [...host.querySelectorAll('[role="alert"]')].find((el) =>
+      el.textContent?.includes(alertText),
+    );
+    const buttonEl = [...(alert?.parentElement?.querySelectorAll("button") ?? [])].find((b) =>
+      b.textContent?.includes("再読み込み"),
+    );
+    if (!buttonEl) {
+      throw new Error(`reload button near "${alertText}" not found`);
+    }
+    return buttonEl;
+  }
+
+  it("refetches the article when its reload button is pressed after a coded failure", async () => {
+    await clearUnsyncedChange(ID);
+    let itemCalls = 0;
+    const { client } = createFakeClient(
+      async () => expect.unreachable("nothing to save"),
+      undefined,
+      () => {
+        itemCalls += 1;
+        return itemCalls === 1
+          ? jsonErr(503, "UPSTREAM_UNAVAILABLE", "GitHub is not available right now.")
+          : jsonOk(makeDoc({ id: ID }));
+      },
+      undefined,
+      () => jsonErr(404, "NOT_FOUND", "unexpected"),
+    );
+    const host = await mountPage(client);
+
+    expect(alertText(host)).toContain("サーバーに一時的に接続できませんでした。");
+    expect(alertText(host)).not.toContain("GitHub is not available right now.");
+    const codeSpan = [...host.querySelectorAll("span")].find(
+      (el) => el.textContent?.trim() === "（UPSTREAM_UNAVAILABLE）",
+    );
+    expect(codeSpan?.className).toContain("text-xs");
+    expect(codeSpan?.className).toContain("text-muted-foreground");
+
+    await act(async () =>
+      reloadButtonNear(host, "サーバーに一時的に接続できませんでした。").click(),
+    );
+    await settle();
+    await settle();
+    await settle();
+
+    expect(itemCalls).toBe(2);
+    expect(host.querySelector(".cm-editor")).not.toBeNull();
+  });
+
+  it("refetches the backlinks when the reload button is pressed", async () => {
+    await clearUnsyncedChange(ID);
+    let backlinkCalls = 0;
+    const { client, backlinksCalls } = createFakeClient(
+      async () => expect.unreachable("nothing to save"),
+      undefined,
+      (id) => jsonOk(makeDoc({ id })),
+      undefined,
+      () => jsonErr(404, "NOT_FOUND", "unexpected"),
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      () => {
+        // The mounting fetch and the tab-open fetch both fail; only the
+        // panel's own reload button (the third call) succeeds.
+        backlinkCalls += 1;
+        return backlinkCalls <= 2
+          ? jsonErr(503, "UPSTREAM_UNAVAILABLE", "GitHub is not available right now.")
+          : jsonOk([makeDoc({ id: "blog/linked.md", title: "リンク先の記事" })]);
+      },
+    );
+    const host = await mountPage(client);
+    await settle();
+
+    await act(async () => button(host, "バックリンク").click());
+    await settle();
+
+    expect(alertText(host)).toContain("バックリンクを取得できませんでした。");
+
+    await act(async () => reloadButtonNear(host, "バックリンクを取得できませんでした。").click());
+    await settle();
+
+    expect(backlinksCalls).toEqual([ID, ID, ID]);
+    expect(host.textContent).toContain("リンク先の記事");
+    expect(alertText(host)).not.toContain("バックリンクを取得できませんでした。");
   });
 });

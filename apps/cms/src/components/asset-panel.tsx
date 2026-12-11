@@ -3,6 +3,8 @@ import type { IndexedAsset } from "@cms/api-contract/schemas";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { ApiErrorText } from "@/components/api-error-text";
+import { describeApiError, type ApiErrorDisplayParts } from "@/lib/api-error-display";
 
 interface AssetPanelProps {
   client: CmsRpcClient;
@@ -20,7 +22,7 @@ type AssetMode = "list" | "orphans";
 interface ParsedAssetError {
   status: number;
   code?: string;
-  message?: string;
+  hint?: string;
   reason?: string;
   referencedBy?: string[];
 }
@@ -34,7 +36,7 @@ async function parseAssetError(res: {
   const body = (await res.json().catch(() => null)) as {
     error?: {
       code?: unknown;
-      message?: unknown;
+      hint?: unknown;
       details?: { reason?: unknown; referencedBy?: unknown };
     };
   } | null;
@@ -42,7 +44,7 @@ async function parseAssetError(res: {
   return {
     status: res.status,
     code: typeof body?.error?.code === "string" ? body.error.code : undefined,
-    message: typeof body?.error?.message === "string" ? body.error.message : undefined,
+    hint: typeof body?.error?.hint === "string" ? body.error.hint : undefined,
     reason:
       typeof body?.error?.details?.reason === "string" ? body.error.details.reason : undefined,
     referencedBy: Array.isArray(referencedBy)
@@ -106,7 +108,7 @@ export function AssetPanel({
   const [notice, setNotice] = useState<string | null>(null);
   const [insertError, setInsertError] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
-  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [deleteError, setDeleteError] = useState<ApiErrorDisplayParts | null>(null);
   const [deletingKey, setDeletingKey] = useState<string | null>(null);
   const [rebuilding, setRebuilding] = useState(false);
 
@@ -228,19 +230,20 @@ export function AssetPanel({
         const parsed = await parseAssetError(res);
         if (parsed.status === 401) {
           onAuthExpiredRef.current?.();
-          setDeleteError("認証が切れています。再ログインしてください。");
+          setDeleteError({ message: "認証が切れています。再ログインしてください。" });
           return;
         }
         if (parsed.status === 409 || parsed.code === "ASSET_IN_USE") {
           const referencedBy = parsed.referencedBy ?? [];
-          setDeleteError(
-            referencedBy.length > 0
-              ? `他の記事で参照されているため削除できません（参照記事: ${referencedBy.join(", ")}）。`
-              : "他の記事で参照されているため削除できません。",
-          );
+          setDeleteError({
+            message:
+              referencedBy.length > 0
+                ? `他の記事で参照されているため削除できません（参照記事: ${referencedBy.join(", ")}）。`
+                : "他の記事で参照されているため削除できません。",
+          });
           return;
         }
-        setDeleteError(parsed.message ?? "画像を削除できませんでした。");
+        setDeleteError(describeApiError(parsed));
         return;
       }
       // Invalidate any in-flight fetch so its stale answer cannot resurrect
@@ -252,7 +255,9 @@ export function AssetPanel({
       setDeleteError(null);
       setNotice("削除しました。");
     } catch {
-      setDeleteError("画像を削除できませんでした。しばらくしてからもう一度お試しください。");
+      setDeleteError({
+        message: "画像を削除できませんでした。しばらくしてからもう一度お試しください。",
+      });
     } finally {
       setDeletingKey(null);
     }
@@ -442,7 +447,7 @@ export function AssetPanel({
                   </p>
                   {deleteError && (
                     <p role="alert" className="text-xs text-destructive">
-                      {deleteError}
+                      <ApiErrorText parts={deleteError} />
                     </p>
                   )}
                   <div className="flex flex-wrap gap-1">

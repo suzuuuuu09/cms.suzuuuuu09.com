@@ -579,7 +579,20 @@ describe("ArticleEditor autosync and protections", () => {
       await act(() => wait(FAST_TIMINGS.remoteSaveDelayMs + FAST_TIMINGS.backoffInitialMs + 60));
 
       expect(patchCalls).toHaveLength(1);
-      expect(onFatalSyncError).toHaveBeenCalledWith(code, `${code} msg`);
+      expect(onFatalSyncError).toHaveBeenCalledWith(
+        code,
+        code === "UPSTREAM_MISCONFIGURED"
+          ? {
+              message: "サーバーの設定に問題があります。",
+              nextStep: "管理者にお知らせください。",
+              code: "UPSTREAM_MISCONFIGURED",
+            }
+          : {
+              message: "サーバーと画面のバージョンが合いません。",
+              nextStep: "画面を再読み込みしても解決しない場合は、管理者にお知らせください。",
+              code: "INCOMPATIBLE_API_VERSION",
+            },
+      );
       expect(alertText(mounted.host)).toContain(code);
       await mounted.close();
     }

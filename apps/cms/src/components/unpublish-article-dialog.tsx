@@ -1,6 +1,7 @@
 import type { ArticleSummary } from "@cms/api-contract/schemas";
 import { BacklinkImpactList, type BacklinkPreparation } from "@/components/backlink-impact-list";
 import { ConfirmActionDialog, type ConfirmPreparation } from "@/components/confirm-action-dialog";
+import { NETWORK_ERROR_MESSAGE } from "@/lib/api-error-display";
 
 export type UnpublishOutcome =
   | { kind: "success"; commitSha: string }
@@ -40,7 +41,7 @@ export function UnpublishArticleDialog({
       description="main の公開状態を非公開にします。下書きは変更しません。公開済みの画像は削除しません。"
       preparingLabel="バックリンクを確認中…"
       prepareErrorMessage="バックリンクを取得できませんでした。"
-      actionErrorMessage="CMS API に接続できませんでした。"
+      actionErrorMessage={NETWORK_ERROR_MESSAGE}
       successLabel="非公開にしました"
       confirmLabel="非公開にする"
       confirmingLabel="処理中…"

@@ -1,4 +1,5 @@
 import type { ArticleSyncState, CmsErrorCode } from "@cms/api-contract/schemas";
+import { describeApiError, type ApiErrorDisplayParts } from "@/lib/api-error-display";
 
 export const POLL_INTERVAL_MS = 10_000;
 export const BACKOFF_INITIAL_MS = 10_000;
@@ -8,6 +9,7 @@ export interface ParsedApiError {
   status: number;
   code?: CmsErrorCode;
   message?: string;
+  hint?: string;
   retryAfterSeconds?: number;
   details?: Record<string, unknown>;
 }
@@ -25,9 +27,13 @@ export class ApiResponseError extends Error {
 export type SyncFailureAction =
   | { kind: "auth" }
   | { kind: "conflict" }
-  | { kind: "invalid-frontmatter"; message: string }
+  | { kind: "invalid-frontmatter"; parts: ApiErrorDisplayParts }
   | { kind: "missing" }
-  | { kind: "fatal"; code: "UPSTREAM_MISCONFIGURED" | "INCOMPATIBLE_API_VERSION"; message: string }
+  | {
+      kind: "fatal";
+      code: "UPSTREAM_MISCONFIGURED" | "INCOMPATIBLE_API_VERSION";
+      parts: ApiErrorDisplayParts;
+    }
   | { kind: "unavailable"; retryAfterSeconds?: number };
 
 export function classifySyncError(parsed: ParsedApiError): SyncFailureAction {
@@ -42,7 +48,11 @@ export function classifySyncError(parsed: ParsedApiError): SyncFailureAction {
   if (parsed.status === 422 || parsed.code === "INVALID_FRONTMATTER") {
     return {
       kind: "invalid-frontmatter",
-      message: parsed.message ?? "Frontmatter の検証に失敗しました。",
+      parts: describeApiError({
+        code: parsed.code ?? "INVALID_FRONTMATTER",
+        hint: parsed.hint,
+        status: parsed.status,
+      }),
     };
   }
   if (parsed.status === 404 || parsed.code === "NOT_FOUND") {
@@ -52,7 +62,7 @@ export function classifySyncError(parsed: ParsedApiError): SyncFailureAction {
     return {
       kind: "fatal",
       code: parsed.code,
-      message: parsed.message ?? "サーバー設定または API バージョンに不整合があります。",
+      parts: describeApiError({ code: parsed.code, hint: parsed.hint, status: parsed.status }),
     };
   }
   return { kind: "unavailable", retryAfterSeconds: parsed.retryAfterSeconds };
@@ -76,6 +86,7 @@ export async function parseApiErrorResponse(res: Response): Promise<ParsedApiErr
     error?: {
       code?: CmsErrorCode;
       message?: string;
+      hint?: string;
       details?: Record<string, unknown>;
     };
   } | null;
@@ -85,6 +96,7 @@ export async function parseApiErrorResponse(res: Response): Promise<ParsedApiErr
     status: res.status,
     code: body?.error?.code,
     message: body?.error?.message,
+    hint: body?.error?.hint,
     retryAfterSeconds: typeof rawRetry === "number" && rawRetry > 0 ? rawRetry : undefined,
     details: body?.error?.details,
   };

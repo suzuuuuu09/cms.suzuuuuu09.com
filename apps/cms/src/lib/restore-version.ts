@@ -5,6 +5,7 @@ import {
   checkDraftFrontmatter,
   getArticleTypeFromId,
 } from "@cms/api-contract/schemas";
+import { describeThrownError, formatApiErrorDisplay } from "@/lib/api-error-display";
 import { parseApiErrorResponse } from "@/lib/sync-polling";
 
 export type RestoreResult =
@@ -54,8 +55,8 @@ export async function requestRestore(
         message: "記事または版が見つかりません。再読み込みしてから、もう一度復元してください。",
       };
     }
-    return { kind: "failed", message: parsed.message ?? "復元できませんでした。" };
-  } catch {
-    return { kind: "failed", message: "CMS API に接続できませんでした。" };
+    return { kind: "failed", message: formatApiErrorDisplay(parsed) };
+  } catch (error) {
+    return { kind: "failed", message: describeThrownError(error) };
   }
 }

@@ -7,10 +7,17 @@ import type {
   VersionSummary,
 } from "@cms/api-contract/schemas";
 import { useEffect, useRef, useState } from "react";
+import { ApiErrorText } from "@/components/api-error-text";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import {
+  describeThrownError,
+  describeThrownErrorParts,
+  formatApiErrorDisplay,
+  type ApiErrorDisplayParts,
+} from "@/lib/api-error-display";
 import { diffHunks } from "@/lib/article-merge";
-import { parseApiErrorResponse } from "@/lib/sync-polling";
+import { ApiResponseError, parseApiErrorResponse } from "@/lib/sync-polling";
 
 interface HistoryViewProps {
   client: CmsRpcClient;
@@ -25,7 +32,7 @@ interface HistoryViewProps {
 
 type Load<T> =
   | { status: "loading" }
-  | { status: "error"; message: string }
+  | { status: "error"; parts: ApiErrorDisplayParts }
   | { status: "ready"; data: T };
 
 const STATE_LABELS: Record<LifecycleSummary["state"], string> = {
@@ -53,13 +60,13 @@ export function fileText(version: Pick<ArticleVersion, "frontmatterRaw" | "body"
 async function readData<T>(res: Response & { json(): Promise<{ data: T }> }): Promise<T> {
   if (!res.ok) {
     const parsed = await parseApiErrorResponse(res);
-    throw new Error(parsed.message ?? `HTTP ${res.status}`);
+    throw new ApiResponseError(parsed, formatApiErrorDisplay(parsed));
   }
   return (await res.json()).data;
 }
 
 function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
+  return describeThrownError(error);
 }
 
 function VersionList({
@@ -88,7 +95,9 @@ function VersionList({
       .$get({ query })
       .then(readData<VersionSummary[]>)
       .then((data) => setVersions({ status: "ready", data }))
-      .catch((error: unknown) => setVersions({ status: "error", message: errorMessage(error) }));
+      .catch((error: unknown) =>
+        setVersions({ status: "error", parts: describeThrownErrorParts(error) }),
+      );
   }
 
   return (
@@ -112,7 +121,8 @@ function VersionList({
       )}
       {versions?.status === "error" && (
         <p role="alert" className="flex items-center gap-2 px-3 pb-2 text-xs text-destructive">
-          版の一覧を取得できません（{versions.message}）。
+          版の一覧を取得できませんでした。
+          <ApiErrorText parts={versions.parts} />
           <Button size="sm" variant="outline" className="h-6" onClick={load}>
             再試行
           </Button>
@@ -199,6 +209,8 @@ export function HistoryView({
   onClose,
 }: HistoryViewProps) {
   const [lifecycles, setLifecycles] = useState<Load<LifecycleSummary[]>>({ status: "loading" });
+  // Bumped by the retry button so a failed read can be taken again in place.
+  const [lifecyclesReloadKey, setLifecyclesReloadKey] = useState(0);
   const [selected, setSelected] = useState<string | null>(null);
   const [version, setVersion] = useState<Load<ArticleVersion> | null>(null);
   const selectedRef = useRef<string | null>(null);
@@ -225,18 +237,19 @@ export function HistoryView({
 
   useEffect(() => {
     let cancelled = false;
+    setLifecycles({ status: "loading" });
     client.api.articles.history
       .$get({ query: { id: articleId } })
       .then(readData<LifecycleSummary[]>)
       .then((data) => !cancelled && setLifecycles({ status: "ready", data }))
       .catch(
         (error: unknown) =>
-          !cancelled && setLifecycles({ status: "error", message: errorMessage(error) }),
+          !cancelled && setLifecycles({ status: "error", parts: describeThrownErrorParts(error) }),
       );
     return () => {
       cancelled = true;
     };
-  }, [client, articleId]);
+  }, [client, articleId, lifecyclesReloadKey]);
 
   function select(commit: string) {
     selectedRef.current = commit;
@@ -293,7 +306,7 @@ export function HistoryView({
             }
           });
       })
-      .catch((error: unknown) => show({ status: "error", message: errorMessage(error) }));
+      .catch((error: unknown) => show({ status: "error", parts: describeThrownErrorParts(error) }));
   }
 
   async function restore(chosen: ArticleVersion) {
@@ -329,8 +342,19 @@ export function HistoryView({
         <p className="text-sm text-muted-foreground">読み込み中…</p>
       )}
       {lifecycles.status === "error" && (
-        <p role="alert" className="text-sm text-destructive">
-          変更履歴を取得できません（{lifecycles.message}）。
+        <p role="alert" className="flex flex-wrap items-center gap-2 text-sm text-destructive">
+          <span>
+            変更履歴を取得できませんでした。
+            <ApiErrorText parts={lifecycles.parts} />
+          </span>
+          <Button
+            size="sm"
+            variant="outline"
+            className="h-6"
+            onClick={() => setLifecyclesReloadKey((key) => key + 1)}
+          >
+            再読み込み
+          </Button>
         </p>
       )}
       {lifecycles.status === "ready" && lifecycles.data.length === 0 && (
@@ -352,8 +376,20 @@ export function HistoryView({
         <p className="text-sm text-muted-foreground">版を読み込み中…</p>
       )}
       {version?.status === "error" && (
-        <p role="alert" className="text-sm text-destructive">
-          版を取得できません（{version.message}）。
+        <p role="alert" className="flex flex-wrap items-center gap-2 text-sm text-destructive">
+          <span>
+            版を取得できませんでした。
+            <ApiErrorText parts={version.parts} />
+          </span>
+          <Button
+            size="sm"
+            variant="outline"
+            className="h-6"
+            disabled={selected === null}
+            onClick={() => selected !== null && select(selected)}
+          >
+            再読み込み
+          </Button>
         </p>
       )}
       {version?.status === "ready" && (

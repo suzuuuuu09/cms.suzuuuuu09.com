@@ -10,6 +10,7 @@ import {
   type ConfirmPreparation,
 } from "@/components/confirm-action-dialog";
 import { Button } from "@/components/ui/button";
+import { DEPLOY_STATUS_UNKNOWN_REASON, NETWORK_ERROR_MESSAGE } from "@/lib/api-error-display";
 import {
   getDeployStatusSnapshot,
   subscribeDeployStatuses,
@@ -121,8 +122,8 @@ export function PublishArticleDialog({
           : "記事を main に反映して公開します。"
       }
       preparingLabel="未同期の変更を保存して確認中…"
-      prepareErrorMessage="CMS API に接続できませんでした。"
-      actionErrorMessage="CMS API に接続できませんでした。"
+      prepareErrorMessage={NETWORK_ERROR_MESSAGE}
+      actionErrorMessage={NETWORK_ERROR_MESSAGE}
       successLabel="main に反映しました"
       confirmLabel={published ? "更新を公開" : "公開する"}
       confirmingLabel="公開中…"
@@ -221,7 +222,7 @@ export function PublishArticleDialog({
               )}
               {deployStatus?.status === "unknown" && (
                 <p role="status" className="text-sm text-muted-foreground">
-                  デプロイの状態は取得できませんでした。
+                  デプロイの状態は取得できませんでした。{DEPLOY_STATUS_UNKNOWN_REASON}
                 </p>
               )}
             </div>
