@@ -45,11 +45,17 @@ export class AssetUploadError extends Error {
   readonly status?: number;
   readonly code?: string;
   readonly reason?: string;
+  /**
+   * False when resending the same bytes under the same idempotency key cannot
+   * succeed (a 409 conflict): the stored asset is never overwritten, so the
+   * user must pick the file again for a fresh upload instead of retrying.
+   */
+  readonly canRetry: boolean;
 
   constructor(
     kind: AssetUploadErrorKind,
     message: string,
-    options: { status?: number; code?: string; reason?: string } = {},
+    options: { status?: number; code?: string; reason?: string; canRetry?: boolean } = {},
   ) {
     super(message);
     this.name = "AssetUploadError";
@@ -57,6 +63,7 @@ export class AssetUploadError extends Error {
     this.status = options.status;
     this.code = options.code;
     this.reason = options.reason;
+    this.canRetry = options.canRetry ?? true;
   }
 }
 
@@ -83,7 +90,7 @@ function describeAssetUploadError(input: {
     return "記事に slug が設定されていないためアップロードできません。記事情報で slug を設定してください。";
   }
   if (input.status === 409 || input.code === "ASSET_CONFLICT") {
-    return "同じアップロードが競合しました。時間をおいてもう一度お試しください。";
+    return `同じ${noun}のアップロードが競合しました。このまま再試行しても完了しません。ファイルを選び直して、もう一度アップロードしてください。`;
   }
   if (input.status === 503 || input.code === "ASSET_STORAGE_UNAVAILABLE") {
     if (input.reason === "storage-limit") {
@@ -238,7 +245,14 @@ export class AssetUploader {
               new AssetUploadError(
                 "http",
                 describeAssetUploadError({ status: xhr.status, ...parsed, media }),
-                { status: xhr.status, code: parsed.code, reason: parsed.reason },
+                {
+                  status: xhr.status,
+                  code: parsed.code,
+                  reason: parsed.reason,
+                  // A conflict keeps the stored asset: the same key and bytes
+                  // would only be refused again (ADR-068).
+                  canRetry: xhr.status !== 409 && parsed.code !== "ASSET_CONFLICT",
+                },
               ),
             );
           };

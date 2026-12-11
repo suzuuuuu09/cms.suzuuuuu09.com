@@ -495,6 +495,84 @@ describe("asset panel (ADR-072 PR 2)", () => {
     expect(host.textContent).toContain("beta-photo-2000.webp");
     expect(host.textContent).not.toContain("alpha-photo-1000.webp");
   });
+
+  it("distinguishes loading from an empty list while the fetch is in flight", async () => {
+    const pending = deferredResponse();
+    const { client } = createAssetFakeClient({ list: () => pending.promise });
+    const { host } = await mountPanel({ client, active: true, onInsert: () => true });
+    await settle();
+
+    const loading = host.querySelector('[role="status"]');
+    expect(loading?.textContent).toContain("読み込み中…");
+    expect(host.textContent).not.toContain("画像はありません。");
+
+    await act(async () => {
+      pending.resolve(jsonOk([]));
+      await wait(50);
+    });
+    expect(host.textContent).toContain("画像はありません。");
+    expect(host.textContent).not.toContain("読み込み中…");
+  });
+
+  it("offers a retry when loading the list fails, and recovers through it", async () => {
+    let attempts = 0;
+    const { client, requests } = createAssetFakeClient({
+      list: () => {
+        attempts += 1;
+        return attempts === 1
+          ? jsonErr(503, "ASSET_STORAGE_UNAVAILABLE", "unavailable")
+          : jsonOk([ASSET_A]);
+      },
+    });
+    const { host } = await mountPanel({ client, active: true, onInsert: () => true });
+    await waitFor(
+      () => host.textContent?.includes("画像の一覧を取得できませんでした") ?? false,
+      "list failure",
+    );
+    expect(host.textContent).not.toContain("画像はありません。");
+
+    await act(async () => {
+      exactButton(host, "再試行").click();
+    });
+    await waitFor(
+      () => host.textContent?.includes("alpha-photo-1000.webp") ?? false,
+      "list after retry",
+    );
+    expect(listRequests(requests)).toHaveLength(2);
+    expect(host.textContent).not.toContain("画像の一覧を取得できませんでした");
+  });
+
+  it("names the search when nothing matches and offers to clear it", async () => {
+    const { client } = createAssetFakeClient({
+      list: (url) => {
+        const q = url.searchParams.get("q")?.toLowerCase();
+        const all = [ASSET_A, ASSET_B];
+        return jsonOk(q ? all.filter((item) => item.key.toLowerCase().includes(q)) : all);
+      },
+    });
+    const { host } = await mountPanel({ client, active: true, onInsert: () => true });
+    await waitFor(
+      () => host.textContent?.includes("beta-photo-2000.webp") ?? false,
+      "initial list",
+    );
+
+    await act(async () => {
+      typeIntoSearch(host, "zzz");
+    });
+    await waitFor(
+      () => host.textContent?.includes("「zzz」に一致する画像はありません。") ?? false,
+      "no-match message",
+    );
+
+    await act(async () => {
+      exactButton(host, "検索をクリア").click();
+    });
+    await waitFor(
+      () => host.textContent?.includes("beta-photo-2000.webp") ?? false,
+      "list after clearing",
+    );
+    expect(host.textContent).not.toContain("に一致する画像はありません。");
+  });
 });
 
 describe("asset panel in the editor (ADR-072 PR 2)", () => {

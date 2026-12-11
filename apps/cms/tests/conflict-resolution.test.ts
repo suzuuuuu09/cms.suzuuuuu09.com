@@ -337,6 +337,16 @@ describe("conflict resolution view", () => {
 
     expect(patchCalls).toHaveLength(0);
     expect(conflictView(editor.host)).not.toBeNull();
+    // The disabled save button says why (another tab holds the article), the
+    // choices are still explained as device-saved, and there is no exit that
+    // leaves the conflict dangling (ADR-060 §4).
+    expect(conflictView(editor.host)?.textContent).toContain(
+      "別タブで同じ記事を編集中のため、解決して保存できません。",
+    );
+    expect(conflictView(editor.host)?.textContent).toContain(
+      "選んだ内容はこの端末に自動で保存されます。",
+    );
+    expect(conflictView(editor.host)?.textContent).not.toContain("後で解決する");
   });
 
   it("catches up with a remote that moved on while the conflict view was open", async () => {

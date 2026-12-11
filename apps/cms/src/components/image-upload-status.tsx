@@ -19,6 +19,19 @@ export interface ImageUploadJobView {
    * input file would repeat identically (no WebP output, over the size limit).
    */
   canRetry: boolean;
+  /**
+   * The server key of the stored asset, set once the upload itself succeeded.
+   * Undefined while the caller has not wired it yet.
+   */
+  assetKey?: string | null;
+  /**
+   * Whether the body reference was inserted after the upload succeeded.
+   * Undefined means unknown (the caller has not wired it yet), in which case
+   * the row keeps its previous "完了" plus message display.
+   */
+  inserted?: boolean;
+  /** The picked file's media, so a stored-but-not-inserted row names it correctly. */
+  kind?: "image" | "video";
 }
 
 interface ImageUploadStatusProps {
@@ -26,10 +39,21 @@ interface ImageUploadStatusProps {
   onCancel: (jobId: string) => void;
   onRetry: (jobId: string) => void;
   onClose: (jobId: string) => void;
+  /**
+   * Inserts the stored asset of a completed-but-not-inserted job into the
+   * body. When omitted, no insert button is shown for such jobs.
+   */
+  onInsertAsset?: (jobId: string) => void;
 }
 
 /** ADR-070: progress, cancel, and retry for editor image uploads (R-25). */
-export function ImageUploadStatus({ jobs, onCancel, onRetry, onClose }: ImageUploadStatusProps) {
+export function ImageUploadStatus({
+  jobs,
+  onCancel,
+  onRetry,
+  onClose,
+  onInsertAsset,
+}: ImageUploadStatusProps) {
   if (jobs.length === 0) {
     return null;
   }
@@ -101,7 +125,42 @@ export function ImageUploadStatus({ jobs, onCancel, onRetry, onClose }: ImageUpl
               </Button>
             </>
           )}
-          {job.phase === "done" && (
+          {job.phase === "done" && job.inserted === true && (
+            <>
+              <span className="text-muted-foreground">完了（本文に挿入済み）</span>
+              <Button size="sm" variant="ghost" className="h-6" onClick={() => onClose(job.id)}>
+                閉じる
+              </Button>
+            </>
+          )}
+          {job.phase === "done" && job.inserted === false && (
+            <>
+              <span className="text-muted-foreground">完了（保存済み・本文には未挿入）</span>
+              {job.message && <span className="text-destructive">{job.message}</span>}
+              <span className="text-muted-foreground">
+                {job.kind === "video"
+                  ? "動画自体は保存されています。"
+                  : job.kind === "image"
+                    ? "画像自体は保存されています。"
+                    : "ファイル自体は保存されています。"}
+                画像タブからいつでも挿入できます。
+              </span>
+              {job.assetKey && onInsertAsset && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="h-6"
+                  onClick={() => onInsertAsset(job.id)}
+                >
+                  本文に挿入
+                </Button>
+              )}
+              <Button size="sm" variant="ghost" className="h-6" onClick={() => onClose(job.id)}>
+                閉じる
+              </Button>
+            </>
+          )}
+          {job.phase === "done" && job.inserted === undefined && (
             <>
               <span className="text-muted-foreground">完了</span>
               {job.message && <span className="text-destructive">{job.message}</span>}

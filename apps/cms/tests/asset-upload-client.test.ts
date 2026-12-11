@@ -169,6 +169,35 @@ describe("AssetUploader", () => {
     await assertion;
   });
 
+  it("marks a 409 conflict as not retryable and tells the user to pick the file again", async () => {
+    const { uploader, xhrs } = setup();
+    const { promise } = uploader.prepare(webpBlob(), "blog/a.md").send();
+    const assertion = expect(promise).rejects.toMatchObject({
+      kind: "http",
+      status: 409,
+      code: "ASSET_CONFLICT",
+      canRetry: false,
+      message: expect.stringContaining("このまま再試行しても完了しません"),
+    });
+    const messageCheck = (async () => {
+      await assertion;
+    })();
+
+    (xhrs[0] as FakeXhr).respond(409, errorBody("ASSET_CONFLICT"));
+    await messageCheck;
+
+    const { uploader: secondUploader, xhrs: secondXhrs } = setup();
+    const retryable = secondUploader.prepare(webpBlob(), "blog/a.md").send();
+    const retryableAssertion = expect(retryable.promise).rejects.toMatchObject({
+      canRetry: true,
+    });
+    (secondXhrs[0] as FakeXhr).respond(
+      503,
+      errorBody("ASSET_STORAGE_UNAVAILABLE", "storage-limit"),
+    );
+    await retryableAssertion;
+  });
+
   it("rejects a success response without a key instead of inventing one", async () => {
     const { uploader, xhrs } = setup();
     const { promise } = uploader.prepare(webpBlob(), "blog/a.md").send();

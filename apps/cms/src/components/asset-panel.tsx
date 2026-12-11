@@ -351,15 +351,40 @@ export function AssetPanel({
         </p>
       )}
       {error && (
-        <p role="alert" className="text-sm text-destructive">
-          {error}
-        </p>
+        <div className="flex flex-wrap items-center gap-2">
+          <p role="alert" className="text-sm text-destructive">
+            {error}
+          </p>
+          <Button
+            size="sm"
+            variant="outline"
+            className="h-6"
+            disabled={loading}
+            onClick={() => void fetchAssets(mode, debouncedQuery)}
+          >
+            再試行
+          </Button>
+        </div>
       )}
 
       {loading && items.length === 0 && (
-        <p className="text-sm text-muted-foreground">読み込み中…</p>
+        <p role="status" className="text-sm text-muted-foreground">
+          読み込み中…
+        </p>
       )}
-      {!loading && !error && items.length === 0 && (
+      {!loading && !error && items.length === 0 && query && (
+        <div className="flex flex-col gap-1">
+          <p className="text-sm text-muted-foreground">
+            「{query}」に一致する{mode === "orphans" ? "未使用の" : ""}画像はありません。
+          </p>
+          <div>
+            <Button size="sm" variant="outline" className="h-6" onClick={() => setQuery("")}>
+              検索をクリア
+            </Button>
+          </div>
+        </div>
+      )}
+      {!loading && !error && items.length === 0 && !query && (
         <p className="text-sm text-muted-foreground">
           {mode === "orphans" ? "未使用の画像はありません。" : "画像はありません。"}
         </p>
@@ -450,7 +475,11 @@ export function AssetPanel({
         })}
       </ul>
 
-      {loading && items.length > 0 && <p className="text-xs text-muted-foreground">読み込み中…</p>}
+      {loading && items.length > 0 && (
+        <p role="status" className="text-xs text-muted-foreground">
+          読み込み中…
+        </p>
+      )}
     </section>
   );
 }

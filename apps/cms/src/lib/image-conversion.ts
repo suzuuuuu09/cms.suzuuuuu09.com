@@ -46,7 +46,7 @@ export function isDeterministicConversionError(error: unknown): boolean {
 export function assertUploadSize(bytes: number): void {
   if (bytes > MAX_ASSET_UPLOAD_BYTES) {
     throw new ImageConversionError(
-      "変換後の画像が大きすぎます（10 MB を超えているため送れません）。",
+      "変換後の画像が大きすぎます（10 MB を超えているため送れません）。10 MB 以下になるよう、元の画像を小さくしてからお試しください。",
       "too-large",
     );
   }
@@ -152,7 +152,7 @@ async function canvasToWebPBlob(canvas: ConversionCanvas, quality: number): Prom
   // WebP), and the server would refuse that with a 415.
   if (!blob || blob.type !== "image/webp") {
     throw new ImageConversionError(
-      "このブラウザは WebP 形式の画像を出力できないため、アップロードできません。",
+      "このブラウザは WebP 形式の画像を出力できないため、アップロードできません。WebP 形式の画像に変換してからアップロードするか、別のブラウザでお試しください。",
       "unsupported-webp",
     );
   }
@@ -169,7 +169,7 @@ export async function convertImageFile(
     bitmap = await env.createImageBitmap(file, { imageOrientation: "from-image" });
   } catch {
     throw new ImageConversionError(
-      "画像を読み込めませんでした。対応していない形式の可能性があります。",
+      "画像を読み込めませんでした。対応していない形式の可能性があります。PNG や JPEG など、別の形式で保存し直してからお試しください。",
       "unreadable",
     );
   }
@@ -191,7 +191,10 @@ export async function convertImageFile(
     const canvas = env.createCanvas(target.width, target.height);
     const context = canvas.getContext("2d");
     if (!context) {
-      throw new ImageConversionError("画像を変換できませんでした。", "conversion-failed");
+      throw new ImageConversionError(
+        "画像を変換できませんでした。時間をおいてもう一度お試しください。繰り返し失敗する場合は、別の形式で保存し直してお試しください。",
+        "conversion-failed",
+      );
     }
     context.drawImage(bitmap, 0, 0, target.width, target.height);
 

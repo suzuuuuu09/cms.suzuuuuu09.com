@@ -125,6 +125,9 @@ export default function EditPage({
   const backoffMaxMs = syncTimings?.backoffMaxMs ?? BACKOFF_MAX_MS;
 
   const [articles, setArticles] = useState<ArticleSummary[]>([]);
+  // True only until the first list answer arrives, so "no articles yet" is
+  // not shown as an empty list; later refetches keep the list on screen.
+  const [listLoading, setListLoading] = useState(true);
   const [listError, setListError] = useState<string | null>(null);
   const [unsyncedIds, setUnsyncedIds] = useState<Set<string>>(new Set());
   const [activeArticleId, setActiveArticleId] = useState<string | null>(null);
@@ -344,6 +347,7 @@ export default function EditPage({
     updatePollNotice(null);
 
     // An empty list alone looks like "no articles", so the reason is shown.
+    setListLoading(true);
     void listAllArticles(client)
       .then((items) => {
         if (!cancelled) {
@@ -354,6 +358,11 @@ export default function EditPage({
       .catch((error: unknown) => {
         if (!cancelled) {
           setListError(error instanceof Error ? error.message : String(error));
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setListLoading(false);
         }
       });
 
@@ -803,6 +812,7 @@ export default function EditPage({
             currentId={currentId}
             currentType={openArticle.status === "ready" ? openArticle.type : null}
             unsyncedIds={unsyncedIds}
+            loading={listLoading}
             loadRemovedArticles={client ? loadRemovedArticles : undefined}
           />
         </nav>

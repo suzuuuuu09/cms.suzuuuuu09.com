@@ -38,7 +38,7 @@ export function isDeterministicVideoConversionError(error: unknown): boolean {
 export function assertVideoUploadSize(bytes: number): void {
   if (bytes > MAX_VIDEO_UPLOAD_BYTES) {
     throw new VideoConversionError(
-      "変換後の動画が大きすぎます（95 MB を超えているため送れません）。",
+      "変換後の動画が大きすぎます（95 MB を超えているため送れません）。95 MB 以下になるよう、元の動画を短くするか画質を下げてからお試しください。",
       "too-large",
     );
   }
@@ -145,7 +145,11 @@ export interface VideoConversionEnv {
   ): Promise<VideoConversionHandle>;
 }
 
-const UNREADABLE_MESSAGE = "動画を読み込めませんでした。対応していない形式の可能性があります。";
+const UNREADABLE_MESSAGE =
+  "動画を読み込めませんでした。対応していない形式の可能性があります。MP4 など、別の形式で保存し直してからお試しください。";
+
+const CONVERSION_FAILED_MESSAGE =
+  "動画を変換できませんでした。時間をおいてもう一度お試しください。繰り返し失敗する場合は、別の形式で保存し直してお試しください。";
 
 function conversionFailureReason(
   conversion: {
@@ -157,8 +161,8 @@ function conversionFailureReason(
   if (discarded?.reason === "no_encodable_target_codec") {
     return new VideoConversionError(
       trackType === "video"
-        ? "このブラウザは H.264 形式の動画を符号化できないため、アップロードできません。"
-        : "このブラウザは AAC 形式の音声を符号化できないため、アップロードできません。",
+        ? "このブラウザは H.264 形式の動画を符号化できないため、アップロードできません。別のブラウザでお試しください。"
+        : "このブラウザは AAC 形式の音声を符号化できないため、アップロードできません。別のブラウザでお試しください。",
       "unsupported-encoder",
     );
   }
@@ -168,7 +172,7 @@ function conversionFailureReason(
   ) {
     return new VideoConversionError(UNREADABLE_MESSAGE, "unreadable");
   }
-  return new VideoConversionError("動画を変換できませんでした。", "conversion-failed");
+  return new VideoConversionError(CONVERSION_FAILED_MESSAGE, "conversion-failed");
 }
 
 function defaultVideoConversionEnv(): VideoConversionEnv {
@@ -269,7 +273,7 @@ function defaultVideoConversionEnv(): VideoConversionEnv {
           await conversion.execute();
           const buffer = output.target.buffer;
           if (!buffer) {
-            throw new VideoConversionError("動画を変換できませんでした。", "conversion-failed");
+            throw new VideoConversionError(CONVERSION_FAILED_MESSAGE, "conversion-failed");
           }
           return new Blob([buffer], { type: "video/mp4" });
         },
@@ -311,10 +315,10 @@ export async function convertVideoFile(
     if (error instanceof Error && error.name === "ConversionCanceledError") {
       throw new VideoConversionError("動画の変換をキャンセルしました。", "cancelled");
     }
-    throw new VideoConversionError("動画を変換できませんでした。", "conversion-failed");
+    throw new VideoConversionError(CONVERSION_FAILED_MESSAGE, "conversion-failed");
   }
   if (blob.size === 0) {
-    throw new VideoConversionError("動画を変換できませんでした。", "conversion-failed");
+    throw new VideoConversionError(CONVERSION_FAILED_MESSAGE, "conversion-failed");
   }
   assertVideoUploadSize(blob.size);
   return { blob, sha256: await sha256HexOf(blob) };
