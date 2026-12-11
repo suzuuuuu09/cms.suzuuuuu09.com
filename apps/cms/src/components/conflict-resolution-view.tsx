@@ -270,12 +270,13 @@ export function ConflictResolutionView({
         baseMissing={baseMissing}
         onChoose={onChoose}
       />
-      {error && (
-        <p role="alert" className={FIELD_ERROR_CLASS}>
-          {error}
-        </p>
-      )}
-      <div className={STICKY_ACTION_BAR_CLASS}>
+      <div className={cn(STICKY_ACTION_BAR_CLASS, "flex-wrap")}>
+        {/* In the bar, not above it, so a failed save is seen where 解決して保存 was pressed. */}
+        {error && (
+          <p role="alert" className={cn(FIELD_ERROR_CLASS, "basis-full")}>
+            {error}
+          </p>
+        )}
         {!canResolve && disabledReason ? (
           <p id={RESOLVE_DISABLED_REASON_ID} className={cn(FIELD_ERROR_CLASS, "flex-1")}>
             {disabledReason}
