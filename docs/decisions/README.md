@@ -1,6 +1,6 @@
 # Architecture Decision Records
 
-現行の設計判断は48件。旧ADR-001〜036・046は判断履歴として保持する。文書整理は機能変更・実装完了を意味しない。
+現行の設計判断は49件。旧ADR-001〜036・046は判断履歴として保持する。文書整理は機能変更・実装完了を意味しない。
 
 ## 現行ADR
 
@@ -54,6 +54,7 @@
 | [083](083-publication-assets-and-deploy-status.md) | 公開時のアセットのコピーとデプロイ状態の表示（公開用R2へ予約付きでコピーし、Actionsの実行をRead権限だけで読む） | Accepted |
 | [084](084-public-asset-worker.md) | 公開アセットの配信用Worker（`/assets/<ファイル名>`だけをR2の`get`1回とCache APIで配信し、切り替えは承認後） | Accepted |
 | [085](085-other-project-r2-tokens.md) | 別のプロジェクトのR2書き込みトークンを残し、R2の費用0円は保証しない | Accepted |
+| [086](086-ux-hardening-after-production.md) | 本番接続後のUI/UX見直し（ルートの旧PoC画面の削除、別タブ編集中は読み取り専用、保存失敗中だけ離脱確認、デプロイ結果をタブの間だけ一覧に残す、日本語のエラー表示、スマホの押す場所） | Accepted |
 
 ## 過去のADR（統合済み）
 
@@ -100,6 +101,6 @@
 ## 運用
 
 - `Proposed`、`Accepted`、`Superseded by ADR-XXX`、`Deprecated` を使用する。
-- 判断を変更する場合は新ADRを作り、旧ADRに統合先を記す。削除・番号再利用はしない。次の番号は086。
+- 判断を変更する場合は新ADRを作り、旧ADRに統合先を記す。削除・番号再利用はしない。次の番号は087。
 - 仕様は要件、判断と理由はADR、実装順序は実装計画、未検証事項は未決定事項に記録する。Acceptedは実装済みを意味しない。
 - [テンプレート](template.md)
