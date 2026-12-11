@@ -362,60 +362,42 @@ describe("ArticleEditor autosync and protections", () => {
     expect(await loadUnsyncedChange(id)).toBeUndefined();
   });
 
-  it("does not overwrite a Retry-After backoff with the periodic remote-save delay", async () => {
-    const id = "blog/backoff-kept.md";
-    await clearUnsyncedChange(id);
-    const remote = makeDoc({ id });
-    const { client, patchCalls } = createFakeClient(() =>
-      jsonErr(503, "UPSTREAM_UNAVAILABLE", "GitHub down", { retryAfterSeconds: 60 }),
-    );
+  it.each([
+    { label: "Retry-After", id: "blog/backoff-kept.md" },
+    { label: "network-error", id: "blog/backoff-network.md" },
+  ])(
+    "does not overwrite a $label backoff with the periodic remote-save delay",
+    async ({ id, label }) => {
+      await clearUnsyncedChange(id);
+      const remote = makeDoc({ id });
+      let attempts = 0;
+      const { client, patchCalls } = createFakeClient(async () => {
+        attempts += 1;
+        if (label === "network-error" && attempts === 1) {
+          throw new Error("network down");
+        }
+        return jsonErr(503, "UPSTREAM_UNAVAILABLE", "GitHub down", { retryAfterSeconds: 60 });
+      });
 
-    const { view } = await mountEditor({
-      articleId: id,
-      articleType: "blog",
-      remote,
-      client,
-      syncTimings: { ...FAST_TIMINGS, backoffInitialMs: 5_000, backoffMaxMs: 5_000 },
-    });
+      const { view } = await mountEditor({
+        articleId: id,
+        articleType: "blog",
+        remote,
+        client,
+        syncTimings: { ...FAST_TIMINGS, backoffInitialMs: 5_000, backoffMaxMs: 5_000 },
+      });
 
-    await typeAtEnd(view, "障害中");
-    await act(() => wait(FAST_TIMINGS.remoteSaveDelayMs + 40));
-    expect(patchCalls).toHaveLength(1);
+      await typeAtEnd(view, "障害中");
+      await act(() => wait(FAST_TIMINGS.remoteSaveDelayMs + 40));
+      expect(patchCalls).toHaveLength(1);
 
-    // The 60-second Retry-After must survive: the finally of the failed save
-    // used to restart the 70ms periodic delay and burn through the backoff.
-    await act(() => wait(250));
-    expect(patchCalls).toHaveLength(1);
-  });
-
-  it("does not overwrite a network-error backoff with the periodic remote-save delay", async () => {
-    const id = "blog/backoff-network.md";
-    await clearUnsyncedChange(id);
-    const remote = makeDoc({ id });
-    let attempts = 0;
-    const { client, patchCalls } = createFakeClient(async (input) => {
-      attempts += 1;
-      if (attempts === 1) {
-        throw new Error("network down");
-      }
-      return jsonOk(makeDoc({ id, body: String(input.body), revision: "rev-2" }));
-    });
-
-    const { view } = await mountEditor({
-      articleId: id,
-      articleType: "blog",
-      remote,
-      client,
-      syncTimings: { ...FAST_TIMINGS, backoffInitialMs: 5_000, backoffMaxMs: 5_000 },
-    });
-
-    await typeAtEnd(view, "通信断");
-    await act(() => wait(FAST_TIMINGS.remoteSaveDelayMs + 40));
-    expect(patchCalls).toHaveLength(1);
-
-    await act(() => wait(250));
-    expect(patchCalls).toHaveLength(1);
-  });
+      // The backoff (60-second Retry-After / 5-second initial delay) must
+      // survive: the finally of the failed save used to restart the 70ms
+      // periodic delay and burn through it.
+      await act(() => wait(250));
+      expect(patchCalls).toHaveLength(1);
+    },
+  );
 
   it("offers recreate and discard on 404 when unsynced changes exist", async () => {
     const id = "blog/missing-404.md";
@@ -1309,6 +1291,43 @@ describe("ArticleEditor autosync and protections", () => {
     expect(onUnsyncedChange.mock.calls).toContainEqual([recreatedId, true]);
     expect(onUnsyncedChange.mock.calls).toContainEqual([id, false]);
     expect(host.textContent).not.toContain("GitHub と一致");
+  });
+
+  it("does not start auto-save when a missing article merely reappears through polling", async () => {
+    const id = "blog/reappears-by-polling.md";
+    await clearUnsyncedChange(id);
+    const remote = makeDoc({ id });
+    await recordEdit(
+      id,
+      { body: `${remote.body}復帰しても勝手に出し直さない`, frontmatterRaw: remote.frontmatterRaw },
+      remote,
+      remote.revision,
+    );
+    const { client, patchCalls } = createFakeClient(async (input) =>
+      jsonOk(makeDoc({ id, body: String(input.body), revision: "rev-2" })),
+    );
+    const mounted = await mountEditor({
+      articleId: id,
+      articleType: "blog",
+      remote,
+      remoteMissing: true,
+      client,
+      syncTimings: FAST_TIMINGS,
+    });
+
+    // Polling hands the article back (no recreate happened): only the
+    // recreate path gets the missing-guard-lift retry route.
+    await mounted.rerender({
+      articleId: id,
+      articleType: "blog",
+      remote: makeDoc({ id }),
+      remoteMissing: false,
+      client,
+      syncTimings: FAST_TIMINGS,
+    });
+    await act(() => wait(FAST_TIMINGS.remoteSaveDelayMs + 120));
+
+    expect(patchCalls).toHaveLength(0);
   });
 
   it("keeps the article when another tab with a higher id claims it after both typed", async () => {

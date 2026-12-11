@@ -86,6 +86,7 @@ type EditorExtraProps = Pick<
   | "onUnsyncedChange"
   | "onStorageSaveProblemChange"
   | "onDraftDiscarded"
+  | "onArticleRecreated"
 >;
 
 async function openEditor(extraProps: EditorExtraProps = {}) {
@@ -666,6 +667,100 @@ describe("when device storage fails", () => {
     });
 
     expect(handle.getMarkdown()).toBe(remote.body);
+    expect(alertText(host)).not.toContain("端末に保存できませんでした");
+  });
+
+  it("keeps everything when discarding the local changes fails to delete the record", async () => {
+    const onUnsyncedChange = vi.fn();
+    const { view, host, handle } = await openEditor({
+      remoteMissing: true,
+      syncTimings: { localSaveDelayMs: 20, localSaveMaxWaitMs: 80 },
+      onUnsyncedChange,
+    });
+
+    await act(async () => {
+      view.dispatch({ selection: { anchor: view.state.doc.length } });
+      typeText(view, "消えていない入力");
+    });
+    await waitFor(
+      () => storage.records.get("blog/a.md")?.body === `${remote.body}消えていない入力`,
+      "typed text to be recorded",
+    );
+
+    storage.deleteFails = true;
+    Object.assign(window, { confirm: vi.fn(() => true) });
+    const discardButton = [...host.querySelectorAll("button")].find((b) =>
+      b.textContent?.includes("未同期の変更を破棄"),
+    );
+    await act(async () => {
+      discardButton?.click();
+      await wait(40);
+    });
+
+    // Nothing was discarded: the record, the screen text and the unsynced
+    // state all survive, with the save problem named instead.
+    expect(storage.records.get("blog/a.md")?.body).toBe(`${remote.body}消えていない入力`);
+    expect(handle.getMarkdown()).toBe(`${remote.body}消えていない入力`);
+    expect(onUnsyncedChange.mock.calls.some(([, value]) => value === false)).toBe(false);
+    expect(alertText(host)).toContain("端末に保存できませんでした");
+    expect(alertText(host)).toContain("破棄できませんでした");
+
+    storage.deleteFails = false;
+    await act(async () => {
+      discardButton?.click();
+      await wait(40);
+    });
+    expect(handle.getMarkdown()).toBe(remote.body);
+    expect(storage.records.has("blog/a.md")).toBe(false);
+    expect(alertText(host)).not.toContain("端末に保存できませんでした");
+  });
+
+  it("clears the device-save warning after a fully successful recreate", async () => {
+    const onArticleRecreated = vi.fn();
+    const fake = createFakeClient(
+      async (input) =>
+        jsonOk(
+          makeDoc({
+            id: "blog/a.md",
+            body: String(input.body),
+            frontmatterRaw: String(input.frontmatterRaw),
+            revision: "rev-new-2",
+          }),
+        ),
+      async () =>
+        jsonOk(makeDoc({ id: "blog/a.md", body: "## 概要\n", revision: "rev-new-1" }), 201),
+    );
+    storage.writeFails = true;
+    const { view, host } = await openEditor({
+      remoteMissing: true,
+      client: fake.client,
+      syncTimings: { localSaveDelayMs: 20, localSaveMaxWaitMs: 80 },
+      onArticleRecreated,
+    });
+
+    await act(async () => {
+      view.dispatch({ selection: { anchor: view.state.doc.length } });
+      typeText(view, "再作成で救う入力");
+    });
+    await waitFor(
+      () => alertText(host).includes("端末に保存できませんでした"),
+      "device-save warning",
+    );
+
+    storage.writeFails = false;
+    const recreateButton = [...host.querySelectorAll("button")].find((b) =>
+      b.textContent?.includes("新しい記事として再作成"),
+    );
+    expect(recreateButton).toBeDefined();
+    await act(async () => {
+      recreateButton?.click();
+      await wait(60);
+    });
+
+    expect(fake.patchCalls).toHaveLength(1);
+    expect(onArticleRecreated).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "blog/a.md", revision: "rev-new-2" }),
+    );
     expect(alertText(host)).not.toContain("端末に保存できませんでした");
   });
 
