@@ -30,6 +30,8 @@ export interface ImageUploadJobView {
    * the row keeps its previous "完了" plus message display.
    */
   inserted?: boolean;
+  /** The picked file's media, so a stored-but-not-inserted row names it correctly. */
+  kind?: "image" | "video";
 }
 
 interface ImageUploadStatusProps {
@@ -136,7 +138,12 @@ export function ImageUploadStatus({
               <span className="text-muted-foreground">完了（保存済み・本文には未挿入）</span>
               {job.message && <span className="text-destructive">{job.message}</span>}
               <span className="text-muted-foreground">
-                ファイル自体は保存されています。画像タブからいつでも挿入できます。
+                {job.kind === "video"
+                  ? "動画自体は保存されています。"
+                  : job.kind === "image"
+                    ? "画像自体は保存されています。"
+                    : "ファイル自体は保存されています。"}
+                画像タブからいつでも挿入できます。
               </span>
               {job.assetKey && onInsertAsset && (
                 <Button

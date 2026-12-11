@@ -80,7 +80,7 @@ class FakeBackend {
   backlinks: ArticleSummary[] = [];
   counts = { list: 0, syncState: 0, item: 0, backlinks: 0, patch: 0 };
   syncStateOverride: (() => Response) | null = null;
-  listOverride: (() => Response) | null = null;
+  listOverride: (() => Response | Promise<Response>) | null = null;
   itemNotFound = false;
 
   getSyncState(): ArticleSyncState {
@@ -520,5 +520,30 @@ describe("EditPage common polling and selective refetch", () => {
     // ADR-086 Decision 4: with an article open, the editor shows the auth
     // notice once; the page-level polling banner must not duplicate it.
     expect(listFailPage.host.textContent?.match(/認証が切れています/g)).toHaveLength(1);
+  });
+
+  it("shows the article list as loading, not empty, while the first fetch is in flight", async () => {
+    await clearUnsyncedChange("blog/open.md");
+    const backend = new FakeBackend();
+    let resolveList: (response: Response) => void = () => {};
+    const pendingList = new Promise<Response>((resolve) => {
+      resolveList = resolve;
+    });
+    backend.listOverride = () => pendingList;
+
+    const { host } = await mountEditPage(backend, { pollIntervalMs: 60_000 });
+
+    // The editor can be ready while the list is still in flight; the list
+    // must say it is loading rather than claim there are no articles.
+    expect(host.querySelector(".cm-content")).not.toBeNull();
+    expect(host.textContent).toContain("読み込み中…");
+    expect(host.textContent).not.toContain("この種別の記事はありません。");
+
+    await act(async () => {
+      resolveList(jsonOk([], { meta: { total: 0, nextCursor: null } }));
+      await wait(50);
+    });
+    expect(host.textContent).not.toContain("読み込み中…");
+    expect(host.textContent).toContain("この種別の記事はありません。");
   });
 });

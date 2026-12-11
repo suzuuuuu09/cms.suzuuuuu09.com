@@ -143,21 +143,13 @@ describe("conflict resolution view (remaining hunks and reasons)", () => {
     }
   });
 
-  it("shows the defer exit only when onDefer is wired", async () => {
-    const onDefer = vi.fn();
+  it("offers no resolve-later exit even though choices are saved on the device", async () => {
     const view = await mountView(baseProps());
     try {
+      // No way out of the stopped state (ADR-060 §4): the autosave note stays,
+      // but there is no button that closes the view with the conflict open.
+      expect(view.host.textContent).toContain("選んだ内容はこの端末に自動で保存されます。");
       expect(view.host.textContent).not.toContain("後で解決する");
-
-      await view.rerender({ onDefer });
-      const defer = [...view.host.querySelectorAll("button")].find(
-        (button) => button.textContent === "後で解決する",
-      );
-      expect(defer).toBeTruthy();
-      await act(async () => {
-        defer?.click();
-      });
-      expect(onDefer).toHaveBeenCalledTimes(1);
     } finally {
       await view.unmount();
     }

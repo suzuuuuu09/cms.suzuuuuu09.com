@@ -16,15 +16,11 @@ interface ConflictResolutionViewProps {
   onChoose: (field: ConflictField, hunkIndex: number, choice: HunkChoice) => void;
   onResolve: () => void;
   /**
-   * Optional "resolve later" exit: closes this view while the article stays
-   * in conflict (choices already saved on the device). When omitted, no exit
-   * button is shown.
-   */
-  onDefer?: () => void;
-  /**
    * Why resolving is disabled for a reason other than unselected hunks
    * (for example another tab editing the same article). Unselected hunks
-   * already produce their own reason, so this may stay null.
+   * already produce their own reason, so this may stay null. There is no
+   * "resolve later" exit: until the conflict is resolved, editing, autosave
+   * and publishing stay stopped (ADR-060 §4).
    */
   resolveDisabledReason?: string | null;
 }
@@ -205,7 +201,6 @@ export function ConflictResolutionView({
   canResolve,
   onChoose,
   onResolve,
-  onDefer,
   resolveDisabledReason,
 }: ConflictResolutionViewProps) {
   const remaining = unselectedCount(conflict);
@@ -282,11 +277,6 @@ export function ConflictResolutionView({
         >
           解決して保存
         </Button>
-        {onDefer && (
-          <Button variant="outline" onClick={onDefer}>
-            後で解決する
-          </Button>
-        )}
       </div>
     </div>
   );

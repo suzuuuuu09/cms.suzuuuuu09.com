@@ -94,6 +94,27 @@ describe("image upload status (inserted vs not inserted)", () => {
     }
   });
 
+  it("names a stored video as a video in the not-inserted guidance", async () => {
+    const view = await mountStatus(
+      baseProps({
+        jobs: [
+          job({
+            inserted: false,
+            kind: "video",
+            assetKey: "assets/clip-1.mp4",
+            message: "エディターが開いていないため、動画の参照を挿入できませんでした。",
+          }),
+        ],
+      }),
+    );
+    try {
+      expect(view.host.textContent).toContain("動画自体は保存されています。");
+      expect(view.host.textContent).not.toContain("画像自体は保存されています。");
+    } finally {
+      await view.unmount();
+    }
+  });
+
   it("shows no insert button when the caller has not wired insertion", async () => {
     const view = await mountStatus(
       baseProps({

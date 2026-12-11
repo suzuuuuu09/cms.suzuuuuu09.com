@@ -1755,12 +1755,15 @@ export function ArticleEditor({
       setAssetRefreshToken((previous) => previous + 1);
       const view = getEditorView();
       let message: string | null = null;
+      let inserted = false;
       if (!view || internal.tracker.pos === null) {
         message =
           internal.kind === "video"
             ? "エディターが開いていないため、動画の参照を挿入できませんでした。"
             : "エディターが開いていないため、画像の参照を挿入できませんでした。";
-      } else if (!insertImageReference(view, internal.tracker.pos, key)) {
+      } else if (insertImageReference(view, internal.tracker.pos, key)) {
+        inserted = true;
+      } else {
         message =
           internal.kind === "video"
             ? "コードブロックの中のため、動画の参照を挿入できませんでした。"
@@ -1770,7 +1773,14 @@ export function ArticleEditor({
       imageTrackersRef.current = imageTrackersRef.current.filter(
         (tracker) => tracker !== internal.tracker,
       );
-      updateImageJob(jobId, { phase: "done", progressPercent: null, message });
+      updateImageJob(jobId, {
+        phase: "done",
+        progressPercent: null,
+        message,
+        assetKey: key,
+        inserted,
+        kind: internal.kind,
+      });
     } catch (error) {
       internal.abort = null;
       if (imageUnmountedRef.current) {
@@ -1788,7 +1798,9 @@ export function ArticleEditor({
           phase: "failed",
           progressPercent: null,
           message: error instanceof Error ? error.message : "アップロードに失敗しました。",
-          canRetry: true,
+          // A 409 keeps the stored asset, so resending the same key and bytes
+          // would only be refused again; cancelled uploads above stay retryable.
+          canRetry: !(error instanceof AssetUploadError) || error.canRetry,
         });
       }
     }
@@ -1952,6 +1964,7 @@ export function ArticleEditor({
         progressPercent: null,
         message: null,
         canRetry: false,
+        kind,
       });
     }
     // The row exists from enqueue time, so a waiting file is visible and can
@@ -2676,6 +2689,27 @@ export function ArticleEditor({
     return inserted;
   };
 
+  // A completed upload whose reference could not be inserted at paste time
+  // (editor closed, or the caret was inside code) is already stored, so the
+  // status row re-offers it here at the current caret through the same
+  // insertion path the asset panel uses.
+  const handleInsertUploadedAsset = (jobId: string) => {
+    const job = imageJobs.find((item) => item.id === jobId);
+    if (!job?.assetKey) {
+      return;
+    }
+    if (handleInsertAsset(job.assetKey)) {
+      updateImageJob(jobId, { inserted: true, message: null });
+    }
+  };
+
+  // The heading the confirmation dialogs name (PR #91): the same reading the
+  // duplicate dialog uses, so an untitled article falls back to its ID there.
+  const readCurrentArticleTitle = (): string => {
+    const read = readFrontmatter(latestContent.current.frontmatterRaw);
+    return read.ok && typeof read.fields.title === "string" ? read.fields.title : "";
+  };
+
   // Manual save (the 保存 button and Ctrl+S/Cmd+S, ADR-075): formatting runs
   // as its own history event, so one undo removes exactly the inserted
   // spaces. Autosave and the pre-action saves call saveToRemoteRef directly
@@ -2826,10 +2860,7 @@ export function ArticleEditor({
           <DuplicateArticleDialog
             type={articleType}
             disabled={discarding || discarded || saveDisabled}
-            readSourceTitle={() => {
-              const read = readFrontmatter(latestContent.current.frontmatterRaw);
-              return read.ok && typeof read.fields.title === "string" ? read.fields.title : "";
-            }}
+            readSourceTitle={readCurrentArticleTitle}
             onDuplicate={handleDuplicate}
           />
         )}
@@ -2837,6 +2868,8 @@ export function ArticleEditor({
           <PublishArticleDialog
             published={articleStatus === "published" && articleType !== "page"}
             disabled={discarding || discarded || saveDisabled}
+            articleId={articleId}
+            articleTitle={readCurrentArticleTitle()}
             onPrepare={preparePublish}
             onPublish={handlePublishConfirmed}
             onLoadDeployStatus={loadDeployStatus}
@@ -2845,6 +2878,8 @@ export function ArticleEditor({
         {client && articleStatus === "published" && articleType !== "page" && !effectiveMissing && (
           <UnpublishArticleDialog
             disabled={discarding || discarded || saveDisabled}
+            articleId={articleId}
+            articleTitle={readCurrentArticleTitle()}
             onPrepare={loadBacklinksForDialog}
             onUnpublish={handleUnpublishConfirmed}
           />
@@ -2852,6 +2887,8 @@ export function ArticleEditor({
         {client && effectiveOnMain && !effectiveMissing && (
           <DeleteArticleDialog
             disabled={discarding || discarded || saveDisabled}
+            articleId={articleId}
+            articleTitle={readCurrentArticleTitle()}
             onPrepare={prepareDelete}
             onDelete={handleDeleteConfirmed}
           />
@@ -2959,6 +2996,9 @@ export function ArticleEditor({
           error={conflictError}
           saving={saving}
           canResolve={resolveConflict(conflict) !== null && !otherTabEditing}
+          resolveDisabledReason={
+            otherTabEditing ? "別タブで同じ記事を編集中のため、解決して保存できません。" : null
+          }
           onChoose={handleChooseHunk}
           onResolve={handleResolveConflict}
         />
@@ -3142,6 +3182,7 @@ export function ArticleEditor({
         onCancel={handleCancelImageJob}
         onRetry={handleRetryImageJob}
         onClose={handleCloseImageJob}
+        onInsertAsset={handleInsertUploadedAsset}
       />
 
       <div

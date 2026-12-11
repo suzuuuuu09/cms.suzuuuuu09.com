@@ -203,7 +203,7 @@ describe("editor image upload (ADR-070)", () => {
     // The caret stayed where the typing left it instead of jumping to the
     // insert point when the upload finished.
     expect(view.state.selection.main.head).toBe(2);
-    expect(host.textContent).toContain("完了");
+    expect(host.textContent).toContain("完了（本文に挿入済み）");
   });
 
   it("inserts nothing on cancel, then inserts on a same-key retry", async () => {
@@ -466,5 +466,93 @@ describe("editor image upload (ADR-070)", () => {
 
     expect(bitmapCalls).toBe(1);
     expect(FakeXhr.instances).toHaveLength(1);
+  });
+
+  it("offers no retry after a 409 conflict, because the same key cannot succeed", async () => {
+    const id = "blog/image-conflict.md";
+    const { view, host } = await mountWithFakeUpload(id);
+
+    await act(async () => {
+      pastePng(view, "conflict.png");
+    });
+    const xhr = await waitForXhr(0);
+    await act(async () => {
+      xhr.respond(409, { error: { code: "ASSET_CONFLICT", message: "conflict" } });
+    });
+    await waitFor(
+      () => jobRow(host, "conflict.png").textContent?.includes("競合しました") ?? false,
+      "conflict failure row",
+    );
+
+    const row = jobRow(host, "conflict.png");
+    expect(row.textContent).toContain("このまま再試行しても完了しません");
+    expect(row.textContent).toContain("ファイルを選び直して");
+    expect([...row.querySelectorAll("button")].map((button) => button.textContent)).not.toContain(
+      "再試行",
+    );
+    expect([...row.querySelectorAll("button")].map((button) => button.textContent)).toContain(
+      "閉じる",
+    );
+  });
+
+  it("keeps a stored file that could not be inserted, then inserts it on request", async () => {
+    const id = "blog/image-code-insert.md";
+    stubImagePlatform();
+    await clearUnsyncedChange(id);
+    const body = "# 見出し\n\n```\ncode\n```\nコメント\n";
+    const remote = makeDoc({ id, body });
+    const { client } = createFakeClient(async (input) =>
+      jsonOk(
+        makeDoc({
+          id,
+          body: String(input.body),
+          frontmatterRaw: String(input.frontmatterRaw),
+          revision: "rev-2",
+        }),
+      ),
+    );
+    const { view, host } = await mountEditor({
+      articleId: id,
+      articleType: "blog",
+      remote,
+      client,
+      syncTimings: { ...FAST_TIMINGS, remoteSaveDelayMs: 5_000, remoteSaveMaxWaitMs: 5_000 },
+    });
+    // Caret inside the code block: the reference cannot land there.
+    await act(async () => {
+      view.dispatch({ selection: { anchor: 13 } });
+    });
+
+    await act(async () => {
+      pastePng(view, "code.png");
+    });
+    const xhr = await waitForXhr(0);
+    await act(async () => {
+      xhr.respond(201, { data: { key: "assets/code-1.webp" } });
+    });
+    await act(() => wait(30));
+
+    const rowBefore = jobRow(host, "code.png");
+    expect(rowBefore.textContent).toContain("完了（保存済み・本文には未挿入）");
+    expect(rowBefore.textContent).toContain("コードブロックの中のため");
+    expect(rowBefore.textContent).toContain("画像自体は保存されています。");
+    expect(view.state.doc.toString()).toBe(body);
+
+    // Move the caret out of the code and insert the stored file from the row.
+    await act(async () => {
+      view.dispatch({ selection: { anchor: view.state.doc.length } });
+    });
+    await act(async () => {
+      buttonInRow(jobRow(host, "code.png"), "本文に挿入").click();
+    });
+    await act(() => wait(30));
+
+    expect(view.state.doc.toString()).toContain("![[code-1.webp]]");
+    expect(jobRow(host, "code.png").textContent).toContain("完了（本文に挿入済み）");
+    expect(
+      [...jobRow(host, "code.png").querySelectorAll("button")].some(
+        (button) => button.textContent === "本文に挿入",
+      ),
+    ).toBe(false);
   });
 });

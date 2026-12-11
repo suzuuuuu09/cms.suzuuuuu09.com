@@ -12,6 +12,7 @@ import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { PublishArticleDialog } from "@/components/publish-article-dialog";
+import { getDeployStatusSnapshot } from "@/lib/deploy-status-store";
 import { clearUnsyncedChange } from "@/lib/unsynced-changes";
 import {
   alertText,
@@ -883,3 +884,101 @@ describe("deploy status polling in the publish dialog", () => {
     }
   });
 });
+
+describe("dialogs naming the open article (editor wiring)", () => {
+  const readyCheck = {
+    action: "publish" as const,
+    frontmatterIssues: [],
+    referenceIssues: [],
+    assetsToCopy: [],
+    missingAssets: [],
+  };
+
+  it("names the open article in the publish, unpublish, and delete dialogs", async () => {
+    const publishedId = "blog/named-dialogs.md";
+    const published = await mountPublicationEditor(publishedId, "published", {
+      patch: async () => expect.unreachable("nothing to save"),
+      publicationCheck: async () => jsonOk(readyCheck),
+      backlinks: async () => jsonOk([]),
+      unpublish: async () => expect.unreachable("not unpublishing"),
+      deleteArticle: async () => expect.unreachable("not deleting"),
+    });
+
+    const publishDialog = await openDialog(published.host, "更新を公開");
+    expect(publishDialog.textContent).toContain("Autosync Title");
+    await clickDialogButton(publishDialog, "閉じる");
+
+    const unpublishDialog = await openDialog(published.host, "非公開にする");
+    expect(unpublishDialog.textContent).toContain("Autosync Title");
+    await clickDialogButton(unpublishDialog, "閉じる");
+
+    const deleteDialog = await openDialog(published.host, "削除");
+    expect(deleteDialog.textContent).toContain("Autosync Title");
+  });
+
+  it("falls back to the article ID in the publish dialog when the article is untitled", async () => {
+    const id = "blog/untitled-wired.md";
+    await clearUnsyncedChange(id);
+    const fake = createFakeClient(
+      async () => expect.unreachable("nothing to save"),
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      async () => jsonOk(readyCheck),
+    );
+    const { host } = await mountEditor({
+      articleId: id,
+      articleType: "blog",
+      remote: makeDoc({ id, title: "", frontmatterRaw: "slug: untitled-wired\n" }),
+      client: fake.client,
+      syncTimings: SLOW_REMOTE,
+    });
+
+    const dialog = await openDialog(host, "公開");
+    expect(dialog.textContent).toContain(id);
+    expect(dialog.textContent).not.toContain("Autosync Title");
+  });
+
+  it("keys the watched deploy status by article ID so the list badge aligns", async () => {
+    const id = "blog/deploy-key-wired.md";
+    const { host } = await mountPublicationEditor(id, "draft", {
+      patch: async () => expect.unreachable("nothing to save"),
+      publicationCheck: async () => jsonOk(readyCheck),
+      publish: async () =>
+        jsonOk({
+          id,
+          status: "published",
+          hasDraft: false,
+          onMain: true,
+          revision: "rev-2",
+          updatedAt: "2026-01-01T00:00:00Z",
+          updatedBy: "web",
+          commitSha: COMMIT_SHA,
+        }),
+      deployStatus: async () => jsonOk({ status: "success", runUrl: null }),
+    });
+
+    const dialog = await openDialog(host, "公開");
+    await clickDialogButton(dialog, "公開する");
+    await waitForDeployEntry(id);
+  });
+});
+
+async function waitForDeployEntry(id: string) {
+  for (let attempt = 0; attempt < 50; attempt += 1) {
+    const entry = getDeployStatusSnapshot().get(id);
+    if (entry?.commitSha) {
+      expect(entry.commitSha).toBe(COMMIT_SHA);
+      expect(entry.status?.status).toBe("success");
+      return;
+    }
+    await act(() => wait(20));
+  }
+  throw new Error(`no deploy status stored under article id ${id}`);
+}
