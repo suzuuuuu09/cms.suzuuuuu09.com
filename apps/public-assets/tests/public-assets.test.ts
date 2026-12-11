@@ -133,6 +133,45 @@ describe("public asset delivery worker (ADR-084)", () => {
     expect((await counts(started)).gets).toEqual([key]);
   });
 
+  it("serves query and percent-encoding variants of one name from a single cache entry", async () => {
+    const started = await startWorker();
+    const filename = "photo-1700000000000.webp";
+    const key = `assets/${filename}`;
+    await seed(started, key, "shared-body", "image/webp");
+    await resetCounts(started);
+
+    const urls = [
+      `${assetUrl(filename)}?v=1`,
+      `${assetUrl(filename)}?v=2`,
+      "http://localhost/assets/%70hoto-1700000000000.webp",
+    ];
+    for (const url of urls) {
+      const res = await started.dispatchFetch(url);
+      expect(res.status, url).toBe(200);
+      expect(await res.text(), url).toBe("shared-body");
+      expect((await counts(started)).gets, url).toEqual([key]);
+    }
+  });
+
+  it("does not share a cache entry between different decoded names", async () => {
+    const started = await startWorker();
+    const first = "photo-1700000000000.webp";
+    const second = "photo-1700000000001.webp";
+    await seed(started, `assets/${first}`, "first-body", "image/webp");
+    await seed(started, `assets/${second}`, "second-body", "image/webp");
+    await resetCounts(started);
+
+    const firstRes = await started.dispatchFetch(`${assetUrl(first)}?v=1`);
+    expect(firstRes.status).toBe(200);
+    expect(await firstRes.text()).toBe("first-body");
+
+    const secondRes = await started.dispatchFetch(`${assetUrl(second)}?v=1`);
+    expect(secondRes.status).toBe(200);
+    expect(await secondRes.text()).toBe("second-body");
+
+    expect((await counts(started)).gets).toEqual([`assets/${first}`, `assets/${second}`]);
+  });
+
   it("answers HEAD with headers only, spending one get and no head", async () => {
     const started = await startWorker();
     const filename = "clip-1700000000000.mp4";

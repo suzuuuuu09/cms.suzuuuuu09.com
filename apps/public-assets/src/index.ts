@@ -299,7 +299,8 @@ export default {
   ): Promise<Response> {
     const isHead = request.method === "HEAD";
 
-    const key = assetKeyFromPath(new URL(request.url).pathname);
+    const url = new URL(request.url);
+    const key = assetKeyFromPath(url.pathname);
     if (key === null) {
       return new Response(null, { status: 404 });
     }
@@ -310,12 +311,19 @@ export default {
     const rangeHeader = request.headers.get("Range");
     const range = parseRange(rangeHeader);
 
-    // The cache key is a plain GET without a Range header, so a HEAD can
-    // hit what an earlier GET stored (a method-keyed match never would)
-    // and a full-body entry stays reusable for every range: a range is
-    // sliced from the cached entry below (sliceCachedBody), not asked of
-    // the cache, so its 416 answers carry the known total everywhere.
-    const cacheKey = new Request(request.url, { method: "GET" });
+    // The cache key is canonical: built from the validated, decoded name
+    // (no query, no fragment), so every spelling of one R2 key — a
+    // `?v=` variant or a different percent-encoding — maps to one cache
+    // entry instead of each missing and re-reading R2. The key is also a
+    // plain GET without a Range header, so a HEAD can hit what an earlier
+    // GET stored (a method-keyed match never would) and a full-body entry
+    // stays reusable for every range: a range is sliced from the cached
+    // entry below (sliceCachedBody), not asked of the cache, so its 416
+    // answers carry the known total everywhere.
+    const name = key.slice("assets/".length);
+    const cacheKey = new Request(new URL(`/assets/${encodeURIComponent(name)}`, url.origin), {
+      method: "GET",
+    });
     let cached: Response | undefined;
     try {
       cached = await caches.default.match(cacheKey);
