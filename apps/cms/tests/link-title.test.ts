@@ -86,6 +86,38 @@ describe("link title fetching (ADR-076)", () => {
     await expect(fetchTitle("https://example.com/")).resolves.toBe("Upper Case");
   });
 
+  it("reads an uppercase TITLE element with lang and a spaced closing tag", async () => {
+    const { impl } = fakeFetch(() => htmlResponse(`<TITLE lang="ja">日本語のタイトル</TITLE >`));
+    const fetchTitle = createLinkTitleFetcher(impl);
+
+    await expect(fetchTitle("https://example.com/")).resolves.toBe("日本語のタイトル");
+  });
+
+  it("skips a <titlex> lookalike and reads the first real title element", async () => {
+    const { impl } = fakeFetch(() => htmlResponse(`<titlex>Fake</titlex><title>Real</title>`));
+    const fetchTitle = createLinkTitleFetcher(impl);
+
+    await expect(fetchTitle("https://example.com/")).resolves.toBe("Real");
+  });
+
+  it("answers null quickly for a body of unclosed <title> tags", async () => {
+    const { impl } = fakeFetch(() => htmlResponse("<title>".repeat(50_000)));
+    const fetchTitle = createLinkTitleFetcher(impl);
+
+    const startedAt = performance.now();
+    await expect(fetchTitle("https://example.com/")).resolves.toBeNull();
+    expect(performance.now() - startedAt).toBeLessThan(1000);
+  });
+
+  it("answers quickly when <title> is stuffed with bare '<' characters", async () => {
+    const { impl } = fakeFetch(() => htmlResponse(`<title>${"<".repeat(500_000)}</title>`));
+    const fetchTitle = createLinkTitleFetcher(impl);
+
+    const startedAt = performance.now();
+    await expect(fetchTitle("https://example.com/")).resolves.toBe("<".repeat(4096));
+    expect(performance.now() - startedAt).toBeLessThan(1000);
+  });
+
   it("follows a redirect manually, resolving it against the current URL", async () => {
     const { impl, calls } = fakeFetch((url) => {
       if (url === "https://example.com/old") {

@@ -1,3 +1,4 @@
+import { MAX_ASSET_UPLOAD_BYTES } from "@cms/api-contract/assets";
 import { CMS_CONTENT_SHA256_HEADER } from "@cms/api-contract/schemas";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { createCmsServerApi } from "../src/server/api-app";
@@ -51,6 +52,7 @@ async function webUpload(
     articleId?: string;
     body?: Uint8Array<ArrayBuffer>;
     contentType?: string;
+    contentLength?: string;
     idempotencyKey?: string;
     origin?: string | null;
   } = {},
@@ -60,6 +62,9 @@ async function webUpload(
     "content-type": overrides.contentType ?? "image/webp",
     "sec-fetch-site": "same-origin",
   };
+  if (overrides.contentLength !== undefined) {
+    headers["content-length"] = overrides.contentLength;
+  }
   const origin = overrides.origin === undefined ? TEST_WEB_ORIGIN : overrides.origin;
   if (origin !== null) {
     headers.origin = origin;
@@ -180,6 +185,97 @@ describe("POST /api/assets over HTTP (ADR-068)", () => {
 
     expect(reserve.calls).toEqual([]);
     expect(bucket.objects.size).toBe(0);
+  });
+
+  it("rejects an image whose declared Content-Length exceeds the limit with 413 before the store is called", async () => {
+    const bucket = new FakeAssetBucket();
+    const reserve = fakeReserve();
+    const app = createApp(bucket, reserve);
+    const token = await testAuth.signAccessJwt(TEST_WEB_AUD);
+
+    // The body itself is small; only the declaration is over the limit, so a
+    // 413 here can only come from rejecting on Content-Length before reading.
+    const res = await webUpload(app, token, {
+      contentLength: String(MAX_ASSET_UPLOAD_BYTES + 1),
+    });
+
+    expect(res.status).toBe(413);
+    expect(await res.json()).toEqual({
+      error: {
+        code: "PAYLOAD_TOO_LARGE",
+        message: "The uploaded image is too large.",
+        hint: `Send an image of at most ${MAX_ASSET_UPLOAD_BYTES} bytes.`,
+      },
+    });
+    expect(reserve.calls).toEqual([]);
+    expect(bucket.objects.size).toBe(0);
+  });
+
+  it("rejects a streamed image one byte over the limit with 413 and stops reading", async () => {
+    const bucket = new FakeAssetBucket();
+    const reserve = fakeReserve();
+    const app = createApp(bucket, reserve);
+    const token = await testAuth.signAccessJwt(TEST_WEB_AUD);
+
+    let pulls = 0;
+    const chunk = new Uint8Array(1_000_000);
+    // Never closes: if the server kept reading, this request would never
+    // answer, so finishing at all proves it stopped at the limit. The pull
+    // count only bounds how far past the 11th chunk (the one that takes the
+    // running total over 10 MB) the transport read ahead before the stop.
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulls += 1;
+        // Ten 1 MB chunks reach the limit exactly; the next byte is over it.
+        controller.enqueue(pulls === 11 ? new Uint8Array(1) : chunk);
+      },
+    });
+    const init: RequestInit & { duplex?: string } = {
+      method: "POST",
+      headers: {
+        cookie: `CF_Authorization=${token}`,
+        "content-type": "image/webp",
+        "sec-fetch-site": "same-origin",
+        origin: TEST_WEB_ORIGIN,
+        "idempotency-key": "streamed-too-large-1",
+      },
+      body,
+      duplex: "half",
+    };
+    // No Content-Length is declared for a streamed body, so the limit can
+    // only be enforced by counting bytes while reading.
+    const res = await app.request(
+      new Request(
+        `https://${TEST_WEB_HOST}/api/assets?articleId=${encodeURIComponent(ARTICLE_ID)}`,
+        init,
+      ),
+    );
+
+    expect(res.status).toBe(413);
+    expect(((await res.json()) as { error: { code: string } }).error.code).toBe(
+      "PAYLOAD_TOO_LARGE",
+    );
+    expect(pulls).toBeLessThanOrEqual(20);
+    expect(reserve.calls).toEqual([]);
+    expect(bucket.objects.size).toBe(0);
+  });
+
+  it("accepts an image of exactly the limit and stores it whole", async () => {
+    const bucket = new FakeAssetBucket();
+    const reserve = fakeReserve();
+    const app = createApp(bucket, reserve);
+    const token = await testAuth.signAccessJwt(TEST_WEB_AUD);
+
+    const exact = new Uint8Array(MAX_ASSET_UPLOAD_BYTES);
+    exact.set(webpBytes(""));
+    const res = await webUpload(app, token, { body: exact, idempotencyKey: "exact-limit-1" });
+
+    expect(res.status).toBe(201);
+    expect(await res.json()).toEqual({ data: { key: EXPECTED_KEY } });
+    const stored = bucket.objects.get(EXPECTED_KEY)?.body;
+    expect(stored).toBeInstanceOf(Uint8Array);
+    expect((stored as Uint8Array).byteLength).toBe(MAX_ASSET_UPLOAD_BYTES);
+    expect(reserve.calls).toHaveLength(1);
   });
 
   async function videoUpload(

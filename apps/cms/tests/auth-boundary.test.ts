@@ -141,6 +141,70 @@ describe("Access JWT authentication, actor separation, and origin boundary", () 
     expect(published.data.status).toBe("published");
   });
 
+  it("rejects a JSON body over 8 MiB with 413 in the standard error shape", async () => {
+    const app = createCmsServerApi({ resolveConfig: () => testAuth.authConfig });
+    const webToken = await testAuth.signAccessJwt({ aud: TEST_WEB_AUD, email: TEST_EMAIL });
+
+    const res = await app.request(`https://${TEST_WEB_HOST}/api/articles`, {
+      method: "POST",
+      headers: {
+        cookie: `CF_Authorization=${webToken}`,
+        origin: TEST_WEB_ORIGIN,
+        "sec-fetch-site": "same-origin",
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        type: "blog",
+        slug: "oversized-json",
+        body: "x".repeat(8 * 1024 * 1024 + 1),
+      }),
+    });
+
+    expect(res.status).toBe(413);
+    expect(await res.json()).toEqual({
+      error: {
+        code: "PAYLOAD_TOO_LARGE",
+        message: "The request body is too large.",
+        hint: `Send a JSON body of at most ${8 * 1024 * 1024} bytes.`,
+      },
+    });
+  });
+
+  it("accepts an update whose 1,000,000-character body escapes to six bytes per character", async () => {
+    const app = createCmsServerApi({ resolveConfig: () => testAuth.authConfig });
+    const webToken = await testAuth.signAccessJwt({ aud: TEST_WEB_AUD, email: TEST_EMAIL });
+    const headers = {
+      cookie: `CF_Authorization=${webToken}`,
+      origin: TEST_WEB_ORIGIN,
+      "sec-fetch-site": "same-origin",
+      "content-type": "application/json",
+    };
+
+    const createRes = await app.request(`https://${TEST_WEB_HOST}/api/articles`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ type: "blog", slug: "escaped-body" }),
+    });
+    expect(createRes.status).toBe(201);
+    const created = (await createRes.json()) as { data: { id: string; revision: string } };
+
+    // U+0001 is a valid body character at the schema maximum, and JSON
+    // escapes it as \u0001: six bytes per character, past the old 5 MiB cap.
+    const body = String.fromCharCode(1).repeat(1_000_000);
+    const payload = JSON.stringify({ id: created.data.id, revision: created.data.revision, body });
+    expect(new TextEncoder().encode(payload).byteLength).toBeGreaterThan(5 * 1024 * 1024);
+
+    const res = await app.request(`https://${TEST_WEB_HOST}/api/articles/item`, {
+      method: "PATCH",
+      headers,
+      body: payload,
+    });
+
+    expect(res.status).toBe(200);
+    const updated = (await res.json()) as { data: { body: string } };
+    expect(updated.data.body).toBe(body);
+  });
+
   it("enforces Origin and Sec-Fetch-Site protection on Web state-changing endpoints", async () => {
     const app = createCmsServerApi({ resolveConfig: () => testAuth.authConfig });
     const webToken = await testAuth.signAccessJwt({ aud: TEST_WEB_AUD, email: TEST_EMAIL });
@@ -186,6 +250,52 @@ describe("Access JWT authentication, actor separation, and origin boundary", () 
     expect(((await crossSite.json()) as { error: { code: string } }).error.code).toBe(
       "ORIGIN_MISMATCH",
     );
+  });
+
+  it("rejects cross-site and same-site browser reads on safe Web requests while allowing same-origin, none, and header-less reads", async () => {
+    const app = createCmsServerApi({ resolveConfig: () => testAuth.authConfig });
+    const webToken = await testAuth.signAccessJwt({ aud: TEST_WEB_AUD, email: TEST_EMAIL });
+
+    for (const secFetchSite of ["cross-site", "same-site"]) {
+      const res = await app.request(`https://${TEST_WEB_HOST}/api/session`, {
+        headers: {
+          cookie: `CF_Authorization=${webToken}`,
+          "sec-fetch-site": secFetchSite,
+        },
+      });
+      expect(res.status, secFetchSite).toBe(403);
+      expect(((await res.json()) as { error: { code: string } }).error.code).toBe(
+        "ORIGIN_MISMATCH",
+      );
+    }
+
+    for (const secFetchSite of ["same-origin", "none"]) {
+      const res = await app.request(`https://${TEST_WEB_HOST}/api/session`, {
+        headers: {
+          cookie: `CF_Authorization=${webToken}`,
+          "sec-fetch-site": secFetchSite,
+        },
+      });
+      expect(res.status, secFetchSite).toBe(200);
+    }
+
+    const withoutHeader = await app.request(`https://${TEST_WEB_HOST}/api/session`, {
+      headers: { cookie: `CF_Authorization=${webToken}` },
+    });
+    expect(withoutHeader.status).toBe(200);
+  });
+
+  it("allows CLI safe requests without a Sec-Fetch-Site header", async () => {
+    const app = createCmsServerApi({ resolveConfig: () => testAuth.authConfig });
+    const cliToken = await testAuth.signAccessJwt({ aud: TEST_CLI_AUD, email: TEST_EMAIL });
+
+    const res = await app.request(`https://${TEST_CLI_HOST}/api/session`, {
+      headers: { "cf-access-jwt-assertion": cliToken },
+    });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      data: { actor: "cli", email: TEST_EMAIL, apiVersion: "1" },
+    });
   });
 
   it("permits CLI draft read/create/update via header, but rejects publish, cookies, browser Origin, and wrong host", async () => {

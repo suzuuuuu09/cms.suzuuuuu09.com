@@ -70,7 +70,11 @@ export interface ReferencingArticle {
   frontmatterRaw: string;
 }
 
-const WIKI_EMBED_RE = /!\[\[([^\]\r\n]+)\]\]/g;
+// Excluding `[` from the embed name cannot miss a deletable key: only keys
+// matching ASSET_KEY_RE above are ever deleted, and those filenames contain
+// no `[`. It also stops a nested embed such as `![[メモ ![[foo-...webp]]`
+// from being swallowed as one name, so the inner `![[` is read instead.
+const WIKI_EMBED_RE = /!\[\[([^[\]\r\n]+)\]\]/g;
 // Any `assets/<filename>` mention counts as a reference. This is deliberately
 // greedy about where it matches (prose, links, public URLs, code blocks) so a
 // deletion never proceeds on a reference the extractor happened to skip.
