@@ -40,16 +40,43 @@ export function readAccessToken(origin: string, signal: AbortSignal): Promise<st
   });
 }
 
-export function login(origin: string): Promise<void> {
+export function login(origin: string, signal: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
+    const timeoutError = () =>
+      new CliError("TIMEOUT", "時間内に応答がありませんでした。", {
+        hint: "ブラウザでの承認が間に合いませんでした。`--timeout` を長くしてやり直してください。",
+        cause: signal.reason,
+      });
+    if (signal.aborted) {
+      reject(timeoutError());
+      return;
+    }
+
     // Without --quiet cloudflared prints the token.
     const child = spawn("cloudflared", ["access", "login", "--quiet", origin], {
       stdio: ["ignore", process.stderr, process.stderr],
     });
 
-    child.on("error", (error) => reject(cloudflaredFailed(error)));
+    // The browser approval wait is the deadline too: ending cloudflared here
+    // keeps `auth login` from hanging until the user kills it by hand.
+    const onAbort = () => {
+      child.kill();
+      reject(timeoutError());
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+    const cleanup = () => signal.removeEventListener("abort", onAbort);
+
+    child.on("error", (error) => {
+      cleanup();
+      reject(cloudflaredFailed(error));
+    });
     child.on("exit", (code) => {
-      if (code === 0) {
+      cleanup();
+      // `exit` also fires after onAbort killed the child, but the promise is
+      // already settled with TIMEOUT then, so this only wins on its own end.
+      if (signal.aborted) {
+        reject(timeoutError());
+      } else if (code === 0) {
         resolve();
       } else {
         reject(cloudflaredFailed(new Error(`cloudflared exited with ${code}`)));

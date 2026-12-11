@@ -13,7 +13,7 @@ cms auth status
 cms auth logout
 ```
 
-- `cms auth login` logs in with `cloudflared access login`. The user approves the displayed URL in a browser. The CLI never logs in automatically as part of a normal operation.
+- `cms auth login` logs in with `cloudflared access login`. The user approves the displayed URL in a browser. The CLI never logs in automatically as part of a normal operation. The browser-approval wait is bounded by `--timeout` (default 300 seconds for `auth login`); pass a longer value such as `--timeout 600` when approval may take longer. On expiry, `cloudflared` is stopped and the result is `TIMEOUT`.
 - `cms auth status` shows the login status and the destination.
 - `cms auth logout` deletes the login information `cloudflared` saved on this machine. The Web login remains. Issued tokens are not invalidated. If you are logged in to another app in the same Access team with `cloudflared`, you will need to log in again there next time. If token leakage is suspected, end the session with the Access logout URL or the admin console.
 

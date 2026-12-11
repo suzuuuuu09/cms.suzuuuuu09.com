@@ -16,7 +16,7 @@ cms image upload photo.png --article blog/example.md --idempotency-key <key>
 
 ## Bun is required
 
-The other CLI commands run on Node.js, but image conversion needs Bun. When started under Node.js, the same CLI is restarted with `bun`. If `bun` is not found, it stops with `BUN_REQUIRED`. Install Bun, or run the CLI with `bun`.
+The other CLI commands run on Node.js, but image conversion needs Bun. `cms image upload --help` and argument errors are handled on Node.js without Bun; only a validated upload is restarted with `bun` when started under Node.js. If `bun` is not found, it stops with `BUN_REQUIRED`. Install Bun, or run the CLI with `bun`.
 
 ## Conversion
 

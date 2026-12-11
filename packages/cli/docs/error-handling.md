@@ -27,7 +27,7 @@ A usage error has code `USAGE_ERROR`, and its hint is `` `cms --help` で使い�
 
 `--debug` prints the HTTP method, destination, path, status code, elapsed time, and attempt count to stderr. It never includes the token, authorization header, cookies, body, or search terms.
 
-`--timeout` is the deadline for the whole request, defaulting to 30 seconds. Change it in seconds.
+`--timeout` is the deadline for the whole request, defaulting to 30 seconds. Change it in seconds. For `auth login` it also bounds the browser-approval wait, with its own default of 300 seconds, so pass a longer value such as `--timeout 600` when approval may take longer.
 
 ## Common error codes and remedies
 
