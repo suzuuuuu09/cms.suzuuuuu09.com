@@ -4,6 +4,8 @@
 
 Accepted
 
+> 注記：ドキュメントとSkillを「日本語で」書く点と、`cms docs list` の形状 `{topic, title}` の点は、[ADR-091](091-cli-docs-english-and-discovery.md) が置き換える。それ以外は本ADRが現行である。
+
 ## Date
 
 2026-12-10

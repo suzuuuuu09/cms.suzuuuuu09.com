@@ -1,14 +1,17 @@
-# 記事
+---
+description: Read this topic to search, read, create, update, or lint articles, and handle revision conflicts.
+---
+# Articles
 
-## 記事ID
+## Article IDs
 
-記事IDはサーバー上の管理対象内にあるファイルの相対パスです。タイトルや slug から曖昧に解決することはありません。
+An article ID is a relative path to a file under the server's managed content. It is never resolved loosely from a title or slug.
 
-- ブログ：`blog/<name>.md`
-- 作品：`product/<name>.md`
-- 固定ページ：`about.md` のような既存の識別子
+- Blog: `blog/<name>.md`
+- Product: `product/<name>.md`
+- Static page: an existing identifier such as `about.md`
 
-## 検索と取得
+## Search and retrieval
 
 ```bash
 cms article list --query nix
@@ -18,78 +21,78 @@ cms article get blog/example.md --raw
 cms article get blog/example.md --main
 ```
 
-- `list` はタイトル・slug・記事IDを検索します（本文は対象外）。絞り込みには `--type`（`blog`、`product`、`page`）、`--tag`、`--status`（`draft`、`published`、`unpublished`）が使えます。`--limit` は 1〜100 で、既定は 20 件です。続きは `--cursor` で指定します。
-- `get` の既定は、下書きがあれば下書き、なければ `main` の内容です。`--main` を付けると `main` の内容を明示的に取得します。
-- `--raw` は本文だけを出力します。`--json` とは併用できません。
-- 取得結果には、更新時に使う `revision` が含まれます。
+- `list` searches titles, slugs, and article IDs (not the body). Filters: `--type` (`blog`, `product`, `page`), `--tag`, and `--status` (`draft`, `published`, `unpublished`). `--limit` ranges from 1 to 100 and defaults to 20. Use `--cursor` to continue.
+- By default, `get` returns the draft if one exists, otherwise the content on `main`. Add `--main` to explicitly get the content on `main`.
+- `--raw` outputs only the body. It cannot be combined with `--json`.
+- A retrieval result includes the `revision` used by an update.
 
-続きを読むときは、前の応答の `meta.nextCursor` をそのまま `--cursor` に渡します。`nextCursor` が `null` なら続きはありません。
+To read further results, pass the previous response's `meta.nextCursor` as `--cursor` unchanged. If `nextCursor` is `null`, there are no more results.
 
 ```bash
-cms article list --limit 2 --json   # meta.nextCursor を控える
+cms article list --limit 2 --json   # note meta.nextCursor
 cms article list --limit 2 --cursor <nextCursor> --json
 ```
 
-人間向け出力では、続きがあるときに件数の行（`2 / 6 件` の形）に続いて `続き: --cursor <値>` が出ます。
+In human-readable output, when more results remain, a `続き: --cursor <値>` line follows the count line (in the form `2 / 6 件`).
 
-## 作成
+## Creation
 
 ```bash
-cms article create --type blog --slug example --title "題名" --file body.md
+cms article create --type blog --slug example --title "Example title" --file body.md
 cms article create --type product --slug example --stdin < body.md
 ```
 
-- `--type` は `blog` か `product` が必須で、`--slug` も必須です。固定ページを新規作成することはできません。
-- 任意の項目は `--title`、`--tag`（繰り返して複数指定できます）、`--description`、`--category`、`--emoji` です。`--category` と `--emoji` はブログだけに使えます。`--category` の値は `tech`、`idea`、`private`、`work` です。
-- 本文は `--file` か `--stdin` で指定します。両者は同時に指定できません。本文を指定しないこともできます。
-- 作成されるのは下書きだけです。同じ記事や slug が既にある場合は上書きされず、`ARTICLE_ALREADY_EXISTS`（409）か `SLUG_ALREADY_USED`（409）になります。
+- `--type` (`blog` or `product`) and `--slug` are required. A new static page cannot be created.
+- Optional fields are `--title`, `--tag` (repeatable for multiple values), `--description`, `--category`, and `--emoji`. `--category` and `--emoji` are blog-only. `--category` values are `tech`, `idea`, `private`, and `work`.
+- Specify the body with `--file` or `--stdin`; both cannot be specified together. Omitting the body is also allowed.
+- Only a draft is created. If the same article or slug already exists, nothing is overwritten: the result is `ARTICLE_ALREADY_EXISTS` (409) or `SLUG_ALREADY_USED` (409).
 
-## 更新
+## Update
 
 ```bash
-cms article update blog/example.md --revision <revision> --title "新しい題名"
+cms article update blog/example.md --revision <revision> --title "New title"
 cms article update blog/example.md --revision <revision> --clear-tags --file body.md
 ```
 
-- `--revision` は必須で、編集前に `get` 等で取得した値を渡します。指定した項目だけを更新します。更新する項目がない場合は使い方の誤りになります。
-- `--title`、`--description`、`--category`、`--emoji` は、対応する `--clear-*` で空欄にできます。空のオプション値では空欄にできません。設定と消去を同時には指定できません。
-- `--tag` は繰り返し指定でき、指定したタグで全体を置き換えます。全消去は `--clear-tags` です。
-- `--slug` は、公開したことがない記事だけ変更できます。
-- 本文は `--file` か `--stdin` で指定します。指定しなければ本文は変わりません。更新時に本文が空だと `EMPTY_BODY` で中止します。
-- 記事の種別にない項目（固定ページのタグ、作品の `category` など）は `VALIDATION_ERROR` で拒否されます。
+- `--revision` is required: pass the value obtained with `get` or similar before editing. Only the specified fields are updated. Specifying no field to update is a usage error.
+- `--title`, `--description`, `--category`, and `--emoji` can be blanked with the corresponding `--clear-*` option. An empty option value does not blank a field. Setting and clearing a field cannot be specified together.
+- `--tag` is repeatable and replaces all tags with the specified ones. Use `--clear-tags` to clear all tags.
+- `--slug` can be changed only for an article that has never been published.
+- Specify the body with `--file` or `--stdin`. If you do not, the body is unchanged. An empty body on update aborts with `EMPTY_BODY`.
+- A field the article's type does not have (such as tags on a static page or `category` on a product) is rejected with `VALIDATION_ERROR`.
 
-CLI で変えられる項目は、本文、title、slug、tags、description と、ブログの category・emoji です。
+Fields changeable from the CLI are the body, `title`, `slug`, `tags`, and `description`, plus the blog-only `category` and `emoji`.
 
-## リビジョンと競合
+## Revisions and conflicts
 
-取得と更新の間にほかの場所で記事が変わると、更新は `REVISION_CONFLICT`（409）で拒否されます。
+If the article changed elsewhere between retrieval and update, the update is rejected with `REVISION_CONFLICT` (409).
 
-CLI は自動でマージしたり、古いリビジョンを最新の値に置き換えたり、競合を強制的に回避したりしません。ローカルの作業コピーを保持し、最新の記事を取得して差分を確認し、再編集してください。保存に成功したら、出力された新しい `revision` を次の更新に使います。
+The CLI never merges automatically, replaces an old revision with the latest value, or forces past a conflict. Keep your local working copy, fetch the latest article, check the difference, and edit again. After a successful save, use the new `revision` in the output for the next update.
 
-競合は、自分で作った下書きで安全に再現できます。既存の記事は使わず、時刻を含む slug で新しい下書きを作ります。同じ slug では作り直せないため、再実行するときは slug を変えてください。
+A conflict can be reproduced safely with a draft you create yourself. Do not use an existing article; create a new draft with a timestamped slug. Because the same slug cannot be created twice, change the slug when rerunning.
 
 ```bash
 slug="conflict-example-$(date +%Y%m%d%H%M%S)"
-cms article create --type blog --slug "$slug" --title "競合の例" --file v1.md --json
-cms article get "blog/$slug.md" --json    # revision を控える（1つ目）
-cms article update "blog/$slug.md" --revision <1つ目のrevision> --file v2.md
-cms article update "blog/$slug.md" --revision <1つ目のrevision> --file v3.md
-cms article get "blog/$slug.md" --raw     # v2 のままであることを確認
-cms article get "blog/$slug.md" --json    # 最新の本文と revision を取得し、差分を確認する
-cms article update "blog/$slug.md" --revision <最新のrevision> --file v3.md
+cms article create --type blog --slug "$slug" --title "Conflict example" --file v1.md --json
+cms article get "blog/$slug.md" --json    # note the revision (first)
+cms article update "blog/$slug.md" --revision <first revision> --file v2.md
+cms article update "blog/$slug.md" --revision <first revision> --file v3.md
+cms article get "blog/$slug.md" --raw     # confirm v2 is unchanged
+cms article get "blog/$slug.md" --json    # fetch the latest body and revision, and check the difference
+cms article update "blog/$slug.md" --revision <latest revision> --file v3.md
 ```
 
-古い `revision` での2回目の更新は `REVISION_CONFLICT`（終了コード1）で拒否され、v3 は保存されません。`--raw` で保存されていないことを確認し、最新の内容との差分を見てから、最新の `revision` で変更を反映し直します。
+The second update with the old `revision` is rejected with `REVISION_CONFLICT` (exit code 1) and v3 is not saved. Confirm with `--raw` that it was not saved, compare it with the latest content, then apply the change again with the latest `revision`.
 
-この手順で作った下書きはCLIからは削除できません。終わったらWeb UIで下書きを破棄してください。
+A draft created by this procedure cannot be deleted from the CLI. When finished, discard it in the Web UI.
 
-## 本文の整形
+## Body formatting
 
-`--file` / `--stdin` で渡した本文は、保存前に整形されます。CRLF は LF にそろえられ、日本語と英数字の間には Web の手動保存と同じスペースが入ります。コードスパンの中は整形されません。本文を指定しない部分更新では本文は変わりません。
+A body passed with `--file` / `--stdin` is formatted before saving. CRLF is normalized to LF, and spaces are inserted between Japanese text and alphanumerics, exactly as in a manual save on the Web. Text inside code spans is not formatted. In a partial update without a body, the body is unchanged.
 
-`--file` に指定するファイルは Frontmatter を含まない本文の Markdown です。UTF-8 でない本文は `INPUT_UNREADABLE` で拒否されます。整形後の本文は、作成・更新の成功時の出力で確認できます。
+The file given to `--file` is body-only Markdown, without Frontmatter. A non-UTF-8 body is rejected with `INPUT_UNREADABLE`. The formatted body can be checked in the output of a successful create or update.
 
-## 校正
+## Linting
 
 ```bash
 cms article lint blog/example.md
@@ -97,15 +100,15 @@ cms article lint blog/example.md --main
 cms article lint --file body.md
 ```
 
-- 保存済み記事をローカルで校正します。既定は下書きがあれば下書き、なければ `main` の内容で、`get` と同じです。`--main` を付けると `main` の内容を校正します。
-- `--file` では記事IDなしで、未保存の Markdown ファイルを校正します。記事IDと `--file` は同時に指定できません。`--file` の内容は保存時整形（CJKスペースなど）をせず、そのまま校正します。
-- 本文はサーバーへ送りません。設定だけ `GET /api/settings` で毎回取得し、Web と同じルールで校正します（空でない `textlint.rules` は初期設定に重ねます）。サーバーの設定が CLI のスキーマに合わないときは `SETTINGS_UNSUPPORTED` で止まります。
-- 出力は指摘ごとに `行:列 ルールID メッセージ` を1行ずつ出します。指摘がなければ「指摘はありません」と出ます。`--json` では `messages` に `line`、`column`、`ruleId`、`message` が入ります。
-- 指摘があっても終了コードは 0 です。自動修正や保存はしません。
-- 校正には、導入時に置かれる textlint ワーカーと辞書が必要です。見つからないときは `TEXTLINT_UNAVAILABLE` になります。その場合は `pnpm --filter @cms/cli install:local` を再実行してください。
+- Lints a saved article locally. By default it uses the draft if one exists, otherwise `main`, exactly like `get`. Add `--main` to lint the content on `main`.
+- With `--file`, lints an unsaved Markdown file without an article ID. An article ID and `--file` cannot be specified together. The `--file` content is linted as written, without save-time formatting such as CJK spacing.
+- The body is never sent to the server. Only the settings are fetched with `GET /api/settings` on every run, and the same rules as the Web are used (a non-empty `textlint.rules` is layered over the initial settings). If the server settings do not fit the CLI schema, linting stops with `SETTINGS_UNSUPPORTED`.
+- Output is one line per message, in the form `line:column ruleId message`. With no messages it prints `指摘はありません`. With `--json`, `messages` contains `line`, `column`, `ruleId`, and `message`.
+- The exit code is 0 even when messages are reported. Nothing is auto-fixed or saved.
+- Linting needs the textlint worker and dictionaries placed at install time. If they are not found, the result is `TEXTLINT_UNAVAILABLE`; rerun `pnpm --filter @cms/cli install:local`.
 
-## CLI でできない操作
+## Operations not available in the CLI
 
-公開・非公開化、削除、ファイル名の変更（改名）、履歴の閲覧・復元、下書きの破棄は Web で行います。CLI の作成・更新オプションにない項目（author や career の項目、作品の画像項目など）も CLI では変更できません。公開状態などを Frontmatter の汎用更新で変えることもできません。
+Publishing and unpublishing, deletion, renaming a file, viewing and restoring history, and discarding a draft are done on the Web. Fields that are not create or update options in the CLI (such as author and career fields, or product image fields) cannot be changed from the CLI either. The published state cannot be changed through a generic Frontmatter update.
 
-作成・更新に成功すると、実際に保存された本文・メタデータ・リビジョンが返されます。入力元のローカルファイルは自動で更新されません。
+A successful create or update returns the body, metadata, and revision actually saved. The source local file is not updated automatically.

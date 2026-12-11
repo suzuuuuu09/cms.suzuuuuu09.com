@@ -18,7 +18,9 @@ export class CliError extends Error {
 /** A wrong command line, which exits with 2 instead of 1. */
 export class UsageError extends CliError {
   constructor(message: string) {
-    super("USAGE_ERROR", message, { hint: "`cms --help` で使い方を確認してください。" });
+    super("USAGE_ERROR", message, {
+      hint: "`cms --help` で使い方を、`cms docs list` で詳細を確認してください。",
+    });
   }
 }
 

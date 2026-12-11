@@ -1,38 +1,41 @@
-# 画像
+---
+description: Read this topic to upload an image, understand conversion, or retry an upload safely.
+---
+# Images
 
-## アップロード
+## Upload
 
 ```bash
 cms image upload photo.png --article blog/example.md
-cms image upload photo.png --article blog/example.md --idempotency-key <キー>
+cms image upload photo.png --article blog/example.md --idempotency-key <key>
 ```
 
-- `--article` は必須で、保存先の記事IDを指定します。
-- 受け付けるのはローカルファイル1件だけです。URL や標準入力からは読みません。
-- 画像は非公開のアセットとして保存され、成功すると Markdown の参照（`![[ファイル名]]`）、保存キー、冪等キー、`converted`（変換したかどうか）が出力されます。公開用の URL は発行されません。
+- `--article` is required and gives the destination article ID.
+- Only a single local file is accepted. URLs and standard input are not read.
+- The image is saved as a private asset, and on success the Markdown reference (`![[filename]]`), storage key, idempotency key, and `converted` (whether it was converted) are output. No public URL is issued.
 
-## Bun が必要です
+## Bun is required
 
-CLI のほかのコマンドは Node.js で動きますが、画像の変換には Bun が必要です。Node.js で起動された場合は同じ CLI が `bun` で起動し直されます。`bun` が見つからない場合は `BUN_REQUIRED` で止まります。Bun をインストールするか、`bun` で CLI を実行してください。
+The other CLI commands run on Node.js, but image conversion needs Bun. When started under Node.js, the same CLI is restarted with `bun`. If `bun` is not found, it stops with `BUN_REQUIRED`. Install Bun, or run the CLI with `bun`.
 
-## 変換
+## Conversion
 
-変換には、毎回取得するサーバーに保存された画像設定を使います。設定の形式に対応していない場合は `SETTINGS_UNSUPPORTED` で止まり、初期値で代わりに変換することはありません。その場合は、ヒントに従って CLI を更新してください。
+Conversion uses the image settings stored on the server, fetched on every run. If the settings format is not supported, it stops with `SETTINGS_UNSUPPORTED` and never falls back to converting with defaults. In that case, update the CLI following the hint.
 
-規則は Web と同じです。
+The rules are the same as the Web's:
 
-- 長辺が設定の上限以下の WebP は、そのまま送ります。
-- それ以外は、長辺を設定の上限まで縮小（拡大はしません）して、設定の画質で WebP に変換します。
-- `allowLargerOutput` が `false` で、元の WebP を変換すると大きくなる場合は、元のファイルを送ります。
-- JPEG の EXIF の向きは `Bun.Image` の既定で反映されます。
-- 変換後の大きさが 10 MB を超える場合は `PAYLOAD_TOO_LARGE` で送りません。
+- A WebP whose long edge is at or below the configured limit is sent as is.
+- Otherwise, the long edge is shrunk to the configured limit (never enlarged) and converted to WebP at the configured quality.
+- If `allowLargerOutput` is `false` and converting the original WebP would make it larger, the original file is sent.
+- JPEG EXIF orientation is applied by the `Bun.Image` default.
+- If the converted image exceeds 10 MB, it is not sent: `PAYLOAD_TOO_LARGE`.
 
-読み込めない画像ファイルは `INPUT_UNREADABLE`、対応していない画像は `IMAGE_UNREADABLE` になります。
+An unreadable image file gives `INPUT_UNREADABLE`, and an unsupported image gives `IMAGE_UNREADABLE`.
 
-## 冪等キーと再実行
+## Idempotency keys and retries
 
-冪等キーを省略すると、実行ごとに UUID が作られます。通信の結果が分からないとき（`TIMEOUT`、`NETWORK_ERROR`、`UNEXPECTED_RESPONSE` など）は、エラーに示される同じ `--idempotency-key` を付けて再実行してください。
+If the idempotency key is omitted, a UUID is generated for each run. When the result of the request is unknown (`TIMEOUT`, `NETWORK_ERROR`, `UNEXPECTED_RESPONSE`, and so on), rerun it with the same `--idempotency-key` shown in the error.
 
-同じキーで同じ操作を再実行すると、既存の結果が返され、画像が二重に保存されません。同じキーは同じ画像・記事の操作にだけ使ってください。異なる入力に使うと `ASSET_CONFLICT`（409）になります。
+Rerunning the same operation with the same key returns the existing result, without storing the image twice. Use a key only for the same image and article operation; using it for different input gives `ASSET_CONFLICT` (409).
 
-CLI は書き込みを自動で再送しません。再実行は、結果が分からないときに利用者が明示的に行います。
+The CLI never resends a write automatically. The user reruns it explicitly when the result is unknown.

@@ -15,12 +15,42 @@ function asTemplateLiteral(text) {
   return `\`${escaped}\``;
 }
 
+// Each doc starts with a leading --- block holding only a `description:`
+// line, so `cms docs list` can show when to read each topic without printing
+// the whole body. No YAML dependency is needed for that single line.
+function splitFrontmatter(topic, text) {
+  if (!text.startsWith("---\n")) {
+    throw new Error(`docs/${topic}.md: missing description frontmatter`);
+  }
+  const lines = text.split("\n");
+  const closing = lines.findIndex((line, index) => index > 0 && line === "---");
+  if (closing === -1) {
+    throw new Error(`docs/${topic}.md: unterminated frontmatter`);
+  }
+  const descriptionLine = lines.slice(1, closing).find((line) => line.startsWith("description:"));
+  let description = descriptionLine?.slice("description:".length).trim() ?? "";
+  if (
+    description.length >= 2 &&
+    ((description.startsWith('"') && description.endsWith('"')) ||
+      (description.startsWith("'") && description.endsWith("'")))
+  ) {
+    description = description.slice(1, -1);
+  }
+  if (description === "") {
+    throw new Error(`docs/${topic}.md: missing description frontmatter`);
+  }
+  return { description, body: lines.slice(closing + 1).join("\n") };
+}
+
 const entries = await Promise.all(
   TOPICS.map(async (topic) => {
-    const body = await readFile(join(packageDir, "docs", `${topic}.md`), "utf8");
+    const { description, body } = splitFrontmatter(
+      topic,
+      await readFile(join(packageDir, "docs", `${topic}.md`), "utf8"),
+    );
     // Written in the shape `vp fmt` produces, so regenerating before a build
     // does not leave a formatting diff behind.
-    return `  [\n    "${topic}",\n    ${asTemplateLiteral(body)},\n  ],`;
+    return `  [\n    "${topic}",\n    ${JSON.stringify(description)},\n    ${asTemplateLiteral(body)},\n  ],`;
   }),
 );
 
@@ -30,10 +60,11 @@ const generated = `// Generated from the Markdown files in ../docs/ by scripts/g
 export interface BundledDoc {
   topic: string;
   title: string;
+  description: string;
   body: string;
 }
 
-const RAW_DOCS: readonly (readonly [string, string])[] = [
+const RAW_DOCS: readonly (readonly [string, string, string])[] = [
 ${entries.join("\n")}
 ];
 
@@ -42,9 +73,10 @@ function titleOf(topic: string, body: string): string {
   return heading === undefined ? topic : heading.slice(2).trim();
 }
 
-export const BUNDLED_DOCS: readonly BundledDoc[] = RAW_DOCS.map(([topic, body]) => ({
+export const BUNDLED_DOCS: readonly BundledDoc[] = RAW_DOCS.map(([topic, description, body]) => ({
   topic,
   title: titleOf(topic, body),
+  description,
   body,
 }));
 
