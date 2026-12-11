@@ -89,7 +89,10 @@ async function settle() {
 }
 
 async function openLifecycle(host: HTMLElement, index: number) {
-  const details = host.querySelectorAll("details")[index];
+  // Scoped to the history region: the editor header's その他 menu is also a
+  // <details> and now comes first in the document.
+  const region = host.querySelector('[aria-label="変更履歴"]');
+  const details = region?.querySelectorAll("details")[index];
   await act(async () => {
     if (details) {
       details.open = true;

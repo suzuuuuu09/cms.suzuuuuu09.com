@@ -49,7 +49,7 @@ import {
 } from "@/components/markdown-toolbar";
 import { ImageUploadStatus, type ImageUploadJobView } from "@/components/image-upload-status";
 import { MissingArticleBanner } from "@/components/missing-article-banner";
-import { OutlinePanel, useOutline } from "@/components/outline-panel";
+import { isCoarsePointer, OutlinePanel, useOutline } from "@/components/outline-panel";
 import { ResponsivePane, usePane } from "@/components/responsive-pane";
 import {
   DocumentCountLong,
@@ -633,6 +633,86 @@ export function ArticleEditor({
   // The text compared with each version, fixed when the history opens; the editor is hidden meanwhile.
   const [historyText, setHistoryText] = useState<string | null>(null);
   const [restoring, setRestoring] = useState(false);
+  // ADR-086 Decision 6: on narrow screens the publish/discard/delete actions
+  // live in this menu instead of beside Save. On desktop the menu is always
+  // expanded (see the header render), so this only answers for the overlay.
+  const [dangerousOpen, setDangerousOpen] = useState(false);
+  // A Frontmatter field (or "__yaml") the editor should focus once the side
+  // pane shows it, so a blocked save leads straight to the field to fix.
+  const [pendingFrontmatterFocus, setPendingFrontmatterFocus] = useState<string | null>(null);
+  const focusEditor = useCallback(() => {
+    try {
+      handleRef.current?.focus();
+    } catch {
+      // A hidden or unmounted editor cannot take focus; nothing to return to.
+    }
+  }, [handleRef]);
+
+  const wasSidePaneOpenRef = useRef(sidePane.open);
+  // An outline jump on a touch device closes the sheet without focusing the
+  // editor (that would raise the keyboard over the heading, ux-editor.md).
+  const suppressSheetFocusRef = useRef(false);
+
+  // Closing the phone sheet returns focus to the body being edited, which
+  // the dialog's own restore (to the 記事情報 button) would otherwise keep.
+  // Views that replaced the editor (history, conflict) take focus instead.
+  useEffect(() => {
+    const wasOpen = wasSidePaneOpenRef.current;
+    wasSidePaneOpenRef.current = sidePane.open;
+    if (!wasOpen || sidePane.open || !sidePane.isOverlay) {
+      return;
+    }
+    if (suppressSheetFocusRef.current) {
+      suppressSheetFocusRef.current = false;
+      return;
+    }
+    if (conflict !== null || historyText !== null) {
+      return;
+    }
+    focusEditor();
+  }, [sidePane.open, sidePane.isOverlay, conflict, historyText, focusEditor]);
+
+  useEffect(() => {
+    if (!pendingFrontmatterFocus || !sidePane.open || sideTab !== "frontmatter") {
+      return;
+    }
+    const targetId =
+      pendingFrontmatterFocus === "__yaml"
+        ? "frontmatter-yaml"
+        : `frontmatter-${pendingFrontmatterFocus}`;
+    const target = document.getElementById(targetId) ?? document.getElementById("frontmatter-yaml");
+    setPendingFrontmatterFocus(null);
+    if (target instanceof HTMLElement) {
+      target.focus();
+    }
+  }, [pendingFrontmatterFocus, sidePane.open, sideTab]);
+
+  const conflictRegionRef = useRef<HTMLDivElement>(null);
+  const wasConflictRef = useRef(false);
+  // The conflict view replaces the (hidden) editor, so it takes focus when
+  // it appears and hands it back to the editor once it is resolved.
+  useEffect(() => {
+    const hadConflict = wasConflictRef.current;
+    wasConflictRef.current = conflict !== null;
+    if (conflict !== null && !hadConflict) {
+      conflictRegionRef.current?.focus({ preventScroll: true });
+    } else if (conflict === null && hadConflict && historyText === null) {
+      focusEditor();
+    }
+  }, [conflict, historyText, focusEditor]);
+
+  const historyRegionRef = useRef<HTMLDivElement>(null);
+  const wasHistoryRef = useRef(false);
+  // Same handoff for the history view: focus it on open, the editor on close.
+  useEffect(() => {
+    const hadHistory = wasHistoryRef.current;
+    wasHistoryRef.current = historyText !== null;
+    if (historyText !== null && !hadHistory) {
+      historyRegionRef.current?.focus({ preventScroll: true });
+    } else if (historyText === null && hadHistory && conflict === null) {
+      focusEditor();
+    }
+  }, [historyText, conflict, focusEditor]);
   const { remoteSyncExtension, applyRemoteBody, applyingRemoteRef, runWhenNotComposing } =
     useRemoteEditorSync();
 
@@ -864,6 +944,14 @@ export function ArticleEditor({
 
   const saveToRemoteRef = useRef<(manual?: boolean) => Promise<void>>(async () => {});
   const handleManualSaveRef = useRef<() => Promise<void>>(async () => {});
+
+  // Opens the Frontmatter tab and focuses the first field that blocks the
+  // save (or the YAML box when the issue has no field, e.g. broken YAML).
+  const openFrontmatterForIssue = (field?: string | null) => {
+    setSideTab("frontmatter");
+    sidePane.setOpen(true);
+    setPendingFrontmatterFocus(field ?? "__yaml");
+  };
   saveToRemoteRef.current = async (manual = false) => {
     const activeClient = clientRef.current;
     if (!activeClient || remoteMissingRef.current) {
@@ -890,8 +978,14 @@ export function ArticleEditor({
       clearRemoteTimers();
       updateSyncBlock({ kind: "invalid-frontmatter", message: issue });
       if (manual) {
-        setSideTab("frontmatter");
-        sidePane.setOpen(true);
+        openFrontmatterForIssue(
+          checkDraftFrontmatter(
+            articleType,
+            latestContent.current.frontmatterRaw,
+            remoteRef.current.frontmatterRaw,
+            isPublishedOnMainRef.current,
+          )[0]?.field,
+        );
       }
       return;
     }
@@ -954,8 +1048,14 @@ export function ArticleEditor({
         if (action.kind === "invalid-frontmatter") {
           updateSyncBlock({ kind: "invalid-frontmatter", message: action.message });
           if (manual) {
-            setSideTab("frontmatter");
-            sidePane.setOpen(true);
+            openFrontmatterForIssue(
+              checkDraftFrontmatter(
+                articleType,
+                latestContent.current.frontmatterRaw,
+                remoteRef.current.frontmatterRaw,
+                isPublishedOnMainRef.current,
+              )[0]?.field,
+            );
           }
           return;
         }
@@ -2686,6 +2786,12 @@ export function ArticleEditor({
     if (inserted && sidePane.isOverlay) {
       sidePane.setOpen(false);
     }
+    if (inserted) {
+      // Back to the body where the reference landed. On the phone sheet the
+      // close above is handled by the sheet-close effect, which runs after
+      // the dialog is actually closed and focusable again.
+      focusEditor();
+    }
     return inserted;
   };
 
@@ -2772,6 +2878,14 @@ export function ArticleEditor({
           ? `GitHub と一致（${formatSaveClock(lastRemoteSavedAt)} 保存）`
           : "GitHub と一致";
 
+  // First field blocking the save, for the status row's link into the panel.
+  const firstFrontmatterIssueField =
+    checkDraftFrontmatter(articleType, frontmatterRaw, remoteFrontmatterRaw, isPublishedOnMain)[0]
+      ?.field ?? null;
+  // On desktop the dangerous actions stay inline; on a narrow screen they
+  // collapse into the その他 menu (ADR-086 Decision 6).
+  const dangerousMenuExpanded = !sidePane.isOverlay || dangerousOpen;
+
   return (
     <div
       className="flex h-full min-h-0 flex-col"
@@ -2796,224 +2910,268 @@ export function ArticleEditor({
         }
       }}
     >
-      <div className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-2 text-xs">
-        <Badge
-          variant={hasUnsyncedChange || saving ? "secondary" : "outline"}
-          role="status"
-          aria-live="polite"
-        >
-          {syncStatusText}
-        </Badge>
-        {client && (
-          <Button
-            size="sm"
-            variant="outline"
-            className="h-6"
-            disabled={saveDisabled}
-            onClick={() => void handleManualSave()}
-          >
-            保存
-          </Button>
-        )}
-        {formattedCount > 0 && (
-          <span role="status" className="text-xs text-muted-foreground">
-            整形 {formattedCount} か所（Ctrl+Z で戻せます）
-          </span>
-        )}
-        {client && hasDraft && !effectiveMissing && (
-          <Button
-            size="sm"
-            variant="outline"
-            className="h-6"
-            disabled={discarding || discarded || saveDisabled}
-            onClick={() => void handleDiscardDraft()}
-          >
-            下書きを破棄
-          </Button>
-        )}
-        {client && (
-          <ImageUploadButton
-            ariaLabel="画像をアップロード"
-            variant="outline"
-            size="sm"
-            className="h-6"
-            onImagesSelected={(files) => enqueueImageFilesRef.current(files)}
-          >
-            <ImagePlus className="h-4 w-4" />
-            画像
-          </ImageUploadButton>
-        )}
-        {client && (
-          <ImageUploadButton
-            ariaLabel="動画をアップロード"
-            accept={VIDEO_FILE_ACCEPT}
-            variant="outline"
-            size="sm"
-            className="h-6"
-            onImagesSelected={(files) => enqueueImageFilesRef.current(files)}
-          >
-            <Video className="h-4 w-4" />
-            動画
-          </ImageUploadButton>
-        )}
-        {client && articleType !== "page" && !effectiveMissing && (
-          <DuplicateArticleDialog
-            type={articleType}
-            disabled={discarding || discarded || saveDisabled}
-            readSourceTitle={readCurrentArticleTitle}
-            onDuplicate={handleDuplicate}
-          />
-        )}
-        {client && !effectiveMissing && (
-          <PublishArticleDialog
-            published={articleStatus === "published" && articleType !== "page"}
-            disabled={discarding || discarded || saveDisabled}
-            articleId={articleId}
-            articleTitle={readCurrentArticleTitle()}
-            onPrepare={preparePublish}
-            onPublish={handlePublishConfirmed}
-            onLoadDeployStatus={loadDeployStatus}
-          />
-        )}
-        {client && articleStatus === "published" && articleType !== "page" && !effectiveMissing && (
-          <UnpublishArticleDialog
-            disabled={discarding || discarded || saveDisabled}
-            articleId={articleId}
-            articleTitle={readCurrentArticleTitle()}
-            onPrepare={loadBacklinksForDialog}
-            onUnpublish={handleUnpublishConfirmed}
-          />
-        )}
-        {client && effectiveOnMain && !effectiveMissing && (
-          <DeleteArticleDialog
-            disabled={discarding || discarded || saveDisabled}
-            articleId={articleId}
-            articleTitle={readCurrentArticleTitle()}
-            onPrepare={prepareDelete}
-            onDelete={handleDeleteConfirmed}
-          />
-        )}
-        {discardError && (
-          <span role="alert" className="text-destructive">
-            {discardError}
-          </span>
-        )}
-        {/* Phone keeps the bottom edge for the keyboard toolbar (ADR-043), so the count sits here. */}
-        <span className="text-muted-foreground lg:hidden">
-          <DocumentCountShort count={count} />
-        </span>
-        <Button
-          size="sm"
-          variant="outline"
-          className="ml-auto h-6"
-          // On a phone the sheet is a modal dialog in the top layer, out of reach of inert.
-          disabled={discarding || discarded}
-          aria-expanded={sidePane.open}
-          onClick={sidePane.toggle}
-        >
-          記事情報
-        </Button>
-        {storageProblem === "load" && (
-          <span role="alert" className="text-destructive">
-            端末の保存領域を読み込めません。リモートの内容を表示しています。
-          </span>
-        )}
-        {storageProblem === "save" && (
-          <span role="alert" className="text-destructive">
-            端末に保存できませんでした。このまま閉じると編集が失われます。
+      {/* Daily actions in this row; status text in the row below it, so a
+          status appearing never reflows the buttons (ux-editor.md). */}
+      <div className="relative border-b border-border text-xs">
+        <div className="flex flex-wrap items-center gap-2 px-4 py-2">
+          {client && (
             <Button
               size="sm"
               variant="outline"
-              className="ml-2 h-6"
-              onClick={() => void handleCopyArticleText()}
+              disabled={saveDisabled}
+              onClick={() => void handleManualSave()}
             >
-              本文と Frontmatter をコピー
+              保存
             </Button>
-            {copyNotice && (
-              <span role="status" className="ml-2">
-                {copyNotice}
-              </span>
-            )}
-          </span>
-        )}
-        {otherTabOpen && !otherTabEditing && (
-          <span role="status" className="text-muted-foreground">
-            別タブでも同じ記事を開いています。
-          </span>
-        )}
-        {syncBlock?.kind === "conflict" && !conflict && (
-          <span role="alert" className="text-destructive">
-            リモートが更新されています。最新の内容を取得でき次第、端末内の内容と統合します（自動保存を停止中）。
-          </span>
-        )}
-        {(syncBlock?.kind === "auth" || syncPausedReason === "auth") && (
-          <span role="alert" className="text-destructive">
-            認証が切れています。端末内の変更を保持したまま自動保存を停止しました。
-            <Button
-              size="sm"
+          )}
+          {client && (
+            <ImageUploadButton
+              ariaLabel="画像をアップロード"
               variant="outline"
-              className="ml-2 h-6"
-              onClick={() => void handleRelogin()}
+              size="sm"
+              onImagesSelected={(files) => enqueueImageFilesRef.current(files)}
             >
-              再ログインする
-            </Button>
+              <ImagePlus className="h-4 w-4" />
+              画像
+            </ImageUploadButton>
+          )}
+          {client && (
+            <ImageUploadButton
+              ariaLabel="動画をアップロード"
+              accept={VIDEO_FILE_ACCEPT}
+              variant="outline"
+              size="sm"
+              onImagesSelected={(files) => enqueueImageFilesRef.current(files)}
+            >
+              <Video className="h-4 w-4" />
+              動画
+            </ImageUploadButton>
+          )}
+          {client && articleType !== "page" && !effectiveMissing && (
+            <DuplicateArticleDialog
+              type={articleType}
+              disabled={discarding || discarded || saveDisabled}
+              readSourceTitle={readCurrentArticleTitle}
+              onDuplicate={handleDuplicate}
+            />
+          )}
+          {client && !effectiveMissing && (
+            <details
+              open={dangerousMenuExpanded}
+              onToggle={(event) => {
+                if (sidePane.isOverlay) {
+                  setDangerousOpen(event.currentTarget.open);
+                }
+              }}
+            >
+              <summary className="inline-flex h-8 cursor-pointer list-none items-center justify-center rounded-md border border-border bg-background px-3 font-medium hover:bg-accent pointer-coarse:min-h-11 lg:hidden [&::-webkit-details-marker]:hidden">
+                その他
+              </summary>
+              {/* Anchored to the header block, not the summary, so the menu
+                  keeps the full width on a narrow screen wherever the
+                  summary ended up after wrapping. */}
+              <div className="absolute inset-x-4 top-full z-30 mt-1 flex flex-col items-stretch gap-2 rounded-md border border-border bg-background p-2 shadow-lg lg:static lg:mt-0 lg:flex-row lg:items-center lg:border-0 lg:bg-transparent lg:p-0 lg:shadow-none">
+                {hasDraft && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={discarding || discarded || saveDisabled}
+                    onClick={() => void handleDiscardDraft()}
+                  >
+                    下書きを破棄
+                  </Button>
+                )}
+                <PublishArticleDialog
+                  published={articleStatus === "published" && articleType !== "page"}
+                  disabled={discarding || discarded || saveDisabled}
+                  articleId={articleId}
+                  articleTitle={readCurrentArticleTitle()}
+                  onPrepare={preparePublish}
+                  onPublish={handlePublishConfirmed}
+                  onLoadDeployStatus={loadDeployStatus}
+                />
+                {client &&
+                  articleStatus === "published" &&
+                  articleType !== "page" &&
+                  !effectiveMissing && (
+                    <UnpublishArticleDialog
+                      disabled={discarding || discarded || saveDisabled}
+                      articleId={articleId}
+                      articleTitle={readCurrentArticleTitle()}
+                      onPrepare={loadBacklinksForDialog}
+                      onUnpublish={handleUnpublishConfirmed}
+                    />
+                  )}
+                {client && effectiveOnMain && !effectiveMissing && (
+                  <DeleteArticleDialog
+                    disabled={discarding || discarded || saveDisabled}
+                    articleId={articleId}
+                    articleTitle={readCurrentArticleTitle()}
+                    onPrepare={prepareDelete}
+                    onDelete={handleDeleteConfirmed}
+                  />
+                )}
+              </div>
+            </details>
+          )}
+          <Button
+            size="sm"
+            variant="outline"
+            className="ml-auto"
+            // On a phone the sheet is a modal dialog in the top layer, out of reach of inert.
+            disabled={discarding || discarded}
+            aria-expanded={sidePane.open}
+            onClick={sidePane.toggle}
+          >
+            記事情報
+          </Button>
+        </div>
+        <div className="flex min-h-6 flex-wrap items-center gap-x-3 gap-y-1 px-4 pb-2">
+          <Badge
+            variant={hasUnsyncedChange || saving ? "secondary" : "outline"}
+            role="status"
+            aria-live="polite"
+          >
+            {syncStatusText}
+          </Badge>
+          {formattedCount > 0 && (
+            <span role="status" className="text-xs text-muted-foreground">
+              整形 {formattedCount} か所（Ctrl+Z で戻せます）
+            </span>
+          )}
+          {/* Phone keeps the bottom edge for the keyboard toolbar (ADR-043), so the count sits here. */}
+          <span className="text-muted-foreground lg:hidden">
+            <DocumentCountShort count={count} />
           </span>
-        )}
-        {syncBlock?.kind === "unavailable" && (
-          <span role="alert" className="text-destructive">
-            GitHub に一時的に接続できません。しばらくして自動再試行します。
-          </span>
-        )}
-        {syncBlock?.kind === "invalid-frontmatter" && (
-          <span role="alert" className="text-destructive">
-            Frontmatter に不備があるため GitHub への自動保存を一時停止しています（
-            {syncBlock.message}）。
-          </span>
-        )}
-        {syncBlock?.kind === "fatal" && (
-          <span role="alert" className="text-destructive">
-            同期を停止しました（{syncBlock.code}：{syncBlock.message}）。
-          </span>
-        )}
+          {discardError && (
+            <span role="alert" className="text-destructive">
+              {discardError}
+            </span>
+          )}
+          {storageProblem === "load" && (
+            <span role="alert" className="text-destructive">
+              端末の保存領域を読み込めません。リモートの内容を表示しています。
+            </span>
+          )}
+          {storageProblem === "save" && (
+            <span role="alert" className="text-destructive">
+              端末に保存できませんでした。このまま閉じると編集が失われます。
+              <Button
+                size="sm"
+                variant="outline"
+                className="ml-2"
+                onClick={() => void handleCopyArticleText()}
+              >
+                本文と Frontmatter をコピー
+              </Button>
+              {copyNotice && (
+                <span role="status" className="ml-2">
+                  {copyNotice}
+                </span>
+              )}
+            </span>
+          )}
+          {otherTabOpen && !otherTabEditing && (
+            <span role="status" className="text-muted-foreground">
+              別タブでも同じ記事を開いています。
+            </span>
+          )}
+          {syncBlock?.kind === "conflict" && !conflict && (
+            <span role="alert" className="text-destructive">
+              リモートが更新されています。最新の内容を取得でき次第、端末内の内容と統合します（自動保存を停止中）。
+            </span>
+          )}
+          {(syncBlock?.kind === "auth" || syncPausedReason === "auth") && (
+            <span role="alert" className="text-destructive">
+              認証が切れています。端末内の変更を保持したまま自動保存を停止しました。
+              <Button
+                size="sm"
+                variant="outline"
+                className="ml-2"
+                onClick={() => void handleRelogin()}
+              >
+                再ログインする
+              </Button>
+            </span>
+          )}
+          {syncBlock?.kind === "unavailable" && (
+            <span role="alert" className="text-destructive">
+              GitHub に一時的に接続できません。しばらくして自動再試行します。
+            </span>
+          )}
+          {syncBlock?.kind === "invalid-frontmatter" && (
+            <span role="alert" className="text-destructive">
+              Frontmatter に不備があるため GitHub への自動保存を一時停止しています（
+              {syncBlock.message}）。
+              <Button
+                size="sm"
+                variant="outline"
+                className="ml-2"
+                onClick={() => openFrontmatterForIssue(firstFrontmatterIssueField)}
+              >
+                記事情報で修正
+              </Button>
+            </span>
+          )}
+          {syncBlock?.kind === "fatal" && (
+            <span role="alert" className="text-destructive">
+              同期を停止しました（{syncBlock.code}：{syncBlock.message}）。
+            </span>
+          )}
+        </div>
         {effectiveMissing && (
-          <MissingArticleBanner
-            articleType={articleType}
-            hasUnsyncedChange={hasUnsyncedChange}
-            recreateSlug={recreateSlug}
-            recreating={recreating}
-            recreateError={recreateError}
-            onChangeRecreateSlug={setRecreateSlug}
-            onRecreate={() => void handleRecreateArticle()}
-            onDiscardLocal={() => void handleDiscardLocal()}
-            onOpenList={onOpenList}
-          />
+          <div className="px-4 py-2">
+            <MissingArticleBanner
+              articleType={articleType}
+              hasUnsyncedChange={hasUnsyncedChange}
+              recreateSlug={recreateSlug}
+              recreating={recreating}
+              recreateError={recreateError}
+              onChangeRecreateSlug={setRecreateSlug}
+              onRecreate={() => void handleRecreateArticle()}
+              onDiscardLocal={() => void handleDiscardLocal()}
+              onOpenList={onOpenList}
+            />
+          </div>
         )}
       </div>
 
       {conflict && (
-        <ConflictResolutionView
-          conflict={conflict}
-          error={conflictError}
-          saving={saving}
-          canResolve={resolveConflict(conflict) !== null && !otherTabEditing}
-          resolveDisabledReason={
-            otherTabEditing ? "別タブで同じ記事を編集中のため、解決して保存できません。" : null
-          }
-          onChoose={handleChooseHunk}
-          onResolve={handleResolveConflict}
-        />
+        <div
+          ref={conflictRegionRef}
+          tabIndex={-1}
+          className="flex min-h-0 flex-1 flex-col outline-none"
+        >
+          <ConflictResolutionView
+            conflict={conflict}
+            error={conflictError}
+            saving={saving}
+            canResolve={resolveConflict(conflict) !== null && !otherTabEditing}
+            resolveDisabledReason={
+              otherTabEditing ? "別タブで同じ記事を編集中のため、解決して保存できません。" : null
+            }
+            onChoose={handleChooseHunk}
+            onResolve={handleResolveConflict}
+          />
+        </div>
       )}
 
       {client && historyText !== null && !conflict && (
-        <HistoryView
-          client={client}
-          articleId={articleId}
-          currentText={historyText}
-          onRestore={handleRestoreVersion}
-          // Another tab's unsynced edits are not in the text this tab would replace.
-          restoreDisabled={saveDisabled || discarding || discarded || otherTabEditing}
-          onClose={() => setHistoryText(null)}
-        />
+        <div
+          ref={historyRegionRef}
+          tabIndex={-1}
+          className="flex min-h-0 flex-1 flex-col outline-none"
+        >
+          <HistoryView
+            client={client}
+            articleId={articleId}
+            currentText={historyText}
+            onRestore={handleRestoreVersion}
+            // Another tab's unsynced edits are not in the text this tab would replace.
+            restoreDisabled={saveDisabled || discarding || discarded || otherTabEditing}
+            onClose={() => setHistoryText(null)}
+          />
+        </div>
       )}
 
       {/* ADR-086 Decision 2: the reason this tab cannot edit, directly above the body. */}
@@ -3032,7 +3190,7 @@ export function ArticleEditor({
               <Button
                 size="sm"
                 variant="outline"
-                className="ml-2 h-6"
+                className="ml-2"
                 onClick={() => void handleCopyArticleText()}
               >
                 本文と Frontmatter をコピー
@@ -3153,7 +3311,12 @@ export function ArticleEditor({
               headings={outline.headings}
               onSelect={(heading) => {
                 // On a phone the sheet covers the body, so it gets out of the way of the jump.
+                // On a touch device that close must not hand focus back to the
+                // editor either, or the keyboard would cover the heading.
                 if (sidePane.isOverlay) {
+                  if (isCoarsePointer()) {
+                    suppressSheetFocusRef.current = true;
+                  }
                   sidePane.setOpen(false);
                 }
                 outline.jumpTo(heading);

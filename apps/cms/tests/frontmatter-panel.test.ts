@@ -135,6 +135,34 @@ describe("frontmatter panel", () => {
     expect((input(host, "slug") as HTMLInputElement).readOnly).toBe(true);
   });
 
+  it("explains why a locked slug cannot be changed (ADR-065)", () => {
+    const { host } = renderPanel("slug: live\npublishedOnce: true\n");
+    const slugInput = input(host, "slug") as HTMLInputElement;
+
+    expect(host.textContent).toContain("公開されたことがある記事のため、変更できません");
+    expect(host.textContent).toContain("公開URLへの参照が切れます");
+    const describedBy = slugInput.getAttribute("aria-describedby") ?? "";
+    expect(document.getElementById(describedBy)?.textContent).toContain("変更できません");
+  });
+
+  it("moves focus to the field an issue names when the issue is activated", () => {
+    const { host } = renderPanel("title: a\ncategory: diary\n");
+    const issueButton = Array.from(host.querySelectorAll("button")).find((button) =>
+      button.textContent?.includes("category"),
+    );
+    expect(issueButton).toBeDefined();
+
+    act(() => issueButton?.click());
+
+    expect(document.activeElement).toBe(input(host, "カテゴリー"));
+  });
+
+  it("uses 16px text in its fields so phone browsers do not zoom on focus", () => {
+    const { host } = renderPanel("title: a\n");
+
+    expect((input(host, "タイトル") as HTMLInputElement).className).toContain("text-base");
+  });
+
   it("edits the YAML directly and stays there while it does not parse", () => {
     const { host, state } = renderPanel("title: a\n");
 

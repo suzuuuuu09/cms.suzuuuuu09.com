@@ -29,7 +29,7 @@ export function BacklinksPanel({ backlinks, failed }: BacklinksPanelProps) {
         <li key={article.id}>
           <a
             href={`/edit?id=${encodeURIComponent(article.id)}`}
-            className="flex flex-col gap-0.5 px-4 py-1.5 hover:bg-muted"
+            className="flex flex-col gap-0.5 px-4 py-1.5 hover:bg-muted pointer-coarse:min-h-11 pointer-coarse:justify-center"
           >
             <span className="truncate">{article.title || "（無題）"}</span>
             <code className="truncate text-xs text-muted-foreground">{article.id}</code>

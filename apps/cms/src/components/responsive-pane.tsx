@@ -90,11 +90,28 @@ interface ResponsivePaneProps {
   label: string;
   /** Layout of the docked desktop pane (width, border). */
   className: string;
+  /**
+   * Where focus goes when the overlay opens, as a selector scoped to the
+   * dialog. Without it the browser puts focus on the first focusable
+   * element, which in the article list drawer is the New Article button
+   * rather than the list itself.
+   */
+  initialFocusSelector?: string;
   children: ReactNode;
 }
 
-export function ResponsivePane({ pane, side, label, className, children }: ResponsivePaneProps) {
+export function ResponsivePane({
+  pane,
+  side,
+  label,
+  className,
+  initialFocusSelector,
+  children,
+}: ResponsivePaneProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
+  // Captured before showModal so closing can put focus back on the button
+  // that opened the pane, instead of dropping it on the body.
+  const returnFocusRef = useRef<Element | null>(null);
 
   // showModal gives focus trapping, Esc and the backdrop without a dialog library.
   // isOverlay is a dependency because the dialog element only exists once it is true.
@@ -105,11 +122,24 @@ export function ResponsivePane({ pane, side, label, className, children }: Respo
     }
 
     if (pane.open && !dialog.open) {
+      returnFocusRef.current = document.activeElement;
       dialog.showModal();
+      if (initialFocusSelector) {
+        const target =
+          dialog.querySelector<HTMLElement>(initialFocusSelector) ??
+          dialog.querySelector<HTMLElement>('input[type="search"]');
+        target?.focus();
+      }
     } else if (!pane.open && dialog.open) {
       dialog.close();
+      const previous = returnFocusRef.current;
+      if (previous instanceof HTMLElement && previous.isConnected) {
+        try {
+          previous.focus();
+        } catch {}
+      }
     }
-  }, [pane.open, pane.isOverlay]);
+  }, [pane.open, pane.isOverlay, initialFocusSelector]);
 
   if (!pane.isOverlay) {
     // Before the width is known, `hidden lg:flex` decides alone, so a desktop
