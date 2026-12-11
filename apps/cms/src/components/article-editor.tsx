@@ -366,6 +366,12 @@ interface ArticleEditorProps {
    */
   onEditorReadyChange?: (ready: boolean) => void;
   /**
+   * Asks the page to close whatever hides the editor (the preview, ADR-074)
+   * before a sheet opens from the header portals while it is hidden (#108).
+   * The editor stays mounted either way.
+   */
+  onRevealEditor?: () => void;
+  /**
    * ADR-090 Decisions 1-3: the phone page header's hosts for the save status
    * and the "…" menu. Null until the header mounts; the edit page always
    * provides both, and on a phone they are the status/menu's only home.
@@ -508,6 +514,7 @@ export function ArticleEditor({
   onRefreshBacklinks,
   onOpenList,
   onEditorReadyChange,
+  onRevealEditor,
   statusSlot = null,
   menuSlot = null,
 }: ArticleEditorProps) {
@@ -546,6 +553,30 @@ export function ArticleEditor({
   const [frontmatterRaw, setFrontmatterRaw] = useState("");
   const [remoteFrontmatterRaw, setRemoteFrontmatterRaw] = useState(remote.frontmatterRaw);
   const sidePane = usePane("cms.pane.frontmatter");
+
+  // The sheet is a <dialog> in this subtree, which the page hides under the
+  // preview (ADR-074) while the header portals stay live (ADR-090). Calling
+  // showModal on it from a hidden subtree leaves an invisible modal that
+  // inerts the page, so opening first asks the page to reveal the editor and
+  // the open itself lands in the effect of a render after that — never in the
+  // same handler that still runs against the hidden wrapper (#108).
+  const pendingSidePaneOpenerRef = useRef<HTMLElement | null>(null);
+  const [sidePaneOpenPending, setSidePaneOpenPending] = useState(false);
+  const openSidePane = useCallback(
+    (opener?: HTMLElement | null) => {
+      onRevealEditor?.();
+      pendingSidePaneOpenerRef.current = opener ?? null;
+      setSidePaneOpenPending(true);
+    },
+    [onRevealEditor],
+  );
+  useEffect(() => {
+    if (!sidePaneOpenPending) {
+      return;
+    }
+    setSidePaneOpenPending(false);
+    sidePane.setOpen(true, pendingSidePaneOpenerRef.current);
+  }, [sidePaneOpenPending, sidePane]);
 
   // The editor owns the body text, so the latest of both halves is kept here
   // for whichever half changes next to save them together.
@@ -1022,7 +1053,7 @@ export function ArticleEditor({
   // save (or the YAML box when the issue has no field, e.g. broken YAML).
   const openFrontmatterForIssue = (field?: string | null, opener?: HTMLElement | null) => {
     setSideTab("frontmatter");
-    sidePane.setOpen(true, opener);
+    openSidePane(opener);
     setPendingFrontmatterFocus(field ?? "__yaml");
   };
   saveToRemoteRef.current = async (manual = false) => {
@@ -3138,7 +3169,13 @@ export function ArticleEditor({
       // On a phone the sheet is a modal dialog in the top layer, out of reach of inert.
       disabled={discarding || discarded}
       aria-expanded={sidePane.open}
-      onClick={sidePane.toggle}
+      onClick={(event) => {
+        if (sidePane.open) {
+          sidePane.setOpen(false);
+          return;
+        }
+        openSidePane(event.currentTarget);
+      }}
     >
       記事情報
     </Button>
