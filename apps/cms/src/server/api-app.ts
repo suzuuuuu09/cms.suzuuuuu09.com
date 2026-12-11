@@ -12,6 +12,7 @@ import type { AssetBucket } from "./r2/asset-upload";
 // tests mock this module, since its Durable Object binding only exists in a Worker.
 import {
   reserveR2Write,
+  releaseReservedBytes,
   recordIndexedAsset,
   deleteIndexedAsset,
   listIndexedAssets,
@@ -121,6 +122,7 @@ function createHandlersFromEnv(env: Record<string, unknown>): CmsApiHandlers {
     bucket: assetBucketFromEnv(env),
     publicBucket: publicAssetBucketFromEnv(env),
     reserveR2Write,
+    releaseReservedBytes,
     recordAsset: recordIndexedAsset,
     assetIndex,
   };

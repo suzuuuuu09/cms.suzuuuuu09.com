@@ -16,7 +16,7 @@ import { sha256Hex } from "./test-utils";
 // The reservation binding exists only inside a Worker (ADR-067); these tests
 // inject their own reservation through the mock store instead of using it.
 vi.mock("../durable-objects/write-coordinator", () => ({
-  reserveR2Write: async () => ({ ok: true as const }),
+  reserveR2Write: async () => ({ ok: true as const, reservationId: 1 }),
 }));
 
 // The mock draft's frontmatter slug (apps/cms/src/server/mock/article-store.ts).

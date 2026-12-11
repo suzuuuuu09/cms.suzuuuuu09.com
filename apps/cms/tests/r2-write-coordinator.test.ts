@@ -110,6 +110,10 @@ describe("R2 write coordinator on workerd", () => {
     const results = await Promise.all(Array.from({ length: 5 }, () => reserve(HALF_THE_LIMIT)));
 
     expect(results.filter((result) => result.ok)).toHaveLength(2);
+    // Each accepted reservation carries the id its bytes can later be released by (ADR-096).
+    const reservationIds = results.flatMap((result) => (result.ok ? [result.reservationId] : []));
+    expect(reservationIds.every((id) => Number.isSafeInteger(id) && id > 0)).toBe(true);
+    expect(new Set(reservationIds).size).toBe(reservationIds.length);
   });
 
   it("still counts earlier reservations after the Worker restarts", async () => {

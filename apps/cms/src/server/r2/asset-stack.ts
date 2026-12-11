@@ -15,6 +15,7 @@ export interface AssetStackDeps {
   /** The public bucket binding, when one is configured (ADR-083). */
   publicBucket?: AssetBucket;
   reserveR2Write?: AssetUploadDeps["reserveR2Write"];
+  releaseReservedBytes?: AssetUploadDeps["releaseReservedBytes"];
   recordAsset?: AssetUploadDeps["recordAsset"];
   assetIndex?: AssetIndexStore;
   loadArticleFrontmatterRaw: AssetUploadDeps["loadArticleFrontmatterRaw"];
@@ -35,6 +36,7 @@ export function createAssetStack(deps: AssetStackDeps) {
   const uploadAsset = createAssetUploader({
     bucket: deps.bucket,
     reserveR2Write,
+    releaseReservedBytes: deps.releaseReservedBytes,
     // Uploads feed the same index the manager lists from (ADR-072).
     recordAsset: deps.recordAsset ?? (async (entry) => assetIndex.record(entry)),
     now: deps.now,

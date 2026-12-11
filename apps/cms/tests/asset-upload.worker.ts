@@ -30,8 +30,9 @@ function uploaderFor(env: Env) {
     bucket: env.BUCKET,
     reserveR2Write: async (write) => {
       reserveCalls.push(write);
-      return { ok: true as const };
+      return { ok: true as const, reservationId: 1 };
     },
+    releaseReservedBytes: async () => {},
     loadArticleFrontmatterRaw: async (articleId) =>
       articleId === "blog/local.md" ? "title: Local\nslug: local-post\n" : null,
     now: () => NOW,

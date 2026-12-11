@@ -30,6 +30,7 @@ function setup(overrides: Partial<AssetUploadDeps> & { reserve?: FakeReserve } =
   const upload = createAssetUploader({
     bucket,
     reserveR2Write: reserve.reserveR2Write,
+    releaseReservedBytes: reserve.releaseReservedBytes,
     loadArticleFrontmatterRaw: async (id) => FRONTMATTER[id] ?? null,
     now: () => NOW,
     randomSuffix: () => SUFFIX,
@@ -46,6 +47,7 @@ function mutableSetup() {
   const upload = createAssetUploader({
     bucket,
     reserveR2Write: reserve.reserveR2Write,
+    releaseReservedBytes: reserve.releaseReservedBytes,
     loadArticleFrontmatterRaw: async (id) => {
       state.loads += 1;
       return articles.get(id) ?? null;
@@ -257,6 +259,8 @@ describe("uploading one WebP image to the private bucket (ADR-068)", () => {
 
     expectError(error, 409, "ASSET_CONFLICT");
     expect(reserve.calls).toHaveLength(1);
+    // This attempt stored nothing, so its reserved bytes are given back (ADR-096).
+    expect(reserve.released).toEqual([1]);
     expect(bucket.puts).toHaveLength(1);
     expect(bucket.puts[0]?.key).toMatch(/^idempotency\/assets\//);
     expect(bucket.objects.has(EXPECTED_KEY)).toBe(false);
@@ -506,10 +510,34 @@ describe("uploading one MP4 video as a stream (ADR-080)", () => {
 
     expectError(error, 400, "VALIDATION_ERROR");
     expect(reserve.calls).toHaveLength(1);
+    // R2 stored nothing for this attempt, so its reserved bytes are given back (ADR-096).
+    expect(reserve.released).toEqual([1]);
     expect(bucket.objects.has(VIDEO_KEY)).toBe(false);
     expect([...bucket.objects.keys()].filter((k) => k.startsWith("idempotency/assets/"))).toEqual(
       [],
     );
+    const recordKey = bucket.puts[0]?.key ?? "";
+    expect(bucket.deletes).toEqual([recordKey]);
+  });
+
+  it("still answers the hash mismatch when giving the reserved bytes back fails (ADR-096)", async () => {
+    const reserve = fakeReserve({ ok: true, reservationId: 1 }, new Error("release unreadable"));
+    const { bucket, upload } = setup({ reserve });
+    const wrongSha = await sha256Hex(new TextEncoder().encode("a different video"));
+
+    const originalError = console.error;
+    console.error = () => {};
+    let error: CmsApiHttpError;
+    try {
+      error = await errorOf(upload(await videoInput({}, wrongSha)));
+    } finally {
+      console.error = originalError;
+    }
+
+    // The caller's wrong declaration is the failure to report; a failed
+    // release only leaves the bytes reserved until expiry.
+    expectError(error, 400, "VALIDATION_ERROR");
+    expect(reserve.released).toEqual([1]);
     const recordKey = bucket.puts[0]?.key ?? "";
     expect(bucket.deletes).toEqual([recordKey]);
   });
@@ -523,7 +551,7 @@ describe("uploading one MP4 video as a stream (ADR-080)", () => {
       }
       return workingPut(key, value, options);
     };
-    const { upload } = setup({ bucket });
+    const { reserve, upload } = setup({ bucket });
 
     let caught: unknown;
     try {
@@ -533,7 +561,9 @@ describe("uploading one MP4 video as a stream (ADR-080)", () => {
     }
 
     // Not the caller's mistake: the original exception surfaces as-is,
-    // never as a 400 about the declared hash (ADR-080).
+    // never as a 400 about the declared hash (ADR-080). The body write may
+    // still have reached R2, so the reservation is not given back (ADR-096).
+    expect(reserve.released).toEqual([]);
     expect(caught).toBeInstanceOf(Error);
     expect(caught).not.toBeInstanceOf(CmsApiHttpError);
     expect((caught as Error).message).toBe("storage backend exploded");
@@ -563,7 +593,7 @@ describe("uploading one MP4 video as a stream (ADR-080)", () => {
       }
       return workingPut(key, value, options);
     };
-    const { upload } = setup({ bucket });
+    const { reserve, upload } = setup({ bucket });
 
     let caught: unknown;
     try {
@@ -573,7 +603,9 @@ describe("uploading one MP4 video as a stream (ADR-080)", () => {
     }
 
     // The wording alone is not R2's verdict: without error code 10037 the
-    // original exception surfaces untouched and no 400 is invented.
+    // original exception surfaces untouched and no 400 is invented, and the
+    // reservation stays because the write may have reached R2 (ADR-096).
+    expect(reserve.released).toEqual([]);
     expect(caught).toBe(quoted);
     expect(caught).not.toBeInstanceOf(CmsApiHttpError);
 

@@ -310,7 +310,7 @@ describe("asset manager over the index (ADR-072)", () => {
         calls.push(write);
         page += 1;
         return page === 1
-          ? { ok: true as const }
+          ? { ok: true as const, reservationId: 1 }
           : { ok: false as const, reason: "class-a-limit" as const };
       },
     });

@@ -6,7 +6,7 @@ import { FakeAssetBucket } from "./fake-asset-bucket";
 // only read the bucket binding out of the environment, so a permissive
 // stand-in is enough to load the module.
 vi.mock("../durable-objects/write-coordinator", () => ({
-  reserveR2Write: async () => ({ ok: true as const }),
+  reserveR2Write: async () => ({ ok: true as const, reservationId: 1 }),
 }));
 
 describe("the DRAFT_ASSETS binding read from the environment (ADR-068)", () => {

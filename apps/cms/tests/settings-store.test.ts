@@ -24,7 +24,7 @@ import {
 // The reservation binding exists only inside a Worker (ADR-067); settings
 // routes never upload, so a permissive stand-in is enough to load the module.
 vi.mock("../durable-objects/write-coordinator", () => ({
-  reserveR2Write: async () => ({ ok: true as const }),
+  reserveR2Write: async () => ({ ok: true as const, reservationId: 1 }),
   recordIndexedAsset: async () => {},
   deleteIndexedAsset: async () => {},
   listIndexedAssets: async () => [],

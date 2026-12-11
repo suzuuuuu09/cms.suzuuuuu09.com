@@ -84,6 +84,12 @@ export interface AssetBucket {
 export interface AssetUploadDeps {
   bucket?: AssetBucket;
   reserveR2Write: (write: R2Write) => Promise<ReservationResult>;
+  /**
+   * Gives back the bytes of a reservation whose write provably stored nothing
+   * in R2 (ADR-096). Optional like `recordAsset`: without it the reservation
+   * simply stays counted until it expires, as before ADR-096.
+   */
+  releaseReservedBytes?: (reservationId: number) => Promise<void>;
   /** The article's current frontmatter, or `null` when it does not exist. */
   loadArticleFrontmatterRaw: (articleId: string) => Promise<string | null>;
   /**
@@ -200,7 +206,7 @@ export function createAssetUploader(deps: AssetUploadDeps) {
   const now = deps.now ?? Date.now;
   const randomSuffix = deps.randomSuffix ?? randomHexSuffix;
 
-  async function reserveOrThrow(write: R2Write): Promise<void> {
+  async function reserveOrThrow(write: R2Write): Promise<number> {
     let result: ReservationResult;
     try {
       result = await deps.reserveR2Write(write);
@@ -219,6 +225,23 @@ export function createAssetUploader(deps: AssetUploadDeps) {
         "Retry later or free up R2 usage; nothing was stored.",
         result.reason,
       );
+    }
+    return result.reservationId;
+  }
+
+  // Gives back one reservation's bytes, but only on paths where R2 provably
+  // stored nothing (ADR-096). A release failure must never replace the error
+  // the caller is about to see: at worst the bytes stay reserved until expiry,
+  // which only refuses later writes sooner, while masking the real failure
+  // would mislead the caller about what happened to their upload.
+  async function releaseReservationQuietly(reservationId: number): Promise<void> {
+    if (!deps.releaseReservedBytes) {
+      return;
+    }
+    try {
+      await deps.releaseReservedBytes(reservationId);
+    } catch (error) {
+      console.error(`Reserved bytes ${reservationId} could not be released.`, error);
     }
   }
 
@@ -466,11 +489,17 @@ export function createAssetUploader(deps: AssetUploadDeps) {
 
       // The record survived an earlier attempt that never stored the body, so
       // only the body is owed now: one Class A operation, under the same key.
-      await reserveOrThrow({ bytes: prepared.size, classAOperations: 1 });
+      const reservationId = await reserveOrThrow({ bytes: prepared.size, classAOperations: 1 });
       let completed: boolean;
       try {
         completed = await prepared.putPreparedBody(bucket, record.assetKey);
       } catch (error) {
+        // R2 rejected the declared hash, so this attempt stored nothing and
+        // its bytes can be given back; any other failure may still have
+        // reached R2 and keeps the reservation (ADR-096).
+        if (prepared.kind === "video" && isSha256MismatchError(error)) {
+          await releaseReservationQuietly(reservationId);
+        }
         throw mapVideoPutError(error);
       }
       if (!completed) {
@@ -494,7 +523,7 @@ export function createAssetUploader(deps: AssetUploadDeps) {
     const recordText = JSON.stringify({ inputSha256, assetKey });
     const recordBytes = new TextEncoder().encode(recordText).byteLength;
 
-    await reserveOrThrow({
+    const reservationId = await reserveOrThrow({
       bytes: prepared.size + recordBytes,
       classAOperations: 2,
     });
@@ -505,7 +534,10 @@ export function createAssetUploader(deps: AssetUploadDeps) {
     });
     if (recordStored === null) {
       // A parallel retry stored its record first. Writing the body anyway
-      // could store it under a key the winning record does not name.
+      // could store it under a key the winning record does not name. This
+      // attempt stored nothing, so its reserved bytes are given back
+      // (ADR-096); the Class A count stays, as R2 billed the attempt.
+      await releaseReservationQuietly(reservationId);
       throw conflict(
         "This upload is already in progress under the same Idempotency-Key.",
         "Retry the same operation with the same key to get its result.",
@@ -523,6 +555,10 @@ export function createAssetUploader(deps: AssetUploadDeps) {
       // then completes the body under the recorded key, as for images.
       if (prepared.kind === "video" && isSha256MismatchError(error)) {
         await deleteRecordQuietly(bucket, recordKey);
+        // R2 refused the body and the record just written is removed again,
+        // so nothing of this attempt remains stored and its reserved bytes
+        // are given back (ADR-096).
+        await releaseReservationQuietly(reservationId);
         throw shaMismatchError();
       }
       throw error;

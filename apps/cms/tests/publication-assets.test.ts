@@ -29,7 +29,7 @@ async function setup(options: { withPublic?: boolean; reserve?: ReservationResul
   const github = new FakeGitHub({});
   const draftBucket = new FakeAssetBucket();
   const publicBucket = new FakeAssetBucket();
-  const reserve = fakeReserve(options.reserve ?? { ok: true });
+  const reserve = fakeReserve(options.reserve ?? { ok: true, reservationId: 1 });
   const assetIndex = createInMemoryAssetIndex();
   const handlers = createGitHubArticleHandlers(github, {
     sleep: async () => {},
