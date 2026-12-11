@@ -34,7 +34,8 @@ const STATE_LABELS: Record<LifecycleSummary["state"], string> = {
 };
 
 function formatDate(iso: string): string {
-  return new Date(iso).toLocaleString("ja-JP", { dateStyle: "medium", timeStyle: "short" });
+  // Seconds included: autosaves a minute apart must not share one label.
+  return new Date(iso).toLocaleString("ja-JP", { dateStyle: "medium", timeStyle: "medium" });
 }
 
 /** Frontmatter and body as one text, built the same way for both sides of the diff. */
@@ -203,6 +204,22 @@ export function HistoryView({
   const [restoreError, setRestoreError] = useState<string | null>(null);
   const [missingAssetKeys, setMissingAssetKeys] = useState<string[]>([]);
   const [checkingAssets, setCheckingAssets] = useState(false);
+  const detailRef = useRef<HTMLDivElement>(null);
+  const detailHeadingRef = useRef<HTMLHeadingElement>(null);
+
+  // The detail renders after every lifecycle list, far from the version that
+  // was tapped; bring it into view (and focus its heading) once it loads.
+  useEffect(() => {
+    if (version?.status !== "ready") {
+      return;
+    }
+    try {
+      detailRef.current?.scrollIntoView?.({ block: "start" });
+    } catch {
+      // Scrolling is a nicety; a DOM without it must not break the history.
+    }
+    detailHeadingRef.current?.focus({ preventScroll: true });
+  }, [version]);
 
   useEffect(() => {
     let cancelled = false;
@@ -338,7 +355,7 @@ export function HistoryView({
         </p>
       )}
       {version?.status === "ready" && (
-        <div className="flex flex-col gap-2">
+        <div ref={detailRef} className="flex flex-col gap-2">
           {missingAssetKeys.length > 0 && (
             <div role="status" className="flex flex-col gap-2">
               <p className="text-sm">
@@ -351,11 +368,18 @@ export function HistoryView({
               </ul>
             </div>
           )}
-          <div className="flex flex-wrap items-center gap-2">
-            <h3 className="mr-auto text-sm font-semibold">
-              {formatDate(version.data.committedDate)} の版
-              {currentText === null ? "" : "と現在の内容の差分"}
-            </h3>
+          <h3 ref={detailHeadingRef} tabIndex={-1} className="text-sm font-semibold">
+            {formatDate(version.data.committedDate)} の版
+            {currentText === null ? "" : "と現在の内容の差分"}
+          </h3>
+          <VersionDetail version={version.data} currentText={currentText} />
+          {restoreError && (
+            <p role="alert" className="text-sm text-destructive">
+              {restoreError}
+            </p>
+          )}
+          {/* After the diff: the restore is pressed only once it has been read. */}
+          <div className="flex justify-end">
             <Button
               size="sm"
               disabled={
@@ -369,12 +393,6 @@ export function HistoryView({
               {restoring ? "復元中…" : "この版を復元"}
             </Button>
           </div>
-          {restoreError && (
-            <p role="alert" className="text-sm text-destructive">
-              {restoreError}
-            </p>
-          )}
-          <VersionDetail version={version.data} currentText={currentText} />
         </div>
       )}
     </div>

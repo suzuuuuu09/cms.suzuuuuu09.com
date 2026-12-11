@@ -3,7 +3,7 @@ import "fake-indexeddb/auto";
 import type { ArticleVersion, LifecycleSummary, VersionSummary } from "@cms/api-contract/schemas";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 import { fileText } from "@/components/history-view";
 import { clearUnsyncedChange } from "@/lib/unsynced-changes";
 import EditPage from "@/pages/edit";
@@ -530,6 +530,57 @@ describe("restoring a version from the editor", () => {
     expect(region?.textContent).not.toContain("下書きの画像一覧に見つかりません");
     expect(region?.textContent).toContain("別の本文");
     expect(button(host, "この版を復元").disabled).toBe(false);
+  });
+});
+
+describe("choosing a version in the history", () => {
+  it("shows seconds, scrolls to the detail, and puts restore after the diff", async () => {
+    const scrollIntoView = vi.fn();
+    const original = HTMLElement.prototype.scrollIntoView;
+    HTMLElement.prototype.scrollIntoView = scrollIntoView;
+    try {
+      await clearUnsyncedChange(ID);
+      const server = historyServer();
+      const { client } = createFakeClient(
+        async () => expect.unreachable("nothing to save"),
+        undefined,
+        undefined,
+        undefined,
+        server.getImpl,
+      );
+      const { host } = await mountEditor({
+        articleId: ID,
+        articleType: "blog",
+        remote: makeDoc({ id: ID }),
+        hasDraft: true,
+        client,
+      });
+      await act(async () => button(host, "変更履歴").click());
+      await settle();
+      await openLifecycle(host, 0);
+      await act(async () => button(host, "CLI").click());
+      await settle();
+
+      const region = host.querySelector('[role="region"][aria-label="変更履歴"]');
+      // Seconds keep same-minute autosaves distinguishable.
+      expect(region?.textContent).toMatch(/\d{1,2}:\d{2}:\d{2}/);
+      expect(scrollIntoView).toHaveBeenCalled();
+
+      const detailPre = [...host.querySelectorAll("pre")].find((pre) =>
+        pre.textContent?.includes("古い本文"),
+      );
+      const restoreButton = button(host, "この版を復元");
+      expect(detailPre).toBeDefined();
+      expect(
+        detailPre!.compareDocumentPosition(restoreButton) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+    } finally {
+      if (original) {
+        HTMLElement.prototype.scrollIntoView = original;
+      } else {
+        delete (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+      }
+    }
   });
 });
 

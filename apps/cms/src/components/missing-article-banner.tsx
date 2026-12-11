@@ -53,6 +53,9 @@ export function MissingArticleBanner({
             onChange={(event) => onChangeRecreateSlug(event.target.value)}
             className="h-6 rounded border border-input bg-background px-2 font-mono text-xs text-foreground"
           />
+          <span className="text-foreground">
+            端末内の未同期の変更を引き継いで、新しい記事として作り直します。
+          </span>
           <Button
             size="sm"
             variant="outline"
@@ -66,6 +69,7 @@ export function MissingArticleBanner({
       ) : (
         <span>固定ページは新規作成できないため、必要な内容を控えてから破棄してください。</span>
       )}
+      <span className="text-foreground">端末内の未同期の変更を削除します。元に戻せません。</span>
       <Button
         size="sm"
         variant="outline"

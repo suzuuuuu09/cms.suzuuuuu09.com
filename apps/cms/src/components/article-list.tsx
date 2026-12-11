@@ -8,9 +8,14 @@ import {
   compareByRecentUpdate,
   matchesArticleFilter,
 } from "@cms/api-contract/schemas";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import {
+  getDeployStatusSnapshot,
+  subscribeDeployStatuses,
+  type RecentDeployStatus,
+} from "@/lib/deploy-status-store";
 
 // Assets join this list with R-07 (Phase 4); an entry that does nothing yet is left out.
 const TYPE_TABS: ReadonlyArray<{ type: ArticleType; label: string }> = [
@@ -113,6 +118,31 @@ function articleHref(view: ListView, articleId: string): string {
   return `/edit?${params}`;
 }
 
+function formatUpdatedAt(iso: string): string {
+  return new Date(iso).toLocaleString("ja-JP", { dateStyle: "medium", timeStyle: "short" });
+}
+
+// The recent deploy result rides beside the publication badge (ADR-086
+// Decision 4), in the same four states ADR-083 settled on: checking,
+// success, failure with a link to the run, or unknown when GitHub's state
+// could not be read.
+function deployBadge(deploy: RecentDeployStatus): {
+  label: string;
+  variant: "default" | "secondary" | "outline" | "destructive";
+} {
+  const status = deploy.status?.status;
+  if (status === undefined || status === "pending") {
+    return { label: "デプロイ中", variant: "outline" };
+  }
+  if (status === "success") {
+    return { label: "デプロイ成功", variant: "default" };
+  }
+  if (status === "failure") {
+    return { label: "デプロイ失敗", variant: "destructive" };
+  }
+  return { label: "デプロイ状態不明", variant: "outline" };
+}
+
 // Fixed pages are never unpublished (only collection articles are, see GLOSSARY.md).
 function statusOptionsFor(type: ArticleType) {
   return type === "page"
@@ -125,6 +155,8 @@ interface ArticleListProps {
   currentId: string | null;
   currentType: ArticleType | null;
   unsyncedIds: ReadonlySet<string>;
+  /** True while the list itself is still being fetched, so loading is not shown as empty. */
+  loading?: boolean;
   /** Fetched only when the removed filter is chosen: it reads every history ref. */
   loadRemovedArticles?: () => Promise<ArticleSummary[]>;
 }
@@ -134,8 +166,16 @@ export function ArticleList({
   currentId,
   currentType,
   unsyncedIds,
+  loading = false,
   loadRemovedArticles,
 }: ArticleListProps) {
+  // Recent deploy results from this tab's publishes (ADR-086 Decision 4);
+  // the store replaces its snapshot on every poll outcome.
+  const deploySnapshot = useSyncExternalStore(
+    subscribeDeployStatuses,
+    getDeployStatusSnapshot,
+    getDeployStatusSnapshot,
+  );
   // null until the URL is read after mount: the page is server-rendered, and
   // reading the URL during render would not match the server HTML.
   const [loadedView, setLoadedView] = useState<ListView | null>(null);
@@ -309,36 +349,72 @@ export function ArticleList({
         </p>
       )}
 
+      {!view.removed && loading && articlesOfType.length === 0 && (
+        <p role="status" className="px-4 py-2 text-sm text-muted-foreground">
+          読み込み中…
+        </p>
+      )}
+      {!view.removed && !loading && articlesOfType.length === 0 && (
+        <p className="px-4 py-2 text-sm text-muted-foreground">この種別の記事はありません。</p>
+      )}
+
       {articlesOfType.length > 0 && visibleArticles.length === 0 && (
-        <p className="px-4 py-2 text-sm text-muted-foreground">条件に合う記事はありません。</p>
+        <div className="flex flex-col items-start gap-2 px-4 py-2">
+          <p className="text-sm text-muted-foreground">条件に合う記事はありません。</p>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => update({ query: "", status: undefined, tag: undefined, removed: false })}
+          >
+            絞り込みをクリア
+          </Button>
+        </div>
       )}
 
       <ul className="flex flex-col">
-        {visibleArticles.map((article) => (
-          <li key={article.id}>
-            <a
-              href={articleHref(view, article.id)}
-              aria-current={article.id === currentId ? "page" : undefined}
-              className="flex flex-col gap-1 px-4 py-2 text-sm hover:bg-muted aria-[current=page]:bg-muted"
-            >
-              <span className="font-medium">{article.title || "（無題）"}</span>
-              <span className="flex items-center gap-1 text-xs text-muted-foreground">
-                <code>{article.id}</code>
-                {/* Removed articles carry no main state, so their rows get no publication badge. */}
-                {!view.removed && (
-                  <Badge variant={STATUS_BADGES[article.status].variant}>
-                    {STATUS_BADGES[article.status].label}
-                  </Badge>
-                )}
-                {/* A draft is always being edited, so only an edit to a released article is worth flagging. */}
-                {article.status !== "draft" && article.hasDraft && (
-                  <Badge variant="outline">編集中</Badge>
-                )}
-                {unsyncedIds.has(article.id) && <Badge variant="secondary">未同期</Badge>}
-              </span>
-            </a>
-          </li>
-        ))}
+        {visibleArticles.map((article) => {
+          const deploy = view.removed ? undefined : deploySnapshot.get(article.id);
+          const badge = deploy ? deployBadge(deploy) : null;
+          const runUrl = deploy?.status?.status === "failure" ? deploy.status.runUrl : null;
+          return (
+            <li key={article.id} className="flex items-start">
+              <a
+                href={articleHref(view, article.id)}
+                aria-current={article.id === currentId ? "page" : undefined}
+                className="flex min-w-0 flex-1 flex-col gap-1 px-4 py-2 text-sm hover:bg-muted aria-[current=page]:bg-muted"
+              >
+                <span className="font-medium">{article.title || "（無題）"}</span>
+                <span className="flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
+                  <code>{article.id}</code>
+                  {/* Removed articles carry no main state, so their rows get no publication badge. */}
+                  {!view.removed && (
+                    <Badge variant={STATUS_BADGES[article.status].variant}>
+                      {STATUS_BADGES[article.status].label}
+                    </Badge>
+                  )}
+                  {badge && <Badge variant={badge.variant}>{badge.label}</Badge>}
+                  {/* A draft is always being edited, so only an edit to a released article is worth flagging. */}
+                  {article.status !== "draft" && article.hasDraft && (
+                    <Badge variant="outline">編集中</Badge>
+                  )}
+                  {unsyncedIds.has(article.id) && <Badge variant="secondary">未同期</Badge>}
+                  <span>更新 {formatUpdatedAt(article.updatedAt)}</span>
+                </span>
+              </a>
+              {/* Outside the row link: an anchor inside an anchor would not nest. */}
+              {runUrl && (
+                <a
+                  href={runUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="shrink-0 px-2 py-2 text-xs underline"
+                >
+                  GitHub の実行を見る
+                </a>
+              )}
+            </li>
+          );
+        })}
       </ul>
     </>
   );

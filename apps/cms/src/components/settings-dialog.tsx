@@ -7,7 +7,7 @@ import {
   TEXTLINT_INITIAL_RULES,
 } from "@cms/api-contract/schemas";
 import { Settings } from "lucide-react";
-import { type FormEvent, useId, useRef, useState } from "react";
+import { type FormEvent, useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   type FieldErrors,
@@ -31,6 +31,19 @@ import { parseApiErrorResponse } from "@/lib/sync-polling";
 // the textlint field stringifies them once here.
 const INITIAL_TEXTLINT_RULES_JSON = JSON.stringify(TEXTLINT_INITIAL_RULES, null, 2);
 
+// Order and labels for the summary above the save buttons, matching the
+// field order on screen so the first entry is the first error to fix.
+const ERROR_FIELD_LABELS: ReadonlyArray<readonly [keyof FieldErrors, string]> = [
+  ["quality", "画質"],
+  ["maxLongEdgePx", "長辺の上限"],
+  ["allowLargerOutput", "元より大きくなっても変換後を送る"],
+  ["videoBitrateKbps", "映像ビットレート"],
+  ["audioBitrateKbps", "音声ビットレート"],
+  ["maxEdgePx", "幅・高さの上限"],
+  ["maxFps", "最大fps"],
+  ["textlintRules", "textlintのルール"],
+];
+
 interface SettingsDialogProps {
   client: CmsRpcClient;
   /** Called with the settings now in effect: on load, on save, on adopting the latest. */
@@ -39,6 +52,7 @@ interface SettingsDialogProps {
 
 export function SettingsDialog({ client, onSettingsChange }: SettingsDialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const conflictRef = useRef<HTMLDivElement>(null);
   const uid = useId().replace(/:/g, "");
   const qualityId = `${uid}-quality`;
   const maxLongEdgeId = `${uid}-max-long-edge`;
@@ -237,6 +251,37 @@ export function SettingsDialog({ client, onSettingsChange }: SettingsDialogProps
     setSaved(false);
   };
 
+  // Unsaved means the form no longer matches what was loaded (or last
+  // saved): closing then would silently drop the edits.
+  const isDirty =
+    loaded !== null &&
+    (form.quality !== String(loaded.settings.image.quality) ||
+      form.maxLongEdgePx !== String(loaded.settings.image.maxLongEdgePx) ||
+      form.allowLargerOutput !== loaded.settings.image.allowLargerOutput ||
+      videoForm.videoBitrateKbps !== String(loaded.settings.video.videoBitrateKbps) ||
+      videoForm.audioBitrateKbps !== String(loaded.settings.video.audioBitrateKbps) ||
+      videoForm.maxEdgePx !== String(loaded.settings.video.maxEdgePx) ||
+      videoForm.maxFps !== String(loaded.settings.video.maxFps) ||
+      textlintRulesText !== textlintRulesTextFrom(loaded.settings.textlint.rules));
+
+  const requestClose = () => {
+    if (saving) {
+      return;
+    }
+    if (isDirty && !window.confirm("保存していない変更があります。破棄して閉じますか？")) {
+      return;
+    }
+    dialogRef.current?.close();
+  };
+
+  // A conflict appears at the foot of a long form; move focus to it so the
+  // choice is found without scrolling hunting for it.
+  useEffect(() => {
+    if (conflict) {
+      conflictRef.current?.focus();
+    }
+  }, [conflict]);
+
   const mineImage = loaded ? imageFromForm(form, loaded.settings.image) : null;
   const mineVideo = loaded ? videoFromForm(videoForm, loaded.settings.video) : null;
   const mineTextlint = parseTextlintRules(textlintRulesText).rules;
@@ -249,6 +294,9 @@ export function SettingsDialog({ client, onSettingsChange }: SettingsDialogProps
         ]
       : [];
   const settingsDisabled = !loaded || loading || saving;
+  const errorEntries = ERROR_FIELD_LABELS.flatMap(([field, label]) =>
+    fieldErrors[field] ? [{ field, label, message: fieldErrors[field] }] : [],
+  );
 
   return (
     <>
@@ -260,7 +308,13 @@ export function SettingsDialog({ client, onSettingsChange }: SettingsDialogProps
         ref={dialogRef}
         aria-labelledby={`${uid}-heading`}
         // Closing now would not stop the request; the save outcome would be lost.
-        onCancel={(event) => saving && event.preventDefault()}
+        // With unsaved edits, Esc asks first, like the close button does.
+        onCancel={(event) => {
+          if (saving || isDirty) {
+            event.preventDefault();
+            requestClose();
+          }
+        }}
         className="m-auto w-[min(28rem,calc(100%-2rem))] rounded-lg border border-border bg-background p-4 text-foreground backdrop:bg-black/40"
       >
         {/* noValidate: range errors must reach the schema check so they can be shown by the field. */}
@@ -513,7 +567,13 @@ export function SettingsDialog({ client, onSettingsChange }: SettingsDialogProps
           </div>
 
           {conflict && (
-            <div role="alert" className="flex flex-col gap-2 rounded-md border border-border p-3">
+            <div
+              ref={conflictRef}
+              tabIndex={-1}
+              role="alert"
+              className="flex flex-col gap-2 rounded-md border border-border p-3"
+            >
+              <h3 className="text-sm font-semibold">設定の競合</h3>
               <p className="text-sm">
                 ほかの端末で先に設定が変更されました。保存されていません。違う項目は次のとおりです。
               </p>
@@ -527,17 +587,12 @@ export function SettingsDialog({ client, onSettingsChange }: SettingsDialogProps
                 <p className="text-sm">画像・動画・textlintの設定に違いはありません。</p>
               )}
               <div className="flex flex-wrap gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  disabled={saving}
-                  onClick={handleUseLatest}
-                >
+                <Button type="button" size="sm" disabled={saving} onClick={handleUseLatest}>
                   最新の設定を使う
                 </Button>
                 <Button
                   type="button"
+                  variant="outline"
                   size="sm"
                   disabled={saving}
                   onClick={() => void handleOverwrite()}
@@ -554,6 +609,22 @@ export function SettingsDialog({ client, onSettingsChange }: SettingsDialogProps
             </p>
           )}
 
+          {errorEntries.length > 0 && (
+            <div
+              role="alert"
+              className="flex flex-col gap-1 rounded-md border border-destructive/40 p-3 text-sm text-destructive"
+            >
+              <p>入力エラーが {errorEntries.length} 件あります。</p>
+              <ul className="list-disc pl-5">
+                {errorEntries.map((entry) => (
+                  <li key={entry.field}>
+                    {entry.label}：{entry.message}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
           <div className="flex flex-wrap items-center gap-2">
             <Button
               type="button"
@@ -562,7 +633,7 @@ export function SettingsDialog({ client, onSettingsChange }: SettingsDialogProps
               disabled={settingsDisabled}
               onClick={handleReset}
             >
-              初期値に戻す
+              初期値に戻す（保存が必要です）
             </Button>
             <span className="flex-1" />
             <Button
@@ -570,7 +641,7 @@ export function SettingsDialog({ client, onSettingsChange }: SettingsDialogProps
               variant="outline"
               size="sm"
               disabled={saving}
-              onClick={() => dialogRef.current?.close()}
+              onClick={requestClose}
             >
               閉じる
             </Button>

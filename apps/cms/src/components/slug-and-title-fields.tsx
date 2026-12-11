@@ -22,6 +22,7 @@ export function SlugAndTitleFields({
   onTitleChange,
 }: SlugAndTitleFieldsProps) {
   const errorId = useId();
+  const hintId = useId();
 
   return (
     <>
@@ -32,14 +33,15 @@ export function SlugAndTitleFields({
           value={slug}
           onChange={(event) => onSlugChange(event.target.value)}
           aria-invalid={error !== null}
-          aria-describedby={errorId}
+          aria-describedby={error ? `${hintId} ${errorId}` : hintId}
           autoCapitalize="none"
           autoComplete="off"
           spellCheck={false}
           className="rounded-md border border-input bg-background px-2 py-1 font-mono"
         />
-        <span className="text-xs text-muted-foreground">
-          ファイル名 {type}/{slug || "<slug>"}.md になり、作成後は原則変更しません。
+        <span id={hintId} className="text-xs text-muted-foreground">
+          半角英小文字・数字とハイフンで指定してください（例：my-article-1）。ハイフンは最初・最後・連続では使えず、120文字以内です。ファイル名{" "}
+          {type}/{slug || "<slug>"}.md になり、作成後は原則変更しません。
         </span>
         <span id={errorId} role="alert" className="text-xs text-destructive">
           {error}
