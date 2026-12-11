@@ -146,14 +146,19 @@ describe("editor top bar on a narrow screen (ADR-086 Decision 6)", () => {
     expect(buttonByText(host, "保存")?.closest("details")).toBeNull();
     expect(buttonByText(host, "複製")?.closest("details")).not.toBeNull();
 
-    // The save-status badge lives in its own row, so its text changing
-    // cannot reflow the buttons above it.
+    // Below lg the badge shares the one row with 保存 (ADR-087) and comes
+    // first in it, ahead of the count and the buttons.
     const saveButton = buttonByText(host, "保存");
     const badge = Array.from(host.querySelectorAll('[role="status"]')).find((element) =>
       element.textContent?.includes("GitHub と一致"),
     );
     expect(badge).toBeDefined();
-    expect(saveButton?.parentElement?.contains(badge ?? null)).toBe(false);
+    expect(saveButton?.parentElement?.contains(badge ?? null)).toBe(true);
+    const badgeBeforeSave =
+      badge && saveButton
+        ? badge.compareDocumentPosition(saveButton) & Node.DOCUMENT_POSITION_FOLLOWING
+        : 0;
+    expect(badgeBeforeSave).toBeTruthy();
 
     await clickButton(summary ?? undefined);
 
@@ -250,6 +255,45 @@ describe("editor top bar on a narrow screen (ADR-086 Decision 6)", () => {
     const publishTrigger = buttonByText(detailsHost(host), "更新を公開");
     expect(publishTrigger?.parentElement?.className).toContain("lg:order-8");
   });
+
+  it("hides the top image/video buttons below lg and gives the badge short and long forms", async () => {
+    const { host } = await mountPublishedEditor("blog/mobile-ux-compact-topbar.md");
+
+    // ADR-087: image/video live only in the keyboard toolbar below lg.
+    expect(buttonByText(host, "画像")?.className).toContain("hidden");
+    expect(buttonByText(host, "画像")?.className).toContain("lg:inline-flex");
+    expect(buttonByText(host, "動画")?.className).toContain("hidden");
+    expect(buttonByText(host, "動画")?.className).toContain("lg:inline-flex");
+
+    const badges = Array.from(host.querySelectorAll('[role="status"]')).filter((element) =>
+      element.textContent?.includes("GitHub と一致"),
+    );
+    expect(badges).toHaveLength(1);
+    const badge = badges[0];
+
+    expect(badge?.getAttribute("aria-live")).toBe("polite");
+    expect(badge?.getAttribute("title")).toContain("GitHub と一致");
+
+    const forms = Array.from(badge?.querySelectorAll("span") ?? []);
+    // Short form shown below lg, long form shown at lg, and the long form
+    // kept sr-only below lg so announcements still carry the details.
+    expect(
+      forms.some((span) => span.textContent === "一致" && span.className.includes("lg:hidden")),
+    ).toBe(true);
+    expect(
+      forms.some(
+        (span) =>
+          span.className.includes("hidden") &&
+          span.className.includes("lg:inline") &&
+          span.textContent?.includes("GitHub と一致"),
+      ),
+    ).toBe(true);
+    expect(
+      forms.some(
+        (span) => span.className.includes("sr-only") && span.textContent?.includes("GitHub と一致"),
+      ),
+    ).toBe(true);
+  });
 });
 
 function detailsHost(host: HTMLElement): HTMLElement {
@@ -257,7 +301,7 @@ function detailsHost(host: HTMLElement): HTMLElement {
 }
 
 describe("phone Markdown toolbar", () => {
-  it("wraps instead of hiding buttons off-screen, and labels every icon button", async () => {
+  it("scrolls in one row instead of wrapping, and labels every icon button", async () => {
     const host = document.createElement("div");
     document.body.append(host);
     const root = createRoot(host);
@@ -272,12 +316,18 @@ describe("phone Markdown toolbar", () => {
     });
 
     const toolbar = host.querySelector<HTMLElement>('[role="toolbar"]');
-    expect(toolbar?.className).toContain("flex-wrap");
-    expect(toolbar?.className).not.toContain("overflow-x-auto");
+    expect(toolbar?.className).toContain("overflow-x-auto");
+    expect(toolbar?.className).toContain("flex-nowrap");
+    expect(toolbar?.className).not.toContain("flex-wrap");
+    expect(toolbar?.className).toContain(
+      "[mask-image:linear-gradient(to_right,black_calc(100%_-_2rem),transparent)]",
+    );
 
     const labels = Array.from(toolbar?.querySelectorAll("button") ?? []).map((button) => {
       expect(button.getAttribute("aria-label")).toBeTruthy();
       expect(button.getAttribute("title")).toBe(button.getAttribute("aria-label"));
+      expect(button.className).toContain("shrink-0");
+      expect(button.className).toContain("h-11");
       return button.getAttribute("aria-label");
     });
     expect(labels).toContain("見出し");

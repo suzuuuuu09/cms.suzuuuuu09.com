@@ -2929,6 +2929,17 @@ export function ArticleEditor({
         : lastRemoteSavedAt
           ? `GitHub と一致（${formatSaveClock(lastRemoteSavedAt)} 保存）`
           : "GitHub と一致";
+  // Below lg the badge shares one row with 保存・その他・記事情報 (ADR-087),
+  // so it shows this short form; the long form stays in title and sr-only.
+  const syncStatusShortText = saving
+    ? "保存中…"
+    : hasUnsyncedChange
+      ? localSavePending
+        ? "未保存"
+        : "GitHub 待ち"
+      : effectiveMissing
+        ? "記事なし"
+        : "一致";
 
   // First field blocking the save, for the status row's link into the panel.
   const firstFrontmatterIssueField =
@@ -2962,14 +2973,32 @@ export function ArticleEditor({
         }
       }}
     >
-      {/* Daily actions in this row; status text in the row below it, so a
-          status appearing never reflows the buttons (ux-editor.md). */}
-      {/* Below lg this stacks the toolbar row over the status row; at lg the
-          inner rows become contents of this one flex row again, in the
-          original order (the lg:order numbers below), so the desktop bar
-          is the single row it was before (ADR-086 Decision 6). */}
+      {/* Below lg this is one row — status, count, 保存, その他, 記事情報 —
+          with situational notices in the row below it when any appear
+          (ADR-087). At lg the inner rows become contents of this one flex
+          row again, in the original order (the lg:order numbers below), so
+          the desktop bar is unchanged (ADR-086 Decision 6). */}
       <div className="relative border-b border-border text-xs lg:flex lg:flex-wrap lg:items-center lg:gap-2 lg:px-4 lg:py-2">
         <div className="flex flex-wrap items-center gap-2 px-4 py-2 lg:contents">
+          {/* The short form is aria-hidden below lg so the live region
+              announces the long form (sr-only) once, not both. */}
+          <Badge
+            variant={hasUnsyncedChange || saving ? "secondary" : "outline"}
+            className="lg:order-1"
+            role="status"
+            aria-live="polite"
+            title={syncStatusText}
+          >
+            <span aria-hidden="true" className="lg:hidden">
+              {syncStatusShortText}
+            </span>
+            <span className="hidden lg:inline">{syncStatusText}</span>
+            <span className="sr-only lg:hidden">{syncStatusText}</span>
+          </Badge>
+          {/* Phone keeps the bottom edge for the keyboard toolbar (ADR-043), so the count sits here. */}
+          <span className="text-muted-foreground lg:hidden lg:order-12">
+            <DocumentCountShort count={count} />
+          </span>
           {client && (
             <Button
               size="sm"
@@ -2986,7 +3015,7 @@ export function ArticleEditor({
               ariaLabel="画像をアップロード"
               variant="outline"
               size="sm"
-              className="min-w-11 lg:order-5"
+              className="hidden min-w-11 lg:inline-flex lg:order-5"
               onImagesSelected={(files) => enqueueImageFilesRef.current(files)}
             >
               <ImagePlus className="h-4 w-4" />
@@ -2999,7 +3028,7 @@ export function ArticleEditor({
               accept={VIDEO_FILE_ACCEPT}
               variant="outline"
               size="sm"
-              className="min-w-11 lg:order-6"
+              className="hidden min-w-11 lg:inline-flex lg:order-6"
               onImagesSelected={(files) => enqueueImageFilesRef.current(files)}
             >
               <Video className="h-4 w-4" />
@@ -3124,24 +3153,14 @@ export function ArticleEditor({
             記事情報
           </Button>
         </div>
-        <div className="flex min-h-6 flex-wrap items-center gap-x-3 gap-y-1 px-4 pb-2 lg:contents">
-          <Badge
-            variant={hasUnsyncedChange || saving ? "secondary" : "outline"}
-            className="lg:order-1"
-            role="status"
-            aria-live="polite"
-          >
-            {syncStatusText}
-          </Badge>
+        {/* Situational notices only: empty below lg so this row takes no
+            height when nothing needs saying (ADR-087). */}
+        <div className="flex min-h-6 flex-wrap items-center gap-x-3 gap-y-1 px-4 pb-2 empty:hidden lg:contents">
           {formattedCount > 0 && (
             <span role="status" className="text-xs text-muted-foreground lg:order-3">
               整形 {formattedCount} か所（Ctrl+Z で戻せます）
             </span>
           )}
-          {/* Phone keeps the bottom edge for the keyboard toolbar (ADR-043), so the count sits here. */}
-          <span className="text-muted-foreground lg:hidden lg:order-12">
-            <DocumentCountShort count={count} />
-          </span>
           {discardError && (
             <span role="alert" className="text-destructive lg:order-11">
               {discardError}
