@@ -84,6 +84,11 @@ function addReference(references: Map<string, string[]>, key: string, articleId:
   }
 }
 
+// A sentence-final period is punctuation, not part of the filename.
+function withoutTrailingDots(fileName: string): string {
+  return fileName.replace(/\.+$/, "");
+}
+
 function referencesInText(
   text: string,
   articleId: string,
@@ -97,18 +102,14 @@ function referencesInText(
       // Normalize to the flat basename: `![[assets/foo.webp]]` and
       // `![[foo.webp]]` both name the draft key `assets/foo.webp`, and a
       // vault path still names its basename (conservative for deletion).
-      const basename = target
-        .slice(target.lastIndexOf("/") + 1)
-        .trim()
-        .replace(/\.+$/, "");
+      const basename = withoutTrailingDots(target.slice(target.lastIndexOf("/") + 1).trim());
       if (basename) {
         addReference(references, `assets/${basename}`, articleId);
       }
     }
   }
   for (const match of text.matchAll(ASSETS_REFERENCE_RE)) {
-    // A sentence-final period is punctuation, not part of the filename.
-    const filename = match[1]?.replace(/\.+$/, "");
+    const filename = withoutTrailingDots(match[1] ?? "");
     if (filename) {
       addReference(references, `assets/${filename}`, articleId);
     }
@@ -116,41 +117,46 @@ function referencesInText(
 }
 
 const WIKI_EMBED_WRAPPER_RE = /^!\[\[([^\]]*)\]\]$/;
-const WIKI_LINK_WRAPPER_RE = /^\[\[([^\]]*)\]\]$/;
+// The image-extension gate portfolio-core applies to bare thumbnail names
+// (`buildThumbnailUrl` -> `resolveAssetKey`): only these extensions are
+// placed under `assets/` by the site.
+const IMAGE_EXTENSION_RE = /\.(?:jpe?g|png|gif|webp|avif|svg)$/i;
 
 /**
- * Normalizes one `thumbnail`/`carousel` value to a bare filename.
+ * The bare filename one `thumbnail`/`carousel` value resolves to on the
+ * site, or `null` when this pass must not count it.
  *
- * Product articles write these fields as a bare name, an `assets/...` path,
- * or a wiki embed/link, and the published site resolves all three forms to
- * `/assets/<basename>`; only that flat basename names a draft key. Anything
- * still carrying a path (or `..`) after the `assets/` prefix is dropped
- * instead of guessed at, because a guessed key could protect the wrong
- * asset or invent one that blocks publishing.
+ * The site strips only `![[`/`]]` from these values (`cleanAssetPath`) and
+ * uses values starting with `assets/` verbatim as the R2 key, so those are
+ * left to the raw `assets/...` scan instead of being basenamed here. Plain
+ * `[[...]]` links and `|alias` suffixes are not resolved by that path, and
+ * a bare name is placed under `assets/` only with an image extension and
+ * no path, so both fail the checks below rather than inventing a key.
  */
-function mediaFieldBasename(value: string): string | null {
+function mediaFieldFilename(value: string): string | null {
   let target = value.trim();
   const embed = WIKI_EMBED_WRAPPER_RE.exec(target);
-  const link = embed ? null : WIKI_LINK_WRAPPER_RE.exec(target);
-  const inner = embed?.[1] ?? link?.[1];
-  if (inner !== undefined) {
-    // Same `|alias`/`|width` drop as the body wiki-embed scan above.
-    target = (inner.split("|", 1)[0] ?? "").trim();
+  if (embed) {
+    target = (embed[1] ?? "").trim();
   } else if (target.startsWith("![[") || target.startsWith("[[")) {
-    // A malformed wrapper is not a filename; registering it verbatim would
-    // invent a key no upload created.
+    // A plain `[[...]]` link or a malformed embed is not unwrapped by the
+    // site's thumbnail path, so it names no asset here either.
     return null;
   }
   if (target.startsWith("assets/")) {
-    target = target.slice("assets/".length).trim();
-  }
-  if (!target || target === "." || target.includes("/") || target.includes("..")) {
     return null;
   }
-  if (target.includes("[") || target.includes("]") || target.includes("\\")) {
+  const filename = withoutTrailingDots(target);
+  if (
+    !filename ||
+    filename.startsWith(".") ||
+    filename.includes("/") ||
+    filename.includes("..") ||
+    !IMAGE_EXTENSION_RE.test(filename)
+  ) {
     return null;
   }
-  return target;
+  return filename;
 }
 
 function stringsOf(value: unknown): string[] {
@@ -166,11 +172,13 @@ function stringsOf(value: unknown): string[] {
 /**
  * References from the parsed `thumbnail`/`carousel` fields only.
  *
- * Wiki detection is deliberately not widened to the whole frontmatter: a
+ * Wiki detection is deliberately not widened to parseable frontmatter: a
  * description, comment, or unknown field merely mentioning an image would
  * then count as a reference and could block publishing on an asset nobody
- * displays. Unparseable frontmatter skips this step silently; the raw
- * `assets/...` scan still applies, so compatibility is unchanged there.
+ * displays. When the YAML does not parse there are no fields to scope to,
+ * so this falls back to counting wiki embeds anywhere in the raw text
+ * (the body scan's over-counting) instead of dropping media references
+ * silently; missing a reference is worse than counting too many here.
  */
 function referencesInMediaFields(
   frontmatterRaw: string,
@@ -181,9 +189,11 @@ function referencesInMediaFields(
   try {
     fields = readFrontmatter(frontmatterRaw);
   } catch {
+    referencesInText(frontmatterRaw, articleId, references, true);
     return;
   }
   if (!fields.ok) {
+    referencesInText(frontmatterRaw, articleId, references, true);
     return;
   }
   const values = [
@@ -191,9 +201,9 @@ function referencesInMediaFields(
     ...stringsOf(fields.fields.carousel),
   ];
   for (const value of values) {
-    const basename = mediaFieldBasename(value);
-    if (basename) {
-      addReference(references, `assets/${basename}`, articleId);
+    const filename = mediaFieldFilename(value);
+    if (filename) {
+      addReference(references, `assets/${filename}`, articleId);
     }
   }
 }
@@ -205,10 +215,16 @@ function referencesInMediaFields(
  * not excluded, because missing a reference could delete an image in use.
  *
  * Frontmatter gets two passes: the raw `assets/...` scan over the whole
- * text (kept for compatibility), plus the parsed `thumbnail` and
- * `carousel` values, whose bare and wiki-wrapped forms the site resolves
- * to `assets/<basename>` but the raw scan cannot see. Other frontmatter
- * fields' bare or wiki-wrapped values are not references.
+ * text (kept for compatibility; values starting with `assets/` are used
+ * verbatim by the site as R2 keys and the raw scan already sees flat
+ * `assets/<file>` mentions, including inside the media fields), plus the
+ * parsed `thumbnail` and `carousel` values without the `assets/` prefix —
+ * bare filenames and `![[...]]`-wrapped names the site places under
+ * `assets/`, which the raw scan cannot see. Plain `[[...]]` links and
+ * `|alias` forms the site does not resolve in these fields are not
+ * references, and other frontmatter fields' bare or wrapped values are
+ * not references either. Unparseable frontmatter falls back to counting
+ * wiki embeds in the raw text (see `referencesInMediaFields`).
  */
 export function extractReferencedAssetKeys(articles: ReferencingArticle[]): Map<string, string[]> {
   const references = new Map<string, string[]>();

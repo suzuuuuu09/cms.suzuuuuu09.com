@@ -12,7 +12,7 @@ describe("extractReferencedAssetKeys frontmatter media fields", () => {
     expect(references.get("assets/cover-123.webp")).toEqual(["product/app.md"]);
   });
 
-  it("extracts an assets/ thumbnail, without duplicating the article id", () => {
+  it("extracts an assets/ thumbnail through the raw scan, without duplicating the article id", () => {
     const references = extractReferencedAssetKeys([
       article("thumbnail: assets/cover-123.webp\n", "![[cover-123.webp]]\n"),
     ]);
@@ -20,23 +20,38 @@ describe("extractReferencedAssetKeys frontmatter media fields", () => {
     expect(references.get("assets/cover-123.webp")).toEqual(["product/app.md"]);
   });
 
-  it("extracts wiki-wrapped thumbnails, dropping the alias suffix", () => {
+  it("does not count a wiki-wrapped thumbnail with an alias suffix the site does not resolve", () => {
     const references = extractReferencedAssetKeys([
       article('thumbnail: "![[cover-123.webp|300]]"\n'),
     ]);
 
-    expect(references.get("assets/cover-123.webp")).toEqual(["product/app.md"]);
+    expect(references.has("assets/cover-123.webp")).toBe(false);
+    expect(references.has("assets/cover-123.webp|300")).toBe(false);
   });
 
-  it("extracts a plain wiki-linked thumbnail with an assets/ path inside", () => {
+  it("does not count a plain wiki-linked thumbnail the site does not resolve", () => {
+    const references = extractReferencedAssetKeys([article('thumbnail: "[[cover-123.webp]]"\n')]);
+
+    expect(references.has("assets/cover-123.webp")).toBe(false);
+  });
+
+  it("trims a trailing dot like the body scan instead of inventing a phantom key", () => {
+    const references = extractReferencedAssetKeys([article("thumbnail: cover-123.webp.\n")]);
+
+    expect(references.get("assets/cover-123.webp")).toEqual(["product/app.md"]);
+    expect(references.has("assets/cover-123.webp.")).toBe(false);
+  });
+
+  it("does not count extension-less or non-image media values the site does not place under assets/", () => {
     const references = extractReferencedAssetKeys([
-      article('thumbnail: "[[assets/cover-123.webp]]"\n'),
+      { id: "product/bare.md", body: "", frontmatterRaw: "thumbnail: cover-123\n" },
+      { id: "product/text.md", body: "", frontmatterRaw: "carousel:\n  - notes-456.txt\n" },
     ]);
 
-    expect(references.get("assets/cover-123.webp")).toEqual(["product/app.md"]);
+    expect(references.size).toBe(0);
   });
 
-  it("extracts each carousel notation: bare, assets/, and wiki-wrapped", () => {
+  it("extracts each carousel notation the site resolves: bare, assets/, and wiki-wrapped", () => {
     const references = extractReferencedAssetKeys([
       article(
         [
@@ -44,7 +59,8 @@ describe("extractReferencedAssetKeys frontmatter media fields", () => {
           "  - bare-111.webp",
           "  - assets/prefixed-222.webp",
           '  - "![[embedded-333.webp]]"',
-          '  - "[[linked-444.webp|wide]]"',
+          '  - "[[linked-444.webp]]"',
+          '  - "![[aliased-555.webp|wide]]"',
           "",
         ].join("\n"),
       ),
@@ -53,7 +69,8 @@ describe("extractReferencedAssetKeys frontmatter media fields", () => {
     expect(references.get("assets/bare-111.webp")).toEqual(["product/app.md"]);
     expect(references.get("assets/prefixed-222.webp")).toEqual(["product/app.md"]);
     expect(references.get("assets/embedded-333.webp")).toEqual(["product/app.md"]);
-    expect(references.get("assets/linked-444.webp")).toEqual(["product/app.md"]);
+    expect(references.has("assets/linked-444.webp")).toBe(false);
+    expect(references.has("assets/aliased-555.webp")).toBe(false);
   });
 
   it("extracts a carousel written as a single string", () => {
@@ -87,12 +104,12 @@ describe("extractReferencedAssetKeys frontmatter media fields", () => {
     expect(references.size).toBe(0);
   });
 
-  it("does not throw on broken YAML, and skips the media fields there", () => {
+  it("does not throw on broken YAML, and falls back to counting wiki embeds in the raw frontmatter", () => {
     const references = extractReferencedAssetKeys([
-      article("thumbnail: cover-123.webp\nbad: key: value\n"),
+      article('thumbnail: "![[cover-123.webp]]"\nbad: key: value\n'),
     ]);
 
-    expect(references.has("assets/cover-123.webp")).toBe(false);
+    expect(references.get("assets/cover-123.webp")).toEqual(["product/app.md"]);
   });
 
   it("still finds assets/ mentions in broken YAML through the raw scan", () => {
