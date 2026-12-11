@@ -152,7 +152,7 @@ Cloudflare の Workers & Pages > `cms-web` > Settings > Variables and Secrets �
 
 ## Phase 6：本番接続
 
-記事の保存先を、テスト用リポジトリから `portfolio-content` に切り替えるまでの手順。**各手順は、その場で利用者の承認を得てから行う。** この節は2026-12-11に用意したもので、同日に手順1を読み取りだけで行った（結果は [ADR-056](decisions/056-zero-cost-configuration.md) の2026-12-11の追記）。Workers Builds が月の上限で止まることだけは確かめられず、Workers Paid の契約がないことから、未確認のまま進めると利用者が決めた。同日に、手順2のうち Access の外からの `302`・Web 用のポリシーの2段階認証（設定）・`cloudflared` での `"actor":"cli"` と、手順3、手順6-1（ルールセット `cms-main-protection`）、手順6-2のうち GitHub App への Actions: Read の追加と承認を行った。
+記事の保存先を、テスト用リポジトリから `portfolio-content` に切り替えるまでの手順。**各手順は、その場で利用者の承認を得てから行う。** この節は2026-12-11に用意したもので、同日に手順1を読み取りだけで行った（結果は [ADR-056](decisions/056-zero-cost-configuration.md) の2026-12-11の追記）。Workers Builds が月の上限で止まることだけは確かめられず、Workers Paid の契約がないことから、未確認のまま進めると利用者が決めた。同日に、手順2のうち Access の外からの `302`・Web 用のポリシーの2段階認証（設定）・`cloudflared` での `"actor":"cli"` と、手順3、手順6-1（ルールセット `cms-main-protection`）、手順6-2のうち GitHub App への Actions: Read の追加と承認を行った。手順4も同日に行い、公開バケットのカスタムドメインを外してから Worker をデプロイするまで約6秒で、`assets/` の231件が Worker 経由で `200` と `Cache-Control: public, max-age=31536000, immutable` を返し、公開バケットのカスタムドメインは0件、`r2.dev` は無効（`401`）であることを確かめた。デプロイには、Workers Scripts・Workers Routes・DNS の書き込みだけを持つ期限3時間のアカウントのトークンを作って使い、終わった後に削除した。
 
 ### 着手前に確かめたこと（2026-12-11、読み取りのみ）
 
