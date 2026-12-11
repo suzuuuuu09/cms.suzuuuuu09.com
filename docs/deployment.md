@@ -152,7 +152,7 @@ Cloudflare の Workers & Pages > `cms-web` > Settings > Variables and Secrets �
 
 ## Phase 6：本番接続
 
-記事の保存先を、テスト用リポジトリから `portfolio-content` に切り替えるまでの手順。**各手順は、その場で利用者の承認を得てから行う。** この節は2026-12-11に用意したもので、同日に手順1を読み取りだけで行った（結果は [ADR-056](decisions/056-zero-cost-configuration.md) の2026-12-11の追記）。Workers Builds が月の上限で止まることだけは確かめられていない。同日に、手順2のうち Access の外からの `302`・Web 用のポリシーの2段階認証（設定）・`cloudflared` での `"actor":"cli"` と、手順3、手順6-1（ルールセット `cms-main-protection`）、手順6-2のうち GitHub App への Actions: Read の追加と承認を行った。
+記事の保存先を、テスト用リポジトリから `portfolio-content` に切り替えるまでの手順。**各手順は、その場で利用者の承認を得てから行う。** この節は2026-12-11に用意したもので、同日に手順1を読み取りだけで行った（結果は [ADR-056](decisions/056-zero-cost-configuration.md) の2026-12-11の追記）。Workers Builds が月の上限で止まることだけは確かめられず、Workers Paid の契約がないことから、未確認のまま進めると利用者が決めた。同日に、手順2のうち Access の外からの `302`・Web 用のポリシーの2段階認証（設定）・`cloudflared` での `"actor":"cli"` と、手順3、手順6-1（ルールセット `cms-main-protection`）、手順6-2のうち GitHub App への Actions: Read の追加と承認を行った。
 
 ### 着手前に確かめたこと（2026-12-11、読み取りのみ）
 
