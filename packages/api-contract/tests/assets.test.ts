@@ -12,12 +12,40 @@ describe("extractReferencedAssetKeys frontmatter media fields", () => {
     expect(references.get("assets/cover-123.webp")).toEqual(["product/app.md"]);
   });
 
-  it("extracts an assets/ thumbnail through the raw scan, without duplicating the article id", () => {
+  it("extracts an assets/ thumbnail without duplicating the article id", () => {
     const references = extractReferencedAssetKeys([
       article("thumbnail: assets/cover-123.webp\n", "![[cover-123.webp]]\n"),
     ]);
 
     expect(references.get("assets/cover-123.webp")).toEqual(["product/app.md"]);
+  });
+
+  it("extracts nested assets/ thumbnail values verbatim, as the site resolves them", () => {
+    const references = extractReferencedAssetKeys([
+      article("thumbnail: assets/slug/cover-123.webp\n"),
+      {
+        id: "product/embed.md",
+        body: "",
+        frontmatterRaw: 'thumbnail: "![[assets/slug/cover-456.webp]]"\n',
+      },
+    ]);
+
+    expect(references.get("assets/slug/cover-123.webp")).toEqual(["product/app.md"]);
+    expect(references.get("assets/slug/cover-456.webp")).toEqual(["product/embed.md"]);
+  });
+
+  it("extracts an assets/ thumbnail whose filename contains a space", () => {
+    const references = extractReferencedAssetKeys([
+      article("thumbnail: assets/cover image.webp\n"),
+    ]);
+
+    expect(references.get("assets/cover image.webp")).toEqual(["product/app.md"]);
+  });
+
+  it("does not count an assets/ media value carrying a .. segment", () => {
+    const references = extractReferencedAssetKeys([article("thumbnail: assets/../x.webp\n")]);
+
+    expect(references.size).toBe(0);
   });
 
   it("does not count a wiki-wrapped thumbnail with an alias suffix the site does not resolve", () => {

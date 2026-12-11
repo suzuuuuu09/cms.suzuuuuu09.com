@@ -4,6 +4,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { createGitHubArticleHandlers } from "@/server/github/article-store";
 import type { WorkflowRunInfo } from "@/server/github/gateway";
 import { createInMemoryAssetIndex } from "@/server/r2/asset-manager";
+import { copyPublicationAssets, referencedAssetKeys } from "@/server/r2/publication-assets";
 import type { ReservationResult } from "@/server/r2/write-ledger";
 import { FakeAssetBucket, fakeReserve, webpBytes } from "./fake-asset-bucket";
 import { FakeGitHub } from "./fake-github";
@@ -96,6 +97,29 @@ describe("copying referenced assets on publish", () => {
         contentType: "image/webp",
       }),
     ]);
+  });
+
+  it("copies an image referenced only by a product thumbnail", async () => {
+    const draftBucket = new FakeAssetBucket();
+    const publicBucket = new FakeAssetBucket();
+    const reserve = fakeReserve();
+    const { bytes, sha256 } = await seedDraftBucket(draftBucket);
+    const article = {
+      id: "product/app.md",
+      body: "No image in the body.\n",
+      frontmatterRaw: "thumbnail: post-1700000000000.webp\n",
+    };
+
+    const result = await copyPublicationAssets(referencedAssetKeys(article), {
+      draftBucket,
+      publicBucket,
+      reserveR2Write: reserve.reserveR2Write,
+    });
+
+    expect(result.copied).toEqual([ASSET_KEY]);
+    expect(publicBucket.objects.get(ASSET_KEY)?.body).toEqual(bytes);
+    expect(publicBucket.customMetadataOf(ASSET_KEY)).toEqual({ sha256 });
+    expect(reserve.calls).toEqual([{ bytes: bytes.byteLength, classAOperations: 1 }]);
   });
 
   it("keeps the existing draft index row when publishing records the same key public (ADR-092)", async () => {

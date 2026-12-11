@@ -119,21 +119,25 @@ function referencesInText(
 const WIKI_EMBED_WRAPPER_RE = /^!\[\[([^\]]*)\]\]$/;
 // The image-extension gate portfolio-core applies to bare thumbnail names
 // (`buildThumbnailUrl` -> `resolveAssetKey`): only these extensions are
-// placed under `assets/` by the site.
+// placed under `assets/` by the site. The site's own `assets/` branch has
+// no extension check; it is kept here as a guard so a media value naming a
+// non-image cannot invent a key that blocks publishing.
 const IMAGE_EXTENSION_RE = /\.(?:jpe?g|png|gif|webp|avif|svg)$/i;
 
 /**
- * The bare filename one `thumbnail`/`carousel` value resolves to on the
- * site, or `null` when this pass must not count it.
+ * The asset key one `thumbnail`/`carousel` value resolves to on the site,
+ * or `null` when this pass must not count it.
  *
- * The site strips only `![[`/`]]` from these values (`cleanAssetPath`) and
- * uses values starting with `assets/` verbatim as the R2 key, so those are
- * left to the raw `assets/...` scan instead of being basenamed here. Plain
- * `[[...]]` links and `|alias` suffixes are not resolved by that path, and
- * a bare name is placed under `assets/` only with an image extension and
- * no path, so both fail the checks below rather than inventing a key.
+ * The site strips only `![[`/`]]` from these values (`cleanAssetPath`, no
+ * trimming in `resolveAssetKey` itself; the value-level trim here is the
+ * frontmatter pass's own) and uses values starting with `assets/`
+ * verbatim as the R2 key — nested segments and spaces included — so those
+ * are registered exactly as written, subject only to the guards below.
+ * A bare name is placed under `assets/` only with an image extension and
+ * no path. Plain `[[...]]` links and `|alias` suffixes are not resolved
+ * by that path, so they fail here instead of inventing a key.
  */
-function mediaFieldFilename(value: string): string | null {
+function mediaFieldKey(value: string): string | null {
   let target = value.trim();
   const embed = WIKI_EMBED_WRAPPER_RE.exec(target);
   if (embed) {
@@ -144,7 +148,12 @@ function mediaFieldFilename(value: string): string | null {
     return null;
   }
   if (target.startsWith("assets/")) {
-    return null;
+    const key = withoutTrailingDots(target);
+    const remainder = key.slice("assets/".length);
+    if (!remainder || key.includes("..") || key.includes("\\") || !IMAGE_EXTENSION_RE.test(key)) {
+      return null;
+    }
+    return key;
   }
   const filename = withoutTrailingDots(target);
   if (
@@ -152,11 +161,12 @@ function mediaFieldFilename(value: string): string | null {
     filename.startsWith(".") ||
     filename.includes("/") ||
     filename.includes("..") ||
+    filename.includes("\\") ||
     !IMAGE_EXTENSION_RE.test(filename)
   ) {
     return null;
   }
-  return filename;
+  return `assets/${filename}`;
 }
 
 function stringsOf(value: unknown): string[] {
@@ -201,9 +211,9 @@ function referencesInMediaFields(
     ...stringsOf(fields.fields.carousel),
   ];
   for (const value of values) {
-    const filename = mediaFieldFilename(value);
-    if (filename) {
-      addReference(references, `assets/${filename}`, articleId);
+    const key = mediaFieldKey(value);
+    if (key) {
+      addReference(references, key, articleId);
     }
   }
 }
@@ -215,13 +225,11 @@ function referencesInMediaFields(
  * not excluded, because missing a reference could delete an image in use.
  *
  * Frontmatter gets two passes: the raw `assets/...` scan over the whole
- * text (kept for compatibility; values starting with `assets/` are used
- * verbatim by the site as R2 keys and the raw scan already sees flat
- * `assets/<file>` mentions, including inside the media fields), plus the
- * parsed `thumbnail` and `carousel` values without the `assets/` prefix —
- * bare filenames and `![[...]]`-wrapped names the site places under
- * `assets/`, which the raw scan cannot see. Plain `[[...]]` links and
- * `|alias` forms the site does not resolve in these fields are not
+ * text (kept unchanged for compatibility), plus the parsed `thumbnail`
+ * and `carousel` values, which the media pass registers the way the site
+ * resolves them — `assets/`-prefixed values verbatim as the R2 key, and
+ * bare or `![[...]]`-wrapped names under `assets/`. Plain `[[...]]` links
+ * and `|alias` forms the site does not resolve in these fields are not
  * references, and other frontmatter fields' bare or wrapped values are
  * not references either. Unparseable frontmatter falls back to counting
  * wiki embeds in the raw text (see `referencesInMediaFields`).
