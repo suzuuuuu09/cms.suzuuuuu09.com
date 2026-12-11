@@ -131,7 +131,7 @@ export interface GitHubArticleStoreOptions {
    */
   assetUpload?: Pick<
     AssetUploadDeps,
-    "bucket" | "reserveR2Write" | "recordAsset" | "randomSuffix"
+    "bucket" | "reserveR2Write" | "releaseReservedBytes" | "recordAsset" | "randomSuffix"
   > & {
     /** Index backing for list/orphan/delete/rebuild (ADR-072). */
     assetIndex?: AssetIndexStore;
@@ -348,6 +348,7 @@ export function createGitHubArticleHandlers(
       bucket: options.assetUpload?.bucket,
       publicBucket: options.assetUpload?.publicBucket,
       reserveR2Write: options.assetUpload?.reserveR2Write,
+      releaseReservedBytes: options.assetUpload?.releaseReservedBytes,
       recordAsset: options.assetUpload?.recordAsset,
       assetIndex: options.assetUpload?.assetIndex,
       randomSuffix: options.assetUpload?.randomSuffix,

@@ -14,7 +14,7 @@ export interface R2Write {
 }
 
 export type ReservationResult =
-  | { ok: true }
+  | { ok: true; reservationId: number }
   | { ok: false; reason: "storage-limit" | "class-a-limit" | "usage-unavailable" };
 
 /** The part of a Durable Object's `SqlStorage` the ledger uses. */
@@ -69,13 +69,29 @@ export function createWriteLedger(sql: LedgerSql) {
         return { ok: false, reason: "class-a-limit" };
       }
 
-      sql.exec(
-        "INSERT INTO reserved_writes (reserved_at, bytes, class_a_operations) VALUES (?, ?, ?)",
-        now,
-        write.bytes,
-        write.classAOperations,
-      );
-      return { ok: true };
+      // The implicit rowid identifies the row without adding a column: every
+      // existing table already has one, so no rebuild migration is needed
+      // (ADR-096). A release is only ever attempted by the request that made
+      // the reservation, so rowid reuse after expiry cannot alias a live one.
+      const inserted = sql
+        .exec(
+          "INSERT INTO reserved_writes (reserved_at, bytes, class_a_operations) VALUES (?, ?, ?) RETURNING rowid AS id",
+          now,
+          write.bytes,
+          write.classAOperations,
+        )
+        .toArray() as { id: number }[];
+      return { ok: true, reservationId: inserted[0]?.id ?? 0 };
+    },
+
+    /**
+     * Gives back only the bytes of one reservation (ADR-096). The row and its
+     * Class A count stay until expiry, because a failed conditional write is
+     * still billed; zeroing the bytes is enough because capacity is judged on
+     * the sums. A missing row (already expired) matches nothing.
+     */
+    releaseReservedBytes(reservationId: number): void {
+      sql.exec("UPDATE reserved_writes SET bytes = 0 WHERE rowid = ?", reservationId);
     },
   };
 }

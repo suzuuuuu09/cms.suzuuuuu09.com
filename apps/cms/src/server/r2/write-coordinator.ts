@@ -20,8 +20,9 @@ interface CoordinatorEnv {
 
 /**
  * Every R2 write asks here first, because Cloudflare bills past the free tier
- * instead of stopping (ADR-056). A reservation is never given back: a write that
- * failed or went unreported may still have reached R2.
+ * instead of stopping (ADR-056). A reservation is kept even when a write fails
+ * or goes unreported, because it may still have reached R2; only bytes proven
+ * never stored are given back (ADR-096).
  */
 export class WriteCoordinatorObject extends DurableObject<CoordinatorEnv> {
   private readonly ledger = createWriteLedger(this.ctx.storage.sql);
@@ -50,6 +51,11 @@ export class WriteCoordinatorObject extends DurableObject<CoordinatorEnv> {
     }
 
     return this.ledger.reserve(write, usage, Date.now());
+  }
+
+  /** Only for a write proven never to have reached R2 (ADR-096); keeps its Class A count. */
+  async releaseReservedBytes(reservationId: number): Promise<void> {
+    this.ledger.releaseReservedBytes(reservationId);
   }
 
   async recordIndexedAsset(entry: IndexedAsset): Promise<void> {

@@ -73,7 +73,7 @@ export interface MockArticleStoreOptions {
    */
   assetUpload?: Pick<
     AssetUploadDeps,
-    "bucket" | "reserveR2Write" | "now" | "randomSuffix" | "recordAsset"
+    "bucket" | "reserveR2Write" | "releaseReservedBytes" | "now" | "randomSuffix" | "recordAsset"
   > & {
     /** Index backing for list/orphan/delete/rebuild (ADR-072); in-memory when omitted. */
     assetIndex?: AssetIndexStore;
@@ -358,6 +358,7 @@ export function createMockArticleHandlers(options: MockArticleStoreOptions = {})
       bucket: options.assetUpload?.bucket,
       publicBucket: options.assetUpload?.publicBucket,
       reserveR2Write: options.assetUpload?.reserveR2Write,
+      releaseReservedBytes: options.assetUpload?.releaseReservedBytes,
       recordAsset: options.assetUpload?.recordAsset,
       assetIndex: options.assetUpload?.assetIndex,
       now: options.assetUpload?.now,

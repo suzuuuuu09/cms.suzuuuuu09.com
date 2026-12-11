@@ -115,6 +115,7 @@ describe("downloading one image from the private bucket (ADR-069)", () => {
     const upload = createAssetUploader({
       bucket,
       reserveR2Write: reserve.reserveR2Write,
+      releaseReservedBytes: reserve.releaseReservedBytes,
       loadArticleFrontmatterRaw: async (articleId) =>
         articleId === "blog/my-post.md" ? `title: My Post\nslug: my-post\n` : null,
       now: () => NOW,

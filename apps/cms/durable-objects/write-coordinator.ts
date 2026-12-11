@@ -18,6 +18,14 @@ export function reserveR2Write(write: R2Write): Promise<ReservationResult> {
   return WriteCoordinator.get("account").reserve(write);
 }
 
+/**
+ * Gives back the bytes of a reservation whose write provably stored nothing
+ * in R2 (ADR-096). The Class A count stays, matching what R2 billed.
+ */
+export function releaseReservedBytes(reservationId: number): Promise<void> {
+  return WriteCoordinator.get("account").releaseReservedBytes(reservationId);
+}
+
 /** The draft-asset index lives in the same Durable Object (ADR-072). */
 export function recordIndexedAsset(entry: IndexedAsset): Promise<void> {
   return WriteCoordinator.get("account").recordIndexedAsset(entry);

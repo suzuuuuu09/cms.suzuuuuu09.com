@@ -217,20 +217,45 @@ export class FakeAssetBucket implements AssetBucket {
 
 export interface FakeReserve {
   calls: R2Write[];
+  /** Every reservation id a release was asked to give back, in call order (ADR-096). */
+  released: number[];
   reserveR2Write: (write: R2Write) => Promise<ReservationResult>;
+  releaseReservedBytes: (reservationId: number) => Promise<void>;
 }
 
-/** A reservation stand-in that records every write it was asked to allow. */
-export function fakeReserve(result: ReservationResult | Error = { ok: true }): FakeReserve {
+/**
+ * A reservation stand-in that records every write it was asked to allow.
+ * Successful reservations get sequential ids from 1, like the ledger's rowid;
+ * pass `releaseError` to make releasing throw, for the paths that must keep
+ * the original upload error instead (ADR-096).
+ */
+export function fakeReserve(
+  result: ReservationResult | Error = { ok: true, reservationId: 1 },
+  releaseError?: Error,
+): FakeReserve {
   const calls: R2Write[] = [];
+  const released: number[] = [];
+  let nextReservationId = 1;
   return {
     calls,
+    released,
     reserveR2Write: async (write) => {
       calls.push(write);
       if (result instanceof Error) {
         throw result;
       }
-      return result;
+      if (!result.ok) {
+        return result;
+      }
+      const reservationId = nextReservationId;
+      nextReservationId += 1;
+      return { ok: true, reservationId };
+    },
+    releaseReservedBytes: async (reservationId) => {
+      released.push(reservationId);
+      if (releaseError) {
+        throw releaseError;
+      }
     },
   };
 }
