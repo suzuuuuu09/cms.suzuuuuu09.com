@@ -2918,28 +2918,22 @@ export function ArticleEditor({
 
   // ADR-086 / ux-states-errors: the status distinguishes not-yet-on-this-device
   // from on-this-device-waiting-for-GitHub, and stamps the last GitHub save.
-  const syncStatusText = saving
-    ? "GitHub に保存中…"
-    : hasUnsyncedChange
-      ? localSavePending
-        ? "端末に未保存"
-        : "端末に保存済み・GitHub 待ち"
-      : effectiveMissing
-        ? "リモートに記事なし"
-        : lastRemoteSavedAt
-          ? `GitHub と一致（${formatSaveClock(lastRemoteSavedAt)} 保存）`
-          : "GitHub と一致";
   // Below lg the badge shares one row with 保存・その他・記事情報 (ADR-087),
-  // so it shows this short form; the long form stays in title and sr-only.
-  const syncStatusShortText = saving
-    ? "保存中…"
+  // so each state carries a short form; one cascade keeps the two in step.
+  const syncStatus = saving
+    ? { long: "GitHub に保存中…", short: "保存中…" }
     : hasUnsyncedChange
       ? localSavePending
-        ? "未保存"
-        : "GitHub 待ち"
+        ? { long: "端末に未保存", short: "端末未保存" }
+        : { long: "端末に保存済み・GitHub 待ち", short: "GitHub 待ち" }
       : effectiveMissing
-        ? "記事なし"
-        : "一致";
+        ? { long: "リモートに記事なし", short: "記事なし" }
+        : {
+            long: lastRemoteSavedAt
+              ? `GitHub と一致（${formatSaveClock(lastRemoteSavedAt)} 保存）`
+              : "GitHub と一致",
+            short: "一致",
+          };
 
   // First field blocking the save, for the status row's link into the panel.
   const firstFrontmatterIssueField =
@@ -2979,24 +2973,25 @@ export function ArticleEditor({
           row again, in the original order (the lg:order numbers below), so
           the desktop bar is unchanged (ADR-086 Decision 6). */}
       <div className="relative border-b border-border text-xs lg:flex lg:flex-wrap lg:items-center lg:gap-2 lg:px-4 lg:py-2">
-        <div className="flex flex-wrap items-center gap-2 px-4 py-2 lg:contents">
+        {/* nowrap keeps one row on narrow phones (ADR-087): the status and
+            count truncate rather than pushing a button to a second row. */}
+        <div className="flex flex-nowrap items-center gap-2 px-4 py-2 lg:contents">
           {/* The short form is aria-hidden below lg so the live region
               announces the long form (sr-only) once, not both. */}
           <Badge
             variant={hasUnsyncedChange || saving ? "secondary" : "outline"}
-            className="lg:order-1"
+            className="min-w-0 lg:order-1"
             role="status"
             aria-live="polite"
-            title={syncStatusText}
           >
-            <span aria-hidden="true" className="lg:hidden">
-              {syncStatusShortText}
+            <span aria-hidden="true" title={syncStatus.long} className="truncate lg:hidden">
+              {syncStatus.short}
             </span>
-            <span className="hidden lg:inline">{syncStatusText}</span>
-            <span className="sr-only lg:hidden">{syncStatusText}</span>
+            <span className="hidden lg:inline">{syncStatus.long}</span>
+            <span className="sr-only lg:hidden">{syncStatus.long}</span>
           </Badge>
           {/* Phone keeps the bottom edge for the keyboard toolbar (ADR-043), so the count sits here. */}
-          <span className="text-muted-foreground lg:hidden lg:order-12">
+          <span className="min-w-0 truncate text-muted-foreground lg:hidden lg:order-12">
             <DocumentCountShort count={count} />
           </span>
           {client && (

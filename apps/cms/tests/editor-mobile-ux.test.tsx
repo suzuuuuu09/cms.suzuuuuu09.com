@@ -272,13 +272,20 @@ describe("editor top bar on a narrow screen (ADR-086 Decision 6)", () => {
     const badge = badges[0];
 
     expect(badge?.getAttribute("aria-live")).toBe("polite");
-    expect(badge?.getAttribute("title")).toContain("GitHub と一致");
+    // Only the phone's short form carries the long text as a tooltip; the PC
+    // badge already shows it (ADR-087 leaves the PC look unchanged).
+    expect(badge?.getAttribute("title")).toBeNull();
 
     const forms = Array.from(badge?.querySelectorAll("span") ?? []);
     // Short form shown below lg, long form shown at lg, and the long form
     // kept sr-only below lg so announcements still carry the details.
     expect(
-      forms.some((span) => span.textContent === "一致" && span.className.includes("lg:hidden")),
+      forms.some(
+        (span) =>
+          span.textContent === "一致" &&
+          span.className.includes("lg:hidden") &&
+          span.getAttribute("title")?.includes("GitHub と一致"),
+      ),
     ).toBe(true);
     expect(
       forms.some(
