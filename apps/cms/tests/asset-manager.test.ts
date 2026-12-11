@@ -264,6 +264,21 @@ describe("asset manager over the index (ADR-072)", () => {
     ]);
   });
 
+  it("keeps the public row when rebuilding a draft key that is already indexed public (ADR-092)", async () => {
+    const { bucket, index, manager } = setup();
+    bucket.seed(KEY_A, "a", undefined, "image/webp", new Date(1000));
+    const publicRow = { ...entry(KEY_A, 2000), scope: "public" as const };
+    await index.record(publicRow);
+
+    const result = await manager.rebuildAssetIndex();
+
+    expect(result).toEqual({ scope: "draft", count: 1, pages: 1 });
+    expect(await index.list({ scope: "draft" })).toEqual([
+      { key: KEY_A, scope: "draft", size: 1, contentType: "image/webp", uploadedAt: 1000 },
+    ]);
+    expect(await index.list({ scope: "public" })).toEqual([publicRow]);
+  });
+
   it("stops the rebuild when the second page reservation is refused and keeps the index", async () => {
     const calls: R2Write[] = [];
     let page = 0;

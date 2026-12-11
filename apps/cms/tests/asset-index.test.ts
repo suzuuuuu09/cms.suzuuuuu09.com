@@ -13,7 +13,9 @@ function ledgerSql(db: DatabaseSync): LedgerSql {
 }
 
 function openIndex() {
-  return createAssetIndex(ledgerSql(new DatabaseSync(":memory:")));
+  // The in-memory DB needs no real transaction, but the runner is still passed
+  // explicitly because createAssetIndex requires one (ADR-092).
+  return createAssetIndex(ledgerSql(new DatabaseSync(":memory:")), (fn) => fn());
 }
 
 function asset(
@@ -153,6 +155,8 @@ describe("draft asset index in SQLite (ADR-072)", () => {
     db.prepare(
       "INSERT INTO asset_index (key, scope, size, content_type, uploaded_at) VALUES (?, ?, ?, ?, ?)",
     ).run("assets/public-post-2000.webp", "public", 200, "image/webp", 2000);
+    // A leftover from an interrupted earlier attempt must not block the migration.
+    db.exec("CREATE TABLE asset_index_new (key TEXT)");
 
     const sql = ledgerSql(db);
     let transactions = 0;

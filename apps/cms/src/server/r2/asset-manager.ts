@@ -57,17 +57,20 @@ function uploadedAtOf(uploaded: Date | string | number | undefined, fallback: nu
   return fallback;
 }
 
+/** The (scope, key) pair identifying one in-memory row, mirroring the SQLite primary key (ADR-092). */
+function entryId(scope: AssetScope, key: string): string {
+  return `${scope}:${key}`;
+}
+
 /** In-memory index for tests and stores without a Durable Object binding. */
 export function createInMemoryAssetIndex(): AssetIndexStore {
-  // Keyed by (scope, key) like the SQLite table (ADR-092): the same key can
-  // be indexed as both draft and public after publishing.
   const entries = new Map<string, IndexedAsset>();
   return {
     record(entry: IndexedAsset): void {
-      entries.set(`${entry.scope}:${entry.key}`, { ...entry });
+      entries.set(entryId(entry.scope, entry.key), { ...entry });
     },
     remove(key: string, scope: AssetScope): void {
-      entries.delete(`${scope}:${key}`);
+      entries.delete(entryId(scope, key));
     },
     list(filter: { scope?: AssetScope; query?: string } = {}): IndexedAsset[] {
       const query = filter.query?.toLowerCase();
@@ -86,7 +89,7 @@ export function createInMemoryAssetIndex(): AssetIndexStore {
         }
       }
       for (const entry of replacements) {
-        entries.set(`${scope}:${entry.key}`, { ...entry, scope });
+        entries.set(entryId(scope, entry.key), { ...entry, scope });
       }
     },
   };

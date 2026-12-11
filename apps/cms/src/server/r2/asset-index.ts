@@ -50,20 +50,25 @@ const CREATE_ASSET_INDEX = (table: string) =>
  * transaction, because SQLite cannot widen a primary key in place and a
  * crash between the statements would otherwise lose the whole index.
  */
-export function createAssetIndex(
-  sql: LedgerSql,
-  transaction: (fn: () => void) => void = (fn) => fn(),
-) {
-  const [existing] = sql
-    .exec("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'asset_index'")
-    .toArray() as [{ sql?: string }?];
+export function createAssetIndex(sql: LedgerSql, transaction: (fn: () => void) => void) {
+  // PRAGMA table_info reports each column's position in the primary key, so
+  // the composite key is recognized whatever spelling created the table.
+  const columns = sql.exec("PRAGMA table_info(asset_index)").toArray() as {
+    name: string;
+    pk: number;
+  }[];
+  const pkOf = (name: string) => columns.find((column) => column.name === name)?.pk ?? 0;
 
-  if (existing === undefined) {
+  if (columns.length === 0) {
     sql.exec(CREATE_ASSET_INDEX("asset_index"));
-  } else if (
-    !(existing.sql ?? "").toLowerCase().replace(/\s+/g, "").includes("primarykey(key,scope)")
-  ) {
+  } else if (pkOf("key") !== 1 || pkOf("scope") !== 2) {
+    // `transaction` is required, not defaulted: a caller that omits it would
+    // run this migration statement by statement, and a crash halfway through
+    // could leave the index dropped but not yet replaced. Dropping a leftover
+    // asset_index_new first keeps an interrupted earlier attempt from making
+    // every later start fail on the CREATE.
     transaction(() => {
+      sql.exec("DROP TABLE IF EXISTS asset_index_new");
       sql.exec(CREATE_ASSET_INDEX("asset_index_new"));
       sql.exec(
         `INSERT INTO asset_index_new (key, scope, size, content_type, uploaded_at)
