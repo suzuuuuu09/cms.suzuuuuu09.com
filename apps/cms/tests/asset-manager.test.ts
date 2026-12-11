@@ -146,6 +146,29 @@ describe("asset manager over the index (ADR-072)", () => {
     expect(orphans).toEqual([entry(KEY_C, 3000)]);
   });
 
+  it("does not list a thumbnail-only frontmatter reference as an orphan, and refuses its deletion", async () => {
+    const { bucket, index, manager } = setup({
+      articles: [
+        {
+          id: "product/one.md",
+          body: "no image in the body",
+          frontmatterRaw: 'thumbnail: "![[alpha-post-1000.webp]]"\n',
+        },
+      ],
+    });
+    bucket.seed(KEY_A, "image");
+    await index.record(entry(KEY_A, 1000));
+    await index.record(entry(KEY_B, 2000));
+
+    expect(await manager.listOrphanAssets()).toEqual([entry(KEY_B, 2000)]);
+
+    const error = await errorOf(manager.deleteAsset({ key: KEY_A }));
+    expectError(error, 409, "ASSET_IN_USE");
+    expect(error.details).toEqual({ referencedBy: ["product/one.md"] });
+    expect(bucket.deletes).toEqual([]);
+    expect(bucket.objects.has(KEY_A)).toBe(true);
+  });
+
   it("still sees a published draft as an orphan once no article references it (ADR-092)", async () => {
     const { index, manager } = setup({ articles: [] });
     // Publishing records the same key under "public" while the draft object
