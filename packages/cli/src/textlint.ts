@@ -91,10 +91,12 @@ export function findTextlintDir(
 // shim serves exactly that shape — and plain relative paths — from the
 // worker's own directory, and refuses everything else: absolute URLs
 // (http:, file:, data:, ...), protocol-relative URLs, other absolute paths,
-// and anything that resolves outside the directory. Nothing is fetched from
-// the network. The bundle is a single file, so importScripts is only
-// feature-detected by webpack (to derive its public path from location) and
-// never actually called.
+// and anything that resolves outside the directory. The lexical check alone
+// would follow a symlink inside the directory to a file outside it, so the
+// realpath target is checked against the real worker directory too. Nothing
+// is fetched from the network. The bundle is a single file, so importScripts
+// is only feature-detected by webpack (to derive its public path from
+// location) and never actually called.
 const WORKER_SHIM = String.raw`
 const { parentPort, workerData } = require("node:worker_threads");
 const fs = require("node:fs");
@@ -149,7 +151,37 @@ function resolveWorkerFile(rawUrl) {
   if (file === workerRoot || !file.startsWith(workerRoot + path.sep)) {
     refuseFetch(rawUrl);
   }
-  return file;
+  let realFile;
+  try {
+    realFile = fs.realpathSync(file);
+  } catch (error) {
+    // A missing file keeps the existing 404 path in fetch below: returning
+    // the lexical path lets readFileSync fail there instead of leaking a
+    // refusal for a merely absent entry.
+    if (error && error.code === "ENOENT") {
+      return file;
+    }
+    refuseFetch(rawUrl);
+  }
+  let realRoot;
+  try {
+    realRoot = fs.realpathSync(workerRoot);
+  } catch (error) {
+    if (error && error.code === "ENOENT") {
+      return file;
+    }
+    refuseFetch(rawUrl);
+  }
+  const relative = path.relative(realRoot, realFile);
+  if (
+    relative === "" ||
+    relative === ".." ||
+    relative.startsWith(".." + path.sep) ||
+    path.isAbsolute(relative)
+  ) {
+    refuseFetch(rawUrl);
+  }
+  return realFile;
 }
 globalThis.fetch = async (input) => {
   const raw = typeof input === "string" ? input : input && (input.href ?? input.url);
@@ -213,6 +245,10 @@ export async function runTextlintWorkerFile(
     try {
       worker = new Worker(`${WORKER_SHIM}\n${code}`, {
         eval: true,
+        // Empty env: the host shell may hold tokens, and the generated
+        // worker and its bundled rules need no host environment to lint
+        // (the same code runs in a browser worker on the Web).
+        env: {},
         workerData: { workerDir, workerFile: absoluteWorkerFile },
       });
     } catch (error) {
