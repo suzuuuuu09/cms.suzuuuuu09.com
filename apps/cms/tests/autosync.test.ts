@@ -100,7 +100,8 @@ describe("ArticleEditor autosync and protections", () => {
       frontmatterRaw: remote.frontmatterRaw,
     });
     expect(await loadUnsyncedChange(id)).toBeUndefined();
-    expect(host.textContent).toContain("リモートと一致");
+    // ADR-086: the status names GitHub and stamps the save time (HH:mm).
+    expect(host.textContent).toMatch(/GitHub と一致（\d{2}:\d{2} 保存）/);
     expect(onRemoteSynced).toHaveBeenCalledWith(expect.objectContaining({ revision: "rev-2" }));
   });
 
@@ -613,7 +614,7 @@ describe("ArticleEditor autosync and protections", () => {
     await act(() => wait(30));
 
     expect(await loadUnsyncedChange(matchId)).toBeUndefined();
-    expect(matched.host.textContent).toContain("リモートと一致");
+    expect(matched.host.textContent).toContain("GitHub と一致");
     await matched.close();
 
     const divergeId = "blog/diverge-remote.md";
@@ -689,9 +690,9 @@ describe("ArticleEditor autosync and protections", () => {
 
     expect(await loadUnsyncedChange(dirtyId)).toBeUndefined();
     expect(dirty.handle.getMarkdown()).toBe(dirtyRemote.body);
-    // Still missing on remote: must show missing state and list guidance, not "リモートと一致".
+    // Still missing on remote: must show missing state and list guidance, not "GitHub と一致".
     expect(dirty.host.textContent).toContain("リモートに記事なし");
-    expect(dirty.host.textContent).not.toContain("リモートと一致");
+    expect(dirty.host.textContent).not.toContain("GitHub と一致");
     expect(dirty.host.querySelector('a[href="/edit"]')).not.toBeNull();
     expect(alertText(dirty.host)).toContain("削除または移動されました");
   });
@@ -724,7 +725,12 @@ describe("ArticleEditor autosync and protections", () => {
       otherTab.postMessage({ type: "opened", tabId: "tab-idle", articleId: id });
       await wait(20);
     });
-    expect(tabB.host.querySelector('[role="status"]')?.textContent).toContain("別タブ");
+    // The save-status badge is also a status region now (aria-live), so the
+    // other-tab notice is found among the statuses rather than assumed first.
+    const statusText = [...tabB.host.querySelectorAll('[role="status"]')]
+      .map((node) => node.textContent)
+      .join("\n");
+    expect(statusText).toContain("別タブ");
 
     // Another tab has unsynced edits -> alert shows and local typing must not overwrite IndexedDB.
     await act(async () => {
@@ -737,7 +743,10 @@ describe("ArticleEditor autosync and protections", () => {
       });
       await wait(20);
     });
-    expect(alertText(tabB.host)).toContain("IndexedDB");
+    // ADR-086 Decision 2: the editor is read-only and the banner above the
+    // body says why, instead of the old top-bar pause warning.
+    expect(alertText(tabB.host)).toContain("このタブでは編集できません");
+    expect(tabB.view.state.readOnly).toBe(true);
 
     await typeAtEnd(tabB.view, "上書きしてはいけない文");
     await act(() => wait(FAST_TIMINGS.localSaveMaxWaitMs + 40));
@@ -788,14 +797,16 @@ describe("ArticleEditor autosync and protections", () => {
     expect((await loadUnsyncedChange(id))?.body).toBe(`${remote.body}保持される編集`);
   });
 
-  it("saves what was typed while another tab held the article once that tab lets go", async () => {
+  it("accepts no input while another tab holds the article, and edits again once it lets go", async () => {
+    // ADR-086 Decision 2 replaces ADR-060 §5: input typed while locked is not
+    // stored for later; the editor is read-only until the lock releases.
     const id = "blog/other-tab-released.md";
     await clearUnsyncedChange(id);
     const remote = makeDoc({ id });
     const { client, patchCalls } = createFakeClient(async (input) =>
       jsonOk(makeDoc({ id, body: String(input.body), revision: "rev-2" })),
     );
-    const { view } = await mountEditor({
+    const { view, handle } = await mountEditor({
       articleId: id,
       articleType: "blog",
       remote,
@@ -809,15 +820,96 @@ describe("ArticleEditor autosync and protections", () => {
       otherTab.postMessage({ type: "local-edit", tabId: "other-tab", articleId: id });
       await wait(20);
     });
+    expect(view.state.readOnly).toBe(true);
+
     await typeAtEnd(view, "自タブ");
+    await act(() => wait(FAST_TIMINGS.remoteSaveDelayMs + 40));
+    expect(handle.getMarkdown()).toBe(remote.body);
+    expect(await loadUnsyncedChange(id)).toBeUndefined();
+    expect(patchCalls).toHaveLength(0);
+
     await act(async () => {
       otherTab.postMessage({ type: "cleared", tabId: "other-tab", articleId: id });
-      await wait(FAST_TIMINGS.localSaveDelayMs + 20);
+      await wait(20);
+    });
+    expect(view.state.readOnly).toBe(false);
+
+    await typeAtEnd(view, "解錠後");
+    await act(() => wait(FAST_TIMINGS.remoteSaveDelayMs + 40));
+    expect((await loadUnsyncedChange(id))?.body).toBeUndefined();
+    expect(patchCalls.at(-1)?.body).toBe(`${remote.body}解錠後`);
+  });
+
+  it("keeps input typed before yielding to a lower-id tab on screen, flagged unsaved and copyable", async () => {
+    // ADR-086 Decision 2 (review amendment): both tabs typed before hearing of
+    // each other, so the lower tab id keeps the article. This tab (higher id)
+    // becomes read-only, but its just-typed input is not discarded: it stays
+    // visible, is flagged as not yet saved, and can be copied out.
+    const id = "blog/yield-keeps-input.md";
+    await clearUnsyncedChange(id);
+    const remote = makeDoc({ id });
+    const { client, patchCalls } = createFakeClient(async (input) =>
+      jsonOk(makeDoc({ id, body: String(input.body), revision: "rev-2" })),
+    );
+    const { view, host, handle } = await mountEditor({
+      articleId: id,
+      articleType: "blog",
+      remote,
+      client,
+      // Long local-save windows keep the typed text in memory only, exactly
+      // the not-yet-in-IndexedDB state the amendment covers.
+      syncTimings: { ...FAST_TIMINGS, localSaveDelayMs: 10_000, localSaveMaxWaitMs: 10_000 },
+    });
+    const otherTab = new BroadcastChannel("cms-article-sync");
+    cleanups.push(() => otherTab.close());
+
+    await typeAtEnd(view, "譲る前の入力");
+    expect(await loadUnsyncedChange(id)).toBeUndefined();
+
+    // "\u0000-owner" sorts before any generated tab id, so this tab yields.
+    await act(async () => {
+      otherTab.postMessage({ type: "local-edit", tabId: "\u0000-owner", articleId: id });
+      await wait(30);
     });
 
-    expect((await loadUnsyncedChange(id))?.body).toBe(`${remote.body}自タブ`);
-    await act(() => wait(FAST_TIMINGS.remoteSaveDelayMs + 40));
-    expect(patchCalls.at(-1)?.body).toBe(`${remote.body}自タブ`);
+    expect(view.state.readOnly).toBe(true);
+    expect(handle.getMarkdown()).toBe(`${remote.body}譲る前の入力`);
+    expect(alertText(host)).toContain("このタブの入力はまだ保存されていません");
+    expect(await loadUnsyncedChange(id)).toBeUndefined();
+    expect(patchCalls).toHaveLength(0);
+
+    const writeText = vi.fn(async (_text: string) => {});
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    });
+    const copyButton = [...host.querySelectorAll("button")].find((b) =>
+      b.textContent?.includes("本文と Frontmatter をコピー"),
+    );
+    expect(copyButton).toBeDefined();
+    await act(async () => {
+      copyButton?.click();
+      await wait(20);
+    });
+    expect(writeText).toHaveBeenCalledTimes(1);
+    const copied = String(writeText.mock.calls[0]?.[0] ?? "");
+    expect(copied).toContain("譲る前の入力");
+    expect(copied).toContain(remote.frontmatterRaw.trim());
+
+    // Once the owner lets go, this tab can edit again and the text is still there.
+    await act(async () => {
+      otherTab.postMessage({ type: "cleared", tabId: "\u0000-owner", articleId: id });
+      await wait(20);
+    });
+    expect(view.state.readOnly).toBe(false);
+    expect(handle.getMarkdown()).toBe(`${remote.body}譲る前の入力`);
+
+    // The release above was a plain "cleared", not a synced remote: the kept
+    // input must now enter the ordinary save flow — onto this device, then to
+    // GitHub — instead of dying in memory when the copy-out banner goes away.
+    await act(() => wait(FAST_TIMINGS.remoteSaveDelayMs + 80));
+    expect(patchCalls.at(-1)?.body).toBe(`${remote.body}譲る前の入力`);
+    expect(await loadUnsyncedChange(id)).toBeUndefined();
   });
 
   it("stops waiting for another tab that went silent without saying goodbye", async () => {
@@ -827,7 +919,7 @@ describe("ArticleEditor autosync and protections", () => {
     const { client, patchCalls } = createFakeClient(async (input) =>
       jsonOk(makeDoc({ id, body: String(input.body), revision: "rev-2" })),
     );
-    const { view, host } = await mountEditor({
+    const { view, host, handle } = await mountEditor({
       articleId: id,
       articleType: "blog",
       remote,
@@ -841,13 +933,18 @@ describe("ArticleEditor autosync and protections", () => {
       otherTab.postMessage({ type: "local-edit", tabId: "crashed-tab", articleId: id });
       await wait(20);
     });
+    // Typed while locked: read-only, so it never reaches the document.
     await typeAtEnd(view, "取り残さない");
     expect(alertText(host)).toContain("別タブ");
+    expect(handle.getMarkdown()).toBe(remote.body);
 
     await act(() => wait(300));
 
     expect(alertText(host)).not.toContain("別タブ");
-    expect(patchCalls.at(-1)?.body).toBe(`${remote.body}取り残さない`);
+    expect(view.state.readOnly).toBe(false);
+    await typeAtEnd(view, "再入力");
+    await act(() => wait(FAST_TIMINGS.remoteSaveDelayMs + 40));
+    expect(patchCalls.at(-1)?.body).toBe(`${remote.body}再入力`);
   });
 
   it("does not let undo revert a change that arrived from another device", async () => {

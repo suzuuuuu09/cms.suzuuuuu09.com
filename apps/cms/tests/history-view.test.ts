@@ -251,7 +251,7 @@ describe("restoring a version from the editor", () => {
     expect(restoreCalls).toEqual([{ id: ID, revision: "rev-2", commit: COMMIT }]);
     expect(view.state.doc.toString()).toBe(VERSION.body);
     expect(host.querySelector('[role="region"][aria-label="変更履歴"]')).toBeNull();
-    expect(host.textContent).toContain("リモートと一致");
+    expect(host.textContent).toContain("GitHub と一致");
   });
 
   it("does not restore when the unsynced edits cannot reach GitHub", async () => {

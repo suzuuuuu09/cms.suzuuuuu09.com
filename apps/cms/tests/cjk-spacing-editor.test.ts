@@ -52,9 +52,12 @@ describe("CJK spacing on manual save (ADR-075)", () => {
     expect(patchCalls).toHaveLength(1);
     expect(patchCalls[0]?.body).toBe("日本語 API\n");
     expect(handle.getMarkdown()).toBe("日本語 API\n");
-    expect(host.querySelector('[role="status"]')?.textContent).toContain(
-      "整形 1 か所（Ctrl+Z で戻せます）",
-    );
+    // The save-status badge is a status region too now, so match by text.
+    expect(
+      [...host.querySelectorAll('[role="status"]')].find((node) =>
+        node.textContent?.includes("整形"),
+      )?.textContent,
+    ).toContain("整形 1 か所（Ctrl+Z で戻せます）");
 
     // A following manual save with nothing left to format hides the status.
     await act(async () => {
@@ -97,9 +100,11 @@ describe("CJK spacing on manual save (ADR-075)", () => {
 
     expect(patchCalls).toHaveLength(1);
     expect(patchCalls[0]?.body).toBe("日本語 API");
-    expect(host.querySelector('[role="status"]')?.textContent).toContain(
-      "整形 1 か所（Ctrl+Z で戻せます）",
-    );
+    expect(
+      [...host.querySelectorAll('[role="status"]')].find((node) =>
+        node.textContent?.includes("整形"),
+      )?.textContent,
+    ).toContain("整形 1 か所（Ctrl+Z で戻せます）");
   });
 
   it("undoes exactly the formatting in one step, keeping earlier typing", async () => {
