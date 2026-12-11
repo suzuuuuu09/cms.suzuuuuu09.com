@@ -120,6 +120,9 @@ ${COMMON}
   "auth login": `使い方: cms auth login
 
 cloudflared でログインします。表示された URL を、利用者がブラウザで承認します。
+ブラウザの承認待ちも --timeout の期限内です（既定 300 秒）。承認に時間がかかる場合は
+--timeout 600 のように長く指定してください。期限を過ぎると cloudflared を終了し、
+TIMEOUT が返ります。
 
 ${COMMON}
 

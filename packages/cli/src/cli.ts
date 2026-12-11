@@ -14,7 +14,7 @@ import {
   type UpdateArticleInput,
 } from "@cms/api-contract/schemas";
 import packageJson from "../package.json";
-import { createApi } from "./api";
+import { createApi, UNKNOWN_WRITE_HINT } from "./api";
 import { BUNDLED_DOCS, docTopics, findDoc } from "./docs";
 import { CliError, UsageError } from "./errors";
 import { type CommandName, HELP } from "./help";
@@ -87,7 +87,7 @@ export interface CliDeps {
   env: Record<string, string | undefined>;
   fetch: typeof fetch;
   readToken: (origin: string, signal: AbortSignal) => Promise<string>;
-  login: (origin: string) => Promise<void>;
+  login: (origin: string, signal: AbortSignal) => Promise<void>;
   logout: (origin: string, fetchImpl: typeof fetch, signal: AbortSignal) => Promise<void>;
   readStdin: () => Promise<Uint8Array>;
   convertImage?: (
@@ -146,6 +146,67 @@ function assertPositionals(positionals: string[], expected: number) {
   if (positionals.length > expected) {
     throw new UsageError(`余分な引数があります: ${positionals.slice(expected).join(" ")}`);
   }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/**
+ * The fields documentOutput dereferences: header values plus the raw body.
+ * Anything else in the payload passes through unchecked.
+ */
+function isDocumentLike(data: unknown): data is ArticleDocument {
+  return (
+    isRecord(data) &&
+    typeof data.id === "string" &&
+    typeof data.revision === "string" &&
+    typeof data.status === "string" &&
+    typeof data.ref === "string" &&
+    typeof data.frontmatterRaw === "string" &&
+    typeof data.body === "string"
+  );
+}
+
+interface ApiResponseBody {
+  data: unknown;
+  meta?: unknown;
+}
+
+/**
+ * Reads a 2xx body. Transport success does not mean the body is ours — a
+ * wrong origin or a proxy can answer 200 with HTML — so a JSON parse failure
+ * or a shape the command cannot use is UNEXPECTED_RESPONSE, never an
+ * INTERNAL_ERROR. Writes also get the unknown-result hint, because the save
+ * may already have happened. Settings responses keep their own
+ * SETTINGS_UNSUPPORTED handling and do not go through here.
+ */
+async function readApiJson(
+  response: Response,
+  validate: (body: ApiResponseBody) => boolean,
+  options: { write?: boolean } = {},
+): Promise<ApiResponseBody> {
+  const fail = (cause?: unknown): never => {
+    throw new CliError("UNEXPECTED_RESPONSE", "API の応答が正しくありません。", {
+      hint: options.write ? UNKNOWN_WRITE_HINT : undefined,
+      cause,
+    });
+  };
+
+  let body: unknown;
+  try {
+    body = await response.json();
+  } catch (cause) {
+    return fail(cause);
+  }
+  if (!isRecord(body) || !("data" in body)) {
+    return fail();
+  }
+  const parsed = body as unknown as ApiResponseBody;
+  if (!validate(parsed)) {
+    return fail();
+  }
+  return parsed;
 }
 
 function clearable<T>(name: string, value: T | undefined, clear: boolean | undefined) {
@@ -228,8 +289,24 @@ async function listArticles(args: string[], connect: () => Api): Promise<Output>
       status: oneOf("status", values.status, STATUSES),
     },
   });
-  const { data, meta } = await response.json();
-  return listOutput(data, meta);
+  const { data, meta } = await readApiJson(
+    response,
+    (body) =>
+      Array.isArray(body.data) &&
+      // listOutput dereferences id/status/title per entry; anything less
+      // would crash or print `undefined` instead of failing cleanly.
+      body.data.every(
+        (item) =>
+          isRecord(item) &&
+          typeof item.id === "string" &&
+          typeof item.status === "string" &&
+          typeof item.title === "string",
+      ) &&
+      isRecord(body.meta) &&
+      typeof body.meta.total === "number" &&
+      (body.meta.nextCursor === null || typeof body.meta.nextCursor === "string"),
+  );
+  return listOutput(data as ArticleSummary[], meta as ListArticlesMeta);
 }
 
 async function getArticle(args: string[], connect: () => Api): Promise<Output | string> {
@@ -242,8 +319,9 @@ async function getArticle(args: string[], connect: () => Api): Promise<Output | 
 
   const ref = values.main ? "main" : "draft";
   const response = await connect().articles.item.$get({ query: { id, ref } });
-  const { data } = await response.json();
-  return values.raw ? data.body : documentOutput(data);
+  const { data } = await readApiJson(response, (body) => isDocumentLike(body.data));
+  const document = data as ArticleDocument;
+  return values.raw ? document.body : documentOutput(document);
 }
 
 async function createArticle(args: string[], connect: () => Api, deps: CliDeps): Promise<Output> {
@@ -262,7 +340,10 @@ async function createArticle(args: string[], connect: () => Api, deps: CliDeps):
   };
 
   const response = await connect().articles.$post({ json: input });
-  return documentOutput((await response.json()).data);
+  const { data } = await readApiJson(response, (body) => isDocumentLike(body.data), {
+    write: true,
+  });
+  return documentOutput(data as ArticleDocument);
 }
 
 async function updateArticle(args: string[], connect: () => Api, deps: CliDeps): Promise<Output> {
@@ -296,7 +377,10 @@ async function updateArticle(args: string[], connect: () => Api, deps: CliDeps):
   }
 
   const response = await connect().articles.item.$patch({ json: { id, revision, ...changes } });
-  return documentOutput((await response.json()).data);
+  const { data } = await readApiJson(response, (body) => isDocumentLike(body.data), {
+    write: true,
+  });
+  return documentOutput(data as ArticleDocument);
 }
 
 async function lintArticle(args: string[], connect: () => Api, deps: CliDeps): Promise<Output> {
@@ -341,7 +425,11 @@ async function lintArticle(args: string[], connect: () => Api, deps: CliDeps): P
     const response = await connect().articles.item.$get({
       query: { id: required("記事ID", id), ref },
     });
-    body = (await response.json()).data.body;
+    const { data } = await readApiJson(
+      response,
+      (parsed) => isRecord(parsed.data) && typeof parsed.data.body === "string",
+    );
+    body = (data as { body: string }).body;
   }
 
   // The body never leaves the machine for linting, but the synced rules do
@@ -503,7 +591,14 @@ function showDoc(args: string[]): Output {
 
 async function authStatus(origin: string, connect: () => Api): Promise<Output> {
   const response = await connect().session.$get();
-  const { actor, email } = (await response.json()).data;
+  const { data } = await readApiJson(
+    response,
+    (body) =>
+      isRecord(body.data) &&
+      typeof body.data.actor === "string" &&
+      typeof body.data.email === "string",
+  );
+  const { actor, email } = data as { actor: string; email: string };
   return {
     data: { actor, email, apiUrl: origin },
     human: `ログイン中: ${email}（${actor}）\n接続先: ${origin}`,
@@ -519,8 +614,8 @@ function readOrigin(env: CliDeps["env"]): string {
   return url.origin;
 }
 
-function readTimeout(value: string | undefined): number {
-  const seconds = Number(value ?? 30);
+function readTimeout(value: string | undefined, defaultSeconds = 30): number {
+  const seconds = Number(value ?? defaultSeconds);
   // Node fires a longer timer at once.
   if (!(seconds > 0 && seconds <= 86_400)) {
     throw new UsageError("--timeout には 0 より大きく 86400 以下の秒数を指定してください。");
@@ -528,25 +623,95 @@ function readTimeout(value: string | undefined): number {
   return Math.ceil(seconds * 1000);
 }
 
-async function run(argv: string[], deps: CliDeps): Promise<Output | string> {
+/**
+ * Fallback --json detection for the paths where parsing never produced
+ * values (an unresolved command, or parseArgs itself rejecting the line).
+ * Tokens after `--` and values of string options do not count, mirroring
+ * parseArgs so `--title --json` cannot switch the output mode by accident.
+ */
+function detectJson(argv: string[]): boolean {
   const [group, action, ...args] = argv;
   const name = `${group} ${action}`;
   if (!Object.hasOwn(COMMAND_OPTIONS, name)) {
-    // Like --help: no origin, token, or network is touched.
-    if (argv.includes("--version") || argv.includes("-V")) {
-      return {
-        data: { version: VERSION },
-        human: `cms ${VERSION}\nDocs: cms docs list / cms docs show <topic>`,
-      };
+    // No command means no known option arities, so --json only counts as a
+    // top-level token: before any other option it cannot be an option value
+    // (`cms foo --title --json` must stay human output).
+    let seenOption = false;
+    for (const token of argv) {
+      if (token === "--") {
+        break;
+      }
+      if (token === "--json") {
+        return !seenOption;
+      }
+      if (token.startsWith("-") && token !== "-") {
+        seenOption = true;
+      }
     }
-    if (argv.length === 0 || argv.includes("--help") || argv.includes("-h")) {
+    return false;
+  }
+
+  const options: ParseArgsOptionsConfig = {
+    ...COMMAND_OPTIONS[name as CommandName],
+    ...COMMON_OPTIONS,
+  };
+  let skipNext = false;
+  for (const token of args) {
+    if (skipNext) {
+      skipNext = false;
+      continue;
+    }
+    if (token === "--") {
+      break;
+    }
+    if (token === "--json") {
+      return true;
+    }
+    if (token.startsWith("--") && !token.includes("=")) {
+      if (options[token.slice(2)]?.type === "string") {
+        skipNext = true;
+      }
+    }
+  }
+  return false;
+}
+
+interface JsonState {
+  value: boolean;
+}
+
+async function run(argv: string[], deps: CliDeps, jsonState: JsonState): Promise<Output | string> {
+  const [group, action, ...args] = argv;
+  const name = `${group} ${action}`;
+  if (!Object.hasOwn(COMMAND_OPTIONS, name)) {
+    // Like --help: no origin, token, or network is touched. But top-level
+    // --help/--version only succeed when no command words are present;
+    // `cms foo --version` is a usage error, not a successful version print.
+    if (argv.length === 0) {
       return `${HELP[""]}\n`;
     }
+    const topLevelTokens = ["--help", "-h", "--version", "-V", "--json"];
+    if (argv.every((token) => topLevelTokens.includes(token))) {
+      jsonState.value = argv.includes("--json");
+      if (argv.includes("--version") || argv.includes("-V")) {
+        return {
+          data: { version: VERSION },
+          human: `cms ${VERSION}\nDocs: cms docs list / cms docs show <topic>`,
+        };
+      }
+      if (argv.includes("--help") || argv.includes("-h")) {
+        return `${HELP[""]}\n`;
+      }
+    }
+    jsonState.value = detectJson(argv);
     throw new UsageError(`コマンドがありません: ${argv.slice(0, 2).join(" ")}`);
   }
 
   const command = name as CommandName;
   const { values, positionals } = parse(args, COMMAND_OPTIONS[command]);
+  // From here the parsed flag decides JSON output, never a raw token scan:
+  // `--json` as an option value or after `--` must not switch modes.
+  jsonState.value = Boolean(values.json);
   if (values.help) {
     return `${HELP[command]}\n`;
   }
@@ -595,7 +760,9 @@ async function run(argv: string[], deps: CliDeps): Promise<Output | string> {
       return authStatus(origin, connect);
     case "auth login":
       assertPositionals(positionals, 0);
-      await deps.login(origin);
+      // Waiting for a browser approval (often with 2FA) needs far longer
+      // than the 30s request default; an explicit --timeout still wins.
+      await deps.login(origin, AbortSignal.timeout(readTimeout(values.timeout, 300)));
       return { data: { loggedIn: true, apiUrl: origin }, human: "ログインしました。" };
     case "auth logout":
       assertPositionals(positionals, 0);
@@ -619,15 +786,54 @@ function toCliError(error: unknown): CliError {
   return new CliError("INTERNAL_ERROR", error instanceof Error ? error.message : String(error));
 }
 
+export interface BunReexecPlan {
+  needsBun: boolean;
+  json: boolean;
+}
+
+/**
+ * Decides on Node whether a validated `image upload` must be restarted
+ * under Bun. The command is really parsed (not scanned for `--help`):
+ * help and usage errors stay on Node so they exit 0/2 without Bun, and
+ * only an invocation that would actually convert an image crosses over.
+ */
+export function imageUploadNeedsBun(
+  argv: string[],
+  env: Record<string, string | undefined>,
+): BunReexecPlan {
+  const [group, action, ...args] = argv;
+  if (`${group} ${action}` !== "image upload") {
+    return { needsBun: false, json: false };
+  }
+  try {
+    const { values, positionals } = parse(args, COMMAND_OPTIONS["image upload"]);
+    const json = Boolean(values.json);
+    if (values.help || positionals.length !== 1 || values.article === undefined) {
+      return { needsBun: false, json };
+    }
+    // The same origin/timeout validation run() applies before any upload
+    // work, so a bad CMS_API_URL or --timeout is a usage error on Node
+    // (exit 2), not BUN_REQUIRED (exit 1).
+    readOrigin(env);
+    readTimeout(values.timeout);
+    return { needsBun: true, json };
+  } catch {
+    // Let runCli on Node report the usage error itself.
+    return { needsBun: false, json: detectJson(argv) };
+  }
+}
+
 /** Runs one command and returns its exit code. */
 export async function runCli(argv: string[], deps: CliDeps): Promise<0 | 1 | 2> {
-  const json = argv.includes("--json");
+  // The parsed --json flag wins once the command is resolved; the scan here
+  // only covers failures before any values exist.
+  const jsonState: JsonState = { value: detectJson(argv) };
 
   try {
-    const output = await run(argv, deps);
+    const output = await run(argv, deps, jsonState);
     if (typeof output === "string") {
       deps.stdout(output);
-    } else if (json) {
+    } else if (jsonState.value) {
       deps.stdout(`${JSON.stringify({ data: output.data, meta: output.meta })}\n`);
     } else {
       deps.stdout(output.human.endsWith("\n") ? output.human : `${output.human}\n`);
@@ -637,7 +843,7 @@ export async function runCli(argv: string[], deps: CliDeps): Promise<0 | 1 | 2> 
     const error = toCliError(cause);
     const { code, message, hint, details } = error;
 
-    if (json) {
+    if (jsonState.value) {
       deps.stderr(`${JSON.stringify({ error: { code, message, hint, details } })}\n`);
     } else {
       const lines = [`${code}: ${message}`, hint, details && JSON.stringify(details)];

@@ -4,7 +4,7 @@ import { authRequired, CliError } from "./errors";
 const MAX_READ_ATTEMPTS = 3;
 const RETRYABLE_STATUSES = [502, 503, 504];
 
-const UNKNOWN_WRITE_HINT =
+export const UNKNOWN_WRITE_HINT =
   "保存されたかどうか不明です。`cms article get <id>` で確認してから、必要な場合だけやり直してください。";
 
 export interface ApiOptions {

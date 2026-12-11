@@ -1,4 +1,4 @@
-import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MAX_ASSET_UPLOAD_BYTES } from "@cms/api-contract/assets";
@@ -7,8 +7,8 @@ import { type CmsApiHandlers, createCmsApiApp } from "@cms/api-contract/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { createMockArticleHandlers } from "../../../apps/cms/src/server/mock/article-store";
 import { FakeAssetBucket, fakeReserve, webpBytes } from "../../../apps/cms/tests/fake-asset-bucket";
-import { logout } from "../src/auth";
-import { type CliDeps, runCli } from "../src/cli";
+import { login, logout } from "../src/auth";
+import { type CliDeps, imageUploadNeedsBun, runCli } from "../src/cli";
 import { authRequired } from "../src/errors";
 import type { LintMessage, LintTextInput } from "../src/textlint";
 
@@ -254,6 +254,343 @@ describe("command line", () => {
 
     expect(await errorCode("article", "list")).toEqual({ exitCode: 2, code: "USAGE_ERROR" });
     expect(readToken).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["an unknown command with --help", ["article", "delete", "blog/a.md", "--help"]],
+    ["an unknown command with --version", ["foo", "--version"]],
+    ["an unknown command with -V", ["foo", "-V"]],
+  ])("rejects %s with a usage error instead of succeeding", async (_name, argv) => {
+    const { cms, readToken } = setup();
+
+    const result = await cms(...argv);
+    expect(result.exitCode).toBe(2);
+    expect(result.stdout).toBe("");
+    expect(result.stderr).toContain("USAGE_ERROR");
+    expect(readToken).not.toHaveBeenCalled();
+  });
+
+  it("does not enter JSON mode when --json is an option value", async () => {
+    const { cms } = setup();
+
+    const created = await cms(
+      "article",
+      "create",
+      "--type",
+      "blog",
+      "--slug",
+      "json-title",
+      "--title=--json",
+    );
+    expect(created.exitCode).toBe(0);
+    expect(created.stderr).toBe("");
+    expect(created.stdout).toContain("id: blog/json-title.md");
+    expect(created.stdout.startsWith("{")).toBe(false);
+
+    // `--title --json` is ambiguous for parseArgs, so it is a usage error;
+    // that error must be human output, not JSON selected by the value token.
+    const ambiguous = await cms(
+      "article",
+      "create",
+      "--type",
+      "blog",
+      "--slug",
+      "post",
+      "--title",
+      "--json",
+    );
+    expect(ambiguous.exitCode).toBe(2);
+    expect(ambiguous.stdout).toBe("");
+    expect(ambiguous.stderr.startsWith("USAGE_ERROR:")).toBe(true);
+  });
+
+  it("does not enter JSON mode for --json after --", async () => {
+    const { cms } = setup();
+
+    const result = await cms("article", "get", "--", "--json");
+    expect(result.exitCode).toBe(1);
+    expect(result.stdout).toBe("");
+    expect(result.stderr).toMatch(/^[A-Z_]+: /);
+    expect(() => JSON.parse(result.stderr)).toThrow();
+  });
+
+  it("only accepts --json as a top-level token for an unknown command", async () => {
+    const { cms } = setup();
+
+    // `--json` after --title can only be that option's value here.
+    const asValue = await cms("foo", "--title", "--json");
+    expect(asValue.exitCode).toBe(2);
+    expect(asValue.stdout).toBe("");
+    expect(asValue.stderr.startsWith("USAGE_ERROR:")).toBe(true);
+
+    const topLevel = await cms("foo", "--json");
+    expect(topLevel.exitCode).toBe(2);
+    expect(JSON.parse(topLevel.stderr).error.code).toBe("USAGE_ERROR");
+  });
+
+  it("shows image upload help and usage errors without a Bun converter", async () => {
+    const { cms, errorCode } = setup();
+
+    const help = await cms("image", "upload", "--help");
+    expect(help.exitCode).toBe(0);
+    expect(help.stderr).toBe("");
+    expect(help.stdout).toContain("使い方: cms image upload");
+
+    expect(await errorCode("image", "upload")).toEqual({ exitCode: 2, code: "USAGE_ERROR" });
+  });
+});
+
+describe("image upload Bun restart decision", () => {
+  it.each([
+    ["--help", ["image", "upload", "--help"]],
+    ["-h", ["image", "upload", "-h"]],
+    ["no file", ["image", "upload", "--article", "blog/post.md"]],
+    ["no --article", ["image", "upload", "photo.png"]],
+    ["an extra argument", ["image", "upload", "a.png", "b.png", "--article", "blog/post.md"]],
+    ["an unknown option", ["image", "upload", "photo.png", "--article", "blog/post.md", "--wat"]],
+  ])("keeps %s on Node without Bun", (_name, argv) => {
+    expect(imageUploadNeedsBun(argv, {}).needsBun).toBe(false);
+  });
+
+  it("restarts only a validated upload under Bun", () => {
+    expect(
+      imageUploadNeedsBun(["image", "upload", "photo.png", "--article", "blog/post.md"], {}),
+    ).toEqual({ needsBun: true, json: false });
+    expect(
+      imageUploadNeedsBun(
+        ["image", "upload", "photo.png", "--article", "blog/post.md", "--json"],
+        {},
+      ),
+    ).toEqual({ needsBun: true, json: true });
+    // `--json` as an option value is not JSON mode.
+    expect(imageUploadNeedsBun(["image", "upload", "photo.png", "--article=--json"], {})).toEqual({
+      needsBun: true,
+      json: false,
+    });
+    expect(imageUploadNeedsBun(["article", "list"], {})).toEqual({
+      needsBun: false,
+      json: false,
+    });
+  });
+
+  it("keeps an upload with a bad --timeout or CMS_API_URL on Node as a usage error", () => {
+    const upload = ["image", "upload", "photo.png", "--article", "blog/post.md"];
+    expect(imageUploadNeedsBun([...upload, "--timeout", "0"], {}).needsBun).toBe(false);
+    expect(imageUploadNeedsBun(upload, { CMS_API_URL: "http://cms.example.com" }).needsBun).toBe(
+      false,
+    );
+    expect(imageUploadNeedsBun(upload, { CMS_API_URL: "https://cms.example.com" }).needsBun).toBe(
+      true,
+    );
+  });
+});
+
+describe("malformed successful responses", () => {
+  it("reports a non-JSON list response as UNEXPECTED_RESPONSE", async () => {
+    const { errorCode, fetchMock } = setup();
+    fetchMock.mockResolvedValue(new Response("not json", { status: 200 }));
+
+    expect(await errorCode("article", "list")).toEqual({
+      exitCode: 1,
+      code: "UNEXPECTED_RESPONSE",
+    });
+  });
+
+  it("reports a wrong-shaped list response as UNEXPECTED_RESPONSE", async () => {
+    const { errorCode, fetchMock } = setup();
+    fetchMock.mockResolvedValue(Response.json({ data: {}, meta: {} }));
+
+    expect(await errorCode("article", "list")).toEqual({
+      exitCode: 1,
+      code: "UNEXPECTED_RESPONSE",
+    });
+  });
+
+  it.each([
+    ["a null entry", { data: [null], meta: {} }],
+    ["an entry without the listed fields", { data: [{}], meta: { total: 0, nextCursor: null } }],
+    ["meta without total and nextCursor", { data: [], meta: {} }],
+    ["a non-string nextCursor", { data: [], meta: { total: 0, nextCursor: 42 } }],
+  ])("reports a list response with %s as UNEXPECTED_RESPONSE", async (_name, body) => {
+    const { errorCode, fetchMock } = setup();
+    fetchMock.mockResolvedValue(Response.json(body));
+
+    expect(await errorCode("article", "list")).toEqual({
+      exitCode: 1,
+      code: "UNEXPECTED_RESPONSE",
+    });
+  });
+
+  it("reports a non-JSON article response as UNEXPECTED_RESPONSE", async () => {
+    const { errorCode, fetchMock } = setup();
+    fetchMock.mockResolvedValue(new Response("<html>not json</html>", { status: 200 }));
+
+    expect(await errorCode("article", "get", "about.md")).toEqual({
+      exitCode: 1,
+      code: "UNEXPECTED_RESPONSE",
+    });
+  });
+
+  it("reports a wrong-shaped article response as UNEXPECTED_RESPONSE", async () => {
+    const { errorCode, fetchMock } = setup();
+    fetchMock.mockResolvedValue(Response.json({ data: {} }));
+
+    expect(await errorCode("article", "get", "about.md")).toEqual({
+      exitCode: 1,
+      code: "UNEXPECTED_RESPONSE",
+    });
+  });
+
+  it("marks a create whose response is malformed as possibly saved", async () => {
+    const { cms, fetchMock } = setup();
+    fetchMock.mockResolvedValue(new Response("not json", { status: 200 }));
+
+    const result = await cms("article", "create", "--type", "blog", "--slug", "post");
+    expect(result.exitCode).toBe(1);
+    expect(result.stdout).toBe("");
+    expect(result.stderr).toContain("UNEXPECTED_RESPONSE");
+    expect(result.stderr).toContain("保存されたかどうか不明");
+  });
+
+  it("marks an update whose response has the wrong shape as possibly saved", async () => {
+    const { cms, fetchMock } = setup();
+    fetchMock.mockResolvedValue(Response.json({ data: {} }));
+
+    const result = await cms("article", "update", "about.md", "--revision", "r", "--title", "x");
+    expect(result.exitCode).toBe(1);
+    expect(result.stdout).toBe("");
+    expect(result.stderr).toContain("UNEXPECTED_RESPONSE");
+    expect(result.stderr).toContain("保存されたかどうか不明");
+  });
+
+  it("reports a non-JSON login status response as UNEXPECTED_RESPONSE", async () => {
+    const { errorCode, fetchMock } = setup();
+    fetchMock.mockResolvedValue(new Response("not json", { status: 200 }));
+
+    expect(await errorCode("auth", "status")).toEqual({ exitCode: 1, code: "UNEXPECTED_RESPONSE" });
+  });
+
+  it("reports a non-JSON article fetch for lint as UNEXPECTED_RESPONSE", async () => {
+    const { errorCode, fetchMock } = setup({ lintText: async () => [] });
+    fetchMock.mockResolvedValueOnce(new Response("not json", { status: 200 }));
+
+    expect(await errorCode("article", "lint", "about.md")).toEqual({
+      exitCode: 1,
+      code: "UNEXPECTED_RESPONSE",
+    });
+  });
+});
+
+describe("auth login timeout", () => {
+  it("passes an abort signal that fires at --timeout to login", async () => {
+    let seenSignal: AbortSignal | undefined;
+    const { cms } = setup({
+      login: (_origin, signal) =>
+        new Promise<void>((_resolve, reject) => {
+          seenSignal = signal;
+          signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+        }),
+    });
+
+    const result = await cms("auth", "login", "--timeout", "0.01", "--json");
+    expect(result.exitCode).toBe(1);
+    expect(result.stdout).toBe("");
+    expect(JSON.parse(result.stderr).error.code).toBe("TIMEOUT");
+    expect(seenSignal).toBeInstanceOf(AbortSignal);
+    expect(seenSignal?.aborted).toBe(true);
+  });
+
+  it("defaults auth login to a 300 second wait, with --timeout still winning when given", async () => {
+    const timeouts: number[] = [];
+    const realTimeout = AbortSignal.timeout;
+    vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
+      timeouts.push(ms);
+      return realTimeout(ms);
+    });
+    let seenSignal: AbortSignal | undefined;
+    const { cms } = setup({
+      login: async (_origin, signal) => {
+        seenSignal = signal;
+      },
+    });
+
+    try {
+      const without = await cms("auth", "login");
+      expect(without).toEqual({ exitCode: 0, stdout: "ログインしました。\n", stderr: "" });
+      expect(timeouts).toEqual([300_000]);
+      expect(seenSignal?.aborted).toBe(false);
+
+      timeouts.length = 0;
+      const explicit = await cms("auth", "login", "--timeout", "60");
+      expect(explicit.exitCode).toBe(0);
+      expect(timeouts).toEqual([60_000]);
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
+  it("escalates to SIGKILL when cloudflared ignores SIGTERM", async () => {
+    const pidFile = join(dir, "cloudflared.pid");
+    // A shell fake starts fast enough that its SIGTERM trap is installed
+    // long before the 1s deadline below, even under parallel test load.
+    await writeFile(
+      join(dir, "cloudflared"),
+      [
+        "#!/bin/sh",
+        "trap '' TERM",
+        `printf '%s' "$$" > "$FAKE_CLOUDFLARED_PID_FILE"`,
+        "while true; do sleep 1; done",
+        "",
+      ].join("\n"),
+      { mode: 0o755 },
+    );
+    const originalPath = process.env.PATH;
+    process.env.PATH = `${dir}:${originalPath ?? ""}`;
+    process.env.FAKE_CLOUDFLARED_PID_FILE = pidFile;
+    const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+    let pid: number | undefined;
+    try {
+      const pending = login("https://cms-cli.example.com", AbortSignal.timeout(1000));
+      // The fake writes its pid only after installing the SIGTERM handler,
+      // so waiting for the file proves the deadline will exercise escalation.
+      for (let attempt = 0; pid === undefined && attempt < 200; attempt++) {
+        pid = Number(await readFile(pidFile, "utf8").catch(() => "")) || undefined;
+        if (pid === undefined) {
+          await wait(25);
+        }
+      }
+      expect(pid).toBeDefined();
+      await expect(pending).rejects.toMatchObject({ code: "TIMEOUT" });
+
+      let alive = true;
+      for (let attempt = 0; alive && attempt < 120; attempt++) {
+        try {
+          process.kill(pid ?? 0, 0);
+        } catch {
+          alive = false;
+        }
+        if (alive) {
+          await wait(50);
+        }
+      }
+      expect(alive).toBe(false);
+    } finally {
+      if (pid !== undefined) {
+        try {
+          process.kill(pid, "SIGKILL");
+        } catch {
+          // Already gone.
+        }
+      }
+      process.env.PATH = originalPath;
+      delete process.env.FAKE_CLOUDFLARED_PID_FILE;
+    }
+  }, 15_000);
+
+  it("fails login with TIMEOUT at once when the signal is already aborted", async () => {
+    await expect(
+      login("https://cms-cli.suzuuuuu09.com", AbortSignal.abort()),
+    ).rejects.toMatchObject({ code: "TIMEOUT" });
   });
 });
 

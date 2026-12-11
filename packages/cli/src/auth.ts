@@ -40,15 +40,58 @@ export function readAccessToken(origin: string, signal: AbortSignal): Promise<st
   });
 }
 
-export function login(origin: string): Promise<void> {
+export function login(origin: string, signal: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
+    const timeoutError = () =>
+      new CliError("TIMEOUT", "時間内に応答がありませんでした。", {
+        hint: "ブラウザでの承認が間に合いませんでした。`--timeout` を長くしてやり直してください。",
+        cause: signal.reason,
+      });
+    if (signal.aborted) {
+      reject(timeoutError());
+      return;
+    }
+
     // Without --quiet cloudflared prints the token.
     const child = spawn("cloudflared", ["access", "login", "--quiet", origin], {
       stdio: ["ignore", process.stderr, process.stderr],
     });
 
-    child.on("error", (error) => reject(cloudflaredFailed(error)));
+    // The browser approval wait is the deadline too: ending cloudflared here
+    // keeps `auth login` from hanging until the user kills it by hand.
+    // Whichever settles first wins, so a child that already exited 0 is not
+    // flipped to TIMEOUT by a deadline firing right afterwards.
+    let settled = false;
+    let killTimer: ReturnType<typeof setTimeout> | undefined;
+    const onAbort = () => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      child.kill();
+      // SIGTERM can be ignored; escalate so the child cannot outlive login.
+      killTimer = setTimeout(() => child.kill("SIGKILL"), 2000);
+      reject(timeoutError());
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+
+    child.on("error", (error) => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      signal.removeEventListener("abort", onAbort);
+      reject(cloudflaredFailed(error));
+    });
     child.on("exit", (code) => {
+      if (killTimer !== undefined) {
+        clearTimeout(killTimer);
+      }
+      if (settled) {
+        return;
+      }
+      settled = true;
+      signal.removeEventListener("abort", onAbort);
       if (code === 0) {
         resolve();
       } else {
