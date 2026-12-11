@@ -30,6 +30,17 @@ describe("ASSET_KEY_RE", () => {
   });
 });
 
+describe("extractReferencedAssetKeys wiki embeds", () => {
+  it("finishes within a second on a body of unclosed wiki embeds", () => {
+    const startedAt = performance.now();
+
+    const references = extractReferencedAssetKeys([article("", "![[".repeat(300_000))]);
+
+    expect(references.size).toBe(0);
+    expect(performance.now() - startedAt).toBeLessThan(1000);
+  });
+});
+
 describe("extractReferencedAssetKeys frontmatter media fields", () => {
   it("extracts a bare thumbnail filename", () => {
     const references = extractReferencedAssetKeys([article("thumbnail: cover-123.webp\n")]);

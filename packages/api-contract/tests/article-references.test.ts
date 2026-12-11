@@ -37,6 +37,77 @@ describe("findReferencedPaths", () => {
     expect(findReferencedPaths(body)).toEqual(new Set());
   });
 
+  it("ignores a wiki-style article link quoted inside a closed fence", () => {
+    const body = [
+      "```md",
+      "[[/blog/fenced-wiki]]",
+      "![[a.png]]",
+      "https://suzuuuuu09.com/blog/fenced-url",
+      "```",
+      "https://suzuuuuu09.com/blog/after-fence",
+    ].join("\n");
+
+    expect([...findReferencedPaths(body)]).toEqual(["/blog/after-fence"]);
+  });
+
+  it("does not treat an unclosed fence as code, but still removes a later closed fence", () => {
+    const body = [
+      "~~~~",
+      "https://suzuuuuu09.com/blog/after-unclosed-fence",
+      "```md",
+      "https://suzuuuuu09.com/blog/inside-later-fence",
+      "```",
+      "https://suzuuuuu09.com/blog/after-later-fence",
+    ].join("\n");
+
+    expect([...findReferencedPaths(body)].sort()).toEqual([
+      "/blog/after-later-fence",
+      "/blog/after-unclosed-fence",
+    ]);
+  });
+
+  it("requires the closing fence to be at least as long as the opening fence", () => {
+    const body = [
+      "````md",
+      "https://suzuuuuu09.com/blog/inside-long",
+      "```",
+      "https://suzuuuuu09.com/blog/still-inside-long",
+      "``````",
+      "https://suzuuuuu09.com/blog/after-long",
+      "```md",
+      "https://suzuuuuu09.com/blog/inside-short",
+      "`````",
+      "https://suzuuuuu09.com/blog/after-short",
+    ].join("\n");
+
+    expect([...findReferencedPaths(body)].sort()).toEqual([
+      "/blog/after-long",
+      "/blog/after-short",
+    ]);
+  });
+
+  it("finishes within a second on fence-heavy bodies with and without a closing fence", () => {
+    const unclosed = "````\n" + "```\n".repeat(200_000);
+    // Every opener here is unclosed because each later run is shorter.
+    const decreasingRuns: string[] = [];
+    for (let length = 1000; length >= 3; length -= 1) {
+      decreasingRuns.push("`".repeat(length));
+    }
+    const decreasing = decreasingRuns.join("\n") + "\n" + "x\n".repeat(200_000);
+
+    let startedAt = performance.now();
+    expect(findReferencedPaths("```\n".repeat(200_000))).toEqual(new Set());
+    expect(performance.now() - startedAt).toBeLessThan(1000);
+
+    startedAt = performance.now();
+    expect(findReferencedPaths(unclosed)).toEqual(new Set());
+    expect(performance.now() - startedAt).toBeLessThan(1000);
+
+    startedAt = performance.now();
+    expect(findReferencedPaths(decreasing)).toEqual(new Set());
+    expect(performance.now() - startedAt).toBeLessThan(1000);
+  });
+
   it("ends a URL at the punctuation that follows it in a sentence", () => {
     const body = [
       "詳しくは https://suzuuuuu09.com/blog/exhibit-tgs-2025。",
