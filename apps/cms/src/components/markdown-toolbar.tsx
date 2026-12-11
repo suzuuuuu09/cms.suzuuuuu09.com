@@ -150,11 +150,16 @@ export function MarkdownToolbar({
   // fade so the last button scrolls clear of it. Buttons stay
   // 44px tall (ADR-086 Decision 6), since this toolbar only shows below
   // the desktop breakpoint.
+  // ADR-090 Decision 5: below lg the row is there only while the body is being
+  // edited — the editor cell carries group/editing, and the toolbar buttons
+  // keep focus in the editor (onPointerDown preventDefault), so focus-within
+  // survives a tap. The extra lg group-hidden keeps the more specific
+  // focus-within display from winning over lg:hidden on the desktop.
   return (
     <div
       role="toolbar"
       aria-label="Markdown"
-      className="flex flex-nowrap shrink-0 gap-1 overflow-x-auto border-t border-border bg-card py-1 pl-2 pr-8 [-webkit-mask-image:linear-gradient(to_right,black_calc(100%_-_2rem),transparent)] [mask-image:linear-gradient(to_right,black_calc(100%_-_2rem),transparent)] lg:hidden"
+      className="hidden flex-nowrap shrink-0 gap-1 overflow-x-auto border-t border-border bg-card py-1 pl-2 pr-8 [-webkit-mask-image:linear-gradient(to_right,black_calc(100%_-_2rem),transparent)] [mask-image:linear-gradient(to_right,black_calc(100%_-_2rem),transparent)] group-focus-within/editing:flex lg:hidden lg:group-focus-within/editing:hidden"
     >
       {buttons.map(({ label, Icon, action }) => (
         <button

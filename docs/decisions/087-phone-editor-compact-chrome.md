@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Accepted（Decision 1 の上部の1行は [ADR-090](090-phone-editor-single-bar.md) Decision 1 で置き換え）
 
 ## Date
 
