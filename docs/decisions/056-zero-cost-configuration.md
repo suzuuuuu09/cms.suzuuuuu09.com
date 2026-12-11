@@ -103,5 +103,5 @@ Cloudflare 側で止められないため、CMS が自分で止める。
 | R2 に書き込める API トークン | 確認済み。CMS 以外に4つあり、どれも別のプロジェクトのもので、権限の対象はアカウント全体（ADR-085） |
 | Access のポリシーと席 | 確認済み。人が使うポリシーは利用者のメールアドレス1つだけを許可し、Web 用は TOTP の2段階認証を求める。使われていない席は730時間（約1か月）で外れる |
 | Cloudflare の予算アラート | 確認済み。1ドルで設定されている |
-| GitHub の予算0ドル・Stop usage | 確認済み（画面）。Actions・Codespaces・Packages・Git LFS・AI Credit の予算がどれも $0 で、Usage blocked。支払い方法の有無は画面から読み取れなかったが、予算で止まるので判断に影響しない |
+| GitHub の予算0ドル・Stop usage | 確認済み（画面）。Actions・Codespaces・Packages・Git LFS・AI Credit の予算がどれも $0 で、Usage blocked。支払い方法の有無は未確認だが、予算で止まるので判断に影響しない |
 | GitHub Actions の使用分数 | 確認済み。12月の請求は0ドル。非公開リポジトリの使用は約90分で、Free に含まれる2,000分に対して余裕がある。テスト用リポジトリの `poc-push.yml` は、今は消さなくてよい |
