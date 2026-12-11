@@ -520,6 +520,50 @@ describe("uploading one MP4 video as a stream (ADR-080)", () => {
     expect(bucket.deletes).toEqual([recordKey]);
   });
 
+  it("gives back the retry's reserved bytes when R2 rejects the declared hash on a record-only retry (ADR-096)", async () => {
+    const bucket = new FakeAssetBucket();
+    const workingPut = bucket.put.bind(bucket);
+    // The first attempt declares a hash that does not match the body, but the
+    // body write fails with a storage error before R2 can judge the hash, so
+    // only the idempotency record survives into the retry.
+    bucket.put = async (key, value, options) => {
+      if (key === VIDEO_KEY) {
+        throw new Error("storage backend exploded");
+      }
+      return workingPut(key, value, options);
+    };
+    const { reserve, upload } = setup({ bucket });
+    const wrongSha = await sha256Hex(new TextEncoder().encode("a different video"));
+
+    let firstError: unknown;
+    try {
+      await upload(await videoInput({}, wrongSha));
+    } catch (error) {
+      firstError = error;
+    }
+    expect((firstError as Error).message).toBe("storage backend exploded");
+    expect(reserve.released).toEqual([]);
+    const recordKey = bucket.puts[0]?.key ?? "";
+    expect(bucket.objects.has(recordKey)).toBe(true);
+    expect(bucket.objects.has(VIDEO_KEY)).toBe(false);
+
+    bucket.put = workingPut;
+    bucket.puts.length = 0;
+    bucket.deletes.length = 0;
+    reserve.calls.length = 0;
+
+    const error = await errorOf(upload(await videoInput({}, wrongSha)));
+
+    expectError(error, 400, "VALIDATION_ERROR");
+    expect(reserve.calls).toEqual([{ bytes: VIDEO_BODY.byteLength, classAOperations: 1 }]);
+    // The first attempt reserved id 1 and was not released; id 2 is this retry's.
+    expect(reserve.released).toEqual([2]);
+    // Unlike a new upload, the pre-existing record is not deleted (ADR-080).
+    expect(bucket.objects.has(recordKey)).toBe(true);
+    expect(bucket.deletes).toEqual([]);
+    expect(bucket.objects.has(VIDEO_KEY)).toBe(false);
+  });
+
   it("still answers the hash mismatch when giving the reserved bytes back fails (ADR-096)", async () => {
     const reserve = fakeReserve({ ok: true, reservationId: 1 }, new Error("release unreadable"));
     const { bucket, upload } = setup({ reserve });
