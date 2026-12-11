@@ -301,6 +301,7 @@ describe("convertImageFile", () => {
     ).catch((caught) => caught);
 
     expect((error as Error).message).toMatch(/大きすぎます/);
+    expect((error as Error).message).toMatch(/元の画像を小さくして/);
     expect((error as ImageConversionError).kind).toBe("too-large");
   });
 
@@ -321,6 +322,7 @@ describe("convertImageFile", () => {
 
     expect(error).toBeInstanceOf(ImageConversionError);
     expect((error as Error).message).toMatch(/WebP 形式の画像を出力できない/);
+    expect((error as Error).message).toMatch(/別のブラウザでお試し/);
     expect((error as ImageConversionError).kind).toBe("unsupported-webp");
     expect(isDeterministicConversionError(error)).toBe(true);
     expect(fake.closed()).toBe(1);
@@ -355,6 +357,7 @@ describe("convertImageFile", () => {
     const error: unknown = await convertImageFile(file, env).catch((caught) => caught);
 
     expect((error as Error).message).toMatch(/画像を読み込めませんでした/);
+    expect((error as Error).message).toMatch(/別の形式で保存し直して/);
     expect((error as ImageConversionError).kind).toBe("unreadable");
     expect(isDeterministicConversionError(error)).toBe(false);
   });
@@ -374,6 +377,8 @@ describe("convertImageFile", () => {
     const error: unknown = await convertImageFile(file, env).catch((caught) => caught);
 
     expect(error).toBeInstanceOf(ImageConversionError);
+    expect((error as Error).message).toMatch(/画像を変換できませんでした/);
+    expect((error as Error).message).toMatch(/別の形式で保存し直して/);
     expect((error as ImageConversionError).kind).toBe("conversion-failed");
     expect(isDeterministicConversionError(error)).toBe(false);
   });

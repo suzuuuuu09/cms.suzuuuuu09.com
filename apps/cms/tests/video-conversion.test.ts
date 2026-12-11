@@ -129,6 +129,7 @@ describe("assertVideoUploadSize", () => {
     }
     expect(caught).toBeInstanceOf(VideoConversionError);
     expect((caught as VideoConversionError).kind).toBe("too-large");
+    expect((caught as Error).message).toMatch(/元の動画を短くするか画質を下げて/);
     expect(isDeterministicVideoConversionError(caught)).toBe(true);
   });
 });
@@ -244,6 +245,27 @@ describe("convertVideoFile with an injected converter", () => {
     const error: unknown = await convertVideoFile(file, env).catch((caught) => caught);
 
     expect(error).toBeInstanceOf(VideoConversionError);
+    expect((error as Error).message).toMatch(/元の動画を短くするか画質を下げて/);
     expect((error as VideoConversionError).kind).toBe("too-large");
+  });
+
+  it("tells the user the next step when conversion itself fails", async () => {
+    const env: VideoConversionEnv = {
+      async createConversion() {
+        return {
+          async execute() {
+            throw new Error("encoder exploded");
+          },
+          async cancel() {},
+        };
+      },
+    };
+
+    const error: unknown = await convertVideoFile(file, env).catch((caught) => caught);
+
+    expect(error).toBeInstanceOf(VideoConversionError);
+    expect((error as Error).message).toMatch(/動画を変換できませんでした/);
+    expect((error as Error).message).toMatch(/別の形式で保存し直して/);
+    expect((error as VideoConversionError).kind).toBe("conversion-failed");
   });
 });
