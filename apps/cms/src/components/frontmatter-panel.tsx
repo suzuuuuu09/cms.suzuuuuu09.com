@@ -240,6 +240,8 @@ export function FrontmatterPanel({
           size="sm"
           variant={showForm ? "secondary" : "ghost"}
           aria-pressed={showForm}
+          // Not colour alone: the secondary tint is nearly the background in light mode.
+          className={showForm ? "font-bold underline underline-offset-4" : undefined}
           // YAML that does not parse cannot fill the form; the alert below says why.
           onClick={() => {
             if (read.ok) {
@@ -253,6 +255,7 @@ export function FrontmatterPanel({
           size="sm"
           variant={showForm ? "ghost" : "secondary"}
           aria-pressed={!showForm}
+          className={!showForm ? "font-bold underline underline-offset-4" : undefined}
           onClick={() => setMode("yaml")}
         >
           YAML

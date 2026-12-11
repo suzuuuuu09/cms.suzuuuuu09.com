@@ -144,7 +144,7 @@ export function OutlinePanel({ headings, onSelect }: OutlinePanelProps) {
             type="button"
             onClick={() => onSelect(heading)}
             style={{ paddingInlineStart: `${1 + (heading.level - topLevel)}rem` }}
-            className="w-full truncate py-1 pr-4 text-left hover:bg-muted pointer-coarse:min-h-11"
+            className="w-full truncate py-1 pr-4 text-left hover:bg-muted"
           >
             {heading.text || "（空の見出し）"}
           </button>

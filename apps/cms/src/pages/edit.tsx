@@ -907,7 +907,7 @@ export default function EditPage({
                 variant="outline"
                 size="sm"
                 className="lg:hidden"
-                onClick={() => navPane.setOpen(true)}
+                onClick={(event) => navPane.setOpen(true, event.currentTarget)}
               >
                 記事一覧を開く
               </Button>
@@ -930,7 +930,7 @@ export default function EditPage({
                   variant="outline"
                   size="sm"
                   className="text-foreground"
-                  onClick={() => navPane.setOpen(true)}
+                  onClick={(event) => navPane.setOpen(true, event.currentTarget)}
                 >
                   記事一覧を開く
                 </Button>

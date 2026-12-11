@@ -220,6 +220,29 @@ describe("new article dialog while submitting", () => {
   });
 });
 
+describe("new article kind radios on touch pointers", () => {
+  it("gives each radio label a 44px coarse-pointer height without resizing the radio", async () => {
+    const client = createCmsRpcClient("http://cms.local", {
+      fetch: () => new Promise<Response>(() => {}),
+    });
+    const host = mount(createElement(NewArticleDialog, { client, onCreated: () => {} }));
+    const trigger = [...host.querySelectorAll("button")].find((button) =>
+      button.textContent?.includes("新規作成"),
+    );
+    await click(trigger);
+    const dialog = dialogOf(host);
+
+    const labels = [...dialog.querySelectorAll("label")].filter((label) =>
+      label.querySelector("input[type='radio']"),
+    );
+    expect(labels.map((label) => label.textContent)).toEqual(["ブログ", "作品"]);
+    for (const label of labels) {
+      expect(label.className).toContain("pointer-coarse:min-h-11");
+      expect(label.querySelector("input[type='radio']")?.className).not.toContain("min-h-11");
+    }
+  });
+});
+
 describe("slug field hint", () => {
   it("states the format and limit before anything is typed", () => {
     const host = mount(

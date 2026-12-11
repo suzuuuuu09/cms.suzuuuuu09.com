@@ -46,6 +46,11 @@ export function usePane(storageKey: string) {
   const isDesktop = useIsDesktop();
   const [desktopOpen, setDesktopOpen] = useState(true);
   const [overlayOpen, setOverlayOpen] = useState(false);
+  // The element that opened the pane, recorded at click time. Reading
+  // document.activeElement when the overlay opens is not enough: a tap on
+  // iOS Safari does not focus the tapped button, so it still points at the
+  // body and the return focus would have nowhere to go.
+  const openerRef = useRef<HTMLElement | null>(null);
 
   // Layout effect: applied before the first paint, so a pane the user closed
   // does not flash open. Reading during render would mismatch the server HTML.
@@ -63,7 +68,10 @@ export function usePane(storageKey: string) {
 
   const open = isOverlay ? overlayOpen : desktopOpen;
 
-  const setOpen = (next: boolean) => {
+  const setOpen = (next: boolean, opener?: HTMLElement | null) => {
+    if (next && opener) {
+      openerRef.current = opener;
+    }
     if (isOverlay) {
       setOverlayOpen(next);
       return;
@@ -72,7 +80,15 @@ export function usePane(storageKey: string) {
     storeOpen(storageKey, next);
   };
 
-  return { isOverlay, open, setOpen, toggle: () => setOpen(!open) };
+  // Passed straight to a button's onClick, which supplies the event whose
+  // currentTarget is the toggle button itself — recorded even when the
+  // tap never focused it (iOS Safari).
+  const toggle = (event?: { currentTarget?: EventTarget | null }) => {
+    const target = event?.currentTarget;
+    setOpen(!open, !open && target instanceof HTMLElement ? target : undefined);
+  };
+
+  return { isOverlay, open, setOpen, toggle, openerRef };
 }
 
 export type Pane = ReturnType<typeof usePane>;
@@ -122,7 +138,9 @@ export function ResponsivePane({
     }
 
     if (pane.open && !dialog.open) {
-      returnFocusRef.current = document.activeElement;
+      const recordedOpener = pane.openerRef.current;
+      returnFocusRef.current =
+        recordedOpener && recordedOpener.isConnected ? recordedOpener : document.activeElement;
       dialog.showModal();
       if (initialFocusSelector) {
         const target =

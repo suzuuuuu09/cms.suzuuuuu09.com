@@ -234,4 +234,16 @@ describe("overlay focus", () => {
 
     expect(document.activeElement).toBe(opener);
   });
+
+  it("returns focus to the tapped button even when the tap never focused it (iOS Safari)", () => {
+    const { button } = renderFocusPage();
+    const opener = button("開くボタン");
+    // No focus() before the click: a tap on iOS Safari leaves
+    // document.activeElement on the body, so reading it at showModal time
+    // would lose the opener. The toggle's click records it instead.
+    act(() => opener?.click());
+    act(() => button("閉じるボタン")?.click());
+
+    expect(document.activeElement).toBe(opener);
+  });
 });

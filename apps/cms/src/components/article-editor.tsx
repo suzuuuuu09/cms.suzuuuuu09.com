@@ -947,9 +947,9 @@ export function ArticleEditor({
 
   // Opens the Frontmatter tab and focuses the first field that blocks the
   // save (or the YAML box when the issue has no field, e.g. broken YAML).
-  const openFrontmatterForIssue = (field?: string | null) => {
+  const openFrontmatterForIssue = (field?: string | null, opener?: HTMLElement | null) => {
     setSideTab("frontmatter");
-    sidePane.setOpen(true);
+    sidePane.setOpen(true, opener);
     setPendingFrontmatterFocus(field ?? "__yaml");
   };
   saveToRemoteRef.current = async (manual = false) => {
@@ -2964,7 +2964,7 @@ export function ArticleEditor({
                 }
               }}
             >
-              <summary className="inline-flex h-8 cursor-pointer list-none items-center justify-center rounded-md border border-border bg-background px-3 font-medium hover:bg-accent pointer-coarse:min-h-11 lg:hidden [&::-webkit-details-marker]:hidden">
+              <summary className="inline-flex h-8 cursor-pointer list-none items-center justify-center rounded-md border border-border bg-background px-3 font-medium hover:bg-accent lg:hidden [&::-webkit-details-marker]:hidden">
                 その他
               </summary>
               {/* Anchored to the header block, not the summary, so the menu
@@ -3107,7 +3107,9 @@ export function ArticleEditor({
                 size="sm"
                 variant="outline"
                 className="ml-2"
-                onClick={() => openFrontmatterForIssue(firstFrontmatterIssueField)}
+                onClick={(event) =>
+                  openFrontmatterForIssue(firstFrontmatterIssueField, event.currentTarget)
+                }
               >
                 記事情報で修正
               </Button>
@@ -3244,6 +3246,9 @@ export function ArticleEditor({
                 size="sm"
                 variant={sideTab === tab ? "secondary" : "ghost"}
                 aria-pressed={sideTab === tab}
+                // Same cue as the list's kind tabs (#93): the secondary tint
+                // alone is nearly the background colour in light mode.
+                className={sideTab === tab ? "font-bold underline underline-offset-4" : undefined}
                 onClick={() => {
                   setSideTab(tab);
                   if (tab === "backlinks") {
@@ -3259,6 +3264,9 @@ export function ArticleEditor({
                 size="sm"
                 variant={sideTab === "assets" ? "secondary" : "ghost"}
                 aria-pressed={sideTab === "assets"}
+                className={
+                  sideTab === "assets" ? "font-bold underline underline-offset-4" : undefined
+                }
                 onClick={() => setSideTab("assets")}
               >
                 画像

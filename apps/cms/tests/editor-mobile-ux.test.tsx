@@ -237,6 +237,22 @@ describe("focus handoff around the side sheet and history", () => {
   });
 });
 
+describe("selected side tab", () => {
+  it("marks the chosen tab with weight and underline, not colour alone", async () => {
+    const { host } = await mountPublishedEditor("blog/mobile-ux-sidetab.md");
+
+    expect(buttonByText(host, "Frontmatter")?.className).toContain("font-bold");
+    expect(buttonByText(host, "Frontmatter")?.className).toContain("underline");
+    expect(buttonByText(host, "アウトライン")?.className).not.toContain("font-bold");
+
+    await clickButton(buttonByText(host, "アウトライン"));
+
+    expect(buttonByText(host, "アウトライン")?.className).toContain("font-bold");
+    expect(buttonByText(host, "アウトライン")?.className).toContain("underline");
+    expect(buttonByText(host, "Frontmatter")?.className).not.toContain("font-bold");
+  });
+});
+
 describe("Frontmatter guidance from the editor", () => {
   it("opens the panel on the blocking field when a manual save is refused", async () => {
     screenWide = true;
