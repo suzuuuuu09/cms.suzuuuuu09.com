@@ -4,8 +4,11 @@ import { CMS_ERROR_CODES, type CmsErrorCode } from "@cms/api-contract/schemas";
  * The one place that turns a server error into words for the reader
  * (ADR-086 Decision 5): a Japanese account of what happened, what to do
  * next, and the machine code kept small at the end for support. The
- * server's English `message` never becomes the main sentence; its `hint`,
- * when present, is the next step, otherwise the table's default is.
+ * server's English `message` never becomes the main sentence. Its `hint`
+ * is shared with the CLI and written in English, so only a hint that
+ * already contains Japanese replaces the table's default next step;
+ * an English hint falls back to the Japanese default instead of
+ * putting English on screen.
  * Keying the table by every code means a new server code fails the
  * typecheck here until somebody writes its Japanese wording.
  */
@@ -140,6 +143,8 @@ export interface ApiErrorDisplayInput {
   hint?: string;
 }
 
+const JAPANESE_TEXT = /[぀-ヿ一-鿿]/;
+
 function isCmsErrorCode(code: string | undefined): code is CmsErrorCode {
   return code !== undefined && (CMS_ERROR_CODES as readonly string[]).includes(code);
 }
@@ -154,7 +159,8 @@ export function formatApiErrorDisplay(input: ApiErrorDisplayInput): string {
   const { code, hint } = input;
   if (isCmsErrorCode(code)) {
     const entry = API_ERROR_DISPLAY[code];
-    const nextStep = hint?.trim() ? hint.trim() : entry.hint;
+    const trimmedHint = hint?.trim();
+    const nextStep = trimmedHint && JAPANESE_TEXT.test(trimmedHint) ? trimmedHint : entry.hint;
     return `${entry.message} ${nextStep}（${code}）`;
   }
   if (code) {
@@ -162,8 +168,6 @@ export function formatApiErrorDisplay(input: ApiErrorDisplayInput): string {
   }
   return NETWORK_ERROR_MESSAGE;
 }
-
-const JAPANESE_TEXT = /[぀-ヿ一-鿿]/;
 
 /**
  * Words for a thrown failure. An error carrying a parsed API body is

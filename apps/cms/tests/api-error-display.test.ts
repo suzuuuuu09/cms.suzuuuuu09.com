@@ -31,6 +31,19 @@ describe("API error display (ADR-086 Decision 5)", () => {
     );
   });
 
+  it("falls back to the Japanese next step when the server hint is English", () => {
+    // The server hint is shared with the CLI and written in English, so
+    // showing it as-is would put English on screen.
+    const text = formatApiErrorDisplay({
+      code: "SLUG_ALREADY_USED",
+      hint: "Choose a different slug.",
+    });
+    expect(text).toBe(
+      "この slug はすでに使われています。 別の slug を指定してください。（SLUG_ALREADY_USED）",
+    );
+    expect(text).not.toContain("Choose a different slug.");
+  });
+
   it("never uses the server's English message as the main sentence", () => {
     const text = formatApiErrorDisplay({ code: "INTERNAL_ERROR" });
     expect(text).not.toContain("Request processing failed");
