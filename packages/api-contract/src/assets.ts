@@ -1,6 +1,7 @@
 // Pure upload-size decisions shared by the Web editor and the CLI
 // (ADR-047, ADR-068, ADR-070, ADR-077). Kept free of browser and Bun APIs
 // so both sides apply exactly the same rules.
+import { readFrontmatter } from "./frontmatter";
 import { DEFAULT_CMS_SETTINGS } from "./settings";
 
 // Matches the server-side limit in ADR-068.
@@ -114,17 +115,107 @@ function referencesInText(
   }
 }
 
+const WIKI_EMBED_WRAPPER_RE = /^!\[\[([^\]]*)\]\]$/;
+const WIKI_LINK_WRAPPER_RE = /^\[\[([^\]]*)\]\]$/;
+
+/**
+ * Normalizes one `thumbnail`/`carousel` value to a bare filename.
+ *
+ * Product articles write these fields as a bare name, an `assets/...` path,
+ * or a wiki embed/link, and the published site resolves all three forms to
+ * `/assets/<basename>`; only that flat basename names a draft key. Anything
+ * still carrying a path (or `..`) after the `assets/` prefix is dropped
+ * instead of guessed at, because a guessed key could protect the wrong
+ * asset or invent one that blocks publishing.
+ */
+function mediaFieldBasename(value: string): string | null {
+  let target = value.trim();
+  const embed = WIKI_EMBED_WRAPPER_RE.exec(target);
+  const link = embed ? null : WIKI_LINK_WRAPPER_RE.exec(target);
+  const inner = embed?.[1] ?? link?.[1];
+  if (inner !== undefined) {
+    // Same `|alias`/`|width` drop as the body wiki-embed scan above.
+    target = (inner.split("|", 1)[0] ?? "").trim();
+  } else if (target.startsWith("![[") || target.startsWith("[[")) {
+    // A malformed wrapper is not a filename; registering it verbatim would
+    // invent a key no upload created.
+    return null;
+  }
+  if (target.startsWith("assets/")) {
+    target = target.slice("assets/".length).trim();
+  }
+  if (!target || target === "." || target.includes("/") || target.includes("..")) {
+    return null;
+  }
+  if (target.includes("[") || target.includes("]") || target.includes("\\")) {
+    return null;
+  }
+  return target;
+}
+
+function stringsOf(value: unknown): string[] {
+  if (typeof value === "string") {
+    return [value];
+  }
+  if (Array.isArray(value)) {
+    return value.filter((entry): entry is string => typeof entry === "string");
+  }
+  return [];
+}
+
+/**
+ * References from the parsed `thumbnail`/`carousel` fields only.
+ *
+ * Wiki detection is deliberately not widened to the whole frontmatter: a
+ * description, comment, or unknown field merely mentioning an image would
+ * then count as a reference and could block publishing on an asset nobody
+ * displays. Unparseable frontmatter skips this step silently; the raw
+ * `assets/...` scan still applies, so compatibility is unchanged there.
+ */
+function referencesInMediaFields(
+  frontmatterRaw: string,
+  articleId: string,
+  references: Map<string, string[]>,
+): void {
+  let fields: ReturnType<typeof readFrontmatter>;
+  try {
+    fields = readFrontmatter(frontmatterRaw);
+  } catch {
+    return;
+  }
+  if (!fields.ok) {
+    return;
+  }
+  const values = [
+    ...(typeof fields.fields.thumbnail === "string" ? [fields.fields.thumbnail] : []),
+    ...stringsOf(fields.fields.carousel),
+  ];
+  for (const value of values) {
+    const basename = mediaFieldBasename(value);
+    if (basename) {
+      addReference(references, `assets/${basename}`, articleId);
+    }
+  }
+}
+
 /**
  * Every `assets/<basename>` key referenced by the given articles, mapped to
  * the IDs of the articles referencing it. Body wiki embeds and plain
  * `assets/...` mentions count, as do frontmatter mentions; code blocks are
  * not excluded, because missing a reference could delete an image in use.
+ *
+ * Frontmatter gets two passes: the raw `assets/...` scan over the whole
+ * text (kept for compatibility), plus the parsed `thumbnail` and
+ * `carousel` values, whose bare and wiki-wrapped forms the site resolves
+ * to `assets/<basename>` but the raw scan cannot see. Other frontmatter
+ * fields' bare or wiki-wrapped values are not references.
  */
 export function extractReferencedAssetKeys(articles: ReferencingArticle[]): Map<string, string[]> {
   const references = new Map<string, string[]>();
   for (const article of articles) {
     referencesInText(article.body, article.id, references, true);
     referencesInText(article.frontmatterRaw, article.id, references, false);
+    referencesInMediaFields(article.frontmatterRaw, article.id, references);
   }
   return references;
 }

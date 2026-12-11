@@ -1,0 +1,105 @@
+import { describe, expect, it } from "vite-plus/test";
+import { extractReferencedAssetKeys, type ReferencingArticle } from "../src/assets";
+
+function article(frontmatterRaw: string, body = ""): ReferencingArticle {
+  return { id: "product/app.md", body, frontmatterRaw };
+}
+
+describe("extractReferencedAssetKeys frontmatter media fields", () => {
+  it("extracts a bare thumbnail filename", () => {
+    const references = extractReferencedAssetKeys([article("thumbnail: cover-123.webp\n")]);
+
+    expect(references.get("assets/cover-123.webp")).toEqual(["product/app.md"]);
+  });
+
+  it("extracts an assets/ thumbnail, without duplicating the article id", () => {
+    const references = extractReferencedAssetKeys([
+      article("thumbnail: assets/cover-123.webp\n", "![[cover-123.webp]]\n"),
+    ]);
+
+    expect(references.get("assets/cover-123.webp")).toEqual(["product/app.md"]);
+  });
+
+  it("extracts wiki-wrapped thumbnails, dropping the alias suffix", () => {
+    const references = extractReferencedAssetKeys([
+      article('thumbnail: "![[cover-123.webp|300]]"\n'),
+    ]);
+
+    expect(references.get("assets/cover-123.webp")).toEqual(["product/app.md"]);
+  });
+
+  it("extracts a plain wiki-linked thumbnail with an assets/ path inside", () => {
+    const references = extractReferencedAssetKeys([
+      article('thumbnail: "[[assets/cover-123.webp]]"\n'),
+    ]);
+
+    expect(references.get("assets/cover-123.webp")).toEqual(["product/app.md"]);
+  });
+
+  it("extracts each carousel notation: bare, assets/, and wiki-wrapped", () => {
+    const references = extractReferencedAssetKeys([
+      article(
+        [
+          "carousel:",
+          "  - bare-111.webp",
+          "  - assets/prefixed-222.webp",
+          '  - "![[embedded-333.webp]]"',
+          '  - "[[linked-444.webp|wide]]"',
+          "",
+        ].join("\n"),
+      ),
+    ]);
+
+    expect(references.get("assets/bare-111.webp")).toEqual(["product/app.md"]);
+    expect(references.get("assets/prefixed-222.webp")).toEqual(["product/app.md"]);
+    expect(references.get("assets/embedded-333.webp")).toEqual(["product/app.md"]);
+    expect(references.get("assets/linked-444.webp")).toEqual(["product/app.md"]);
+  });
+
+  it("extracts a carousel written as a single string", () => {
+    const references = extractReferencedAssetKeys([article("carousel: only-555.webp\n")]);
+
+    expect(references.get("assets/only-555.webp")).toEqual(["product/app.md"]);
+  });
+
+  it("does not extract bare or wiki-wrapped filenames from unknown fields", () => {
+    const references = extractReferencedAssetKeys([
+      article('cover: unknown-666.webp\ndescription: "![[described-777.webp]]"\n'),
+    ]);
+
+    expect(references.has("assets/unknown-666.webp")).toBe(false);
+    expect(references.has("assets/described-777.webp")).toBe(false);
+  });
+
+  it("keeps the whole-frontmatter assets/ scan for other fields", () => {
+    const references = extractReferencedAssetKeys([article("cover: assets/kept-888.webp\n")]);
+
+    expect(references.get("assets/kept-888.webp")).toEqual(["product/app.md"]);
+  });
+
+  it("ignores non-string media values and path-carrying values", () => {
+    const references = extractReferencedAssetKeys([
+      { id: "product/numeric.md", body: "", frontmatterRaw: "thumbnail: 12345\ncarousel: [999]\n" },
+      article("thumbnail: ../escape-999.webp\n"),
+      { id: "product/nested.md", body: "", frontmatterRaw: "thumbnail: sub/dir-000.webp\n" },
+    ]);
+
+    expect(references.size).toBe(0);
+  });
+
+  it("does not throw on broken YAML, and skips the media fields there", () => {
+    const references = extractReferencedAssetKeys([
+      article("thumbnail: cover-123.webp\nbad: key: value\n"),
+    ]);
+
+    expect(references.has("assets/cover-123.webp")).toBe(false);
+  });
+
+  it("still finds assets/ mentions in broken YAML through the raw scan", () => {
+    const references = extractReferencedAssetKeys([
+      article("thumbnail: assets/cover-123.webp\nbad: key: value\n"),
+    ]);
+
+    expect(references.get("assets/cover-123.webp")).toEqual(["product/app.md"]);
+  });
+});
