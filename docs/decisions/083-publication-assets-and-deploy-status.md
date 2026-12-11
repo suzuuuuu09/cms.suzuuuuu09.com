@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Accepted（デプロイ状態の表示範囲は [ADR-086](086-ux-hardening-after-production.md) で、同じタブの記事一覧まで広げた）
 
 ## Date
 

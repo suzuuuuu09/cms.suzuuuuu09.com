@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Accepted（§5 の複数タブ編集中の入力の扱いと、保存失敗時の離脱確認は [ADR-086](086-ux-hardening-after-production.md) で変更）
 
 ## Date
 
