@@ -4,12 +4,14 @@
   "license": "UNLICENSED",
   "type": "module",
   "scripts": {
+    "deploy": "wrangler deploy",
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
     "@types/node": "^24.19.4",
     "miniflare": "5.20261123.1-beta",
     "typescript": "^5.9.3",
-    "vite-plus": "^1.8.0"
+    "vite-plus": "^1.8.0",
+    "wrangler": "4.168.0"
   }
 }

@@ -1,0 +1,14 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "content-suzuuuuu09-com",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-02-24",
+  // No workers.dev or preview hostname: the only path to the public
+  // bucket must be this Worker's own domain (ADR-056).
+  "workers_dev": false,
+  "preview_urls": false,
+  // A Custom Domain, not a route: if the Worker is absent the request
+  // fails instead of falling through to the bucket (ADR-056/ADR-084).
+  "routes": [{ "pattern": "content.suzuuuuu09.com", "custom_domain": true }],
+  "r2_buckets": [{ "binding": "PUBLIC_ASSETS", "bucket_name": "portfolio-content" }],
+}
