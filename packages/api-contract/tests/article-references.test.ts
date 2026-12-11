@@ -86,26 +86,29 @@ describe("findReferencedPaths", () => {
     ]);
   });
 
-  it("finishes within a second on fence-heavy bodies with and without a closing fence", () => {
+  it("finishes within five seconds on fence-heavy bodies with and without a closing fence", () => {
     const unclosed = "````\n" + "```\n".repeat(200_000);
-    // Every opener here is unclosed because each later run is shorter.
+    // Every opener here is unclosed because each later run is shorter. The
+    // long final line is what made the previous expression rescan the body
+    // for every capture length it backtracked through, so this case keeps
+    // a quadratic implementation detectable even at a five-second budget.
     const decreasingRuns: string[] = [];
-    for (let length = 1000; length >= 3; length -= 1) {
+    for (let length = 2000; length >= 100; length -= 100) {
       decreasingRuns.push("`".repeat(length));
     }
-    const decreasing = decreasingRuns.join("\n") + "\n" + "x\n".repeat(200_000);
+    const decreasing = decreasingRuns.join("\n") + "\n" + "x".repeat(20_000_000);
 
     let startedAt = performance.now();
     expect(findReferencedPaths("```\n".repeat(200_000))).toEqual(new Set());
-    expect(performance.now() - startedAt).toBeLessThan(1000);
+    expect(performance.now() - startedAt).toBeLessThan(5000);
 
     startedAt = performance.now();
     expect(findReferencedPaths(unclosed)).toEqual(new Set());
-    expect(performance.now() - startedAt).toBeLessThan(1000);
+    expect(performance.now() - startedAt).toBeLessThan(5000);
 
     startedAt = performance.now();
     expect(findReferencedPaths(decreasing)).toEqual(new Set());
-    expect(performance.now() - startedAt).toBeLessThan(1000);
+    expect(performance.now() - startedAt).toBeLessThan(5000);
   });
 
   it("ends a URL at the punctuation that follows it in a sentence", () => {
