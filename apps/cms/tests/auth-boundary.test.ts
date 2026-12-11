@@ -141,6 +141,35 @@ describe("Access JWT authentication, actor separation, and origin boundary", () 
     expect(published.data.status).toBe("published");
   });
 
+  it("rejects a JSON body over 5 MiB with 413 in the standard error shape", async () => {
+    const app = createCmsServerApi({ resolveConfig: () => testAuth.authConfig });
+    const webToken = await testAuth.signAccessJwt({ aud: TEST_WEB_AUD, email: TEST_EMAIL });
+
+    const res = await app.request(`https://${TEST_WEB_HOST}/api/articles`, {
+      method: "POST",
+      headers: {
+        cookie: `CF_Authorization=${webToken}`,
+        origin: TEST_WEB_ORIGIN,
+        "sec-fetch-site": "same-origin",
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        type: "blog",
+        slug: "oversized-json",
+        body: "x".repeat(5 * 1024 * 1024 + 1),
+      }),
+    });
+
+    expect(res.status).toBe(413);
+    expect(await res.json()).toEqual({
+      error: {
+        code: "PAYLOAD_TOO_LARGE",
+        message: "The request body is too large.",
+        hint: `Send a JSON body of at most ${5 * 1024 * 1024} bytes.`,
+      },
+    });
+  });
+
   it("enforces Origin and Sec-Fetch-Site protection on Web state-changing endpoints", async () => {
     const app = createCmsServerApi({ resolveConfig: () => testAuth.authConfig });
     const webToken = await testAuth.signAccessJwt({ aud: TEST_WEB_AUD, email: TEST_EMAIL });

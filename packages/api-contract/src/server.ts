@@ -1,7 +1,9 @@
 import { zValidator } from "@hono/zod-validator";
 import { Hono, type MiddlewareHandler } from "hono";
+import { bodyLimit } from "hono/body-limit";
 import { HTTPException } from "hono/http-exception";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
+import { MAX_ASSET_UPLOAD_BYTES } from "./assets";
 import {
   CMS_API_VERSION,
   CMS_API_VERSION_HEADER,
@@ -237,6 +239,85 @@ const validationHook = (
   );
 };
 
+/**
+ * The largest JSON body a route accepts. Article bodies cap at 1,000,000
+ * characters (`schemas.ts`), at most ~4 MiB in UTF-8, so 5 MiB leaves room
+ * for the JSON wrapper and the other fields while still stopping an
+ * oversized body before it is buffered whole.
+ */
+const MAX_JSON_BODY_BYTES = 5 * 1024 * 1024;
+
+const jsonBodyLimit = bodyLimit({
+  maxSize: MAX_JSON_BODY_BYTES,
+  onError: (c) =>
+    c.json(
+      createApiErrorBody(
+        "PAYLOAD_TOO_LARGE",
+        "The request body is too large.",
+        `Send a JSON body of at most ${MAX_JSON_BODY_BYTES} bytes.`,
+      ),
+      413,
+    ),
+});
+
+// The same answer the asset store gives for an over-limit image (ADR-068),
+// raised here so an oversized body is never buffered whole first.
+function imageTooLargeError(): CmsApiHttpError {
+  return new CmsApiHttpError(413, "PAYLOAD_TOO_LARGE", "The uploaded image is too large.", {
+    hint: `Send an image of at most ${MAX_ASSET_UPLOAD_BYTES} bytes.`,
+  });
+}
+
+/**
+ * Reads an image body counting bytes as they arrive, and stops at
+ * `MAX_ASSET_UPLOAD_BYTES`: a declared `Content-Length` over the limit is
+ * rejected before any read, and a streamed body is abandoned as soon as
+ * the running total passes it, so one upload cannot consume the Worker
+ * memory limit. A body up to the limit is returned whole for the store's
+ * own checks; no body arrives as empty and lets the store judge it.
+ */
+async function readImageBodyBounded(request: Request): Promise<Uint8Array> {
+  const lengthHeader = request.headers.get("content-length")?.trim() ?? null;
+  if (
+    lengthHeader !== null &&
+    /^\d+$/.test(lengthHeader) &&
+    Number(lengthHeader) > MAX_ASSET_UPLOAD_BYTES
+  ) {
+    throw imageTooLargeError();
+  }
+  if (!request.body) {
+    return new Uint8Array();
+  }
+
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) {
+        break;
+      }
+      total += value.byteLength;
+      if (total > MAX_ASSET_UPLOAD_BYTES) {
+        await reader.cancel().catch(() => undefined);
+        throw imageTooLargeError();
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+
+  const body = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    body.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return body;
+}
+
 export function createCmsApiApp({ hooks, handlers, fetchLinkTitle }: CreateCmsApiAppOptions) {
   const { authenticate, enforceOrigin, requireActor } = hooks;
 
@@ -362,6 +443,7 @@ export function createCmsApiApp({ hooks, handlers, fetchLinkTitle }: CreateCmsAp
       authenticate,
       enforceOrigin,
       requireActor(["web", "cli"]),
+      jsonBodyLimit,
       zValidator("json", createArticleInputSchema, validationHook),
       async (c) => {
         const principal = c.get("principal");
@@ -376,6 +458,7 @@ export function createCmsApiApp({ hooks, handlers, fetchLinkTitle }: CreateCmsAp
       authenticate,
       enforceOrigin,
       requireActor(["web"]),
+      jsonBodyLimit,
       zValidator("json", duplicateArticleInputSchema, validationHook),
       async (c) => {
         const article = await handlers.duplicateArticle(c.get("principal"), c.req.valid("json"));
@@ -387,6 +470,7 @@ export function createCmsApiApp({ hooks, handlers, fetchLinkTitle }: CreateCmsAp
       authenticate,
       enforceOrigin,
       requireActor(["web", "cli"]),
+      jsonBodyLimit,
       zValidator("json", updateArticleInputSchema, validationHook),
       // Whole-YAML edits could rewrite the fields publishing sets (ADR-064).
       (c, next) =>
@@ -403,6 +487,7 @@ export function createCmsApiApp({ hooks, handlers, fetchLinkTitle }: CreateCmsAp
       authenticate,
       enforceOrigin,
       requireActor(["web"]),
+      jsonBodyLimit,
       zValidator("json", publishArticleInputSchema, validationHook),
       async (c) => {
         const principal = c.get("principal");
@@ -441,6 +526,7 @@ export function createCmsApiApp({ hooks, handlers, fetchLinkTitle }: CreateCmsAp
       authenticate,
       enforceOrigin,
       requireActor(["web"]),
+      jsonBodyLimit,
       zValidator("json", unpublishArticleInputSchema, validationHook),
       async (c) => {
         const result = await handlers.unpublishArticle(c.get("principal"), c.req.valid("json"));
@@ -453,6 +539,7 @@ export function createCmsApiApp({ hooks, handlers, fetchLinkTitle }: CreateCmsAp
       authenticate,
       enforceOrigin,
       requireActor(["web"]),
+      jsonBodyLimit,
       zValidator("json", deleteArticleInputSchema, validationHook),
       async (c) => {
         const result = await handlers.deleteArticle(c.get("principal"), c.req.valid("json"));
@@ -465,6 +552,7 @@ export function createCmsApiApp({ hooks, handlers, fetchLinkTitle }: CreateCmsAp
       authenticate,
       enforceOrigin,
       requireActor(["web"]),
+      jsonBodyLimit,
       zValidator("json", discardDraftInputSchema, validationHook),
       async (c) => {
         const principal = c.get("principal");
@@ -512,6 +600,7 @@ export function createCmsApiApp({ hooks, handlers, fetchLinkTitle }: CreateCmsAp
       authenticate,
       enforceOrigin,
       requireActor(["web"]),
+      jsonBodyLimit,
       zValidator("json", restoreVersionInputSchema, validationHook),
       async (c) => {
         const article = await handlers.restoreVersion(c.get("principal"), c.req.valid("json"));
@@ -548,8 +637,10 @@ export function createCmsApiApp({ hooks, handlers, fetchLinkTitle }: CreateCmsAp
           return c.json({ data: { key: result.key } }, result.created ? 201 : 200);
         }
         // The body is the converted image itself, not JSON, so it is read raw and
-        // the size and format checks stay with the store that reserves the R2 write.
-        const body = new Uint8Array(await c.req.raw.arrayBuffer());
+        // the format checks stay with the store that reserves the R2 write; the
+        // read itself is bounded so an oversized body stops at the same 413 the
+        // store returns, without ever being buffered whole.
+        const body = await readImageBodyBounded(c.req.raw);
         const result = await handlers.uploadAsset(c.get("principal"), {
           articleId,
           contentType,
@@ -635,6 +726,7 @@ export function createCmsApiApp({ hooks, handlers, fetchLinkTitle }: CreateCmsAp
       authenticate,
       enforceOrigin,
       requireActor(["web"]),
+      jsonBodyLimit,
       zValidator("json", updateSettingsInputSchema, validationHook),
       async (c) => {
         const settings = await handlers.updateSettings(c.get("principal"), c.req.valid("json"));
