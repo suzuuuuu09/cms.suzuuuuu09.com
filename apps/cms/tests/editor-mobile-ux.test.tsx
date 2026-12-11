@@ -118,7 +118,7 @@ async function mountPublishedEditor(id: string) {
 }
 
 describe("editor top bar on a narrow screen (ADR-086 Decision 6)", () => {
-  it("keeps publish, unpublish, delete and discard behind the その他 menu", async () => {
+  it("keeps duplicate, publish, unpublish, delete and discard behind the その他 menu", async () => {
     const { host } = await mountPublishedEditor("blog/mobile-ux-topbar.md");
 
     const summary = Array.from(host.querySelectorAll("summary")).find(
@@ -131,17 +131,20 @@ describe("editor top bar on a narrow screen (ADR-086 Decision 6)", () => {
     const grouped = Array.from(details?.querySelectorAll("button") ?? []).map(
       (button) => button.textContent,
     );
+    expect(grouped).toContain("複製");
     expect(grouped).toContain("下書きを破棄");
     expect(grouped).toContain("更新を公開");
     expect(grouped).toContain("非公開にする");
     expect(grouped).toContain("削除");
-    // In the menu, publishing is listed first and discarding the draft last,
-    // so the destructive action is not the first tap target.
+    // Duplicating is not a daily action, so it shares the menu, listed
+    // before publishing; discarding the draft stays last, so the
+    // destructive action is not the first tap target.
+    expect(grouped.indexOf("複製")).toBeLessThan(grouped.indexOf("更新を公開"));
     expect(grouped.indexOf("下書きを破棄")).toBeGreaterThan(grouped.indexOf("更新を公開"));
 
-    // Daily actions stay in the toolbar row, outside the menu.
+    // Daily actions stay in the toolbar row; 複製 lives inside the menu.
     expect(buttonByText(host, "保存")?.closest("details")).toBeNull();
-    expect(buttonByText(host, "複製")?.closest("details")).toBeNull();
+    expect(buttonByText(host, "複製")?.closest("details")).not.toBeNull();
 
     // The save-status badge lives in its own row, so its text changing
     // cannot reflow the buttons above it.
@@ -190,7 +193,9 @@ describe("editor top bar on a narrow screen (ADR-086 Decision 6)", () => {
     await clickButton(summary ?? undefined);
     await clickButton(buttonByText(details as HTMLElement, "更新を公開"));
     expect(details?.open).toBe(false);
-    const dialog = details?.querySelector<HTMLDialogElement>("dialog");
+    // The open one is the publish dialog, not the (closed) duplicate
+    // dialog that now precedes it in the menu.
+    const dialog = details?.querySelector<HTMLDialogElement>("dialog[open]");
     expect(dialog?.open).toBe(true);
 
     // A pointerdown inside the open dialog does not close the dialog.
@@ -226,15 +231,24 @@ describe("editor top bar on a narrow screen (ADR-086 Decision 6)", () => {
     expect(badge?.className).toContain("lg:order-1");
     expect(saveButton?.className).toContain("lg:order-2");
     // Chromium does not apply display:contents to <details>, so the group
-    // itself carries the order after 複製 instead of flattening into the row.
+    // itself carries the order after 動画 instead of flattening into the row.
+    // Inside the group at lg the menu div is a real flex row (not contents),
+    // so its gap separates the buttons; the spans are flex items too.
     expect(detailsHost(host).className).toContain("lg:order-8");
-    expect(detailsHost(host).className).toContain("lg:flex");
+    const menuDiv = detailsHost(host).querySelector("div");
+    expect(menuDiv?.className).toContain("lg:gap-2");
+    expect(menuDiv?.className).not.toContain("lg:contents");
     expect(buttonByText(host, "下書きを破棄")?.className).toContain("lg:order-11");
     expect(buttonByText(host, "画像")?.className).toContain("lg:order-5");
+    expect(buttonByText(host, "画像")?.className).toContain("min-w-11");
+    expect(buttonByText(host, "動画")?.className).toContain("lg:order-6");
+    expect(buttonByText(host, "動画")?.className).toContain("min-w-11");
     expect(buttonByText(host, "記事情報")?.className).toContain("lg:order-13");
 
+    const duplicateTrigger = buttonByText(detailsHost(host), "複製");
+    expect(duplicateTrigger?.parentElement?.className).toContain("lg:order-7");
     const publishTrigger = buttonByText(detailsHost(host), "更新を公開");
-    expect(publishTrigger?.parentElement?.className).toContain("lg:[&>button]:order-8");
+    expect(publishTrigger?.parentElement?.className).toContain("lg:order-8");
   });
 });
 

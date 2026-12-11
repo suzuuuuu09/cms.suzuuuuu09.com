@@ -2986,7 +2986,7 @@ export function ArticleEditor({
               ariaLabel="画像をアップロード"
               variant="outline"
               size="sm"
-              className="lg:order-5"
+              className="min-w-11 lg:order-5"
               onImagesSelected={(files) => enqueueImageFilesRef.current(files)}
             >
               <ImagePlus className="h-4 w-4" />
@@ -2999,27 +2999,17 @@ export function ArticleEditor({
               accept={VIDEO_FILE_ACCEPT}
               variant="outline"
               size="sm"
-              className="lg:order-6"
+              className="min-w-11 lg:order-6"
               onImagesSelected={(files) => enqueueImageFilesRef.current(files)}
             >
               <Video className="h-4 w-4" />
               <span className="sr-only sm:not-sr-only">動画</span>
             </ImageUploadButton>
           )}
-          {client && articleType !== "page" && !effectiveMissing && (
-            <span className="contents lg:[&>button]:order-7">
-              <DuplicateArticleDialog
-                type={articleType}
-                disabled={discarding || discarded || saveDisabled}
-                readSourceTitle={readCurrentArticleTitle}
-                onDuplicate={handleDuplicate}
-              />
-            </span>
-          )}
           {client && !effectiveMissing && (
             <details
               ref={dangerousMenuRef}
-              className="lg:order-8 lg:flex lg:items-center lg:gap-2"
+              className="lg:order-8"
               open={dangerousMenuExpanded}
               onToggle={(event) => {
                 if (sidePane.isOverlay) {
@@ -3047,9 +3037,12 @@ export function ArticleEditor({
               </summary>
               {/* Anchored to the header block, not the summary, so the menu
                   keeps the full width on a narrow screen wherever the
-                  summary ended up after wrapping. */}
+                  summary ended up after wrapping. At lg this div and the
+                  spans inside it are real flex boxes, not contents: Chromium
+                  does not apply gap between boxes reached through
+                  display:contents wrappers, so the group would touch. */}
               <div
-                className="absolute inset-x-4 top-full z-30 mt-1 flex flex-col items-stretch gap-2 rounded-md border border-border bg-background p-2 shadow-lg lg:contents"
+                className="absolute inset-x-4 top-full z-30 mt-1 flex flex-col items-stretch gap-2 rounded-md border border-border bg-background p-2 shadow-lg lg:static lg:mt-0 lg:flex-row lg:items-center lg:gap-2 lg:rounded-none lg:border-0 lg:bg-transparent lg:p-0 lg:shadow-none"
                 onClickCapture={(event) => {
                   // Starting an action closes the menu; the dialog it opens
                   // lives in the top layer, so closing details under it does
@@ -3059,7 +3052,17 @@ export function ArticleEditor({
                   }
                 }}
               >
-                <span className="contents lg:[&>button]:order-8">
+                {client && articleType !== "page" && !effectiveMissing && (
+                  <span className="contents lg:flex lg:order-7">
+                    <DuplicateArticleDialog
+                      type={articleType}
+                      disabled={discarding || discarded || saveDisabled}
+                      readSourceTitle={readCurrentArticleTitle}
+                      onDuplicate={handleDuplicate}
+                    />
+                  </span>
+                )}
+                <span className="contents lg:flex lg:order-8">
                   <PublishArticleDialog
                     published={articleStatus === "published" && articleType !== "page"}
                     disabled={discarding || discarded || saveDisabled}
@@ -3074,7 +3077,7 @@ export function ArticleEditor({
                   articleStatus === "published" &&
                   articleType !== "page" &&
                   !effectiveMissing && (
-                    <span className="contents lg:[&>button]:order-9">
+                    <span className="contents lg:flex lg:order-9">
                       <UnpublishArticleDialog
                         disabled={discarding || discarded || saveDisabled}
                         articleId={articleId}
@@ -3085,7 +3088,7 @@ export function ArticleEditor({
                     </span>
                   )}
                 {client && effectiveOnMain && !effectiveMissing && (
-                  <span className="contents lg:[&>button]:order-10">
+                  <span className="contents lg:flex lg:order-10">
                     <DeleteArticleDialog
                       disabled={discarding || discarded || saveDisabled}
                       articleId={articleId}
