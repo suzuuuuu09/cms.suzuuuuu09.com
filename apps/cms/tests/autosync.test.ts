@@ -16,7 +16,7 @@ import {
   mountEditor,
   typeAtEnd,
 } from "./editor-harness";
-import { wait } from "./test-utils";
+import { wait, waitFor } from "./test-utils";
 describe("ArticleEditor autosync and protections", () => {
   it("flushes to IndexedDB within localSaveMaxWaitMs even during continuous typing", async () => {
     const id = "blog/maxwait-local.md";
@@ -1154,6 +1154,331 @@ describe("ArticleEditor autosync and protections", () => {
     });
 
     expect(patchCalls.at(-1)?.body).toBe(`${remote.body}先に入力`);
+  });
+
+  // The next tab-sync client created while the stub is installed takes this
+  // id; restored in a finally by the caller.
+  const stubTabId = (tabId: string) => {
+    const original = globalThis.crypto.randomUUID;
+    Object.defineProperty(globalThis.crypto, "randomUUID", {
+      configurable: true,
+      value: () => tabId,
+    });
+    return () => {
+      Object.defineProperty(globalThis.crypto, "randomUUID", {
+        configurable: true,
+        value: original,
+      });
+    };
+  };
+
+  const mountAsTab = async (tabId: string, props: Parameters<typeof mountEditor>[0]) => {
+    const restoreTabId = stubTabId(tabId);
+    try {
+      return await mountEditor(props);
+    } finally {
+      restoreTabId();
+    }
+  };
+
+  const expectRestoringTabYieldsToEditingTab = async (
+    editingTabId: string,
+    restoringTabId: string,
+    id: string,
+  ) => {
+    await clearUnsyncedChange(id);
+    const remote = makeDoc({ id });
+    const { client, patchCalls } = createFakeClient(async (input) =>
+      jsonOk(makeDoc({ id, body: String(input.body), revision: "rev-2" })),
+    );
+    // Both timers must outlast the test, or the editing tab's max-wait save
+    // syncs (and unlocks the restoring tab) before the assertions run.
+    const syncTimings = { ...FAST_TIMINGS, remoteSaveDelayMs: 5_000, remoteSaveMaxWaitMs: 5_000 };
+
+    const editingTab = await mountAsTab(editingTabId, {
+      articleId: id,
+      articleType: "blog",
+      remote,
+      client,
+      syncTimings,
+    });
+    await typeAtEnd(editingTab.view, "編集中タブの入力");
+    let flushedBody: string | undefined;
+    await waitFor(() => flushedBody === `${remote.body}編集中タブの入力`, "editing tab flush", {
+      tick: async () => {
+        flushedBody = (await loadUnsyncedChange(id))?.body;
+        await act(() => wait(10));
+      },
+    });
+
+    const restoringTab = await mountAsTab(restoringTabId, {
+      articleId: id,
+      articleType: "blog",
+      remote,
+      client,
+      syncTimings,
+    });
+    await waitFor(() => restoringTab.view.state.readOnly, "restoring tab to become read-only");
+
+    // The second tab restored the editing tab's text from IndexedDB without
+    // typing anything itself, so exactly the editing tab stays editable.
+    expect(restoringTab.handle.getMarkdown()).toBe(`${remote.body}編集中タブの入力`);
+    expect(editingTab.view.state.readOnly).toBe(false);
+    expect(restoringTab.view.state.readOnly).toBe(true);
+    expect(alertText(restoringTab.host)).toContain("このタブでは編集できません");
+    expect(alertText(editingTab.host)).not.toContain("このタブでは編集できません");
+    expect(patchCalls).toHaveLength(0);
+  };
+
+  it("keeps the editing tab editable when a tab with a smaller id restores its unsynced text", async () => {
+    await expectRestoringTabYieldsToEditingTab(
+      "tab-m-editing",
+      "tab-a-restoring",
+      "blog/restore-smaller-id.md",
+    );
+  });
+
+  it("keeps the editing tab editable when a tab with a larger id restores its unsynced text", async () => {
+    await expectRestoringTabYieldsToEditingTab(
+      "tab-m-editing",
+      "tab-z-restoring",
+      "blog/restore-larger-id.md",
+    );
+  });
+
+  it("does not let text restored from IndexedDB win the tie-break against an editing tab", async () => {
+    const id = "blog/restored-loses-tiebreak.md";
+    await clearUnsyncedChange(id);
+    const remote = makeDoc({ id });
+    await recordEdit(
+      id,
+      { body: `${remote.body}復元された入力`, frontmatterRaw: remote.frontmatterRaw },
+      remote,
+      remote.revision,
+    );
+    const { client } = createFakeClient(async () => jsonOk(remote));
+    const mounted = await mountEditor({
+      articleId: id,
+      articleType: "blog",
+      remote,
+      client,
+      syncTimings: { ...FAST_TIMINGS, remoteSaveDelayMs: 5_000, remoteSaveMaxWaitMs: 5_000 },
+    });
+    // Restore happened, but nothing was typed in this tab.
+    expect(mounted.handle.getMarkdown()).toBe(`${remote.body}復元された入力`);
+
+    const otherTab = new BroadcastChannel("cms-article-sync");
+    cleanups.push(() => otherTab.close());
+    const claims: Array<{ type?: string; hasUnsynced?: boolean }> = [];
+    otherTab.addEventListener("message", (event: MessageEvent) => {
+      claims.push(event.data as { type?: string; hasUnsynced?: boolean });
+    });
+
+    // "\uffff" sorts after any generated tab id, so the id tie-break alone
+    // would let this restored-only tab keep the article. It must yield
+    // instead, because the other tab is the one actually editing.
+    await act(async () => {
+      otherTab.postMessage({ type: "opened", tabId: "\uffff-editing-tab", articleId: id });
+    });
+    await waitFor(() => claims.some((m) => m.type === "presence"), "restored tab to answer opened");
+    expect(claims.some((m) => m.type === "presence" && m.hasUnsynced === true)).toBe(false);
+
+    await act(async () => {
+      otherTab.postMessage({
+        type: "presence",
+        tabId: "\uffff-editing-tab",
+        articleId: id,
+        hasUnsynced: true,
+      });
+    });
+    await waitFor(() => mounted.view.state.readOnly, "restored tab to yield");
+    expect(alertText(mounted.host)).toContain("このタブでは編集できません");
+    expect(claims.some((m) => m.type === "presence" && m.hasUnsynced === true)).toBe(false);
+  });
+
+  it("does not resend restored text when the editing tab lets go", async () => {
+    const id = "blog/restored-not-resent.md";
+    await clearUnsyncedChange(id);
+    const remote = makeDoc({ id });
+    const restoredBody = `${remote.body}復元された入力`;
+    await recordEdit(
+      id,
+      { body: restoredBody, frontmatterRaw: remote.frontmatterRaw },
+      remote,
+      remote.revision,
+    );
+    const { client, patchCalls } = createFakeClient(async (input) =>
+      jsonOk(makeDoc({ id, body: String(input.body), revision: "rev-2" })),
+    );
+    const mounted = await mountEditor({
+      articleId: id,
+      articleType: "blog",
+      remote,
+      client,
+      syncTimings: { ...FAST_TIMINGS, remoteSaveDelayMs: 400, remoteSaveMaxWaitMs: 400 },
+    });
+    expect(mounted.handle.getMarkdown()).toBe(restoredBody);
+
+    const otherTab = new BroadcastChannel("cms-article-sync");
+    cleanups.push(() => otherTab.close());
+    const seen: Array<{ type?: string; hasUnsynced?: boolean }> = [];
+    otherTab.addEventListener("message", (event: MessageEvent) => {
+      seen.push(event.data as { type?: string; hasUnsynced?: boolean });
+    });
+
+    await act(async () => {
+      otherTab.postMessage({
+        type: "presence",
+        tabId: "\u0000-editing-tab",
+        articleId: id,
+        hasUnsynced: true,
+      });
+    });
+    await waitFor(() => mounted.view.state.readOnly, "restored tab to yield");
+    seen.length = 0;
+
+    await act(async () => {
+      otherTab.postMessage({ type: "cleared", tabId: "\u0000-editing-tab", articleId: id });
+    });
+    await waitFor(() => !mounted.view.state.readOnly, "lock to lift");
+    // A resume would claim and autosave within the remote-save window.
+    await act(() => wait(400 + 80));
+
+    expect(patchCalls).toHaveLength(0);
+    expect(
+      seen.some(
+        (m) => m.type === "local-edit" || (m.type === "presence" && m.hasUnsynced === true),
+      ),
+    ).toBe(false);
+    expect((await loadUnsyncedChange(id))?.body).toBe(restoredBody);
+  });
+
+  it("claims the lock after a frontmatter-only edit in this tab", async () => {
+    const id = "blog/frontmatter-claims-lock.md";
+    await clearUnsyncedChange(id);
+    const remote = makeDoc({ id });
+    const { client } = createFakeClient(async (input) =>
+      jsonOk(makeDoc({ id, body: String(input.body), revision: "rev-2" })),
+    );
+    const mounted = await mountEditor({
+      articleId: id,
+      articleType: "blog",
+      remote,
+      client,
+      syncTimings: { ...FAST_TIMINGS, remoteSaveDelayMs: 5_000, remoteSaveMaxWaitMs: 5_000 },
+    });
+
+    const otherTab = new BroadcastChannel("cms-article-sync");
+    cleanups.push(() => otherTab.close());
+    const claims: Array<{ type?: string; hasUnsynced?: boolean }> = [];
+    otherTab.addEventListener("message", (event: MessageEvent) => {
+      claims.push(event.data as { type?: string; hasUnsynced?: boolean });
+    });
+
+    const titleInput = mounted.host.querySelector<HTMLInputElement>("#frontmatter-title")!;
+    expect(titleInput).not.toBeNull();
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(
+        titleInput,
+        "新しいタイトル",
+      );
+      titleInput.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+
+    let flushedFrontmatter: string | undefined;
+    await waitFor(
+      () => flushedFrontmatter?.includes("新しいタイトル") ?? false,
+      "frontmatter edit to flush",
+      {
+        tick: async () => {
+          flushedFrontmatter = (await loadUnsyncedChange(id))?.frontmatterRaw;
+          await act(() => wait(10));
+        },
+      },
+    );
+    // Only the frontmatter changed; the body is still the remote text.
+    expect(mounted.handle.getMarkdown()).toBe(remote.body);
+
+    await act(async () => {
+      otherTab.postMessage({ type: "opened", tabId: "opening-tab", articleId: id });
+    });
+    await waitFor(
+      () => claims.some((m) => m.type === "presence" && m.hasUnsynced === true),
+      "frontmatter edit to claim presence",
+    );
+  });
+
+  it("forgets local-edit claims when switching articles", async () => {
+    const firstId = "blog/switch-from.md";
+    const secondId = "blog/switch-to.md";
+    await clearUnsyncedChange(firstId);
+    await clearUnsyncedChange(secondId);
+    const firstRemote = makeDoc({ id: firstId });
+    const secondRemote = makeDoc({ id: secondId });
+    const secondBody = `${secondRemote.body}復元された入力`;
+    await recordEdit(
+      secondId,
+      { body: secondBody, frontmatterRaw: secondRemote.frontmatterRaw },
+      secondRemote,
+      secondRemote.revision,
+    );
+    const { client } = createFakeClient(async (input) =>
+      jsonOk(makeDoc({ body: String(input.body), revision: "rev-2" })),
+    );
+    const syncTimings = { ...FAST_TIMINGS, remoteSaveDelayMs: 5_000, remoteSaveMaxWaitMs: 5_000 };
+    const mounted = await mountEditor({
+      articleId: firstId,
+      articleType: "blog",
+      remote: firstRemote,
+      client,
+      syncTimings,
+    });
+    await typeAtEnd(mounted.view, "記事1での入力");
+    let firstFlushed: string | undefined;
+    await waitFor(
+      () => firstFlushed === `${firstRemote.body}記事1での入力`,
+      "first article edit to flush",
+      {
+        tick: async () => {
+          firstFlushed = (await loadUnsyncedChange(firstId))?.body;
+          await act(() => wait(10));
+        },
+      },
+    );
+
+    await mounted.rerender({
+      articleId: secondId,
+      articleType: "blog",
+      remote: secondRemote,
+      client,
+      syncTimings,
+    });
+    await waitFor(
+      () => mounted.host.textContent?.includes("復元された入力") ?? false,
+      "second article to restore",
+    );
+
+    const otherTab = new BroadcastChannel("cms-article-sync");
+    cleanups.push(() => otherTab.close());
+    const claims: Array<{ type?: string; hasUnsynced?: boolean }> = [];
+    otherTab.addEventListener("message", (event: MessageEvent) => {
+      claims.push(event.data as { type?: string; hasUnsynced?: boolean });
+    });
+    // "\uffff" sorts after any generated tab id: a stale claim from the first
+    // article would win the tie-break here, a reset one must yield.
+    await act(async () => {
+      otherTab.postMessage({
+        type: "presence",
+        tabId: "\uffff-editing-tab",
+        articleId: secondId,
+        hasUnsynced: true,
+      });
+    });
+    await waitFor(
+      () => alertText(mounted.host).includes("このタブでは編集できません"),
+      "switched editor to yield",
+    );
+    expect(claims.some((m) => m.type === "presence" && m.hasUnsynced === true)).toBe(false);
   });
 });
 

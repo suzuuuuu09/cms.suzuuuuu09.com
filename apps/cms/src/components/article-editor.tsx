@@ -590,8 +590,16 @@ export function ArticleEditor({
 
   const [hasUnsyncedChange, setHasUnsyncedChange] = useState(false);
   const hasUnsyncedRef = useRef(false);
+  // True only for input typed in this tab. Text restored from IndexedDB is
+  // unsynced without this tab having edited, so it must not claim the lock.
+  const editedLocallyRef = useRef(false);
   const updateHasUnsynced = useCallback((next: boolean) => {
     hasUnsyncedRef.current = next;
+    // A resolved unsynced change leaves nothing for this tab to claim, so a
+    // stale local-edit flag must not claim again through a later adopt.
+    if (!next) {
+      editedLocallyRef.current = false;
+    }
     setHasUnsyncedChange(next);
   }, []);
 
@@ -644,6 +652,14 @@ export function ArticleEditor({
     otherTabEditingRef.current = editing;
     setOtherTabEditingState(editing);
   }, []);
+
+  // The one condition for announcing that this tab holds the article
+  // (ADR-093): unsynced input made in this tab, and no other tab already
+  // known to be editing.
+  const claimsEditLock = useCallback(
+    () => hasUnsyncedRef.current && editedLocallyRef.current && editingTabIdsRef.current.size === 0,
+    [],
+  );
 
   const [recreateSlug, setRecreateSlug] = useState(() =>
     defaultSlugOf(articleId, remote.frontmatterRaw),
@@ -1402,6 +1418,7 @@ export function ArticleEditor({
     updateConflict(null);
     otherTabIdsRef.current.clear();
     editingTabIdsRef.current.clear();
+    editedLocallyRef.current = false;
     syncTabFlags();
     consecutiveFailuresRef.current = 0;
 
@@ -1456,8 +1473,10 @@ export function ArticleEditor({
       updateHasUnsynced(next.hasUnsyncedChange);
       setRecreateSlug(defaultSlugOf(articleId, next.frontmatterRaw));
 
+      // Restored text alone does not claim the article (ADR-093); nothing
+      // typed in this tab yet, so this announcement is never a lock claim.
       if (otherTabIdsRef.current.size > 0) {
-        tabSyncRef.current?.postPresence(articleId, next.hasUnsyncedChange);
+        tabSyncRef.current?.postPresence(articleId, claimsEditLock());
       }
 
       if (conflictInProgress) {
@@ -1489,6 +1508,7 @@ export function ArticleEditor({
   }, [
     articleId,
     articleType,
+    claimsEditLock,
     enterConflict,
     onUnsyncedChange,
     scheduleRemoteSave,
@@ -1530,7 +1550,7 @@ export function ArticleEditor({
     const holdEditLock = (tabId: string) => {
       // Two tabs that both typed before hearing of each other would hold each
       // other forever; the lower tab id keeps the article and says so.
-      const ownsArticle = hasUnsyncedRef.current && editingTabIdsRef.current.size === 0;
+      const ownsArticle = claimsEditLock();
       if (ownsArticle && channel.tabId < tabId) {
         channel.postPresence(articleId, true);
         return;
@@ -1558,7 +1578,10 @@ export function ArticleEditor({
     // merges this tab's text and adopts the merged content instead.)
     const resumeYieldedInput = () => {
       syncTabFlags();
-      if (otherTabEditingRef.current) {
+      // Restored-only text is not this tab's input to resume: the tab that
+      // let go may have discarded it, so claiming and resending it would
+      // resurrect text the editing tab chose to drop (ADR-093).
+      if (!editedLocallyRef.current || otherTabEditingRef.current) {
         return;
       }
       const content = latestContent.current;
@@ -1610,7 +1633,7 @@ export function ArticleEditor({
       if (message.type === "opened") {
         otherTabIdsRef.current.add(message.tabId);
         syncTabFlags();
-        channel.postPresence(articleId, hasUnsyncedRef.current);
+        channel.postPresence(articleId, claimsEditLock());
         return;
       }
       if (message.type === "presence") {
@@ -1660,7 +1683,7 @@ export function ArticleEditor({
     // tell a live lock from one left behind by a crashed tab.
     const timeoutMs = timingsRef.current.otherTabTimeoutMs;
     const heartbeat = setInterval(() => {
-      const ownsArticle = hasUnsyncedRef.current && editingTabIdsRef.current.size === 0;
+      const ownsArticle = claimsEditLock();
       if (ownsArticle && otherTabIdsRef.current.size > 0) {
         channel.postPresence(articleId, true);
       }
@@ -1687,6 +1710,7 @@ export function ArticleEditor({
   }, [
     applyRemoteUpdate,
     articleId,
+    claimsEditLock,
     clearLocalTimers,
     clearRemoteTimers,
     onRemoteSynced,
@@ -1872,6 +1896,7 @@ export function ArticleEditor({
     }
 
     if (unsynced) {
+      editedLocallyRef.current = true;
       tabSyncRef.current?.postLocalEdit(articleId);
       const issue = formatFrontmatterIssue(
         articleType,
@@ -2291,6 +2316,11 @@ export function ArticleEditor({
     updateConflict(null);
     updateSyncBlock(null);
     const unsynced = adoptContentOnRemote(resolved, pending.remote);
+    // Resolving here is input made in this tab, unlike a restored-derived
+    // merge adopted through the reconcile path, which must not claim.
+    if (unsynced) {
+      editedLocallyRef.current = true;
+    }
 
     // Saving against the hunks' remote would only answer 409, and with
     // nothing to save the editor would stay on the older remote.

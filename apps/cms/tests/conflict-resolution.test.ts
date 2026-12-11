@@ -14,7 +14,7 @@ import {
   mountEditor,
   typeAtEnd,
 } from "./editor-harness";
-import { wait } from "./test-utils";
+import { wait, waitFor } from "./test-utils";
 
 const BASE_BODY = "# 見出し\n\n本文\n";
 
@@ -104,6 +104,57 @@ describe("ArticleEditor merges remote changes made on another device", () => {
       baseBody: "# 別端末の見出し\n\n本文\n",
     });
   });
+
+  it("does not claim the article for a merge made from restored text", async () => {
+    const id = "blog/merge-restored-no-claim.md";
+    await clearUnsyncedChange(id);
+    const original = makeDoc({ id, body: BASE_BODY, revision: "rev-1" });
+    await recordEdit(
+      id,
+      { body: `${BASE_BODY}追記`, frontmatterRaw: original.frontmatterRaw },
+      original,
+      "rev-1",
+    );
+    const { client, patchCalls } = createFakeClient(async (input) =>
+      jsonOk(makeDoc({ id, body: String(input.body), revision: "rev-3" })),
+    );
+    const props = {
+      articleId: id,
+      articleType: "blog" as const,
+      client,
+      syncTimings: { ...FAST_TIMINGS, remoteSaveDelayMs: 5_000, remoteSaveMaxWaitMs: 5_000 },
+    };
+    const editor = await mountEditor({ ...props, remote: original });
+    expect(editor.handle.getMarkdown()).toBe(`${BASE_BODY}追記`);
+
+    const otherTab = new BroadcastChannel("cms-article-sync");
+    cleanups.push(() => otherTab.close());
+    const claims: Array<{ type?: string; hasUnsynced?: boolean }> = [];
+    otherTab.addEventListener("message", (event: MessageEvent) => {
+      claims.push(event.data as { type?: string; hasUnsynced?: boolean });
+    });
+
+    await editor.rerender({
+      ...props,
+      remote: makeDoc({ id, body: "# 別端末の見出し\n\n本文\n", revision: "rev-2" }),
+    });
+    const merged = "# 別端末の見出し\n\n本文\n追記";
+    await waitFor(() => editor.handle.getMarkdown() === merged, "restored merge to adopt");
+
+    // The adopted merge is unsynced but came from restored text, so an
+    // actually-editing tab with a larger id still takes the article.
+    await act(async () => {
+      otherTab.postMessage({
+        type: "presence",
+        tabId: "\uffff-editing-tab",
+        articleId: id,
+        hasUnsynced: true,
+      });
+    });
+    await waitFor(() => editor.view.state.readOnly, "merged tab to yield");
+    expect(claims.some((m) => m.type === "presence" && m.hasUnsynced === true)).toBe(false);
+    expect(patchCalls).toHaveLength(0);
+  });
 });
 
 const OVERLAP_LOCAL = "# 見出し\n\n本文（端末）\n";
@@ -171,6 +222,34 @@ describe("conflict resolution view", () => {
     expect(conflictView(editor.host)).toBeNull();
     expect(editor.handle.getMarkdown()).toBe(resolved);
     expect(await loadUnsyncedChange(id)).toBeUndefined();
+  });
+
+  it("claims the article when a restored conflict is resolved in this tab", async () => {
+    const id = "blog/resolve-claims-lock.md";
+    // The save never lands, so the resolution stays unsynced in this tab.
+    const { client, patchCalls } = createFakeClient(() => new Promise<Response>(() => {}));
+    const editor = await openOverlappingConflict(id, client);
+
+    const otherTab = new BroadcastChannel("cms-article-sync");
+    cleanups.push(() => otherTab.close());
+    const claims: Array<{ type?: string; hasUnsynced?: boolean }> = [];
+    otherTab.addEventListener("message", (event: MessageEvent) => {
+      claims.push(event.data as { type?: string; hasUnsynced?: boolean });
+    });
+
+    await clickButton(conflictView(editor.host)!, "この端末を採用");
+    await clickButton(conflictView(editor.host)!, "解決して保存");
+    await waitFor(() => patchCalls.length === 1, "resolution save to start");
+    expect(editor.handle.getMarkdown()).toBe(OVERLAP_LOCAL);
+    claims.length = 0;
+
+    await act(async () => {
+      otherTab.postMessage({ type: "opened", tabId: "opening-tab", articleId: id });
+    });
+    await waitFor(
+      () => claims.some((m) => m.type === "presence" && m.hasUnsynced === true),
+      "resolved tab to claim presence",
+    );
   });
 
   it("returns to the editor, not to a history opened before the conflict", async () => {

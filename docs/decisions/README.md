@@ -1,6 +1,6 @@
 # Architecture Decision Records
 
-現行の設計判断は55件。旧ADR-001〜036・046は判断履歴として保持する。文書整理は機能変更・実装完了を意味しない。
+現行の設計判断は56件。旧ADR-001〜036・046は判断履歴として保持する。文書整理は機能変更・実装完了を意味しない。
 
 ## 現行ADR
 
@@ -61,6 +61,7 @@
 | [090](090-phone-editor-single-bar.md) | スマホの編集画面を1段の上部と本文だけに（保存ボタンは状態の表示が兼ねる、「⋯」にまとめる、ツールバーは編集中だけ、リンクは下線だけ） | Accepted |
 | [091](091-cli-docs-english-and-discovery.md) | CLIドキュメントの英語化と発見可能性（同梱ドキュメントとSkillは英語、各topicに `description` を付け、`cms --version` とヘルプ・エラーから `cms docs` へ案内する） | Accepted |
 | [092](092-asset-index-key-and-scope.md) | asset_index の行を (key, scope) で識別する（公開で同一キーが両スコープに共存するため、単一主キーによる相互上書きを複合主キーと移行で解消する） | Accepted |
+| [093](093-edit-lock-claimed-by-local-input.md) | 編集ロックはこのタブでの入力だけが主張する（IndexedDB から復元した未同期の変更では主張しない。ADR-060 §5・ADR-086 Decision 2 の主張条件を置き換え） | Accepted |
 
 ## 過去のADR（統合済み）
 
@@ -107,6 +108,6 @@
 ## 運用
 
 - `Proposed`、`Accepted`、`Superseded by ADR-XXX`、`Deprecated` を使用する。
-- 判断を変更する場合は新ADRを作り、旧ADRに統合先を記す。削除・番号再利用はしない。次の番号は093。
+- 判断を変更する場合は新ADRを作り、旧ADRに統合先を記す。削除・番号再利用はしない。次の番号は094。
 - 仕様は要件、判断と理由はADR、実装順序は実装計画、未検証事項は未決定事項に記録する。Acceptedは実装済みを意味しない。
 - [テンプレート](template.md)
