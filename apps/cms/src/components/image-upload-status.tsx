@@ -130,7 +130,7 @@ export function ImageUploadStatus({
             <span className={FIELD_ERROR_CLASS}>{job.message}</span>
           )}
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center justify-end gap-2">
             {job.phase === "waiting" && (
               <Button
                 size="sm"

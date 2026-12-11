@@ -423,16 +423,17 @@ export function HistoryView({
             {currentText === null ? "" : "と現在の内容の差分"}
           </h3>
           <VersionDetail version={version.data} currentText={currentText} />
-          {restoreError && (
-            <p role="alert" className={FIELD_ERROR_CLASS}>
-              {restoreError}
-            </p>
-          )}
         </div>
       )}
       {/* At the bottom edge so restore is reachable without scrolling past the diff (ADR-089). */}
       {version?.status === "ready" && (
-        <div className={STICKY_ACTION_BAR_CLASS}>
+        <div className={cn(STICKY_ACTION_BAR_CLASS, "flex-wrap")}>
+          {/* In the bar, not the scrolling diff, so a failed restore is seen where it was pressed. */}
+          {restoreError && (
+            <p role="alert" className={cn(FIELD_ERROR_CLASS, "basis-full")}>
+              {restoreError}
+            </p>
+          )}
           <Button
             size="sm"
             variant="default"

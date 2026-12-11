@@ -1,4 +1,5 @@
 import type { ArticleType } from "@cms/api-contract/schemas";
+import { useId } from "react";
 import { Button } from "@/components/ui/button";
 import {
   ACTION_LINK_CLASS,
@@ -31,6 +32,8 @@ export function MissingArticleBanner({
   onDiscardLocal,
   onOpenList,
 }: MissingArticleBannerProps) {
+  const slugInputId = useId();
+
   if (!hasUnsyncedChange) {
     return (
       <div role="alert" className="flex w-full flex-col items-start gap-2">
@@ -61,11 +64,11 @@ export function MissingArticleBanner({
       </p>
       {articleType !== "page" ? (
         <div className="flex flex-col items-start gap-2">
-          <label className={FIELD_LABEL_CLASS} htmlFor="missing-article-recreate-slug">
+          <label className={FIELD_LABEL_CLASS} htmlFor={slugInputId}>
             再作成する slug
           </label>
           <input
-            id="missing-article-recreate-slug"
+            id={slugInputId}
             aria-label="再作成する slug"
             value={recreateSlug}
             onChange={(event) => onChangeRecreateSlug(event.target.value)}

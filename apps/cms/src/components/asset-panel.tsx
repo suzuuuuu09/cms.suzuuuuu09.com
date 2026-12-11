@@ -404,8 +404,12 @@ export function AssetPanel({
         {items.map((item) => {
           const basename = basenameOf(item.key);
           const confirming = deleteTarget === item.key;
+          // The row itself does nothing on tap, so it takes the list look without the hover.
           return (
-            <li key={item.key} className={cn(LIST_ROW_CLASS, "flex-col items-start")}>
+            <li
+              key={item.key}
+              className={cn(LIST_ROW_CLASS, "flex-col items-start hover:bg-transparent")}
+            >
               <div className="flex w-full items-start gap-2">
                 <img
                   src={`/api/assets?key=${encodeURIComponent(item.key)}`}
