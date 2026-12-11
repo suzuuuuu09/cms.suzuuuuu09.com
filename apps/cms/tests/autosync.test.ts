@@ -903,6 +903,13 @@ describe("ArticleEditor autosync and protections", () => {
     });
     expect(view.state.readOnly).toBe(false);
     expect(handle.getMarkdown()).toBe(`${remote.body}譲る前の入力`);
+
+    // The release above was a plain "cleared", not a synced remote: the kept
+    // input must now enter the ordinary save flow — onto this device, then to
+    // GitHub — instead of dying in memory when the copy-out banner goes away.
+    await act(() => wait(FAST_TIMINGS.remoteSaveDelayMs + 80));
+    expect(patchCalls.at(-1)?.body).toBe(`${remote.body}譲る前の入力`);
+    expect(await loadUnsyncedChange(id)).toBeUndefined();
   });
 
   it("stops waiting for another tab that went silent without saying goodbye", async () => {

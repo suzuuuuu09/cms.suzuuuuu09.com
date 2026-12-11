@@ -131,10 +131,30 @@ const STORAGE_SAVE_LEAVE_MESSAGE =
 // Set when an in-app confirmation already approved leaving, so the
 // beforeunload handler for the following full-page navigation does not ask a
 // second time (ADR-086 Decision 3). The beforeunload handler consumes it.
+//
+// The flag must not outlive one navigation attempt: a click that turns out
+// not to unload this page (the handler is bypassed by a later preventDefault,
+// or the "navigation" was in-page after all) would otherwise leave it set and
+// let the next real close slip through without asking. So arming the flag
+// schedules a rollback on the next tick, cancelled only when the page
+// actually starts unloading (pagehide, registered by the editor's
+// beforeunload effect) — by then beforeunload has consumed the flag anyway.
 let storageLeaveConfirmed = false;
+let storageLeaveUnloading = false;
+let storageLeaveRollbackTimer: ReturnType<typeof setTimeout> | undefined;
+
+function armStorageLeaveConfirmation(): void {
+  storageLeaveConfirmed = true;
+  clearTimeout(storageLeaveRollbackTimer);
+  storageLeaveRollbackTimer = setTimeout(() => {
+    if (!storageLeaveUnloading) {
+      storageLeaveConfirmed = false;
+    }
+  }, 0);
+}
 
 export function markStorageLeaveConfirmed(): void {
-  storageLeaveConfirmed = true;
+  armStorageLeaveConfirmation();
 }
 
 /**
@@ -147,9 +167,54 @@ export function confirmLeaveWhenStorageSaveFailed(hasStorageSaveProblem: boolean
   }
   const leave = window.confirm(STORAGE_SAVE_LEAVE_MESSAGE);
   if (leave) {
-    storageLeaveConfirmed = true;
+    armStorageLeaveConfirmation();
   }
   return leave;
+}
+
+/**
+ * Whether an anchor click is a plain in-page navigation that unloads this
+ * document — the only kind the storage-failure confirmation applies to.
+ * New-tab/window clicks (target, modifiers, middle button), downloads and
+ * same-page hash jumps leave this page (and its unsaved input) untouched, so
+ * they must neither ask nor arm the leave confirmation.
+ */
+export function shouldAskBeforeStorageLeave(
+  event: {
+    button: number;
+    ctrlKey: boolean;
+    metaKey: boolean;
+    altKey: boolean;
+    shiftKey: boolean;
+  },
+  anchor: HTMLAnchorElement,
+): boolean {
+  if (event.button !== 0 || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) {
+    return false;
+  }
+  if (anchor.target && anchor.target !== "_self") {
+    return false;
+  }
+  if (anchor.hasAttribute("download")) {
+    return false;
+  }
+  const hrefAttribute = anchor.getAttribute("href") ?? "";
+  if (hrefAttribute.startsWith("#")) {
+    return false;
+  }
+  try {
+    const href = new URL(anchor.href);
+    if (
+      href.hash &&
+      href.pathname === window.location.pathname &&
+      href.search === window.location.search
+    ) {
+      return false;
+    }
+  } catch {
+    // An unparseable href cannot be a same-page jump; treat it as leaving.
+  }
+  return true;
 }
 
 function formatSaveClock(date: Date): string {
@@ -475,6 +540,12 @@ export function ArticleEditor({
   // True between an edit and its IndexedDB write landing, so the status can
   // tell "not yet on this device" from "on this device, waiting for GitHub".
   const [localSavePending, setLocalSavePending] = useState(false);
+  // Ref mirror for callbacks that read it outside the render that set it
+  // (the re-login path deciding whether yielded input is still unsaved).
+  const localSavePendingRef = useRef(false);
+  useEffect(() => {
+    localSavePendingRef.current = localSavePending;
+  }, [localSavePending]);
   const [lastRemoteSavedAt, setLastRemoteSavedAt] = useState<Date | null>(null);
   const [copyNotice, setCopyNotice] = useState<string | null>(null);
   const [formattedCount, setFormattedCount] = useState(0);
@@ -1275,9 +1346,58 @@ export function ArticleEditor({
       clearRemoteTimers();
     };
 
+    // When the lock lifts without a synced remote from the owner (cleared,
+    // closed, or a silent tab expiring), input this tab typed before yielding
+    // is still only in memory — the copy-out banner is about to disappear with
+    // the lock. Put it through the ordinary save flow now that this tab owns
+    // the record again: device write first, then the remote auto-save.
+    // (The synced path needs no such resume: applying the owner's remote
+    // merges this tab's text and adopts the merged content instead.)
+    const resumeYieldedInput = () => {
+      syncTabFlags();
+      if (otherTabEditingRef.current) {
+        return;
+      }
+      const content = latestContent.current;
+      const currentRemote = remoteRef.current;
+      if (!differsFromRemote(content, currentRemote)) {
+        return;
+      }
+      const base = baseRef.current;
+      pendingEdit.current = {
+        articleId,
+        content,
+        remote: currentRemote,
+        baseRevision: base.revision,
+        ...(base.body !== undefined && base.frontmatterRaw !== undefined
+          ? { baseContent: { body: base.body, frontmatterRaw: base.frontmatterRaw } }
+          : {}),
+      };
+      setLocalSavePending(true);
+      flushRef.current();
+      updateHasUnsynced(true);
+      onUnsyncedChange?.(articleId, true);
+      channel.postLocalEdit(articleId);
+      const issue = formatFrontmatterIssue(
+        articleType,
+        content.frontmatterRaw,
+        currentRemote.frontmatterRaw,
+        isPublishedOnMainRef.current,
+      );
+      if (issue) {
+        clearRemoteTimers();
+        updateSyncBlock({ kind: "invalid-frontmatter", message: issue });
+      } else {
+        if (syncBlockRef.current?.kind === "invalid-frontmatter") {
+          updateSyncBlock(null);
+        }
+        scheduleRemoteSave();
+      }
+    };
+
     const releaseEditLock = (tabId: string) => {
       editingTabIdsRef.current.delete(tabId);
-      syncTabFlags();
+      resumeYieldedInput();
     };
 
     const channel = createTabSync((message) => {
@@ -1351,7 +1471,7 @@ export function ArticleEditor({
         }
       }
       if (expired) {
-        syncTabFlags();
+        resumeYieldedInput();
       }
     }, timeoutMs / 3);
 
@@ -1367,8 +1487,12 @@ export function ArticleEditor({
     clearLocalTimers,
     clearRemoteTimers,
     onRemoteSynced,
+    onUnsyncedChange,
     runWhenNotComposing,
+    scheduleRemoteSave,
     syncTabFlags,
+    updateHasUnsynced,
+    updateSyncBlock,
   ]);
 
   const retryUnavailableNow = useCallback(() => {
@@ -1428,6 +1552,7 @@ export function ArticleEditor({
   useEffect(() => {
     if (storageProblem !== "save") {
       storageLeaveConfirmed = false;
+      storageLeaveUnloading = false;
       return;
     }
     const warnOnLeave = (event: BeforeUnloadEvent) => {
@@ -1438,8 +1563,17 @@ export function ArticleEditor({
       event.preventDefault();
       event.returnValue = "";
     };
+    // Marks an unload that a confirmed navigation actually started, so the
+    // confirmation flag's next-tick rollback does not undo it mid-flight.
+    const noteUnloading = () => {
+      storageLeaveUnloading = true;
+    };
     window.addEventListener("beforeunload", warnOnLeave);
-    return () => window.removeEventListener("beforeunload", warnOnLeave);
+    window.addEventListener("pagehide", noteUnloading);
+    return () => {
+      window.removeEventListener("beforeunload", warnOnLeave);
+      window.removeEventListener("pagehide", noteUnloading);
+    };
   }, [storageProblem]);
 
   // ADR-086 Context (re-login): reloading is the way back through Access, but only
@@ -1447,8 +1581,17 @@ export function ArticleEditor({
   // first; if that cannot land either, Decision 3's confirmation goes first.
   const handleRelogin = useCallback(async () => {
     flushRef.current();
-    const savedLocally = otherTabEditingRef.current || (await localWriteRef.current);
-    if (!savedLocally || pendingEdit.current) {
+    const written = await localWriteRef.current;
+    // A read-only tab's flush returns without writing (the owning tab holds
+    // the record), so input this tab typed before yielding would be misread
+    // as saved and lost on reload. While its device write is still pending,
+    // it counts as not saved and gets Decision 3's confirmation instead.
+    const yieldedInputUnsaved =
+      otherTabEditingRef.current &&
+      localSavePendingRef.current &&
+      differsFromRemote(latestContent.current, remoteRef.current);
+    const savedLocally = !yieldedInputUnsaved && written && !pendingEdit.current;
+    if (!savedLocally) {
       if (
         !window.confirm(
           "端末に保存できていない編集があります。再ログインすると、端末に書けていない入力は失われます。再ログインしますか？",
@@ -2607,8 +2750,10 @@ export function ArticleEditor({
         if (storageProblem !== "save") {
           return;
         }
-        const anchor = (event.target as Element | null)?.closest?.("a[href]");
-        if (!anchor) {
+        const anchor = (event.target as Element | null)?.closest?.(
+          "a[href]",
+        ) as HTMLAnchorElement | null;
+        if (!anchor || !shouldAskBeforeStorageLeave(event, anchor)) {
           return;
         }
         if (!confirmLeaveWhenStorageSaveFailed(true)) {

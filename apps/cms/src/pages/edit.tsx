@@ -18,6 +18,7 @@ import {
   ArticleEditor,
   confirmLeaveWhenStorageSaveFailed,
   markStorageLeaveConfirmed,
+  shouldAskBeforeStorageLeave,
   type SyncTimings,
 } from "@/components/article-editor";
 import { ArticlePreview, type PreviewHtmlRenderer } from "@/components/article-preview";
@@ -752,8 +753,10 @@ export default function EditPage({
         if (!storageSaveProblemRef.current) {
           return;
         }
-        const anchor = (event.target as Element | null)?.closest?.("a[href]");
-        if (!anchor) {
+        const anchor = (event.target as Element | null)?.closest?.(
+          "a[href]",
+        ) as HTMLAnchorElement | null;
+        if (!anchor || !shouldAskBeforeStorageLeave(event, anchor)) {
           return;
         }
         if (!confirmLeaveWhenStorageSaveFailed(true)) {
