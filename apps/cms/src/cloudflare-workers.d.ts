@@ -10,6 +10,9 @@ declare module "cloudflare:workers" {
   interface DurableObjectContext {
     storage: {
       sql: { exec(query: string, ...params: unknown[]): { toArray(): unknown[] } };
+      // Mirrors DurableObjectStorage in @cloudflare/workers-types; the asset
+      // index migration must run inside it to stay atomic (ADR-092).
+      transactionSync<T>(closure: () => T): T;
     };
   }
 }

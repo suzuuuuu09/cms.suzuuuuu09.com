@@ -1,9 +1,9 @@
 import type { LedgerSql } from "./write-ledger";
 
 /**
- * Where an indexed asset lives (ADR-072). This PR writes only `"draft"`;
- * `"public"` is reserved for the Phase 5 public bucket so the table does
- * not need a migration when that arrives.
+ * Where an indexed asset lives (ADR-072, ADR-083, ADR-092). Uploads and the
+ * draft rebuild write `"draft"`; publishing writes `"public"` for the same
+ * key, so a row is identified by `(key, scope)`, never by key alone.
  */
 export type AssetScope = "draft" | "public";
 
@@ -28,28 +28,62 @@ interface AssetIndexRow {
   uploaded_at: number;
 }
 
+const CREATE_ASSET_INDEX = (table: string) =>
+  `CREATE TABLE ${table} (
+     key TEXT NOT NULL,
+     scope TEXT NOT NULL,
+     size INTEGER NOT NULL,
+     content_type TEXT NOT NULL,
+     uploaded_at INTEGER NOT NULL,
+     PRIMARY KEY (key, scope)
+   )`;
+
 /**
  * The asset index inside the write coordinator's SQLite (ADR-072). It sits
  * beside the write ledger so listing assets never calls R2 (ADR-056): the
  * index is maintained on upload and rebuilt only on explicit request.
+ *
+ * Rows are identified by `(key, scope)` (ADR-092): the same key legitimately
+ * lives in both buckets after publishing, so keying by `key` alone let the
+ * draft and public rows overwrite each other. An existing table created with
+ * the old single-column key is rebuilt with the composite key inside one
+ * transaction, because SQLite cannot widen a primary key in place and a
+ * crash between the statements would otherwise lose the whole index.
  */
-export function createAssetIndex(sql: LedgerSql) {
-  sql.exec(
-    `CREATE TABLE IF NOT EXISTS asset_index (
-      key TEXT PRIMARY KEY,
-      scope TEXT NOT NULL,
-      size INTEGER NOT NULL,
-      content_type TEXT NOT NULL,
-      uploaded_at INTEGER NOT NULL
-    )`,
-  );
+export function createAssetIndex(sql: LedgerSql, transaction: (fn: () => void) => void) {
+  // PRAGMA table_info reports each column's position in the primary key, so
+  // the composite key is recognized whatever spelling created the table.
+  const columns = sql.exec("PRAGMA table_info(asset_index)").toArray() as {
+    name: string;
+    pk: number;
+  }[];
+  const pkOf = (name: string) => columns.find((column) => column.name === name)?.pk ?? 0;
+
+  if (columns.length === 0) {
+    sql.exec(CREATE_ASSET_INDEX("asset_index"));
+  } else if (pkOf("key") !== 1 || pkOf("scope") !== 2) {
+    // `transaction` is required, not defaulted: a caller that omits it would
+    // run this migration statement by statement, and a crash halfway through
+    // could leave the index dropped but not yet replaced. Dropping a leftover
+    // asset_index_new first keeps an interrupted earlier attempt from making
+    // every later start fail on the CREATE.
+    transaction(() => {
+      sql.exec("DROP TABLE IF EXISTS asset_index_new");
+      sql.exec(CREATE_ASSET_INDEX("asset_index_new"));
+      sql.exec(
+        `INSERT INTO asset_index_new (key, scope, size, content_type, uploaded_at)
+         SELECT key, scope, size, content_type, uploaded_at FROM asset_index`,
+      );
+      sql.exec("DROP TABLE asset_index");
+      sql.exec("ALTER TABLE asset_index_new RENAME TO asset_index");
+    });
+  }
 
   function insert(entry: IndexedAsset): void {
     sql.exec(
       `INSERT INTO asset_index (key, scope, size, content_type, uploaded_at)
        VALUES (?, ?, ?, ?, ?)
-       ON CONFLICT(key) DO UPDATE SET
-         scope = excluded.scope,
+       ON CONFLICT(key, scope) DO UPDATE SET
          size = excluded.size,
          content_type = excluded.content_type,
          uploaded_at = excluded.uploaded_at`,
@@ -67,8 +101,8 @@ export function createAssetIndex(sql: LedgerSql) {
       insert(entry);
     },
 
-    remove(key: string): void {
-      sql.exec("DELETE FROM asset_index WHERE key = ?", key);
+    remove(key: string, scope: AssetScope): void {
+      sql.exec("DELETE FROM asset_index WHERE key = ? AND scope = ?", key, scope);
     },
 
     /**

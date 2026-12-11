@@ -25,9 +25,12 @@ interface CoordinatorEnv {
  */
 export class WriteCoordinatorObject extends DurableObject<CoordinatorEnv> {
   private readonly ledger = createWriteLedger(this.ctx.storage.sql);
-  // The draft-asset index shares this SQLite store (ADR-072), so a new table
-  // needs no Durable Object migration: `createAssetIndex` only adds a table.
-  private readonly assetIndex = createAssetIndex(this.ctx.storage.sql);
+  // The asset index shares this SQLite store (ADR-072), so no Durable Object
+  // migration is needed. Rebuilding an old table with the composite
+  // (key, scope) key (ADR-092) must be atomic, so it runs in transactionSync.
+  private readonly assetIndex = createAssetIndex(this.ctx.storage.sql, (fn) =>
+    this.ctx.storage.transactionSync(fn),
+  );
 
   async reserve(write: R2Write): Promise<ReservationResult> {
     assertValidR2Write(write);
@@ -53,8 +56,8 @@ export class WriteCoordinatorObject extends DurableObject<CoordinatorEnv> {
     this.assetIndex.record(entry);
   }
 
-  async deleteIndexedAsset(key: string): Promise<void> {
-    this.assetIndex.remove(key);
+  async deleteIndexedAsset(key: string, scope: AssetScope): Promise<void> {
+    this.assetIndex.remove(key, scope);
   }
 
   async listIndexedAssets(filter: AssetIndexListFilter = {}): Promise<IndexedAsset[]> {

@@ -98,6 +98,36 @@ describe("copying referenced assets on publish", () => {
     ]);
   });
 
+  it("keeps the existing draft index row when publishing records the same key public (ADR-092)", async () => {
+    const { handlers, draftBucket, assetIndex, article } = await setup();
+    const { bytes } = await seedDraftBucket(draftBucket);
+    // The upload already indexed the key as draft; publishing copies it public
+    // and records a public row, which must not overwrite the draft row.
+    const draftRow = {
+      key: ASSET_KEY,
+      scope: "draft" as const,
+      size: bytes.byteLength,
+      contentType: "image/webp",
+      uploadedAt: 1000,
+    };
+    await assetIndex.record(draftRow);
+
+    await handlers.publishArticle(web, {
+      id: article.id,
+      revision: article.revision,
+    });
+
+    expect(await assetIndex.list({ scope: "draft" })).toEqual([draftRow]);
+    expect(await assetIndex.list({ scope: "public" })).toEqual([
+      expect.objectContaining({
+        key: ASSET_KEY,
+        scope: "public",
+        size: bytes.byteLength,
+        contentType: "image/webp",
+      }),
+    ]);
+  });
+
   it("copies nothing and reserves nothing when the asset is already public", async () => {
     const { github, handlers, draftBucket, publicBucket, reserve, article } = await setup();
     await seedDraftBucket(draftBucket);
