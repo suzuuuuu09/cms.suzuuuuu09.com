@@ -19,7 +19,8 @@ export function ArticleTitleField({
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   // field-sizing is unsupported in iOS Safari, so height follows scrollHeight instead.
-  // A width change (rotating the phone) rewraps the title, so it is refitted then too.
+  // Any width change rewraps the title: rotating the phone, or toggling the
+  // desktop side pane, which resizes the field without a window resize.
   useEffect(() => {
     const element = textareaRef.current;
 
@@ -33,8 +34,21 @@ export function ArticleTitleField({
     };
 
     fit();
-    window.addEventListener("resize", fit);
-    return () => window.removeEventListener("resize", fit);
+
+    if (typeof ResizeObserver === "undefined") {
+      return;
+    }
+
+    // Only width matters; refitting on our own height change would loop.
+    let width = element.clientWidth;
+    const observer = new ResizeObserver(() => {
+      if (element.clientWidth !== width) {
+        width = element.clientWidth;
+        fit();
+      }
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
   }, [title]);
 
   return (
