@@ -12,7 +12,7 @@
 
 進捗は[実装計画](docs/implementation-plan.md)を正とする。
 
-- 編集画面は `pnpm dev` 後に `http://localhost:5173/edit` で開く。入力停止500ms後に未同期の変更をIndexedDBへ保存し、開き直したときに再開する（[ADR-039](docs/decisions/039-draft-sync-and-conflicts.md)）。
+- 編集画面は `pnpm dev` 後に `http://localhost:5173/edit` で開く（`/` へのアクセスは `/edit` へリダイレクトする）。入力停止500ms後に未同期の変更をIndexedDBへ保存し、開き直したときに再開する（[ADR-039](docs/decisions/039-draft-sync-and-conflicts.md)）。
 - 実記事での往復テスト（本文とFrontmatter）と、実記事IDからの下書き・履歴ref名の検査（ADR-055）は `CMS_EDITOR_POC_CONTENT_DIR=/path/to/portfolio-content pnpm test` で実行する（実記事はコミットしない）。
 - `GITHUB_APP_ID`・`GITHUB_APP_PRIVATE_KEY`（PKCS#8 PEM。GitHubが発行するPKCS#1の鍵は `openssl pkcs8 -topk8 -nocrypt -in key.pem -out key-pkcs8.pem` で変換する）・`GITHUB_CONTENT_OWNER`・`GITHUB_CONTENT_REPO` をすべて設定するとGitHubを、どれも設定しなければモックを使う。PoC用テストリポジトリへの結合テストは、`.env` に `POC_GITHUB_APP_ID`・`POC_GITHUB_APP_KEY`・`POC_GITHUB_OWNER`・`POC_GITHUB_REPO` の参照を置いて `op run --env-file=.env -- pnpm test github-article-store.integration` で実行する（資格情報がなければスキップされる。`portfolio-content` には向けない）。公開のケースは実行ごとに一意な記事IDを使い、公開と削除でテスト用リポジトリのmainを進める（巻き戻しはしない）。
 - `DRAFT_ASSETS` バインディングがない環境では503になる。エディターからの画像アップロードUIでは、バインディングがない環境では保存先未設定の理由を表示する。
