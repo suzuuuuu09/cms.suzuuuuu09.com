@@ -152,12 +152,12 @@ Cloudflare の Workers & Pages > `cms-web` > Settings > Variables and Secrets �
 
 ## Phase 6：本番接続
 
-記事の保存先を、テスト用リポジトリから `portfolio-content` に切り替えるまでの手順。**各手順は、その場で利用者の承認を得てから行う。** この節は2026-12-11に用意したもので、同日に手順1を読み取りだけで行った（結果は [ADR-056](decisions/056-zero-cost-configuration.md) の2026-12-11の追記）。GitHub の支払い方法と予算0ドル・Stop usage は画面での確認が残り、Workers Builds が月の上限で止まることは確かめられていない。
+記事の保存先を、テスト用リポジトリから `portfolio-content` に切り替えるまでの手順。**各手順は、その場で利用者の承認を得てから行う。** この節は2026-12-11に用意したもので、同日に手順1を読み取りだけで行った（結果は [ADR-056](decisions/056-zero-cost-configuration.md) の2026-12-11の追記）。Workers Builds が月の上限で止まることは確かめられず、Workers Paid の契約がないことから、未確認のまま進めると利用者が決めた。同日に、手順2のうち Access の外からの `302`・Web 用のポリシーの2段階認証（設定）・`cloudflared` での `"actor":"cli"` と、手順3（clone して最新の main を確認）、手順6-1（ルールセット `cms-main-protection`）、手順6-2のうち GitHub App への Actions: Read の追加と承認を行った。手順4も同日に行い、公開バケットのカスタムドメインを外してから Worker をデプロイするまで約6秒で、`assets/` の231件が Worker 経由で `200` と `Cache-Control: public, max-age=31536000, immutable` を返し、公開バケットのカスタムドメインは0件、`r2.dev` は無効（`401`）であることを確かめた。デプロイには、Workers Scripts・Workers Routes・DNS の書き込みだけを持つ期限3時間のアカウントのトークンを作って使い、終わった後に削除した。残りは、手順2の Web 用ログインで2段階認証のコードを求められることと Service Token で `403` になることの確認、手順5、手順6-2のうちインストール先を `portfolio-content` だけに変えること（手順6-4の直前に行う）、手順6-3〜6-6である。
 
 ### 着手前に確かめたこと（2026-12-11、読み取りのみ）
 
 - Access の外からは、`https://cms.suzuuuuu09.com/`・`/api/articles` と `https://cms-cli.suzuuuuu09.com/api/articles` のどれも、Access のログイン画面へ `302` でリダイレクトされる。`workers.dev` は `404` だった。
-- `portfolio-content` は非公開で、main にブランチ保護もルールセットもない。main への push で Workers Builds を呼ぶ workflow（`rebuild-portfolio.yml`）がある。
+- `portfolio-content` は非公開で、着手前の時点では main にブランチ保護もルールセットもなかった（手順6-1で追加済み）。main への push で Workers Builds を呼ぶ workflow（`rebuild-portfolio.yml`）がある。
 - `portfolio-content` の記事32件（blog・product・固定ページ）に、CMS の公開時の検証（[ADR-082](decisions/082-publication-on-github-store.md)）を書き込みなしで当てると、止まる記事は0件、参照の警告は0件だった。記事が参照するアセット213件は、すべて `assets/` にあった。
 - `assets/` の231件は、すべて `https://content.suzuuuuu09.com/assets/<ファイル名>` で `200` を返した。公開用の R2 にあるとみなせるため、`PUBLIC_ASSETS` を既存の公開バケットにつないでも、既存の記事の更新は `422 MISSING_ASSETS` にならない見込みである（[ADR-083](decisions/083-publication-assets-and-deploy-status.md)）。配信元がそのバケットであることは、手順1で確かめる。
 
