@@ -39,6 +39,7 @@ import { createPortal } from "react-dom";
 import { AssetPanel } from "@/components/asset-panel";
 import { BacklinksPanel } from "@/components/backlinks-panel";
 import { ConflictResolutionView } from "@/components/conflict-resolution-view";
+import { ArticleTitleField } from "@/components/article-title-field";
 import { FrontmatterPanel } from "@/components/frontmatter-panel";
 import { DeleteArticleDialog, type DeleteArticleOutcome } from "@/components/delete-article-dialog";
 import { DuplicateArticleDialog } from "@/components/duplicate-article-dialog";
@@ -3787,7 +3788,16 @@ export function ArticleEditor({
             inside it — so focus in the header row or the side sheet does not
             reveal the phone toolbar (ADR-090 Decision 5). */}
         <div className="group/editing flex min-h-0 min-w-0 flex-1 flex-col">
-          <div className="min-h-0 flex-1">
+          <div className="article-scroll min-h-0 flex-1 overflow-y-auto">
+            <ArticleTitleField
+              frontmatterRaw={frontmatterRaw}
+              readOnly={otherTabEditing}
+              onChange={(raw) => {
+                setFrontmatterRaw(raw);
+                handleContentChange({ frontmatterRaw: raw });
+              }}
+              onEnter={() => handleRef.current?.focus()}
+            />
             <AtomicCodeMirrorEditor
               key={articleId}
               documentId={articleId}

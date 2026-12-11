@@ -1,6 +1,6 @@
 # Architecture Decision Records
 
-現行の設計判断は59件。旧ADR-001〜036・046は判断履歴として保持する。文書整理は機能変更・実装完了を意味しない。
+現行の設計判断は60件。旧ADR-001〜036・046は判断履歴として保持する。文書整理は機能変更・実装完了を意味しない。
 
 ## 現行ADR
 
@@ -65,6 +65,7 @@
 | [094](094-asset-key-random-suffix.md) | 新規アセットキーに8桁16進のランダムサフィックスを付ける（同じミリ秒の並列アップロードの衝突を避け、旧形式も受け付ける） | Accepted |
 | [095](095-leave-confirmation-for-yielded-input.md) | 編集ロックを譲ったタブのメモリ上の入力にも離脱確認を出す（ADR-086 Decision 3 の窓を広げる） | Accepted |
 | [096](096-release-bytes-of-failed-r2-writes.md) | R2 に何も残らなかった失敗では予約した bytes を戻す（ADR-067 の例外。Class A は戻さない） | Accepted |
+| [097](097-inline-title-above-body.md) | 本文の上に大きめのタイトル欄を置く（Frontmatter の `title` に読み書きし、本文と一緒にスクロールする） | Accepted |
 
 ## 過去のADR（統合済み）
 
@@ -111,6 +112,6 @@
 ## 運用
 
 - `Proposed`、`Accepted`、`Superseded by ADR-XXX`、`Deprecated` を使用する。
-- 判断を変更する場合は新ADRを作り、旧ADRに統合先を記す。削除・番号再利用はしない。次の番号は097。
+- 判断を変更する場合は新ADRを作り、旧ADRに統合先を記す。削除・番号再利用はしない。次の番号は098。
 - 仕様は要件、判断と理由はADR、実装順序は実装計画、未検証事項は未決定事項に記録する。Acceptedは実装済みを意味しない。
 - [テンプレート](template.md)
