@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Accepted（Decision 6 の実装で選んだキーボード直上ツールバーの折り返しは [ADR-087](087-phone-editor-compact-chrome.md) で横スクロールに変更。44px は維持）
 
 ## Date
 

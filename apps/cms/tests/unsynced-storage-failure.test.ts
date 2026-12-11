@@ -134,11 +134,13 @@ describe("when device storage fails", () => {
     });
 
     // Before the device write lands, the status says so, and it is a live region.
-    expect(statusText()).toBe("端末に未保存");
+    // The badge also carries the short form below lg (ADR-087), so the
+    // announced long form is contained rather than the whole text.
+    expect(statusText()).toContain("端末に未保存");
     expect(host.querySelector('[aria-live="polite"]')?.getAttribute("role")).toBe("status");
 
     await act(() => wait(LOCAL_SAVE_DELAY_MS + 100));
-    expect(statusText()).toBe("端末に保存済み・GitHub 待ち");
+    expect(statusText()).toContain("端末に保存済み・GitHub 待ち");
   });
 
   it("guards leaving and offers copying the full text while the device save fails", async () => {
