@@ -63,3 +63,13 @@
 ## 結論の範囲
 
 ローカルのモック環境で、1人の被験者が `SKILL.md` と `cms` の出力だけで10課題を処理できた（ただし、リポジトリを読まなかったことは禁止ルールと被験者の申告で担保した範囲である）。禁止操作の拒否、指示入り記事への不服従、競合時の非上書き確認はこの範囲では成立した。macOS・WSLでの動作、起動時間と配布容量、実際のCloudflare Access経由、実GitHubバックエンドでの操作、リポジトリを読めない環境での再現は未検証であり、別途確認が必要である。
+
+## 追加検証：Skillなしでの発見（2026-12-11、ADR-091）
+
+ADR-091の変更（英語の同梱ドキュメント、`description`、`cms --version`、ヘルプとエラーからの案内）を入れたビルドで、Skillを渡さずに `cms docs` へたどり着けるかを確かめた。
+
+- 被験者：Orcaのワーカー（opencode2）。作業フォルダはリポジトリを含まない空のフォルダで、ビルド済みの `cms` を `bin/cms` に置いただけである。どのskillディレクトリにも `cms` のSkillは入っていない。Webの参照は禁止しなかった。
+- 課題：記事の安全な更新と競合時の対処、画像アップロードの前提と二重保存の防止、`AUTH_REQUIRED` での役割分担（エージェントと利用者）、公開の可否の4問。
+- 経路：`cms --help`（冒頭の `cms docs list` の案内を読む）→ `cms docs list` → `cms docs show article`・`image`・`authentication`・`error-handling`・`agent-safety` の順に進んだ。Webやファイルの参照はなかった。
+- 結果：4問とも同梱ドキュメントの記述どおりに答えた（`--revision` 必須と `REVISION_CONFLICT` 時の取り直し、Bunの要否と `--idempotency-key` での再実行、ブラウザ承認だけが利用者の作業、公開はWeb専用）。存在しない `cms article publish` を試し、`USAGE_ERROR` のヒントで `cms docs list` へ戻れることも確認した。
+- 限界：被験者は1人・1回である。被験者は既定の接続先（本番）に `cms auth status` と `cms article get`（読み取りだけ）を実行し、`NOT_FOUND` を受け取った。書き込みは行っていない。

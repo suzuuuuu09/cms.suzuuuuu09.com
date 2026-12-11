@@ -11,6 +11,8 @@ const BODY = `  --file <path>      本文の Markdown ファイル（Frontmatter
 export const HELP = {
   "": `使い方: cms <コマンド> [オプション]
 
+詳細な使い方とエージェント向けの説明は cms docs list にあります。
+
   cms article list             記事を検索する
   cms article get <id>         記事を取得する
   cms article create           下書きを作る
@@ -28,6 +30,7 @@ export const HELP = {
 各コマンドの詳細: cms article update --help
 
 ${COMMON}
+  -V, --version      バージョンを表示する
 
 環境変数:
   CMS_API_URL        接続先（既定 https://cms-cli.suzuuuuu09.com）

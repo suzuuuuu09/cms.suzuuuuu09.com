@@ -53,16 +53,23 @@ describe("bundled docs", () => {
     const { cms, data, expectNoConnection } = setup();
 
     const listed = await data("docs", "list");
-    expect(listed).toEqual(TOPICS.map((topic) => ({ topic, title: expect.any(String) })));
-    for (const { title } of listed as { title: string }[]) {
+    expect(listed).toEqual(
+      TOPICS.map((topic) => ({
+        topic,
+        title: expect.any(String),
+        description: expect.any(String),
+      })),
+    );
+    for (const { title, description } of listed as { title: string; description: string }[]) {
       expect(title.trim()).not.toBe("");
+      expect(description.trim()).not.toBe("");
     }
 
     const human = await cms("docs", "list");
     expect(human.exitCode).toBe(0);
     expect(human.stderr).toBe("");
-    for (const topic of TOPICS) {
-      expect(human.stdout).toContain(topic);
+    for (const { topic, description } of listed as { topic: string; description: string }[]) {
+      expect(human.stdout).toContain(`${topic}\t${description}`);
     }
     expectNoConnection();
   });
@@ -84,13 +91,13 @@ describe("bundled docs", () => {
     const human = await cms("docs", "show", "article");
     expect(human.exitCode).toBe(0);
     expect(human.stderr).toBe("");
-    expect(human.stdout).toContain("# 記事");
+    expect(human.stdout).toContain("# Articles");
     expect(human.stdout).toContain("REVISION_CONFLICT");
     expect(human.stdout).toContain("--revision");
 
     const shown = await data("docs", "show", "article");
     expect(Object.keys(shown).sort()).toEqual(["body", "title", "topic"]);
-    expect(shown).toMatchObject({ topic: "article", title: "記事" });
+    expect(shown).toMatchObject({ topic: "article", title: "Articles" });
     expect(shown.body).toContain("cms article get");
 
     expectNoConnection();
@@ -104,8 +111,10 @@ describe("bundled docs", () => {
       expect(file.trim()).not.toBe("");
       const shown = await data("docs", "show", topic);
       expect(shown.topic).toBe(topic);
-      // The embedded body is the file on disk, so docs.ts cannot go stale silently.
-      expect(shown.body).toBe(file);
+      // The embedded body is the file on disk minus its frontmatter, so
+      // docs.ts cannot go stale silently.
+      expect(file.replace(/^---\n[\s\S]*?\n---\n/, "")).not.toBe(file);
+      expect(shown.body).toBe(file.replace(/^---\n[\s\S]*?\n---\n/, ""));
     }
 
     expectNoConnection();
@@ -126,6 +135,8 @@ describe("bundled docs", () => {
     expect(json.exitCode).toBe(2);
     const error = JSON.parse(json.stderr).error;
     expect(error.code).toBe("USAGE_ERROR");
+    expect(error.hint).toContain("cms --help");
+    expect(error.hint).toContain("cms docs list");
     for (const topic of TOPICS) {
       expect(error.message).toContain(topic);
     }
@@ -147,9 +158,13 @@ describe("bundled docs", () => {
 
     const top = await cms("--help");
     expect(top.exitCode).toBe(0);
+    expect(top.stdout).toContain(
+      "詳細な使い方とエージェント向けの説明は cms docs list にあります。",
+    );
     expect(top.stdout).toContain("cms docs list");
     expect(top.stdout).toContain("cms docs show <topic>");
     expect(top.stdout).toContain("cms article lint <id>");
+    expect(top.stdout).toContain("--version");
 
     expect((await cms("docs", "list", "--help")).stdout).toContain("使い方: cms docs list");
     expect((await cms("docs", "show", "--help")).stdout).toContain("使い方: cms docs show <topic>");
@@ -170,6 +185,23 @@ describe("bundled docs", () => {
       expect(help.exitCode).toBe(0);
       expect(help.stdout).toContain(`詳細: cms docs show ${topic}`);
     }
+
+    expectNoConnection();
+  });
+
+  it("prints the version and a docs pointer, in text and as JSON, without connecting", async () => {
+    const { cms, expectNoConnection } = setup({
+      env: { CMS_API_URL: "http://cms.example.com" },
+    });
+
+    const expected = "cms 0.1.0\nDocs: cms docs list / cms docs show <topic>\n";
+    expect(await cms("--version")).toEqual({ exitCode: 0, stdout: expected, stderr: "" });
+    expect(await cms("-V")).toEqual({ exitCode: 0, stdout: expected, stderr: "" });
+
+    const json = await cms("--version", "--json");
+    expect(json.exitCode).toBe(0);
+    expect(json.stderr).toBe("");
+    expect(JSON.parse(json.stdout)).toEqual({ data: { version: "0.1.0" } });
 
     expectNoConnection();
   });

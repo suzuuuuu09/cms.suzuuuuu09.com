@@ -1,8 +1,11 @@
-# 認証
+---
+description: Read this topic to log in, check login status, or log out, and when authentication fails.
+---
+# Authentication
 
-`cms` の認証は `cloudflared` が担います。CLI は独自の資格情報ストアを持ちません。`cloudflared` が端末にインストールされ、`PATH` から実行できることが前提です。見つからない場合は `CLOUDFLARED_NOT_FOUND` になります。
+`cms` authentication is handled by `cloudflared`. The CLI has no credential store of its own. It assumes `cloudflared` is installed on the machine and executable from `PATH`. If it cannot be found, the result is `CLOUDFLARED_NOT_FOUND`.
 
-## ログイン・状態確認・ログアウト
+## Login, status, and logout
 
 ```bash
 cms auth login
@@ -10,24 +13,24 @@ cms auth status
 cms auth logout
 ```
 
-- `cms auth login` は `cloudflared access login` でログインします。表示された URL を、利用者がブラウザで承認します。通常の操作から CLI が自動でログインすることはありません。
-- `cms auth status` はログインの状態と接続先を表示します。
-- `cms auth logout` は、この端末に `cloudflared` が保存したログイン情報を消します。Web のログインは続きます。発行済みのトークンは無効化されません。同じ Access チームのほかのアプリに `cloudflared` でログインしている場合、次にログインし直す必要があります。トークンの漏えいが疑われるときは、Access のログアウト用 URL か管理画面でセッションを切ってください。
+- `cms auth login` logs in with `cloudflared access login`. The user approves the displayed URL in a browser. The CLI never logs in automatically as part of a normal operation.
+- `cms auth status` shows the login status and the destination.
+- `cms auth logout` deletes the login information `cloudflared` saved on this machine. The Web login remains. Issued tokens are not invalidated. If you are logged in to another app in the same Access team with `cloudflared`, you will need to log in again there next time. If token leakage is suspected, end the session with the Access logout URL or the admin console.
 
-ログイン情報の対象は、ファイルの中身を読まずにファイル名で選ばれます。
+Login information is selected by filename, without reading file contents.
 
-## ログインが必要なとき
+## When login is required
 
-ログインしていない場合、期限が切れた場合、Access 側でログインへ誘導された場合は `AUTH_REQUIRED` になります。
+If you are not logged in, the login has expired, or Access redirected you to login, the result is `AUTH_REQUIRED`.
 
-対処は `cms auth login` を実行し、利用者がブラウザで承認することです。承認後に、元の操作を改めて実行してください。CLI は自動でログインし直したり、元の操作を自動で再実行したりしません。
+Run `cms auth login` and have the user approve it in a browser. After approval, run the original operation again. The CLI does not automatically log in again or rerun the original operation.
 
-## その他の認証エラー
+## Other authentication errors
 
-- `AUTH_FAILED`：`cloudflared` の認証処理に失敗したときや、ログアウト時にチームを確認できないときです。接続と `CMS_API_URL` を確認してください。
-- `CLOUDFLARED_NOT_FOUND`：`cloudflared` が見つかりません。インストールして `PATH` に追加してください。
+- `AUTH_FAILED`: `cloudflared` authentication failed, or the team could not be confirmed during logout. Check the connection and `CMS_API_URL`.
+- `CLOUDFLARED_NOT_FOUND`: `cloudflared` was not found. Install it and add it to `PATH`.
 
-## トークンの取り扱い
+## Token handling
 
-- トークンを出力・共有したり、ログや配布物に含めたりしないでください。`--debug` の出力にも認証情報は含まれません。
-- 接続先の既定値は `https://cms-cli.suzuuuuu09.com` で、`CMS_API_URL` で変更できます。`https://` で始まる URL だけが受け付けられます。
+- Do not print or share tokens, or include them in logs or distributions. `--debug` output does not contain credentials either.
+- The default destination is `https://cms-cli.suzuuuuu09.com`, and it can be changed with `CMS_API_URL`. Only URLs starting with `https://` are accepted.

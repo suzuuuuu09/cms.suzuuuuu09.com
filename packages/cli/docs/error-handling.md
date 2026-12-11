@@ -1,59 +1,62 @@
-# エラー処理
+---
+description: Read this topic to interpret exit codes, error output, and error codes, or to check whether a write was saved.
+---
+# Error handling
 
-## 終了コード
+## Exit codes
 
-- `0`：成功です。`--help` と `cms docs` も成功として扱われます。
-- `1`：実行の失敗です。通信、認証、API 側の拒否、読み込めない入力などが該当します。
-- `2`：引数・使用方法の誤りです。未知のコマンドやオプション、必須項目の不足、互いに排他なオプションの同時指定、空のオプション値などが該当します。
+- `0`: success. `--help` and `cms docs` also count as success.
+- `1`: execution failed. This covers network, authentication, API-side rejection, unreadable input, and similar failures.
+- `2`: usage error. This covers unknown commands and options, missing required values, mutually exclusive options specified together, empty option values, and similar mistakes.
 
-## 出力先と形式
+## Output destinations and formats
 
-正常な出力は stdout、エラーと診断情報は stderr に出ます。
+Normal output goes to stdout; errors and diagnostics go to stderr.
 
-`--json` を付けると、成功時は `{"data": ...}`（一覧など必要に応じて `meta` が付くこともあります）が stdout に出ます。失敗時は stderr に1行の JSON が出ます。
+With `--json`, success prints `{"data": ...}` to stdout (with `meta` added where needed, such as lists), and failure prints one line of JSON to stderr:
 
 ```json
 {"error":{"code":"...","message":"...","hint":"...","details":...}}
 ```
 
-`hint` と `details` は、値がある場合だけ含まれます。
+`hint` and `details` are included only when they have a value.
 
-`--json` を付けない場合のエラーは、`コード: メッセージ` の行に続いて、あれば `hint` と `details` が次の行に出ます。
+Without `--json`, an error prints a `code: message` line, followed by the `hint` and `details` on the next lines when present.
 
-使い方の誤りのコードは `USAGE_ERROR` で、ヒントには `` `cms --help` で使い方を確認してください。`` が付きます。
+A usage error has code `USAGE_ERROR`, and its hint is `` `cms --help` で使い方を、`cms docs list` で詳細を確認してください。``.
 
-`--debug` は、HTTP メソッド、接続先、パス、状態コード、処理時間、試行回数を stderr に出します。トークン、認証ヘッダー、Cookie、本文、検索語は含まれません。
+`--debug` prints the HTTP method, destination, path, status code, elapsed time, and attempt count to stderr. It never includes the token, authorization header, cookies, body, or search terms.
 
-`--timeout` は通信全体の期限で、既定は 30 秒です。秒で変更できます。
+`--timeout` is the deadline for the whole request, defaulting to 30 seconds. Change it in seconds.
 
-## 主なエラーコードと対処
+## Common error codes and remedies
 
-- `USAGE_ERROR`（終了コード 2）：メッセージと `cms --help`、`cms docs show <topic>` で使い方を確認し、引数を直してください。
-- `AUTH_REQUIRED`：`cms auth login` を実行し、利用者がブラウザで承認してください。詳しくは `cms docs show authentication` を参照してください。
-- `AUTH_FAILED` / `CLOUDFLARED_NOT_FOUND`：`cloudflared` のインストールと `PATH`、接続、`CMS_API_URL` を確認してください。
-- `REVISION_CONFLICT`（409）：最新の記事を取得し、差分を確認してから編集し直してください。詳しくは `cms docs show article` を参照してください。
-- `ARTICLE_ALREADY_EXISTS` / `SLUG_ALREADY_USED`（409）：作成時の衝突です。別の slug を使うか、既存の記事を開いてください。
-- `NOT_FOUND`：対象の記事が見つかりません。記事IDを確認してください。
-- `INVALID_ARTICLE_ID`：記事IDの形式が正しくありません。`blog/<name>.md`、`product/<name>.md`、`about.md` のような形を確認してください。
-- `VALIDATION_ERROR`：指定した項目や値が記事の種別や規則に合いません。メッセージを確認してください。
-- `INVALID_FRONTMATTER`：保存できない Frontmatter です。`details.issues` にある項目とメッセージを確認してください。
-- `FORBIDDEN_FOR_CLI`（403）：CLI 用の権限ではできない操作です。公開・削除・改名・履歴などの操作は Web で行います。
-- `EMPTY_BODY`：更新時の本文が空なため中止しました。入力を確認してください。本文を空にする操作は Web で行います。
-- `INPUT_UNREADABLE`：本文や画像ファイルを読み込めませんでした。ファイルの場所と、本文の場合は UTF-8 であることを確認してください。
-- `BUN_REQUIRED` / `IMAGE_UNREADABLE` / `SETTINGS_UNSUPPORTED` / `PAYLOAD_TOO_LARGE`：画像アップロードのエラーです。`cms docs show image` を参照してください。
-- `TEXTLINT_UNAVAILABLE` / `TEXTLINT_FAILED`：校正用の textlint ワーカーが見つからないか、校正できませんでした。`pnpm --filter @cms/cli install:local` を再実行してください。詳しくは `cms docs show article` を参照してください。
-- `NETWORK_ERROR` / `TIMEOUT`：接続を確認してください。`CMS_API_URL` が正しいことも確認してください。
-- `UNEXPECTED_RESPONSE`：API の応答が正しくありません。書き込みの場合は、保存されたかどうか分からないことがあります。下の「結果が分からない書き込み」を参照してください。
-- `INCOMPATIBLE_API_VERSION`：CLI と API の互換性が失われています。CLI を更新してください（`pnpm --filter @cms/cli install:local`）。
-- `INTERNAL_ERROR`：CLI 側の想定外のエラーです。メッセージを確認してください。
+- `USAGE_ERROR` (exit code 2): check the message with `cms --help` and `cms docs show <topic>`, then fix the arguments.
+- `AUTH_REQUIRED`: run `cms auth login` and have the user approve it in a browser. See `cms docs show authentication` for details.
+- `AUTH_FAILED` / `CLOUDFLARED_NOT_FOUND`: check the `cloudflared` installation and `PATH`, the connection, and `CMS_API_URL`.
+- `REVISION_CONFLICT` (409): fetch the latest article, check the difference, and edit again. See `cms docs show article`.
+- `ARTICLE_ALREADY_EXISTS` / `SLUG_ALREADY_USED` (409): a collision at creation time. Use a different slug, or open the existing article.
+- `NOT_FOUND`: the target article was not found. Check the article ID.
+- `INVALID_ARTICLE_ID`: the article ID format is wrong. Check for a form such as `blog/<name>.md`, `product/<name>.md`, or `about.md`.
+- `VALIDATION_ERROR`: a specified field or value does not fit the article type or rules. Check the message.
+- `INVALID_FRONTMATTER`: the Frontmatter cannot be saved. Check the fields and messages in `details.issues`.
+- `FORBIDDEN_FOR_CLI` (403): the CLI permission does not allow this operation. Publishing, deletion, renaming, history, and similar operations are done on the Web.
+- `EMPTY_BODY`: aborted because the body on update was empty. Check the input. Emptying a body is done on the Web.
+- `INPUT_UNREADABLE`: the body or image file could not be read. Check the file location and, for a body, that it is UTF-8.
+- `BUN_REQUIRED` / `IMAGE_UNREADABLE` / `SETTINGS_UNSUPPORTED` / `PAYLOAD_TOO_LARGE`: image upload errors. See `cms docs show image`.
+- `TEXTLINT_UNAVAILABLE` / `TEXTLINT_FAILED`: the textlint worker for linting was not found, or linting failed. Rerun `pnpm --filter @cms/cli install:local`. See `cms docs show article`.
+- `NETWORK_ERROR` / `TIMEOUT`: check the connection, and that `CMS_API_URL` is correct.
+- `UNEXPECTED_RESPONSE`: the API response was malformed. For a write, the result may be unknown (saved or not). See "Retries and checking results" below.
+- `INCOMPATIBLE_API_VERSION`: the CLI and API are no longer compatible. Update the CLI (`pnpm --filter @cms/cli install:local`).
+- `INTERNAL_ERROR`: an unexpected error on the CLI side. Check the message.
 
-## 再試行と結果の確認
+## Retries and checking results
 
-読み取りは、一時的な通信障害のとき最大3回まで自動で試行します（初回と合わせて最大3試行）。書き込みは自動で再送されません。
+Reads are retried automatically up to 3 attempts in total (including the first) after a transient network failure. Writes are never resent automatically.
 
-書き込みで結果が分からなくなった場合は、まず確認してから、必要な場合だけやり直してください。
+If a write's result becomes unknown, check first, and redo it only if needed:
 
-- 記事の作成・更新：`cms article get <id>` で、意図した変更が保存されたかどうかを確認します。保存されていなければ、確認したうえで操作をやり直してください。
-- 画像のアップロード：エラーに示される `--idempotency-key` を付けて同じ操作を再実行すると、二重に保存されません。詳しくは `cms docs show image` を参照してください。
+- Article creation and update: use `cms article get <id>` to check whether the intended change was saved. If it was not, redo the operation after checking.
+- Image upload: rerun the same operation with the `--idempotency-key` shown in the error, so the image is not stored twice. See `cms docs show image`.
 
-自動で再送しないため、時間切れや通信失敗のあとでそのまま書き込みを繰り返すと、意図しない保存になることがあります。結果が不明なときは、必ず先に確認してください。
+Because writes are not resent automatically, blindly repeating a write after a timeout or network failure can save something unintended. When the result is unknown, always check first.

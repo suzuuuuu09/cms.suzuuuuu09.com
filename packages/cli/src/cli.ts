@@ -13,6 +13,7 @@ import {
   type ListArticlesMeta,
   type UpdateArticleInput,
 } from "@cms/api-contract/schemas";
+import packageJson from "../package.json";
 import { createApi } from "./api";
 import { BUNDLED_DOCS, docTopics, findDoc } from "./docs";
 import { CliError, UsageError } from "./errors";
@@ -20,6 +21,9 @@ import { type CommandName, HELP } from "./help";
 import type { LintText } from "./textlint";
 
 const DEFAULT_API_URL = "https://cms-cli.suzuuuuu09.com";
+
+// Read at build time from package.json, so `--version` never reads a file at runtime.
+const VERSION = packageJson.version;
 
 const TYPES = ["blog", "product", "page"] as const satisfies readonly ArticleType[];
 const CREATABLE_TYPES = ["blog", "product"] as const satisfies readonly ArticleType[];
@@ -471,8 +475,8 @@ function listDocs(args: string[]): Output {
   assertPositionals(positionals, 0);
 
   return {
-    data: BUNDLED_DOCS.map(({ topic, title }) => ({ topic, title })),
-    human: BUNDLED_DOCS.map(({ topic, title }) => `${topic}\t${title}`).join("\n"),
+    data: BUNDLED_DOCS.map(({ topic, title, description }) => ({ topic, title, description })),
+    human: BUNDLED_DOCS.map(({ topic, description }) => `${topic}\t${description}`).join("\n"),
   };
 }
 
@@ -528,6 +532,13 @@ async function run(argv: string[], deps: CliDeps): Promise<Output | string> {
   const [group, action, ...args] = argv;
   const name = `${group} ${action}`;
   if (!Object.hasOwn(COMMAND_OPTIONS, name)) {
+    // Like --help: no origin, token, or network is touched.
+    if (argv.includes("--version") || argv.includes("-V")) {
+      return {
+        data: { version: VERSION },
+        human: `cms ${VERSION}\nDocs: cms docs list / cms docs show <topic>`,
+      };
+    }
     if (argv.length === 0 || argv.includes("--help") || argv.includes("-h")) {
       return `${HELP[""]}\n`;
     }
