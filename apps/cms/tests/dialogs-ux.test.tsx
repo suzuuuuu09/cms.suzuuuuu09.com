@@ -326,6 +326,30 @@ describe("article list usability", () => {
 
     expect(host.textContent).toContain("デプロイ成功");
   });
+
+  it("shows an unknown deploy status in the list and stops polling on it", async () => {
+    vi.useFakeTimers();
+    const loadDeployStatus = vi.fn(async () => ({ status: "unknown" as const, runUrl: null }));
+    try {
+      watchDeployStatus("blog/deploy-unknown.md", COMMIT_SHA, loadDeployStatus);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+
+      const host = renderList([article("blog/deploy-unknown.md")]);
+
+      expect(host.textContent).toContain("デプロイ状態不明");
+      expect(loadDeployStatus).toHaveBeenCalledTimes(1);
+
+      // Unknown is settled (ADR-083): no further reads are scheduled.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(60_000);
+      });
+      expect(loadDeployStatus).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe("recent deploy status after the publish dialog closes (ADR-086 Decision 4)", () => {

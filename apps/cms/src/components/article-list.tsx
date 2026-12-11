@@ -123,10 +123,13 @@ function formatUpdatedAt(iso: string): string {
 }
 
 // The recent deploy result rides beside the publication badge (ADR-086
-// Decision 4): still checking, settled, or failed with a link to the run.
-function deployBadge(
-  deploy: RecentDeployStatus,
-): { label: string; variant: "default" | "secondary" | "outline" | "destructive" } | null {
+// Decision 4), in the same four states ADR-083 settled on: checking,
+// success, failure with a link to the run, or unknown when GitHub's state
+// could not be read.
+function deployBadge(deploy: RecentDeployStatus): {
+  label: string;
+  variant: "default" | "secondary" | "outline" | "destructive";
+} {
   const status = deploy.status?.status;
   if (status === undefined || status === "pending") {
     return { label: "デプロイ中", variant: "outline" };
@@ -137,7 +140,7 @@ function deployBadge(
   if (status === "failure") {
     return { label: "デプロイ失敗", variant: "destructive" };
   }
-  return null;
+  return { label: "デプロイ状態不明", variant: "outline" };
 }
 
 // Fixed pages are never unpublished (only collection articles are, see GLOSSARY.md).
