@@ -148,6 +148,11 @@ export default function EditPage({
   const [pollNotice, setPollNotice] = useState<PollNotice | null>(null);
   const [syncedSettings, setSyncedSettings] = useState<SyncedSettingsState>({ status: "loading" });
   const navPane = usePane("cms.pane.nav");
+  // Phone header hosts for the editor's save status and its "…" menu
+  // (ADR-090 Decision 1): callback-ref state, because the editor portals
+  // into elements this page owns and null only until the header mounts.
+  const [statusSlot, setStatusSlot] = useState<HTMLElement | null>(null);
+  const [menuSlot, setMenuSlot] = useState<HTMLElement | null>(null);
   // The preview renders the body captured when it opens (ADR-074); the
   // editor behind it stays mounted so its undo history and caret survive.
   const [previewOpen, setPreviewOpen] = useState(false);
@@ -784,6 +789,17 @@ export default function EditPage({
     openArticle.status === "ready" || openArticle.status === "missing" ? openArticle.id : null;
   const syncPausedReason =
     pollNotice?.kind === "auth" || pollNotice?.kind === "fatal" ? pollNotice.kind : null;
+  // On a phone with an article open, settings and theme move from the crowded
+  // one-row header into the article-list drawer heading (ADR-090 Decision 1);
+  // the settings dialog must still exist exactly once, so one element is
+  // rendered in one place or the other, never both.
+  const phoneWithArticle = navPane.isOverlay && openArticle.status === "ready";
+  const headerSettingsAndTheme = (
+    <>
+      {client && <SettingsDialog client={client} onSettingsChange={handleSettingsChange} />}
+      <ThemeToggle />
+    </>
+  );
 
   return (
     <div
@@ -822,6 +838,7 @@ export default function EditPage({
           <div className="flex items-center gap-1 border-b border-border px-4 py-2">
             <span className="mr-auto text-base font-semibold">記事</span>
             {client && <NewArticleDialog client={client} onCreated={leaveForArticle} />}
+            {phoneWithArticle && headerSettingsAndTheme}
             <Button
               variant="ghost"
               size="icon"
@@ -871,26 +888,42 @@ export default function EditPage({
           >
             <Menu className="h-4 w-4" />
           </Button>
-          <span className="min-w-0 flex-1 truncate text-base font-semibold leading-tight text-foreground">
+          <span
+            className={
+              openArticle.status === "ready"
+                ? // ADR-090 Decision 1: the title leaves the phone header while an
+                  // article is open; at lg it keeps the old flex-1 span as-is.
+                  "hidden min-w-0 flex-1 truncate text-base font-semibold leading-tight text-foreground lg:block"
+                : "min-w-0 flex-1 truncate text-base font-semibold leading-tight text-foreground"
+            }
+          >
             {openArticle.status === "ready" ? openArticle.title || "（無題）" : "記事を選択"}
           </span>
+          <div ref={setStatusSlot} className="contents" />
+          {/* Pushes the preview and "…" to the right edge only where the title
+              is hidden; the lg:hidden keeps the desktop header unchanged. */}
+          {openArticle.status === "ready" && <span className="flex-1 lg:hidden" />}
           {openArticle.status === "ready" && (
             <Button
-              size="sm"
+              size="icon"
               variant="ghost"
               // The open state reads as an accent tint on ghost rather than the
               // secondary fill, so it matches the other selected-state cues.
-              className={previewOpen ? "bg-accent text-accent-foreground" : undefined}
+              // Below lg this is the icon-only ghost button of ADR-090
+              // Decision 4 (the coarse-pointer rule gives it 44px); the lg
+              // sizes restore the labelled sm button the desktop had.
+              className={`${previewOpen ? "bg-accent text-accent-foreground " : ""}pointer-coarse:w-11 lg:h-8 lg:w-auto lg:px-3`}
+              aria-label={previewOpen ? "編集" : "プレビュー"}
               aria-pressed={previewOpen}
               disabled={!editorReady && !previewOpen}
               onClick={togglePreview}
             >
               {previewOpen ? <Pencil className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-              {previewOpen ? "編集" : "プレビュー"}
+              <span className="sr-only lg:not-sr-only">{previewOpen ? "編集" : "プレビュー"}</span>
             </Button>
           )}
-          {client && <SettingsDialog client={client} onSettingsChange={handleSettingsChange} />}
-          <ThemeToggle />
+          <div ref={setMenuSlot} className="contents" />
+          {!phoneWithArticle && headerSettingsAndTheme}
         </header>
 
         {/* While an article is open the editor shows the auth notice itself
@@ -1026,6 +1059,8 @@ export default function EditPage({
                 onMain={openArticle.onMain}
                 isPublishedOnMain={openArticle.isPublishedOnMain}
                 syncPausedReason={syncPausedReason}
+                statusSlot={statusSlot}
+                menuSlot={menuSlot}
                 articles={articles}
                 backlinks={backlinks}
                 client={client ?? undefined}

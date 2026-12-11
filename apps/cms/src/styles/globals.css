@@ -169,7 +169,7 @@
    because the package's focused-selection selector outranks any flat
    .cm-selectionBackground rule written here. */
 .atomic-cm-editor .cm-editor .cm-content {
-  padding-inline: 1rem;
+  padding-inline: 1.25rem;
   padding-top: 1rem;
   caret-color: var(--primary);
 }
@@ -178,6 +178,60 @@
   .atomic-cm-editor .cm-editor .cm-content {
     padding-inline: 2rem;
     padding-top: 2rem;
+  }
+}
+
+/* ADR-090 Decisions 6-7 are phone-only; the desktop keeps the package's
+   link and heading look. */
+@media (max-width: 63.999rem) {
+  /* ADR-090 Decision 6: editor links are indigo underlined text only. The
+     package paints the offset and the external-link arrow, so both are reset
+     here; the in-cell icon element stays, as it is the only way to open a
+     link from a table cell. Inline code inside a link nests inside the link
+     mark in the editor DOM, so it can be folded back into the link by
+     cancelling the code chip styling for that descendant only. */
+  .atomic-cm-editor .cm-atomic-link {
+    color: var(--primary);
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 0.2em;
+  }
+
+  .atomic-cm-editor .cm-atomic-link:hover {
+    color: var(--primary);
+  }
+
+  .atomic-cm-editor .cm-atomic-link::after {
+    content: none;
+  }
+
+  .atomic-cm-editor .cm-atomic-link .cm-atomic-inline-code,
+  .atomic-cm-editor .cm-atomic-link .cm-atomic-inline-code * {
+    color: inherit;
+    background: none;
+    padding: 0;
+    font-family: inherit;
+    font-size: inherit;
+  }
+
+  /* ADR-090 Decision 7: headings one step lighter. The package hardcodes the
+     weight with no variable to override: 700 for h1/h2 in its stylesheet, and
+     700 on the heading tokens in its highlight style, applied directly to the
+     text spans — an inherited line weight would lose to those spans, so the
+     descendants are pinned at 600 as well. */
+  .atomic-cm-editor .cm-line.cm-atomic-h1,
+  .atomic-cm-editor .cm-line.cm-atomic-h2,
+  .atomic-cm-editor .cm-line.cm-atomic-h3,
+  .atomic-cm-editor .cm-line.cm-atomic-h4,
+  .atomic-cm-editor .cm-line.cm-atomic-h5,
+  .atomic-cm-editor .cm-line.cm-atomic-h6,
+  .atomic-cm-editor .cm-line.cm-atomic-h1 *,
+  .atomic-cm-editor .cm-line.cm-atomic-h2 *,
+  .atomic-cm-editor .cm-line.cm-atomic-h3 *,
+  .atomic-cm-editor .cm-line.cm-atomic-h4 *,
+  .atomic-cm-editor .cm-line.cm-atomic-h5 *,
+  .atomic-cm-editor .cm-line.cm-atomic-h6 * {
+    font-weight: 600;
   }
 }
 

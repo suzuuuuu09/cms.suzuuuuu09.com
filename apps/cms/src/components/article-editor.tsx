@@ -23,8 +23,19 @@ import {
 import { isolateHistory } from "@codemirror/commands";
 import { EditorState, Transaction } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
-import { ImagePlus, Video, X } from "lucide-react";
-import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ArrowUp, ImagePlus, MoreHorizontal, Video, X } from "lucide-react";
+import {
+  type FormEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
+  type RefObject,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { createPortal } from "react-dom";
 import { AssetPanel } from "@/components/asset-panel";
 import { BacklinksPanel } from "@/components/backlinks-panel";
 import { ConflictResolutionView } from "@/components/conflict-resolution-view";
@@ -354,6 +365,13 @@ interface ArticleEditorProps {
    * remote text and losing unsynced edits.
    */
   onEditorReadyChange?: (ready: boolean) => void;
+  /**
+   * ADR-090 Decisions 1-3: the phone page header's hosts for the save status
+   * and the "…" menu. Null until the header mounts; the edit page always
+   * provides both, and on a phone they are the status/menu's only home.
+   */
+  statusSlot?: HTMLElement | null;
+  menuSlot?: HTMLElement | null;
 }
 
 function defaultSlugOf(articleId: string, frontmatterRaw: string): string {
@@ -490,6 +508,8 @@ export function ArticleEditor({
   onRefreshBacklinks,
   onOpenList,
   onEditorReadyChange,
+  statusSlot = null,
+  menuSlot = null,
 }: ArticleEditorProps) {
   const timings = useMemo<SyncTimings>(
     () => ({ ...DEFAULT_SYNC_TIMINGS, ...syncTimings }),
@@ -2947,6 +2967,232 @@ export function ArticleEditor({
   // collapse into the その他 menu (ADR-086 Decision 6).
   const dangerousMenuExpanded = !sidePane.isOverlay || dangerousOpen;
 
+  // ADR-090 Decisions 1-3: on a phone the page header's single row hosts the
+  // save status and the "…" menu through the slots edit.tsx provides, and
+  // the editor's own top row is not rendered there at all.
+  // Without both slots the editor keeps its own row, so nothing goes missing.
+  const usePhoneHeader = sidePane.isOverlay && statusSlot !== null && menuSlot !== null;
+  // The status doubles as the save button only while an unsynced change can
+  // actually be pushed; saveDisabled already covers 保存中 (ADR-090 Decision 2).
+  const statusActsAsSave = hasUnsyncedChange && Boolean(client) && !saveDisabled;
+
+  const handleDangerousToggle = (event: FormEvent<HTMLDetailsElement>) => {
+    if (sidePane.isOverlay) {
+      setDangerousOpen(event.currentTarget.open);
+    }
+  };
+  const handleDangerousKeyDown = (event: ReactKeyboardEvent<HTMLDetailsElement>) => {
+    if (event.key !== "Escape" || !sidePane.isOverlay) {
+      return;
+    }
+    // An open dialog handles its own Esc; the menu under it is already closed
+    // by the trigger click that opened it.
+    if (dangerousMenuRef.current?.querySelector("dialog[open]")) {
+      return;
+    }
+    setDangerousOpen(false);
+    dangerousSummaryRef.current?.focus();
+  };
+  const handleDangerousMenuClickCapture = (event: ReactMouseEvent<HTMLDivElement>) => {
+    // Starting an action closes the menu; the dialog it opens lives in the
+    // top layer, so closing details under it does not hide it.
+    if (sidePane.isOverlay && (event.target as Element).closest?.("button")) {
+      setDangerousOpen(false);
+    }
+  };
+
+  // The sr-only long form stays readable inside the save button too: the
+  // button's aria-label overrides its contents for its own name, while the
+  // live region around it announces state changes from this text.
+  const renderSyncStatusContent = () => (
+    <>
+      <span
+        aria-hidden="true"
+        className={`h-2 w-2 shrink-0 rounded-full ${syncStatus.tone}${saving ? " motion-safe:animate-pulse" : ""}`}
+      />
+      <span aria-hidden="true" title={syncStatus.long} className="truncate lg:hidden">
+        {syncStatus.short}
+      </span>
+      <span className="hidden lg:inline">{syncStatus.long}</span>
+      <span className="sr-only lg:hidden">{syncStatus.long}</span>
+    </>
+  );
+
+  const phoneStatus = statusActsAsSave ? (
+    <span role="status" aria-live="polite">
+      <button
+        type="button"
+        className="inline-flex min-w-0 items-center gap-1.5 rounded-full bg-accent px-2 py-0.5 text-xs font-medium text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        aria-label={`今すぐ GitHub に保存（状態：${syncStatus.long}）`}
+        onClick={() => void handleManualSave()}
+      >
+        {renderSyncStatusContent()}
+        <ArrowUp aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+      </button>
+    </span>
+  ) : (
+    <Badge
+      variant="outline"
+      className="inline-flex min-w-0 items-center gap-1.5 rounded-full bg-card font-medium text-foreground"
+      role="status"
+      aria-live="polite"
+    >
+      {renderSyncStatusContent()}
+    </Badge>
+  );
+
+  // The publish family is rendered once per pass — inline in the desktop row,
+  // or inside the phone "…" menu — so each action is built here with the
+  // wrapper classes of the place it lands in. The destructive red text is
+  // unchanged (ADR-086 Decision 6, ADR-089 Decision 3).
+  const duplicateAction =
+    client && articleType !== "page" && !effectiveMissing ? (
+      <span
+        className={
+          usePhoneHeader
+            ? "[&>button]:w-full [&>button]:justify-start"
+            : "contents lg:flex lg:order-7"
+        }
+      >
+        <DuplicateArticleDialog
+          type={articleType}
+          disabled={discarding || discarded || saveDisabled}
+          readSourceTitle={readCurrentArticleTitle}
+          onDuplicate={handleDuplicate}
+        />
+      </span>
+    ) : null;
+  const publishAction = (
+    <span
+      className={
+        usePhoneHeader
+          ? "[&>button]:w-full [&>button]:justify-start"
+          : "contents lg:flex lg:order-8"
+      }
+    >
+      <PublishArticleDialog
+        published={articleStatus === "published" && articleType !== "page"}
+        disabled={discarding || discarded || saveDisabled}
+        articleId={articleId}
+        articleTitle={readCurrentArticleTitle()}
+        onPrepare={preparePublish}
+        onPublish={handlePublishConfirmed}
+        onLoadDeployStatus={loadDeployStatus}
+      />
+    </span>
+  );
+  const unpublishAction =
+    client && articleStatus === "published" && articleType !== "page" && !effectiveMissing ? (
+      <span
+        className={
+          usePhoneHeader
+            ? "[&>button]:w-full [&>button]:justify-start [&>button]:text-destructive"
+            : "contents lg:flex lg:order-9 [&>button]:text-destructive"
+        }
+      >
+        <UnpublishArticleDialog
+          disabled={discarding || discarded || saveDisabled}
+          articleId={articleId}
+          articleTitle={readCurrentArticleTitle()}
+          onPrepare={loadBacklinksForDialog}
+          onUnpublish={handleUnpublishConfirmed}
+        />
+      </span>
+    ) : null;
+  const deleteAction =
+    client && effectiveOnMain && !effectiveMissing ? (
+      <span
+        className={
+          usePhoneHeader
+            ? "[&>button]:w-full [&>button]:justify-start [&>button]:text-destructive"
+            : "contents lg:flex lg:order-10 [&>button]:text-destructive"
+        }
+      >
+        <DeleteArticleDialog
+          disabled={discarding || discarded || saveDisabled}
+          articleId={articleId}
+          articleTitle={readCurrentArticleTitle()}
+          onPrepare={prepareDelete}
+          onDelete={handleDeleteConfirmed}
+        />
+      </span>
+    ) : null;
+  const discardAction = hasDraft ? (
+    <Button
+      size="sm"
+      variant="outline"
+      className={
+        usePhoneHeader ? "w-full justify-start text-destructive" : "lg:order-11 text-destructive"
+      }
+      disabled={discarding || discarded || saveDisabled}
+      onClick={() => void handleDiscardDraft()}
+    >
+      下書きを破棄
+    </Button>
+  ) : null;
+  const articleInfoAction = (
+    <Button
+      size="sm"
+      variant={usePhoneHeader ? "ghost" : "outline"}
+      className={usePhoneHeader ? "w-full justify-start" : "ml-auto lg:order-13"}
+      // On a phone the sheet is a modal dialog in the top layer, out of reach of inert.
+      disabled={discarding || discarded}
+      aria-expanded={sidePane.open}
+      onClick={sidePane.toggle}
+    >
+      記事情報
+    </Button>
+  );
+
+  const hasPublicationActions = Boolean(
+    publishAction || unpublishAction || deleteAction || discardAction,
+  );
+
+  // The details element is the positioning context (the page header is not
+  // relative), so the menu box hangs from its right edge, under the header.
+  const phoneMenu = (
+    <details
+      ref={dangerousMenuRef}
+      className="relative"
+      open={dangerousOpen}
+      onToggle={handleDangerousToggle}
+      onKeyDown={handleDangerousKeyDown}
+    >
+      <summary
+        ref={dangerousSummaryRef}
+        aria-label="その他の操作"
+        className="inline-flex h-9 w-9 pointer-coarse:w-11 cursor-pointer list-none items-center justify-center rounded-md hover:bg-accent [&::-webkit-details-marker]:hidden"
+      >
+        <MoreHorizontal aria-hidden="true" className="h-5 w-5" />
+        <span className="sr-only">その他</span>
+      </summary>
+      <div
+        className="absolute right-0 top-full z-30 mt-1 flex w-64 flex-col gap-1 rounded-md border border-border bg-card p-2 shadow-lg"
+        onClickCapture={handleDangerousMenuClickCapture}
+      >
+        {articleInfoAction}
+        <span className="px-3 py-2 text-sm text-muted-foreground tabular-nums">
+          <DocumentCountShort count={count} />
+        </span>
+        {duplicateAction && (
+          <>
+            <hr className="border-border" />
+            {duplicateAction}
+          </>
+        )}
+        {hasPublicationActions && (
+          <>
+            <hr className="border-border" />
+            {publishAction}
+            {unpublishAction}
+            {deleteAction}
+            {discardAction}
+          </>
+        )}
+      </div>
+    </details>
+  );
+
   return (
     <div
       className="flex h-full min-h-0 flex-col"
@@ -2971,191 +3217,111 @@ export function ArticleEditor({
         }
       }}
     >
+      {/* ADR-090: on a phone the status and menu live in the page header's
+          single row, portalled into the slots edit.tsx owns. */}
+      {usePhoneHeader && statusSlot && createPortal(phoneStatus, statusSlot)}
+      {usePhoneHeader && menuSlot && createPortal(phoneMenu, menuSlot)}
       {/* Below lg this is one row — status, count, 保存, その他, 記事情報 —
           with situational notices in the row below it when any appear
           (ADR-087). At lg the inner rows become contents of this one flex
           row again, in the original order (the lg:order numbers below), so
-          the desktop bar is unchanged (ADR-086 Decision 6). */}
-      <div className="relative border-b border-border text-xs lg:flex lg:flex-wrap lg:items-center lg:gap-2 lg:px-4 lg:py-2">
-        {/* nowrap keeps one row on narrow phones (ADR-087): the status and
-            count truncate rather than pushing a button to a second row. */}
-        <div className="flex flex-nowrap items-center gap-2 px-4 py-2 lg:contents">
-          {/* The short form is aria-hidden below lg so the live region
-              announces the long form (sr-only) once, not both. */}
-          <Badge
-            variant="outline"
-            className="inline-flex min-w-0 items-center gap-1.5 bg-card font-medium text-foreground lg:order-1"
-            role="status"
-            aria-live="polite"
-          >
-            <span
-              aria-hidden="true"
-              className={`h-2 w-2 shrink-0 rounded-full ${syncStatus.tone}${saving ? " motion-safe:animate-pulse" : ""}`}
-            />
-            <span aria-hidden="true" title={syncStatus.long} className="truncate lg:hidden">
-              {syncStatus.short}
+          the desktop bar is unchanged (ADR-086 Decision 6). On a phone with
+          header slots the first row is gone (the portals above replace it)
+          and only the situational notices remain, directly above the body. */}
+      <div
+        className={
+          usePhoneHeader
+            ? "relative text-xs lg:flex lg:flex-wrap lg:items-center lg:gap-2 lg:border-b lg:border-border lg:px-4 lg:py-2"
+            : "relative border-b border-border text-xs lg:flex lg:flex-wrap lg:items-center lg:gap-2 lg:px-4 lg:py-2"
+        }
+      >
+        {!usePhoneHeader && (
+          <div className="flex flex-nowrap items-center gap-2 px-4 py-2 lg:contents">
+            {/* The short form is aria-hidden below lg so the live region
+                announces the long form (sr-only) once, not both. */}
+            <Badge
+              variant="outline"
+              className="inline-flex min-w-0 items-center gap-1.5 bg-card font-medium text-foreground lg:order-1"
+              role="status"
+              aria-live="polite"
+            >
+              {renderSyncStatusContent()}
+            </Badge>
+            {/* Phone keeps the bottom edge for the keyboard toolbar (ADR-043), so the count sits here. */}
+            <span className="min-w-0 truncate text-xs tabular-nums text-muted-foreground lg:hidden lg:order-12">
+              <DocumentCountShort count={count} />
             </span>
-            <span className="hidden lg:inline">{syncStatus.long}</span>
-            <span className="sr-only lg:hidden">{syncStatus.long}</span>
-          </Badge>
-          {/* Phone keeps the bottom edge for the keyboard toolbar (ADR-043), so the count sits here. */}
-          <span className="min-w-0 truncate text-xs tabular-nums text-muted-foreground lg:hidden lg:order-12">
-            <DocumentCountShort count={count} />
-          </span>
-          {client && (
-            <Button
-              size="sm"
-              variant="default"
-              className="lg:order-2"
-              disabled={saveDisabled}
-              onClick={() => void handleManualSave()}
-            >
-              保存
-            </Button>
-          )}
-          {client && (
-            <ImageUploadButton
-              ariaLabel="画像をアップロード"
-              variant="outline"
-              size="sm"
-              className="hidden min-w-11 lg:inline-flex lg:order-5"
-              onImagesSelected={(files) => enqueueImageFilesRef.current(files)}
-            >
-              <ImagePlus className="h-4 w-4" />
-              <span className="sr-only sm:not-sr-only">画像</span>
-            </ImageUploadButton>
-          )}
-          {client && (
-            <ImageUploadButton
-              ariaLabel="動画をアップロード"
-              accept={VIDEO_FILE_ACCEPT}
-              variant="outline"
-              size="sm"
-              className="hidden min-w-11 lg:inline-flex lg:order-6"
-              onImagesSelected={(files) => enqueueImageFilesRef.current(files)}
-            >
-              <Video className="h-4 w-4" />
-              <span className="sr-only sm:not-sr-only">動画</span>
-            </ImageUploadButton>
-          )}
-          {client && !effectiveMissing && (
-            <details
-              ref={dangerousMenuRef}
-              className="lg:order-8"
-              open={dangerousMenuExpanded}
-              onToggle={(event) => {
-                if (sidePane.isOverlay) {
-                  setDangerousOpen(event.currentTarget.open);
-                }
-              }}
-              onKeyDown={(event) => {
-                if (event.key !== "Escape" || !sidePane.isOverlay) {
-                  return;
-                }
-                // An open dialog handles its own Esc; the menu under it is
-                // already closed by the trigger click that opened it.
-                if (dangerousMenuRef.current?.querySelector("dialog[open]")) {
-                  return;
-                }
-                setDangerousOpen(false);
-                dangerousSummaryRef.current?.focus();
-              }}
-            >
-              <summary
-                ref={dangerousSummaryRef}
-                className="inline-flex h-8 cursor-pointer list-none items-center justify-center rounded-md border border-border bg-background px-3 font-medium hover:bg-accent lg:hidden [&::-webkit-details-marker]:hidden"
+            {client && (
+              <Button
+                size="sm"
+                variant="default"
+                className="lg:order-2"
+                disabled={saveDisabled}
+                onClick={() => void handleManualSave()}
               >
-                その他
-              </summary>
-              {/* Anchored to the header block, not the summary, so the menu
-                  keeps the full width on a narrow screen wherever the
-                  summary ended up after wrapping. At lg this div and the
-                  spans inside it are real flex boxes, not contents: Chromium
-                  does not apply gap between boxes reached through
-                  display:contents wrappers, so the group would touch. */}
-              <div
-                className="absolute inset-x-4 top-full z-30 mt-1 flex flex-col items-stretch gap-2 rounded-md border border-border bg-background p-2 shadow-lg lg:static lg:mt-0 lg:flex-row lg:items-center lg:gap-2 lg:rounded-none lg:border-0 lg:bg-transparent lg:p-0 lg:shadow-none"
-                onClickCapture={(event) => {
-                  // Starting an action closes the menu; the dialog it opens
-                  // lives in the top layer, so closing details under it does
-                  // not hide it (covered by a test in editor-mobile-ux).
-                  if (sidePane.isOverlay && (event.target as Element).closest?.("button")) {
-                    setDangerousOpen(false);
-                  }
-                }}
+                保存
+              </Button>
+            )}
+            {client && (
+              <ImageUploadButton
+                ariaLabel="画像をアップロード"
+                variant="outline"
+                size="sm"
+                className="hidden min-w-11 lg:inline-flex lg:order-5"
+                onImagesSelected={(files) => enqueueImageFilesRef.current(files)}
               >
-                {client && articleType !== "page" && !effectiveMissing && (
-                  <span className="contents lg:flex lg:order-7">
-                    <DuplicateArticleDialog
-                      type={articleType}
-                      disabled={discarding || discarded || saveDisabled}
-                      readSourceTitle={readCurrentArticleTitle}
-                      onDuplicate={handleDuplicate}
-                    />
-                  </span>
-                )}
-                <span className="contents lg:flex lg:order-8">
-                  <PublishArticleDialog
-                    published={articleStatus === "published" && articleType !== "page"}
-                    disabled={discarding || discarded || saveDisabled}
-                    articleId={articleId}
-                    articleTitle={readCurrentArticleTitle()}
-                    onPrepare={preparePublish}
-                    onPublish={handlePublishConfirmed}
-                    onLoadDeployStatus={loadDeployStatus}
-                  />
-                </span>
-                {client &&
-                  articleStatus === "published" &&
-                  articleType !== "page" &&
-                  !effectiveMissing && (
-                    <span className="contents lg:flex lg:order-9 [&>button]:text-destructive">
-                      <UnpublishArticleDialog
-                        disabled={discarding || discarded || saveDisabled}
-                        articleId={articleId}
-                        articleTitle={readCurrentArticleTitle()}
-                        onPrepare={loadBacklinksForDialog}
-                        onUnpublish={handleUnpublishConfirmed}
-                      />
-                    </span>
-                  )}
-                {client && effectiveOnMain && !effectiveMissing && (
-                  <span className="contents lg:flex lg:order-10 [&>button]:text-destructive">
-                    <DeleteArticleDialog
-                      disabled={discarding || discarded || saveDisabled}
-                      articleId={articleId}
-                      articleTitle={readCurrentArticleTitle()}
-                      onPrepare={prepareDelete}
-                      onDelete={handleDeleteConfirmed}
-                    />
-                  </span>
-                )}
-                {hasDraft && (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    className="lg:order-11 text-destructive"
-                    disabled={discarding || discarded || saveDisabled}
-                    onClick={() => void handleDiscardDraft()}
-                  >
-                    下書きを破棄
-                  </Button>
-                )}
-              </div>
-            </details>
-          )}
-          <Button
-            size="sm"
-            variant="outline"
-            className="ml-auto lg:order-13"
-            // On a phone the sheet is a modal dialog in the top layer, out of reach of inert.
-            disabled={discarding || discarded}
-            aria-expanded={sidePane.open}
-            onClick={sidePane.toggle}
-          >
-            記事情報
-          </Button>
-        </div>
+                <ImagePlus className="h-4 w-4" />
+                <span className="sr-only sm:not-sr-only">画像</span>
+              </ImageUploadButton>
+            )}
+            {client && (
+              <ImageUploadButton
+                ariaLabel="動画をアップロード"
+                accept={VIDEO_FILE_ACCEPT}
+                variant="outline"
+                size="sm"
+                className="hidden min-w-11 lg:inline-flex lg:order-6"
+                onImagesSelected={(files) => enqueueImageFilesRef.current(files)}
+              >
+                <Video className="h-4 w-4" />
+                <span className="sr-only sm:not-sr-only">動画</span>
+              </ImageUploadButton>
+            )}
+            {client && !effectiveMissing && (
+              <details
+                ref={dangerousMenuRef}
+                className="lg:order-8"
+                open={dangerousMenuExpanded}
+                onToggle={handleDangerousToggle}
+                onKeyDown={handleDangerousKeyDown}
+              >
+                <summary
+                  ref={dangerousSummaryRef}
+                  className="inline-flex h-8 cursor-pointer list-none items-center justify-center rounded-md border border-border bg-background px-3 font-medium hover:bg-accent lg:hidden [&::-webkit-details-marker]:hidden"
+                >
+                  その他
+                </summary>
+                {/* Anchored to the header block, not the summary, so the menu
+                    keeps the full width on a narrow screen wherever the
+                    summary ended up after wrapping. At lg this div and the
+                    spans inside it are real flex boxes, not contents: Chromium
+                    does not apply gap between boxes reached through
+                    display:contents wrappers, so the group would touch. */}
+                <div
+                  className="absolute inset-x-4 top-full z-30 mt-1 flex flex-col items-stretch gap-2 rounded-md border border-border bg-background p-2 shadow-lg lg:static lg:mt-0 lg:flex-row lg:items-center lg:gap-2 lg:rounded-none lg:border-0 lg:bg-transparent lg:p-0 lg:shadow-none"
+                  onClickCapture={handleDangerousMenuClickCapture}
+                >
+                  {duplicateAction}
+                  {publishAction}
+                  {unpublishAction}
+                  {deleteAction}
+                  {discardAction}
+                </div>
+              </details>
+            )}
+            {articleInfoAction}
+          </div>
+        )}
         {/* Situational notices only: empty below lg so this row takes no
             height when nothing needs saying (ADR-087). */}
         <div className="flex min-h-6 flex-wrap items-center gap-x-3 gap-y-1 px-4 pb-2 empty:hidden lg:contents">
@@ -3337,15 +3503,25 @@ export function ArticleEditor({
         hidden={conflict !== null || historyText !== null}
         inert={discarding || discarded || otherTabEditing}
       >
-        <div className="min-h-0 min-w-0 flex-1">
-          <AtomicCodeMirrorEditor
-            key={articleId}
-            documentId={articleId}
-            markdownSource={resumed.body}
-            readOnly={otherTabEditing}
-            onMarkdownChange={(body) => handleContentChange({ body })}
+        {/* The editing group is scoped to this cell — the body and the toolbar
+            inside it — so focus in the header row or the side sheet does not
+            reveal the phone toolbar (ADR-090 Decision 5). */}
+        <div className="group/editing flex min-h-0 min-w-0 flex-1 flex-col">
+          <div className="min-h-0 flex-1">
+            <AtomicCodeMirrorEditor
+              key={articleId}
+              documentId={articleId}
+              markdownSource={resumed.body}
+              readOnly={otherTabEditing}
+              onMarkdownChange={(body) => handleContentChange({ body })}
+              editorHandleRef={handleRef}
+              extensions={editorExtensions}
+            />
+          </div>
+          <MarkdownToolbar
             editorHandleRef={handleRef}
-            extensions={editorExtensions}
+            onImagesSelected={client ? (files) => enqueueImageFilesRef.current(files) : undefined}
+            onVideosSelected={client ? (files) => enqueueImageFilesRef.current(files) : undefined}
           />
         </div>
 
@@ -3481,17 +3657,6 @@ export function ArticleEditor({
         onClose={handleCloseImageJob}
         onInsertAsset={handleInsertUploadedAsset}
       />
-
-      <div
-        hidden={conflict !== null || historyText !== null}
-        inert={discarding || discarded || otherTabEditing}
-      >
-        <MarkdownToolbar
-          editorHandleRef={handleRef}
-          onImagesSelected={client ? (files) => enqueueImageFilesRef.current(files) : undefined}
-          onVideosSelected={client ? (files) => enqueueImageFilesRef.current(files) : undefined}
-        />
-      </div>
 
       <div className="hidden justify-end border-t border-border px-4 py-1 text-xs text-muted-foreground lg:flex">
         <DocumentCountLong count={count} />

@@ -135,6 +135,15 @@ describe("text and non-text contrast (WCAG AA)", () => {
   }
 });
 
+// ADR-090 Decision 6: editor links are underlined indigo text; the
+// package's external-link arrow is removed from the editor body.
+describe("editor body links (ADR-090 Decision 6)", () => {
+  it("underlines editor links and drops the external-link arrow", () => {
+    expect(blockOf(/\.cm-atomic-link\s*\{/)).toMatch(/text-decoration:\s*underline;/);
+    expect(blockOf(/\.cm-atomic-link::after\s*\{/)).toMatch(/content:\s*none;/);
+  });
+});
+
 describe("reduced motion", () => {
   it("stops transitions and animations for users who prefer reduced motion", () => {
     expect(css).toMatch(

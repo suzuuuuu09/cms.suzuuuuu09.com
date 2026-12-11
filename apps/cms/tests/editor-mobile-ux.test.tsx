@@ -1,19 +1,24 @@
 // @vitest-environment happy-dom
 import "fake-indexeddb/auto";
+import { createCmsRpcClient } from "@cms/api-contract/client";
+import { CMS_API_VERSION, DEFAULT_CMS_SETTINGS } from "@cms/api-contract/schemas";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 import { MarkdownToolbar } from "@/components/markdown-toolbar";
+import EditPage from "@/pages/edit";
 import { clearUnsyncedChange } from "@/lib/unsynced-changes";
 import {
+  cleanups,
   createFakeClient,
   FAST_TIMINGS,
   jsonErr,
   jsonOk,
   makeDoc,
   mountEditor,
+  typeAtEnd,
 } from "./editor-harness";
-import { wait } from "./test-utils";
+import { wait, waitFor } from "./test-utils";
 
 const originalMatchMedia = window.matchMedia;
 let screenWide = false;
@@ -93,7 +98,10 @@ async function clickButton(button: HTMLElement | undefined) {
   });
 }
 
-async function mountPublishedEditor(id: string) {
+async function mountPublishedEditor(
+  id: string,
+  slots: { statusSlot: HTMLElement; menuSlot: HTMLElement } = createHeaderSlots(),
+) {
   await clearUnsyncedChange(id).catch(() => {});
   const { client } = createFakeClient(async () => jsonOk(makeDoc({ id, revision: "rev-2" })));
   const remote = makeDoc({
@@ -104,7 +112,7 @@ async function mountPublishedEditor(id: string) {
     revision: "rev-1",
     frontmatterRaw: "title: 公開中の記事\nslug: mobile-topbar\npublishedOnce: true\n",
   });
-  return mountEditor({
+  const mounted = await mountEditor({
     articleId: id,
     articleType: "blog",
     remote,
@@ -114,17 +122,47 @@ async function mountPublishedEditor(id: string) {
     isPublishedOnMain: true,
     client,
     syncTimings: FAST_TIMINGS,
+    statusSlot: slots.statusSlot,
+    menuSlot: slots.menuSlot,
   });
+  return { ...mounted, statusSlot: slots.statusSlot, menuSlot: slots.menuSlot };
+}
+
+// The slots edit.tsx renders into its header (ADR-090): standalone elements
+// the editor portals into, removed with the rest of the test's DOM.
+function createHeaderSlots() {
+  const statusSlot = document.createElement("div");
+  const menuSlot = document.createElement("div");
+  document.body.append(statusSlot, menuSlot);
+  cleanups.push(() => {
+    statusSlot.remove();
+    menuSlot.remove();
+  });
+  return { statusSlot, menuSlot };
+}
+
+function statusSaveButton(statusSlot: HTMLElement): HTMLButtonElement | undefined {
+  return [...statusSlot.querySelectorAll<HTMLButtonElement>("button")].find((button) =>
+    button.getAttribute("aria-label")?.startsWith("今すぐ GitHub に保存"),
+  );
+}
+
+// On a phone the side sheet opens from the "…" menu in the header slot
+// (ADR-090 Decision 3), not from a button in the editor's own row.
+async function openPhoneArticleInfo(menuSlot: HTMLElement) {
+  await clickButton(menuSlot.querySelector<HTMLElement>("summary") ?? undefined);
+  await clickButton(buttonByText(menuSlot, "記事情報"));
 }
 
 describe("editor top bar on a narrow screen (ADR-086 Decision 6)", () => {
   it("keeps duplicate, publish, unpublish, delete and discard behind the その他 menu", async () => {
-    const { host } = await mountPublishedEditor("blog/mobile-ux-topbar.md");
+    const { host, statusSlot, menuSlot } = await mountPublishedEditor("blog/mobile-ux-topbar.md");
 
-    const summary = Array.from(host.querySelectorAll("summary")).find(
+    const summary = Array.from(menuSlot.querySelectorAll("summary")).find(
       (element) => element.textContent === "その他",
     );
     expect(summary).toBeDefined();
+    expect(summary?.getAttribute("aria-label")).toBe("その他の操作");
     const details = summary?.closest("details");
     expect(details?.open).toBe(false);
 
@@ -142,23 +180,16 @@ describe("editor top bar on a narrow screen (ADR-086 Decision 6)", () => {
     expect(grouped.indexOf("複製")).toBeLessThan(grouped.indexOf("更新を公開"));
     expect(grouped.indexOf("下書きを破棄")).toBeGreaterThan(grouped.indexOf("更新を公開"));
 
-    // Daily actions stay in the toolbar row; 複製 lives inside the menu.
-    expect(buttonByText(host, "保存")?.closest("details")).toBeNull();
-    expect(buttonByText(host, "複製")?.closest("details")).not.toBeNull();
+    // ADR-090: the editor's own top row is gone on a phone — no 保存 button,
+    // and 複製 lives only inside the header's "…" menu.
+    expect(buttonByText(host, "保存")).toBeUndefined();
+    expect(buttonByText(menuSlot, "複製")?.closest("details")).not.toBeNull();
 
-    // Below lg the badge shares the one row with 保存 (ADR-087) and comes
-    // first in it, ahead of the count and the buttons.
-    const saveButton = buttonByText(host, "保存");
-    const badge = Array.from(host.querySelectorAll('[role="status"]')).find((element) =>
-      element.textContent?.includes("GitHub と一致"),
-    );
-    expect(badge).toBeDefined();
-    expect(saveButton?.parentElement?.contains(badge ?? null)).toBe(true);
-    const badgeBeforeSave =
-      badge && saveButton
-        ? badge.compareDocumentPosition(saveButton) & Node.DOCUMENT_POSITION_FOLLOWING
-        : 0;
-    expect(badgeBeforeSave).toBeTruthy();
+    // The synced status is a plain rounded badge in the header slot.
+    const badge = statusSlot.querySelector('[role="status"]');
+    expect(badge?.textContent).toContain("GitHub と一致");
+    expect(badge?.className).toContain("rounded-full");
+    expect(statusSlot.querySelector("button")).toBeNull();
 
     await clickButton(summary ?? undefined);
 
@@ -166,8 +197,8 @@ describe("editor top bar on a narrow screen (ADR-086 Decision 6)", () => {
   });
 
   it("closes on an outside tap, on Esc (back to the summary), and when a dialog starts", async () => {
-    const { host } = await mountPublishedEditor("blog/mobile-ux-menu-close.md");
-    const summary = Array.from(host.querySelectorAll("summary")).find(
+    const { host, menuSlot } = await mountPublishedEditor("blog/mobile-ux-menu-close.md");
+    const summary = Array.from(menuSlot.querySelectorAll("summary")).find(
       (element) => element.textContent === "その他",
     );
     const details = summary?.closest("details");
@@ -220,6 +251,7 @@ describe("editor top bar on a narrow screen (ADR-086 Decision 6)", () => {
   });
 
   it("restores the single-row original order at lg", async () => {
+    screenWide = true;
     const { host } = await mountPublishedEditor("blog/mobile-ux-pc-order.md");
 
     const badge = Array.from(host.querySelectorAll('[role="status"]')).find((element) =>
@@ -257,15 +289,16 @@ describe("editor top bar on a narrow screen (ADR-086 Decision 6)", () => {
   });
 
   it("hides the top image/video buttons below lg and gives the badge short and long forms", async () => {
-    const { host } = await mountPublishedEditor("blog/mobile-ux-compact-topbar.md");
+    const { host, statusSlot } = await mountPublishedEditor("blog/mobile-ux-compact-topbar.md");
 
-    // ADR-087: image/video live only in the keyboard toolbar below lg.
-    expect(buttonByText(host, "画像")?.className).toContain("hidden");
-    expect(buttonByText(host, "画像")?.className).toContain("lg:inline-flex");
-    expect(buttonByText(host, "動画")?.className).toContain("hidden");
-    expect(buttonByText(host, "動画")?.className).toContain("lg:inline-flex");
+    // ADR-087/090: image/video live only in the keyboard toolbar below lg,
+    // and the editor's top row (保存 included) is not rendered there at all.
+    // (The side sheet's own 画像 tab is a different button and stays.)
+    expect(host.querySelector('button[aria-label="画像をアップロード"]')).toBeNull();
+    expect(host.querySelector('button[aria-label="動画をアップロード"]')).toBeNull();
+    expect(buttonByText(host, "保存")).toBeUndefined();
 
-    const badges = Array.from(host.querySelectorAll('[role="status"]')).filter((element) =>
+    const badges = Array.from(statusSlot.querySelectorAll('[role="status"]')).filter((element) =>
       element.textContent?.includes("GitHub と一致"),
     );
     expect(badges).toHaveLength(1);
@@ -303,9 +336,9 @@ describe("editor top bar on a narrow screen (ADR-086 Decision 6)", () => {
   });
 
   it("colours the status dot for the synced state (ADR-088)", async () => {
-    const { host } = await mountPublishedEditor("blog/mobile-ux-status-dot.md");
+    const { statusSlot } = await mountPublishedEditor("blog/mobile-ux-status-dot.md");
 
-    const badge = Array.from(host.querySelectorAll('[role="status"]')).find((element) =>
+    const badge = Array.from(statusSlot.querySelectorAll('[role="status"]')).find((element) =>
       element.textContent?.includes("GitHub と一致"),
     );
     expect(badge).toBeDefined();
@@ -317,6 +350,219 @@ describe("editor top bar on a narrow screen (ADR-086 Decision 6)", () => {
     expect(dot?.className).toContain("h-2");
     expect(dot?.className).toContain("w-2");
     expect(dot?.className).toContain("bg-success");
+  });
+});
+
+describe("phone header slots (ADR-090 Decisions 1-3)", () => {
+  it("status is a save button only while an unsynced change can be pushed, and pressing it saves", async () => {
+    const id = "blog/mobile-ux-phone-status.md";
+    await clearUnsyncedChange(id).catch(() => {});
+    const slots = createHeaderSlots();
+    const { client, patchCalls } = createFakeClient(async (input) =>
+      jsonOk(
+        makeDoc({
+          id,
+          body: String(input.body),
+          frontmatterRaw: String(input.frontmatterRaw),
+          revision: "rev-2",
+        }),
+      ),
+    );
+    const { host, view } = await mountEditor({
+      articleId: id,
+      articleType: "blog",
+      remote: makeDoc({ id, body: "# 見出し\n\n本文\n", revision: "rev-1" }),
+      client,
+      syncTimings: { ...FAST_TIMINGS, remoteSaveDelayMs: 5_000, remoteSaveMaxWaitMs: 10_000 },
+      statusSlot: slots.statusSlot,
+      menuSlot: slots.menuSlot,
+    });
+
+    // Synced with GitHub: the status is a plain badge, not a button, and the
+    // editor's own top row (保存・その他) is not rendered at all.
+    await waitFor(
+      () => slots.statusSlot.textContent?.includes("GitHub と一致") ?? false,
+      "synced status in the header slot",
+    );
+    expect(statusSaveButton(slots.statusSlot)).toBeUndefined();
+    expect(slots.statusSlot.querySelector('[role="status"]')?.textContent).toContain(
+      "GitHub と一致",
+    );
+    expect(buttonByText(host, "保存")).toBeUndefined();
+    expect(host.querySelector("summary")).toBeNull();
+
+    // An unsynced edit turns the status itself into the save button.
+    await typeAtEnd(view, "追記");
+    await waitFor(
+      () =>
+        statusSaveButton(slots.statusSlot)?.getAttribute("aria-label") ===
+        "今すぐ GitHub に保存（状態：端末に保存済み・GitHub 待ち）",
+      "save status button",
+    );
+    const button = statusSaveButton(slots.statusSlot);
+    expect(button?.querySelector("svg")).not.toBeNull();
+    // The live region wraps the button; the button itself is not one.
+    expect(button?.closest('[role="status"]')).not.toBeNull();
+    expect(button?.hasAttribute("role")).toBe(false);
+
+    await clickButton(button);
+    await waitFor(() => patchCalls.length === 1, "manual save from the status button");
+    expect(patchCalls[0]?.body).toContain("追記");
+  });
+
+  it("the ⋯ menu lists article info, count, duplicate, then the publication actions across rules", async () => {
+    const slots = createHeaderSlots();
+    const { host } = await mountPublishedEditor("blog/mobile-ux-phone-menu.md", slots);
+
+    // The editor's own top row stays out of the phone layout entirely.
+    expect(buttonByText(host, "保存")).toBeUndefined();
+    expect(buttonByText(host, "記事情報")).toBeUndefined();
+    // The toolbar's editing group wraps the editor cell only, not this row.
+    expect(host.querySelector('[role="toolbar"]')?.parentElement?.className).toContain(
+      "group/editing",
+    );
+
+    const summary = slots.menuSlot.querySelector<HTMLElement>("summary");
+    expect(summary?.getAttribute("aria-label")).toBe("その他の操作");
+    expect(summary?.textContent).toBe("その他");
+    expect(summary?.querySelector(".sr-only")?.textContent).toBe("その他");
+    expect(summary?.querySelector("svg")).not.toBeNull();
+    const details = summary?.closest("details");
+    expect(details?.open).toBe(false);
+
+    await clickButton(summary ?? undefined);
+    expect(details?.open).toBe(true);
+
+    const box = details?.querySelector("div");
+    const sequence = Array.from(box?.children ?? []).map((child) => {
+      if (child.tagName === "HR") {
+        return "区切り";
+      }
+      if (child.querySelector('[aria-label="文字数"]')) {
+        return "字数";
+      }
+      return child.tagName === "BUTTON"
+        ? child.textContent
+        : child.querySelector("button")?.textContent;
+    });
+    expect(sequence).toEqual([
+      "記事情報",
+      "字数",
+      "区切り",
+      "複製",
+      "区切り",
+      "更新を公開",
+      "非公開にする",
+      "削除",
+      "下書きを破棄",
+    ]);
+    // Menu rows run the full width of the menu, left-aligned.
+    const infoButton = Array.from(box?.querySelectorAll("button") ?? []).find(
+      (button) => button.textContent === "記事情報",
+    );
+    expect(infoButton?.className).toContain("w-full");
+    expect(infoButton?.className).toContain("justify-start");
+    const duplicateWrapper = Array.from(box?.children ?? []).find(
+      (child) => child.querySelector("button")?.textContent === "複製",
+    );
+    expect(duplicateWrapper?.className).toContain("[&>button]:w-full");
+    expect(duplicateWrapper?.className).toContain("[&>button]:justify-start");
+  });
+
+  it("edit page: the phone header is one row and settings/theme live only in the drawer", async () => {
+    const id = "blog/mobile-ux-phone-page.md";
+    await clearUnsyncedChange(id).catch(() => {});
+    const doc = makeDoc({ id, title: "スマホの記事", revision: "rev-1" });
+    const { body: _body, frontmatterRaw: _frontmatterRaw, ref: _ref, ...summary } = doc;
+    const pageOk = (data: unknown) =>
+      new Response(JSON.stringify({ data, meta: { total: 1, nextCursor: null } }), {
+        status: 200,
+        headers: { "content-type": "application/json", "x-cms-api-version": CMS_API_VERSION },
+      });
+    const ok = (data: unknown) =>
+      new Response(JSON.stringify({ data }), {
+        status: 200,
+        headers: { "content-type": "application/json", "x-cms-api-version": CMS_API_VERSION },
+      });
+    const client = createCmsRpcClient("http://cms.local", {
+      fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = new URL(typeof input === "string" ? input : input.toString());
+        const method = init?.method ?? "GET";
+        if (url.pathname === "/api/articles" && method === "GET") {
+          return pageOk([summary]);
+        }
+        if (url.pathname === "/api/articles/sync-state" && method === "GET") {
+          return ok({ mainVersion: "main-v1", drafts: { [id]: doc.revision } });
+        }
+        if (url.pathname === "/api/articles/item" && method === "GET") {
+          return ok(doc);
+        }
+        if (url.pathname === "/api/articles/item" && method === "PATCH") {
+          const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+          return ok({ ...doc, body: String(body.body ?? doc.body), revision: "rev-2" });
+        }
+        if (url.pathname === "/api/articles/backlinks" && method === "GET") {
+          return ok([]);
+        }
+        if (url.pathname === "/api/settings" && method === "GET") {
+          return ok({ revision: "settings-rev-1", settings: DEFAULT_CMS_SETTINGS });
+        }
+        throw new Error(`Unexpected request: ${method} ${url.pathname}`);
+      },
+    });
+
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    await act(async () => {
+      root.render(
+        createElement(EditPage, {
+          client,
+          initialArticleId: id,
+          pollIntervalMs: 60_000,
+          syncTimings: { ...FAST_TIMINGS, remoteSaveDelayMs: 5_000, remoteSaveMaxWaitMs: 10_000 },
+        }),
+      );
+    });
+    cleanups.push(async () => {
+      await act(async () => root.unmount());
+      host.remove();
+      await wait(20);
+    });
+    await waitFor(
+      () => host.querySelector("header summary") !== null,
+      "phone menu in the page header",
+    );
+
+    const header = host.querySelector("header");
+    expect(header?.querySelector('[role="status"]')?.textContent).toContain("GitHub と一致");
+    expect(header?.querySelector('summary[aria-label="その他の操作"]')).not.toBeNull();
+    expect(
+      [...(header?.querySelectorAll("button") ?? [])].some(
+        (button) => button.textContent?.trim() === "保存",
+      ),
+    ).toBe(false);
+    // The title span is hidden below lg while an article is open.
+    const titleSpan = [...(header?.querySelectorAll("span") ?? [])].find(
+      (span) => span.textContent === "スマホの記事",
+    );
+    expect(titleSpan?.className).toContain("hidden");
+    expect(titleSpan?.className).toContain("lg:block");
+    // The preview toggle is icon-only on the phone, labelled for AT.
+    const previewToggle = header?.querySelector<HTMLButtonElement>("button[aria-pressed]");
+    expect(previewToggle?.getAttribute("aria-label")).toBe("プレビュー");
+    expect(previewToggle?.querySelector("span")?.className).toContain("sr-only");
+
+    // Settings and theme appear exactly once, inside the article-list drawer.
+    expect(header?.querySelector('button[aria-label="設定"]')).toBeNull();
+    const settingsButtons = [...host.querySelectorAll('button[aria-label="設定"]')];
+    expect(settingsButtons).toHaveLength(1);
+    expect(settingsButtons[0]?.closest("nav")).not.toBeNull();
+    const themeButtons = [...host.querySelectorAll("button")].filter((button) =>
+      button.getAttribute("aria-label")?.startsWith("テーマ："),
+    );
+    expect(themeButtons).toHaveLength(1);
+    expect(themeButtons[0]?.closest("nav")).not.toBeNull();
   });
 });
 
@@ -340,6 +586,10 @@ describe("phone Markdown toolbar", () => {
     });
 
     const toolbar = host.querySelector<HTMLElement>('[role="toolbar"]');
+    // ADR-090 Decision 5: hidden until the editing group holds focus.
+    expect(toolbar?.classList.contains("hidden")).toBe(true);
+    expect(toolbar?.className).toContain("group-focus-within/editing:flex");
+    expect(toolbar?.className).toContain("lg:hidden");
     expect(toolbar?.className).toContain("overflow-x-auto");
     expect(toolbar?.className).toContain("flex-nowrap");
     expect(toolbar?.className).not.toContain("flex-wrap");
@@ -366,8 +616,8 @@ describe("phone Markdown toolbar", () => {
 
 describe("focus handoff around the side sheet and history", () => {
   it("returns focus to the editor when the phone sheet closes", async () => {
-    const { host, view } = await mountPublishedEditor("blog/mobile-ux-sheet.md");
-    await clickButton(buttonByText(host, "記事情報"));
+    const { host, view, menuSlot } = await mountPublishedEditor("blog/mobile-ux-sheet.md");
+    await openPhoneArticleInfo(menuSlot);
 
     const dialog = host.querySelector<HTMLDialogElement>('dialog[aria-label="記事情報"]');
     expect(dialog?.open).toBe(true);
@@ -450,8 +700,8 @@ describe("focus handoff around the side sheet and history", () => {
 
   it("jumps to a heading without focusing the editor on a coarse pointer", async () => {
     coarsePointer = true;
-    const { host, view } = await mountPublishedEditor("blog/mobile-ux-outline-coarse.md");
-    await clickButton(buttonByText(host, "記事情報"));
+    const { host, view, menuSlot } = await mountPublishedEditor("blog/mobile-ux-outline-coarse.md");
+    await openPhoneArticleInfo(menuSlot);
     await clickButton(buttonByText(host, "アウトライン"));
     await act(async () => {
       view.dispatch({ selection: { anchor: view.state.doc.length } });
@@ -466,8 +716,8 @@ describe("focus handoff around the side sheet and history", () => {
   });
 
   it("jumps to a heading and focuses the editor on a fine pointer", async () => {
-    const { host, view } = await mountPublishedEditor("blog/mobile-ux-outline-fine.md");
-    await clickButton(buttonByText(host, "記事情報"));
+    const { host, view, menuSlot } = await mountPublishedEditor("blog/mobile-ux-outline-fine.md");
+    await openPhoneArticleInfo(menuSlot);
     await clickButton(buttonByText(host, "アウトライン"));
     await act(async () => {
       view.dispatch({ selection: { anchor: view.state.doc.length } });
