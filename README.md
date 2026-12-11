@@ -16,7 +16,7 @@
 - 実記事での往復テスト（本文とFrontmatter）と、実記事IDからの下書き・履歴ref名の検査（ADR-055）は `CMS_EDITOR_POC_CONTENT_DIR=/path/to/portfolio-content pnpm test` で実行する（実記事はコミットしない）。
 - `GITHUB_APP_ID`・`GITHUB_APP_PRIVATE_KEY`（PKCS#8 PEM。GitHubが発行するPKCS#1の鍵は `openssl pkcs8 -topk8 -nocrypt -in key.pem -out key-pkcs8.pem` で変換する）・`GITHUB_CONTENT_OWNER`・`GITHUB_CONTENT_REPO` をすべて設定するとGitHubを、どれも設定しなければモックを使う。PoC用テストリポジトリへの結合テストは、`.env` に `POC_GITHUB_APP_ID`・`POC_GITHUB_APP_KEY`・`POC_GITHUB_OWNER`・`POC_GITHUB_REPO` の参照を置いて `op run --env-file=.env -- pnpm test github-article-store.integration` で実行する（資格情報がなければスキップされる。`portfolio-content` には向けない）。公開のケースは実行ごとに一意な記事IDを使い、公開と削除でテスト用リポジトリのmainを進める（巻き戻しはしない）。
 - `DRAFT_ASSETS` バインディングがない環境では503になる。エディターからの画像アップロードUIでは、バインディングがない環境では保存先未設定の理由を表示する。
-- `PUBLIC_ASSETS` バインディングがある場合だけ、公開時に参照画像を非公開バケットから公開バケットへコピーする（[ADR-083](docs/decisions/083-publication-assets-and-deploy-status.md)）。バインディングが宣言されるまでは、非公開バケットにだけある画像を参照する記事の公開は503になり、どちらのバケットにもない画像を参照すると422（`MISSING_ASSETS`、`details.keys`）になる。公開バケットへの接続はPhase 6で、公開アセット配信のWorker化（[ADR-056](docs/decisions/056-zero-cost-configuration.md)）とあわせて行う。
+- `PUBLIC_ASSETS` バインディングがある場合だけ、公開時に参照画像を非公開バケットから公開バケットへコピーする（[ADR-083](docs/decisions/083-publication-assets-and-deploy-status.md)）。`void.config.ts` では公開バケット `portfolio-content` への `PUBLIC_ASSETS` バインディングを宣言している（Phase 6 の手順6-3）。バインディングがある環境では、どちらのバケットにもない画像を参照すると422（`MISSING_ASSETS`、`details.keys`）になる。バインディングがない環境では、非公開バケットにだけある画像を参照する記事の公開は503になり、非公開バケットにない画像は既存の公開アセットとみなして検査しない。
 - デプロイ状態の表示にはGitHub Appの「Actions: Read」権限が要る（[ADR-083](docs/decisions/083-publication-assets-and-deploy-status.md)）。権限がない間は状態が `unknown` になる。再試行はGitHubの画面で行い、「Actions: Write」は足さない。
 
 ## ローカル開発・検証コマンド

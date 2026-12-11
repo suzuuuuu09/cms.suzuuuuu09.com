@@ -64,9 +64,8 @@ export function assetBucketFromEnv(env: Record<string, unknown>): AssetBucket | 
 
 /**
  * The public bucket publishing copies into (ADR-083), read by binding name.
- * Phase 5 declares no such binding, so this stays undefined until the
- * deployment connects one (Phase 6); an absent binding is not an error by
- * itself, only a publish that needs a copy answers 503.
+ * Tests may inject an env without the binding; an absent binding is not an
+ * error by itself, only a publish that needs a copy answers 503.
  */
 export function publicAssetBucketFromEnv(env: Record<string, unknown>): AssetBucket | undefined {
   return assetBucketNamedFromEnv(env, "PUBLIC_ASSETS");
