@@ -87,7 +87,7 @@ Cloudflare の Workers & Pages > `cms-web` > Settings > Variables and Secrets �
 ## 5. 認証を確かめる（約10分）
 
 1. PC とスマートフォンで `https://cms.suzuuuuu09.com/edit` を開き、テスト用リポジトリの記事が表示されることを確かめる。
-2. 手順3のシェルで、Service Token では記事の API が `403`（`FORBIDDEN`）になることを確かめる。
+2. Service Token では記事の API が `403`（`FORBIDDEN`）になることを確かめる。CI の `deploy` ジョブは、デプロイの直後にこの確認を行う（ステップ名は `Service Token is refused by the articles API (ADR-062)`）。手元で確かめる場合は、手順3のシェルで次のコマンドを実行する。
 
    ```bash
    curl -s -w '\n%{http_code}\n' \
@@ -179,7 +179,7 @@ Cloudflare の Workers & Pages > `cms-web` > Settings > Variables and Secrets �
 
 ### 2. 認証とオリジン保護を確かめ直す（約10分）
 
-上の「5. 認証を確かめる」を、もう一度行う。あわせて、Web 用のログインで2段階認証のコードを求められることを確かめる（[ADR-062](decisions/062-early-access-and-deploy.md) の追記）。
+上の「5. 認証を確かめる」を、もう一度行う。Service Token による `403` の確認については、最新の `main` に対するデプロイで CI のステップ（`Service Token is refused by the articles API (ADR-062)`）が済ませている。あわせて、Web 用のログインで2段階認証のコードを求められることを確かめる（[ADR-062](decisions/062-early-access-and-deploy.md) の追記）。
 
 ### 3. バックアップを確かめる（約5分）
 
