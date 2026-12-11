@@ -17,7 +17,7 @@
 - [WikiLink変換](https://github.com/suzuuuuu09/suzuuuuu09.com/blob/HEAD/src/lib/satteri/wiki-links/mdast.ts) と [サムネイルURL変換](https://github.com/suzuuuuu09/suzuuuuu09.com/blob/HEAD/src/lib/thumbnail.ts) は `assets/` から始まるパスをR2のベースURLへ連結し、ファイル名のみなら `/assets/` を補う。
 - 既定R2オリジンは `https://content.suzuuuuu09.com`（環境変数で上書き可能）。既存Gitツリーには `assets/` 直下にタイトル＋Unixミリ秒の画像や手動名の動画がある。
 - `![[image.webp]]` と `![[assets/image.webp]]` はどちらも `/assets/image.webp` へ解決される。`![[assets/slug/image.webp]]` もコード上は解決できるが、実際のR2配置・運用とは別途照合が必要。
-- 既存ファイルの改名・移動は行わない。新規ファイルのキーは空白等を避ける。新規キーはADR-041に従う。
+- 既存ファイルの改名・移動は行わない。新規ファイルのキーは空白等を避ける。新規キーはADR-041に従い、形はADR-094（スラッグ＋Unixミリ秒＋8桁16進）とする。既存キーの旧形式もそのまま受け付ける。
 - 過去には空白を含むファイル名等で取得に失敗したとの報告がある。原因の再現・切り分けは未実施。
 
 ## 既存の編集支援

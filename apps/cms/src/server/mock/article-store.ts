@@ -69,7 +69,10 @@ export interface MockArticleStoreOptions {
    * Without a bucket both answer 503, which is also what an unconfigured
    * deployment does.
    */
-  assetUpload?: Pick<AssetUploadDeps, "bucket" | "reserveR2Write" | "now" | "recordAsset"> & {
+  assetUpload?: Pick<
+    AssetUploadDeps,
+    "bucket" | "reserveR2Write" | "now" | "randomSuffix" | "recordAsset"
+  > & {
     /** Index backing for list/orphan/delete/rebuild (ADR-072); in-memory when omitted. */
     assetIndex?: AssetIndexStore;
     /** Where publishing copies referenced assets (ADR-083); absent stays unconfigured. */
@@ -356,6 +359,7 @@ export function createMockArticleHandlers(options: MockArticleStoreOptions = {})
       recordAsset: options.assetUpload?.recordAsset,
       assetIndex: options.assetUpload?.assetIndex,
       now: options.assetUpload?.now,
+      randomSuffix: options.assetUpload?.randomSuffix,
       loadArticleFrontmatterRaw: async (articleId) => {
         const entry = records.get(articleId);
         return entry?.draft?.frontmatterRaw ?? entry?.main?.frontmatterRaw ?? null;
