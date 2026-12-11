@@ -58,6 +58,7 @@ import {
 } from "@/components/text-count-status";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { tabClass } from "@/components/ui/styles";
 import { ApiErrorText } from "@/components/api-error-text";
 import {
   NETWORK_ERROR_MESSAGE,
@@ -3108,7 +3109,7 @@ export function ArticleEditor({
                   articleStatus === "published" &&
                   articleType !== "page" &&
                   !effectiveMissing && (
-                    <span className="contents lg:flex lg:order-9">
+                    <span className="contents lg:flex lg:order-9 [&>button]:text-destructive">
                       <UnpublishArticleDialog
                         disabled={discarding || discarded || saveDisabled}
                         articleId={articleId}
@@ -3119,7 +3120,7 @@ export function ArticleEditor({
                     </span>
                   )}
                 {client && effectiveOnMain && !effectiveMissing && (
-                  <span className="contents lg:flex lg:order-10">
+                  <span className="contents lg:flex lg:order-10 [&>button]:text-destructive">
                     <DeleteArticleDialog
                       disabled={discarding || discarded || saveDisabled}
                       articleId={articleId}
@@ -3133,7 +3134,7 @@ export function ArticleEditor({
                   <Button
                     size="sm"
                     variant="outline"
-                    className="lg:order-11"
+                    className="lg:order-11 text-destructive"
                     disabled={discarding || discarded || saveDisabled}
                     onClick={() => void handleDiscardDraft()}
                   >
@@ -3358,61 +3359,61 @@ export function ArticleEditor({
           <div
             role="group"
             aria-label="表示する情報"
-            // Stays reachable while a long outline or Frontmatter scrolls beneath it.
-            className="sticky top-0 z-10 flex flex-wrap gap-1 border-b border-border bg-background px-2 py-1"
+            // Stays reachable while a long outline or Frontmatter scrolls beneath it;
+            // no vertical padding so the tab band lands on the bottom border.
+            className="sticky top-0 z-10 flex items-end border-b border-border bg-card px-2"
           >
-            {SIDE_TABS.map(({ tab, label }) => (
-              <Button
-                key={tab}
-                size="sm"
-                variant={sideTab === tab ? "secondary" : "ghost"}
-                aria-pressed={sideTab === tab}
-                // Same cue as the list's kind tabs (#93): the secondary tint
-                // alone is nearly the background colour in light mode.
-                className={sideTab === tab ? "font-bold underline underline-offset-4" : undefined}
-                onClick={() => {
-                  setSideTab(tab);
-                  if (tab === "backlinks") {
-                    onRefreshBacklinks?.();
-                  }
-                }}
-              >
-                {label}
-              </Button>
-            ))}
-            {client && (
-              <Button
-                size="sm"
-                variant={sideTab === "assets" ? "secondary" : "ghost"}
-                aria-pressed={sideTab === "assets"}
-                className={
-                  sideTab === "assets" ? "font-bold underline underline-offset-4" : undefined
-                }
-                onClick={() => setSideTab("assets")}
-              >
-                画像
-              </Button>
-            )}
-            {client && (
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={() => {
-                  setHistoryText(fileText(latestContent.current));
-                  if (sidePane.isOverlay) {
-                    sidePane.setOpen(false);
-                  }
-                }}
-              >
-                変更履歴
-              </Button>
-            )}
+            <div className="flex min-w-0 flex-1 flex-nowrap overflow-x-auto">
+              {SIDE_TABS.map(({ tab, label }) => (
+                <Button
+                  key={tab}
+                  size="sm"
+                  variant="ghost"
+                  aria-pressed={sideTab === tab}
+                  className={tabClass(sideTab === tab)}
+                  onClick={() => {
+                    setSideTab(tab);
+                    if (tab === "backlinks") {
+                      onRefreshBacklinks?.();
+                    }
+                  }}
+                >
+                  {label}
+                </Button>
+              ))}
+              {client && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  aria-pressed={sideTab === "assets"}
+                  className={tabClass(sideTab === "assets")}
+                  onClick={() => setSideTab("assets")}
+                >
+                  画像
+                </Button>
+              )}
+              {client && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className={tabClass(false)}
+                  onClick={() => {
+                    setHistoryText(fileText(latestContent.current));
+                    if (sidePane.isOverlay) {
+                      sidePane.setOpen(false);
+                    }
+                  }}
+                >
+                  変更履歴
+                </Button>
+              )}
+            </div>
             {/* Tapping above the sheet closes it too, but nothing on screen says so. */}
             {sidePane.isOverlay && (
               <Button
                 variant="ghost"
                 size="icon"
-                className="ml-auto"
+                className="shrink-0"
                 onClick={() => sidePane.setOpen(false)}
                 aria-label="記事情報を閉じる"
               >

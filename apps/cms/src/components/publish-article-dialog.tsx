@@ -3,6 +3,7 @@ import {
   type FrontmatterIssueInput,
   type PublicationCheckResult,
 } from "@cms/api-contract/schemas";
+import { Check } from "lucide-react";
 import { useState, useSyncExternalStore } from "react";
 import {
   ConfirmActionDialog,
@@ -10,6 +11,7 @@ import {
   type ConfirmPreparation,
 } from "@/components/confirm-action-dialog";
 import { Button } from "@/components/ui/button";
+import { ACTION_LINK_CLASS } from "@/components/ui/styles";
 import { DEPLOY_STATUS_UNKNOWN_REASON, NETWORK_ERROR_MESSAGE } from "@/lib/api-error-display";
 import {
   getDeployStatusSnapshot,
@@ -171,7 +173,9 @@ export function PublishArticleDialog({
               </p>
               <ul className="list-disc pl-5 text-sm">
                 {check.assetsToCopy.map((key) => (
-                  <li key={key}>{key}</li>
+                  <li key={key} className="break-all">
+                    {key}
+                  </li>
                 ))}
               </ul>
             </div>
@@ -183,9 +187,12 @@ export function PublishArticleDialog({
               <p className="text-sm text-muted-foreground">
                 次の画像が見つからないため公開できません。アップロードするか参照を外してください。
               </p>
+              {/* Red like the Frontmatter issues: these block publishing too. */}
               <ul className="list-disc pl-5 text-sm text-destructive">
                 {check.missingAssets.map((key) => (
-                  <li key={key}>{key}</li>
+                  <li key={key} className="break-all">
+                    {key}
+                  </li>
                 ))}
               </ul>
             </div>
@@ -200,7 +207,8 @@ export function PublishArticleDialog({
                   </p>
                 )}
               {deployStatus?.status === "success" && (
-                <p role="status" className="text-sm">
+                <p role="status" className="inline-flex items-center gap-1 text-sm text-success">
+                  <Check className="h-4 w-4" aria-hidden />
                   デプロイが成功しました。
                 </p>
               )}
@@ -212,7 +220,7 @@ export function PublishArticleDialog({
                       href={deployStatus.runUrl}
                       target="_blank"
                       rel="noreferrer"
-                      className="underline"
+                      className={ACTION_LINK_CLASS}
                     >
                       GitHub の実行を見る
                     </a>

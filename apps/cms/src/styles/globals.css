@@ -237,6 +237,14 @@
   }
 }
 
+/* ADR-089 Decision 7: only the shared Button had a focus ring, so raw links,
+   inputs and row buttons showed whatever the browser drew. :where() keeps this
+   at zero specificity, so a component's own focus style still wins. */
+:where(a, button, input, select, textarea, summary):focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
 /* Users who asked the OS for less motion get no animated transitions; the
    only motion in this app is colour transitions on shared controls. */
 @media (prefers-reduced-motion: reduce) {

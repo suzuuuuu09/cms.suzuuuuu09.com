@@ -1,0 +1,61 @@
+// ADR-089 Decision 6: the screens drifted apart when each one spelled out its
+// own input, list row and dialog classes, so the shared looks live here.
+
+/** Text inputs, selects and textareas. 16px on a phone so iOS does not zoom in. */
+export const FIELD_CLASS =
+  "w-full rounded-md border border-input bg-card px-3 py-2 text-base text-foreground placeholder:text-muted-foreground sm:text-sm";
+
+export const FIELD_LABEL_CLASS = "text-sm font-medium text-foreground";
+
+export const FIELD_HINT_CLASS = "text-sm text-muted-foreground";
+
+export const FIELD_ERROR_CLASS = "text-sm text-destructive";
+
+/** A tappable row in a list; pair with LIST_ROW_SELECTED_CLASS for the current one. */
+export const LIST_ROW_CLASS =
+  "flex w-full min-w-0 items-center gap-3 border-b border-l-[3px] border-b-border/60 border-l-transparent px-4 py-3 text-left text-sm text-foreground hover:bg-muted";
+
+export const LIST_ROW_SELECTED_CLASS =
+  "border-l-primary bg-accent text-accent-foreground hover:bg-accent";
+
+/** Two or three mutually exclusive choices shown side by side. */
+export const SEGMENT_GROUP_CLASS = "inline-flex gap-1 rounded-md bg-muted p-1";
+
+export function segmentClass(selected: boolean): string {
+  return selected
+    ? "rounded-sm bg-accent px-3 text-sm font-semibold text-accent-foreground"
+    : "rounded-sm px-3 text-sm text-muted-foreground hover:text-foreground";
+}
+
+/** A tab whose selection is the indigo band under it (ADR-088). */
+export function tabClass(selected: boolean): string {
+  return selected
+    ? "-mb-px h-10 shrink-0 rounded-none border-b-2 border-primary px-3 text-sm font-semibold text-primary"
+    : "-mb-px h-10 shrink-0 rounded-none border-b-2 border-transparent px-3 text-sm text-muted-foreground hover:text-foreground";
+}
+
+/**
+ * A modal <dialog>: a bottom sheet below sm, the centred box from sm up.
+ * Its single child should be DIALOG_FRAME_CLASS holding title, body, footer.
+ */
+export const DIALOG_CLASS =
+  "fixed inset-x-0 top-auto bottom-0 m-0 w-full max-w-none rounded-t-xl border-t border-border bg-card p-0 text-foreground backdrop:bg-black/40 sm:inset-0 sm:m-auto sm:w-[min(28rem,calc(100%-2rem))] sm:rounded-lg sm:border";
+
+export const DIALOG_FRAME_CLASS = "flex max-h-[90dvh] flex-col sm:max-h-[85dvh]";
+
+export const DIALOG_TITLE_CLASS = "px-4 pt-4 pb-2 text-base font-semibold";
+
+export const DIALOG_BODY_CLASS =
+  "flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pb-4 text-sm";
+
+/** Buttons share the width on a phone; the main action goes last (right). */
+export const DIALOG_FOOTER_CLASS =
+  "flex gap-2 border-t border-border px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] *:flex-1 sm:justify-end sm:*:flex-none";
+
+/** The main action of a long full-screen view, kept at the bottom edge within thumb reach. */
+export const STICKY_ACTION_BAR_CLASS =
+  "sticky bottom-0 -mx-4 mt-auto flex justify-end gap-2 border-t border-border bg-card px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]";
+
+/** A link placed as an action: 44px tall on a touch screen (ADR-086 Decision 6). */
+export const ACTION_LINK_CLASS =
+  "inline-flex items-center text-primary underline underline-offset-4 pointer-coarse:min-h-11";

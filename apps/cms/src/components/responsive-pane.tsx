@@ -97,7 +97,8 @@ const OVERLAY_SIDE = {
   left: "inset-y-0 right-auto left-0 h-dvh max-h-none w-72 max-w-[85vw] border-r",
   // A fixed height, so the sheet does not jump in size between short and long
   // content (switching tabs, a two-heading outline).
-  bottom: "inset-x-0 top-auto bottom-0 w-full max-w-none h-[70dvh] max-h-none border-t",
+  bottom:
+    "inset-x-0 top-auto bottom-0 h-[85dvh] w-full max-w-none max-h-none rounded-t-xl border-t bg-card",
 };
 
 interface ResponsivePaneProps {
@@ -197,7 +198,16 @@ export function ResponsivePane({
         OVERLAY_SIDE[side],
       )}
     >
-      <div className="flex min-h-full flex-col">{children}</div>
+      <div className="flex min-h-full flex-col">
+        {/* Visual handle only: drag-to-close is not wired up, the X / Esc / backdrop tap still close it. */}
+        {side === "bottom" && (
+          <div
+            aria-hidden="true"
+            className="mx-auto mt-2 h-1 w-10 rounded-full bg-border lg:hidden"
+          />
+        )}
+        {children}
+      </div>
     </dialog>
   );
 }

@@ -2,6 +2,14 @@ import { type CreatableArticleType, slugSchema } from "@cms/api-contract/schemas
 import { type FormEvent, type MouseEvent, useId, useRef, useState } from "react";
 import { SlugAndTitleFields } from "@/components/slug-and-title-fields";
 import { Button } from "@/components/ui/button";
+import {
+  DIALOG_BODY_CLASS,
+  DIALOG_CLASS,
+  DIALOG_FOOTER_CLASS,
+  DIALOG_FRAME_CLASS,
+  DIALOG_TITLE_CLASS,
+  FIELD_HINT_CLASS,
+} from "@/components/ui/styles";
 import { SLUG_FORMAT_MESSAGE } from "@/lib/article-creation";
 
 interface DuplicateArticleDialogProps {
@@ -67,38 +75,43 @@ export function DuplicateArticleDialog({
         onClose={() => openerRef.current?.focus()}
         // Closing now would not stop the request, which then opens the copy unexpectedly.
         onCancel={(event) => submitting && event.preventDefault()}
-        className="m-auto w-[min(28rem,calc(100%-2rem))] rounded-lg border border-border bg-background p-4 text-foreground backdrop:bg-black/40"
+        className={DIALOG_CLASS}
       >
-        <form className="flex flex-col gap-4" onSubmit={(event) => void handleSubmit(event)}>
-          <h2 id={headingId} className="text-base font-semibold">
-            記事を複製
-          </h2>
-          <p className="text-xs text-muted-foreground">
-            本文と Frontmatter
-            を引き継いだ新しい下書きを作ります。公開状態と公開日時は引き継ぎません。
-          </p>
+        <form onSubmit={(event) => void handleSubmit(event)}>
+          <div className={DIALOG_FRAME_CLASS}>
+            <h2 id={headingId} className={DIALOG_TITLE_CLASS}>
+              記事を複製
+            </h2>
 
-          <SlugAndTitleFields
-            type={type}
-            slug={slug}
-            title={title}
-            error={error}
-            onSlugChange={setSlug}
-            onTitleChange={setTitle}
-          />
+            <div className={DIALOG_BODY_CLASS}>
+              <p className={FIELD_HINT_CLASS}>
+                本文と Frontmatter
+                を引き継いだ新しい下書きを作ります。公開状態と公開日時は引き継ぎません。
+              </p>
 
-          <div className="flex justify-end gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              disabled={submitting}
-              onClick={() => dialogRef.current?.close()}
-            >
-              キャンセル
-            </Button>
-            <Button type="submit" disabled={submitting || disabled}>
-              複製する
-            </Button>
+              <SlugAndTitleFields
+                type={type}
+                slug={slug}
+                title={title}
+                error={error}
+                onSlugChange={setSlug}
+                onTitleChange={setTitle}
+              />
+            </div>
+
+            <div className={DIALOG_FOOTER_CLASS}>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={submitting}
+                onClick={() => dialogRef.current?.close()}
+              >
+                キャンセル
+              </Button>
+              <Button type="submit" disabled={submitting || disabled}>
+                複製する
+              </Button>
+            </div>
           </div>
         </form>
       </dialog>

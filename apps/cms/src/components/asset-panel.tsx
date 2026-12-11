@@ -1,10 +1,18 @@
 import type { CmsRpcClient } from "@cms/api-contract/client";
 import type { IndexedAsset } from "@cms/api-contract/schemas";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Badge } from "@/components/ui/badge";
+import { Check } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import {
+  FIELD_CLASS,
+  FIELD_ERROR_CLASS,
+  LIST_ROW_CLASS,
+  SEGMENT_GROUP_CLASS,
+  segmentClass,
+} from "@/components/ui/styles";
 import { ApiErrorText } from "@/components/api-error-text";
 import { describeApiError, type ApiErrorDisplayParts } from "@/lib/api-error-display";
+import { cn } from "@/lib/utils";
 
 interface AssetPanelProps {
   client: CmsRpcClient;
@@ -306,37 +314,33 @@ export function AssetPanel({
           type="search"
           aria-label="ファイル名で検索"
           placeholder="ファイル名で検索"
-          className="w-full rounded-md border border-input bg-background px-2 py-1 text-sm"
+          className={FIELD_CLASS}
           value={query}
           onChange={(event) => setQuery(event.target.value)}
         />
         <div className="flex flex-wrap items-center gap-1">
-          {mode === "list" ? (
-            <Button
-              size="sm"
-              variant="outline"
-              className="h-6"
+          <div className={SEGMENT_GROUP_CLASS}>
+            <button
+              type="button"
+              aria-pressed={mode === "list"}
+              className={cn(segmentClass(mode === "list"), "h-8")}
+              onClick={() => switchMode("list")}
+            >
+              すべて表示
+            </button>
+            <button
+              type="button"
+              aria-pressed={mode === "orphans"}
+              className={cn(segmentClass(mode === "orphans"), "h-8")}
               onClick={() => switchMode("orphans")}
             >
               未使用を確認
-            </Button>
-          ) : (
-            <>
-              <Badge variant="secondary">未使用のみ</Badge>
-              <Button
-                size="sm"
-                variant="outline"
-                className="h-6"
-                onClick={() => switchMode("list")}
-              >
-                すべて表示
-              </Button>
-            </>
-          )}
+            </button>
+          </div>
           <Button
             size="sm"
-            variant="outline"
-            className="h-6"
+            variant="ghost"
+            className="ml-auto"
             disabled={rebuilding}
             onClick={() => void handleRebuild()}
           >
@@ -346,7 +350,8 @@ export function AssetPanel({
       </div>
 
       {notice && (
-        <p role="status" className="text-sm text-muted-foreground">
+        <p role="status" className="inline-flex items-center gap-1 text-sm text-success">
+          <Check aria-hidden="true" className="h-4 w-4" />
           {notice}
         </p>
       )}
@@ -395,13 +400,13 @@ export function AssetPanel({
         </p>
       )}
 
-      <ul className="flex flex-col gap-2">
+      <ul className="flex flex-col">
         {items.map((item) => {
           const basename = basenameOf(item.key);
           const confirming = deleteTarget === item.key;
           return (
-            <li key={item.key} className="flex flex-col gap-2 rounded border border-border p-2">
-              <div className="flex items-start gap-2">
+            <li key={item.key} className={cn(LIST_ROW_CLASS, "flex-col items-start")}>
+              <div className="flex w-full items-start gap-2">
                 <img
                   src={`/api/assets?key=${encodeURIComponent(item.key)}`}
                   alt={basename}
@@ -410,7 +415,7 @@ export function AssetPanel({
                 />
                 <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                   <span className="truncate text-sm font-medium">{basename}</span>
-                  <span className="text-xs text-muted-foreground">
+                  <span className="text-sm text-muted-foreground">
                     {formatSize(item.size)} · {formatUploadedAt(item.uploadedAt)}
                   </span>
                 </div>
@@ -441,12 +446,12 @@ export function AssetPanel({
               )}
 
               {mode === "orphans" && confirming && (
-                <div className="flex flex-col gap-2 rounded border border-destructive/40 bg-muted p-2">
-                  <p className="text-xs">
+                <div className="flex w-full flex-col gap-2 rounded-md border border-destructive/40 p-3">
+                  <p className="text-sm">
                     削除すると、履歴から復元した記事で表示できなくなる場合があります。
                   </p>
                   {deleteError && (
-                    <p role="alert" className="text-xs text-destructive">
+                    <p role="alert" className={FIELD_ERROR_CLASS}>
                       <ApiErrorText parts={deleteError} />
                     </p>
                   )}
@@ -481,7 +486,7 @@ export function AssetPanel({
       </ul>
 
       {loading && items.length > 0 && (
-        <p role="status" className="text-xs text-muted-foreground">
+        <p role="status" className="text-sm text-muted-foreground">
           読み込み中…
         </p>
       )}

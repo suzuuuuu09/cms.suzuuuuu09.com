@@ -1,6 +1,16 @@
+import { Check } from "lucide-react";
 import type { MouseEvent, ReactNode } from "react";
 import { useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import {
+  DIALOG_BODY_CLASS,
+  DIALOG_CLASS,
+  DIALOG_FOOTER_CLASS,
+  DIALOG_FRAME_CLASS,
+  DIALOG_TITLE_CLASS,
+  FIELD_ERROR_CLASS,
+  FIELD_HINT_CLASS,
+} from "@/components/ui/styles";
 
 /** What loading a confirm dialog's preparation found: the value itself, or why it could not be read. */
 export type ConfirmPreparation<T> =
@@ -169,58 +179,72 @@ export function ConfirmActionDialog<T>({
         onClose={() => openerRef.current?.focus()}
         // Closing now would not stop the preparation or the action request.
         onCancel={(event) => busy && event.preventDefault()}
-        className="m-auto w-[min(28rem,calc(100%-2rem))] rounded-lg border border-border bg-background p-4 text-foreground backdrop:bg-black/40"
+        className={DIALOG_CLASS}
       >
-        <div className="flex flex-col gap-4">
-          <h2 id={headingId} className="text-base font-semibold">
+        <div className={DIALOG_FRAME_CLASS}>
+          <h2 id={headingId} className={DIALOG_TITLE_CLASS}>
             {heading}
           </h2>
-          {targetLabel && <p className="break-words text-sm font-medium">{targetLabel}</p>}
-          <p id={descriptionId} className="text-xs text-muted-foreground">
-            {description}
-          </p>
 
-          {preparing && (
-            <p role="status" className="text-sm text-muted-foreground">
-              {preparingLabel}
+          <div className={DIALOG_BODY_CLASS}>
+            {targetLabel && (
+              <p className="break-words text-sm font-medium text-foreground">{targetLabel}</p>
+            )}
+            <p id={descriptionId} className={FIELD_HINT_CLASS}>
+              {description}
             </p>
-          )}
 
-          {error && (
-            <p role="alert" className="text-sm text-destructive">
-              {error}
-            </p>
-          )}
-
-          {preparation !== null && children(preparation, { close: closeDialog })}
-
-          {actionError && (
-            <>
-              <p role="alert" className="text-sm text-destructive">
-                {actionError.message}
+            {preparing && (
+              <p role="status" className="text-sm text-muted-foreground">
+                {preparingLabel}
               </p>
-              {typeof actionError.detail === "function"
-                ? actionError.detail(closeDialog)
-                : actionError.detail}
-            </>
-          )}
+            )}
 
-          {successSha !== null && (
-            <p role="status" className="text-sm">
-              {successLabel}（{successSha.slice(0, 7)}）
-            </p>
-          )}
+            {error && (
+              <p role="alert" className={FIELD_ERROR_CLASS}>
+                {error}
+              </p>
+            )}
 
-          <div className="flex justify-end gap-2">
+            {preparation !== null && children(preparation, { close: closeDialog })}
+
+            {actionError && (
+              <>
+                <p role="alert" className={FIELD_ERROR_CLASS}>
+                  {actionError.message}
+                </p>
+                {typeof actionError.detail === "function"
+                  ? actionError.detail(closeDialog)
+                  : actionError.detail}
+              </>
+            )}
+
+            {successSha !== null && (
+              <p role="status" className="inline-flex items-center gap-1 text-sm text-success">
+                <Check className="h-4 w-4" aria-hidden />
+                {successLabel}（{successSha.slice(0, 7)}）
+              </p>
+            )}
+
+            {showRetry && (
+              <div>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={busy}
+                  onClick={() => void runPrepare()}
+                >
+                  再試行
+                </Button>
+              </div>
+            )}
+          </div>
+
+          <div className={DIALOG_FOOTER_CLASS}>
             {successSha !== null ? (
               <Button onClick={() => dialogRef.current?.close()}>閉じる</Button>
             ) : (
               <>
-                {showRetry && (
-                  <Button variant="outline" disabled={busy} onClick={() => void runPrepare()}>
-                    再確認する
-                  </Button>
-                )}
                 <Button
                   variant="outline"
                   disabled={busy}

@@ -126,9 +126,11 @@ function pastePng(view: { contentDOM: HTMLElement }, name = "photo.png") {
 }
 
 function jobRow(host: HTMLElement, fileName: string): HTMLDivElement {
+  // A job is two rows (name/status, then progress/buttons), so the job
+  // container is the parent of the name row the filename span sits in.
   const row = [...host.querySelectorAll("span")]
     .find((span) => span.textContent === fileName)
-    ?.closest("div");
+    ?.closest("div")?.parentElement;
   if (!row) {
     throw new Error(`job row for ${fileName} never appeared`);
   }
@@ -217,10 +219,10 @@ describe("editor image upload (ADR-070)", () => {
     const firstKey = xhr.headers.get("Idempotency-Key");
 
     // The duplicate dialog has a キャンセル button too, so pick the one in
-    // this upload's status row.
+    // this upload's status row (the job container holding both rows).
     const jobRow = [...host.querySelectorAll("span")]
       .find((span) => span.textContent === "retry.png")
-      ?.closest("div");
+      ?.closest("div")?.parentElement;
     const cancelButton = [...(jobRow?.querySelectorAll("button") ?? [])].find(
       (button) => button.textContent === "キャンセル",
     );

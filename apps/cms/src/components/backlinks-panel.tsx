@@ -1,5 +1,7 @@
 import type { ArticleSummary } from "@cms/api-contract/schemas";
 import { Button } from "@/components/ui/button";
+import { LIST_ROW_CLASS } from "@/components/ui/styles";
+import { cn } from "@/lib/utils";
 
 interface BacklinksPanelProps {
   /** null while loading or when the lookup failed. */
@@ -18,7 +20,7 @@ export function BacklinksPanel({ backlinks, failed, onRetry }: BacklinksPanelPro
         </p>
         {onRetry && (
           <Button size="sm" variant="outline" className="h-6" onClick={onRetry}>
-            再読み込み
+            再試行
           </Button>
         )}
       </div>
@@ -40,10 +42,14 @@ export function BacklinksPanel({ backlinks, failed, onRetry }: BacklinksPanelPro
           {/* An anchor, so globals.css's coarse-pointer rule for buttons does not cover it. */}
           <a
             href={`/edit?id=${encodeURIComponent(article.id)}`}
-            className="flex flex-col gap-0.5 px-4 py-1.5 hover:bg-muted pointer-coarse:min-h-11 pointer-coarse:justify-center"
+            className={cn(LIST_ROW_CLASS, "pointer-coarse:min-h-11 flex-col items-start gap-0.5")}
           >
-            <span className="truncate">{article.title || "（無題）"}</span>
-            <code className="truncate text-xs text-muted-foreground">{article.id}</code>
+            <span className="max-w-full truncate text-sm font-medium">
+              {article.title || "（無題）"}
+            </span>
+            <code className="max-w-full truncate font-mono text-xs text-muted-foreground">
+              {article.id}
+            </code>
           </a>
         </li>
       ))}

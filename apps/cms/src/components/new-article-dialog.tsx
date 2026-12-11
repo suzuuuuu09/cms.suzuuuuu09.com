@@ -11,6 +11,17 @@ import { SLUG_FORMAT_MESSAGE, describeCreateError } from "@/lib/article-creation
 import { parseApiErrorResponse } from "@/lib/sync-polling";
 import { SlugAndTitleFields } from "@/components/slug-and-title-fields";
 import { Button } from "@/components/ui/button";
+import {
+  DIALOG_BODY_CLASS,
+  DIALOG_CLASS,
+  DIALOG_FOOTER_CLASS,
+  DIALOG_FRAME_CLASS,
+  DIALOG_TITLE_CLASS,
+  FIELD_LABEL_CLASS,
+  SEGMENT_GROUP_CLASS,
+  segmentClass,
+} from "@/components/ui/styles";
+import { cn } from "@/lib/utils";
 
 interface NewArticleDialogProps {
   client: CmsRpcClient;
@@ -83,56 +94,63 @@ export function NewArticleDialog({ client, onCreated }: NewArticleDialogProps) {
         onClose={() => openerRef.current?.focus()}
         // Closing now would not stop the request, which then opens the new article unexpectedly.
         onCancel={(event) => submitting && event.preventDefault()}
-        className="m-auto w-[min(28rem,calc(100%-2rem))] rounded-lg border border-border bg-background p-4 text-foreground backdrop:bg-black/40"
+        className={DIALOG_CLASS}
       >
-        <form className="flex flex-col gap-4" onSubmit={(event) => void handleSubmit(event)}>
-          <h2 id="new-article-heading" className="text-base font-semibold">
-            記事を新規作成
-          </h2>
+        <form onSubmit={(event) => void handleSubmit(event)}>
+          <div className={DIALOG_FRAME_CLASS}>
+            <h2 id="new-article-heading" className={DIALOG_TITLE_CLASS}>
+              記事を新規作成
+            </h2>
 
-          <fieldset className="flex gap-4 text-sm">
-            <legend className="mb-1 text-sm font-medium">コレクション</legend>
-            {creatableArticleTypeSchema.options.map((option) => (
-              <label
-                key={option}
-                // The label is the tap target, so it takes the 44px coarse-pointer
-                // height (#93's rule covers buttons and inputs, not labels);
-                // the radio itself keeps its own size.
-                className={`flex items-center gap-1 pointer-coarse:min-h-11 ${type === option ? "font-bold" : ""}`}
+            <div className={DIALOG_BODY_CLASS}>
+              <fieldset className="flex flex-col gap-1">
+                <legend className={FIELD_LABEL_CLASS}>コレクション</legend>
+                <div className={SEGMENT_GROUP_CLASS}>
+                  {creatableArticleTypeSchema.options.map((option) => (
+                    <label
+                      key={option}
+                      className={cn(
+                        segmentClass(type === option),
+                        "flex items-center pointer-coarse:min-h-11 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-ring",
+                      )}
+                    >
+                      <input
+                        type="radio"
+                        name="type"
+                        value={option}
+                        checked={type === option}
+                        onChange={() => setType(option)}
+                        className="sr-only"
+                      />
+                      {TYPE_LABELS[option]}
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+
+              <SlugAndTitleFields
+                type={type}
+                slug={slug}
+                title={title}
+                error={slugError}
+                onSlugChange={setSlug}
+                onTitleChange={setTitle}
+              />
+            </div>
+
+            <div className={DIALOG_FOOTER_CLASS}>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={submitting}
+                onClick={() => dialogRef.current?.close()}
               >
-                <input
-                  type="radio"
-                  name="type"
-                  value={option}
-                  checked={type === option}
-                  onChange={() => setType(option)}
-                />
-                {TYPE_LABELS[option]}
-              </label>
-            ))}
-          </fieldset>
-
-          <SlugAndTitleFields
-            type={type}
-            slug={slug}
-            title={title}
-            error={slugError}
-            onSlugChange={setSlug}
-            onTitleChange={setTitle}
-          />
-
-          <div className="flex justify-end gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              disabled={submitting}
-              onClick={() => dialogRef.current?.close()}
-            >
-              キャンセル
-            </Button>
-            <Button type="submit" disabled={submitting}>
-              作成
-            </Button>
+                キャンセル
+              </Button>
+              <Button type="submit" disabled={submitting}>
+                作成
+              </Button>
+            </div>
           </div>
         </form>
       </dialog>

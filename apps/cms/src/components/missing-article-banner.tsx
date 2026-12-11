@@ -1,5 +1,12 @@
 import type { ArticleType } from "@cms/api-contract/schemas";
 import { Button } from "@/components/ui/button";
+import {
+  ACTION_LINK_CLASS,
+  FIELD_CLASS,
+  FIELD_ERROR_CLASS,
+  FIELD_HINT_CLASS,
+  FIELD_LABEL_CLASS,
+} from "@/components/ui/styles";
 
 interface MissingArticleBannerProps {
   articleType: ArticleType;
@@ -26,68 +33,76 @@ export function MissingArticleBanner({
 }: MissingArticleBannerProps) {
   if (!hasUnsyncedChange) {
     return (
-      <div role="alert" className="flex w-full flex-wrap items-center gap-2 text-destructive">
-        <span>この記事はリモートで見つかりません（削除または移動されました）。</span>
-        <a className="underline text-foreground" href="/edit">
-          記事一覧へ戻る
-        </a>
-        {onOpenList && (
-          <Button size="sm" variant="outline" className="h-6 text-foreground" onClick={onOpenList}>
+      <div role="alert" className="flex w-full flex-col items-start gap-2">
+        <p className={FIELD_ERROR_CLASS}>
+          この記事はリモートで見つかりません（削除または移動されました）。
+        </p>
+        {/* Same destination as the button, so only one of them is shown. */}
+        {onOpenList ? (
+          <Button size="sm" variant="outline" onClick={onOpenList}>
             記事一覧を開く
           </Button>
+        ) : (
+          <a className={ACTION_LINK_CLASS} href="/edit">
+            記事一覧へ戻る
+          </a>
         )}
       </div>
     );
   }
 
   return (
-    <div role="alert" className="flex w-full flex-wrap items-center gap-2 text-destructive">
-      <span>
+    <div
+      role="alert"
+      className="flex w-full flex-col gap-3 rounded-md border border-destructive/40 p-3"
+    >
+      <p className={FIELD_ERROR_CLASS}>
         この記事はリモートで見つかりません。端末内の未同期の変更を保持したまま自動保存を停止しています。
-      </span>
+      </p>
       {articleType !== "page" ? (
-        <>
+        <div className="flex flex-col items-start gap-2">
+          <label className={FIELD_LABEL_CLASS} htmlFor="missing-article-recreate-slug">
+            再作成する slug
+          </label>
           <input
+            id="missing-article-recreate-slug"
             aria-label="再作成する slug"
             value={recreateSlug}
             onChange={(event) => onChangeRecreateSlug(event.target.value)}
-            className="h-6 rounded border border-input bg-background px-2 font-mono text-xs text-foreground"
+            className={`${FIELD_CLASS} font-mono`}
           />
-          <span className="text-foreground">
+          <p className={FIELD_HINT_CLASS}>
             端末内の未同期の変更を引き継いで、新しい記事として作り直します。
-          </span>
-          <Button
-            size="sm"
-            variant="outline"
-            className="h-6 text-foreground"
-            disabled={recreating}
-            onClick={onRecreate}
-          >
+          </p>
+          <Button size="sm" variant="default" disabled={recreating} onClick={onRecreate}>
             新しい記事として再作成
           </Button>
-        </>
+        </div>
       ) : (
-        <span>固定ページは新規作成できないため、必要な内容を控えてから破棄してください。</span>
+        <p className="text-sm text-foreground">
+          固定ページは新規作成できないため、必要な内容を控えてから破棄してください。
+        </p>
       )}
-      <span className="text-foreground">端末内の未同期の変更を削除します。元に戻せません。</span>
-      <Button
-        size="sm"
-        variant="outline"
-        className="h-6 text-foreground"
-        // A recreation in flight would still save these edits after a discard.
-        disabled={recreating}
-        onClick={() => {
-          // The edits exist nowhere else once discarded.
-          if (
-            window.confirm("端末内の未同期の変更を破棄します。元に戻せません。よろしいですか？")
-          ) {
-            onDiscardLocal();
-          }
-        }}
-      >
-        端末内の未同期の変更を破棄
-      </Button>
-      {recreateError && <span>{recreateError}</span>}
+      <div className="flex flex-col items-start gap-2">
+        <p className={FIELD_HINT_CLASS}>端末内の未同期の変更を削除します。元に戻せません。</p>
+        <Button
+          size="sm"
+          variant="destructive"
+          // A recreation in flight would still save these edits after a discard.
+          disabled={recreating}
+          onClick={() => {
+            // The edits exist nowhere else once discarded.
+            if (
+              window.confirm("端末内の未同期の変更を破棄します。元に戻せません。よろしいですか？")
+            ) {
+              onDiscardLocal();
+            }
+          }}
+        >
+          端末内の未同期の変更を破棄
+        </Button>
+      </div>
+      {recreateError && <p className={FIELD_ERROR_CLASS}>{recreateError}</p>}
     </div>
   );
 }

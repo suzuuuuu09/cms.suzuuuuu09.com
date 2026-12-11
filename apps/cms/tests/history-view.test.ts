@@ -218,7 +218,7 @@ describe("history view in the editor", () => {
     expect(codeSpan?.className).toContain("text-xs");
     expect(codeSpan?.className).toContain("text-muted-foreground");
 
-    await act(async () => button(host, "再読み込み").click());
+    await act(async () => button(host, "再試行").click());
     await settle();
 
     expect(historyCalls).toBe(2);
@@ -260,7 +260,7 @@ describe("history view in the editor", () => {
     const region = host.querySelector('[role="region"][aria-label="変更履歴"]');
     expect(region?.textContent).toContain("版を取得できませんでした。");
 
-    await act(async () => button(host, "再読み込み").click());
+    await act(async () => button(host, "再試行").click());
     await settle();
 
     expect(versionCalls).toBe(2);
@@ -651,11 +651,13 @@ describe("choosing a version in the history", () => {
       await act(async () => button(host, "CLI").click());
       await settle();
 
-      // The chosen version is marked with weight and underline, not colour alone.
+      // The chosen version uses the shared selected-row look (ADR-089).
       const versionButton = button(host, "CLI");
       expect(versionButton.getAttribute("aria-pressed")).toBe("true");
-      expect(versionButton.className).toContain("font-bold");
-      expect(versionButton.className).toContain("underline");
+      expect(versionButton.className).toContain("border-l-primary");
+      expect(versionButton.className).toContain("bg-accent");
+      expect(versionButton.className).not.toContain("font-bold");
+      expect(versionButton.className).not.toContain("underline");
 
       const region = host.querySelector('[role="region"][aria-label="変更履歴"]');
       // Seconds keep same-minute autosaves distinguishable.
@@ -677,6 +679,41 @@ describe("choosing a version in the history", () => {
         delete (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView;
       }
     }
+  });
+
+  it("puts restore in the sticky bottom bar only while a version is chosen (ADR-089)", async () => {
+    await clearUnsyncedChange(ID);
+    const server = historyServer();
+    const { client } = createFakeClient(
+      async () => expect.unreachable("nothing to save"),
+      undefined,
+      undefined,
+      undefined,
+      server.getImpl,
+    );
+    const { host } = await mountEditor({
+      articleId: ID,
+      articleType: "blog",
+      remote: makeDoc({ id: ID }),
+      hasDraft: true,
+      client,
+    });
+    await act(async () => button(host, "変更履歴").click());
+    await settle();
+    await openLifecycle(host, 0);
+
+    const findRestore = () =>
+      [...host.querySelectorAll("button")].find((b) => b.textContent?.includes("この版を復元"));
+    expect(findRestore()).toBeUndefined();
+
+    await act(async () => button(host, "CLI").click());
+    await settle();
+
+    const restoreButton = findRestore();
+    expect(restoreButton).toBeTruthy();
+    const bar = restoreButton?.parentElement;
+    expect(bar?.className).toContain("sticky");
+    expect(bar?.className).toContain("bottom-0");
   });
 });
 
@@ -756,8 +793,8 @@ describe("reloading after a failed read (ADR-086 review)", () => {
     const alert = [...host.querySelectorAll('[role="alert"]')].find((el) =>
       el.textContent?.includes(alertText),
     );
-    const buttonEl = [...(alert?.parentElement?.querySelectorAll("button") ?? [])].find((b) =>
-      b.textContent?.includes("再読み込み"),
+    const buttonEl = [...(alert?.parentElement?.querySelectorAll("button") ?? [])].find(
+      (b) => b.textContent?.includes("再試行") || b.textContent?.includes("再読み込み"),
     );
     if (!buttonEl) {
       throw new Error(`reload button near "${alertText}" not found`);

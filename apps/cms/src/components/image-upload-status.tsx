@@ -1,4 +1,6 @@
+import { Check } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { FIELD_ERROR_CLASS } from "@/components/ui/styles";
 
 export type ImageUploadPhase =
   | "waiting"
@@ -62,81 +64,58 @@ export function ImageUploadStatus({
     <div
       role="status"
       aria-live="polite"
-      className="flex flex-col gap-1 border-t border-border bg-background px-4 py-2 text-xs"
+      className="flex max-h-40 flex-col gap-1 overflow-y-auto border-t border-border bg-background px-4 py-2 text-sm"
     >
       {jobs.map((job) => (
-        <div key={job.id} className="flex flex-wrap items-center gap-2">
-          <span className="max-w-full truncate font-medium">{job.fileName}</span>
-          {job.phase === "waiting" && (
-            <>
-              <span className="text-muted-foreground">待機中…</span>
-              <Button size="sm" variant="outline" className="h-6" onClick={() => onCancel(job.id)}>
-                キャンセル
-              </Button>
-            </>
-          )}
-          {job.phase === "converting" && (
-            <>
-              <span className="text-muted-foreground">
+        <div key={job.id} className="flex flex-col gap-1">
+          <div className="flex items-center gap-2">
+            <span className="min-w-0 flex-1 truncate font-medium">{job.fileName}</span>
+            {job.phase === "waiting" && (
+              <span className="shrink-0 text-muted-foreground tabular-nums">待機中…</span>
+            )}
+            {job.phase === "converting" && (
+              <span className="shrink-0 text-muted-foreground tabular-nums">
                 変換中…{job.progressPercent !== null ? `${job.progressPercent}%` : ""}
               </span>
-              {job.progressPercent !== null && (
-                <span
-                  role="progressbar"
-                  aria-valuemin={0}
-                  aria-valuemax={100}
-                  aria-valuenow={job.progressPercent}
-                  aria-label="変換の進捗"
-                  className="h-1.5 w-32 overflow-hidden rounded-full bg-muted"
-                >
-                  <span
-                    className="block h-full bg-primary"
-                    style={{ width: `${job.progressPercent}%` }}
-                  />
-                </span>
-              )}
-              <Button size="sm" variant="outline" className="h-6" onClick={() => onCancel(job.id)}>
-                キャンセル
-              </Button>
-            </>
-          )}
-          {job.phase === "uploading" && (
-            <>
-              <span className="text-muted-foreground">
+            )}
+            {job.phase === "uploading" && (
+              <span className="shrink-0 text-muted-foreground tabular-nums">
                 アップロード中…{job.progressPercent !== null ? `${job.progressPercent}%` : ""}
               </span>
-              {job.progressPercent !== null && (
-                <span
-                  role="progressbar"
-                  aria-valuemin={0}
-                  aria-valuemax={100}
-                  aria-valuenow={job.progressPercent}
-                  aria-label="アップロードの進捗"
-                  className="h-1.5 w-32 overflow-hidden rounded-full bg-muted"
-                >
-                  <span
-                    className="block h-full bg-primary"
-                    style={{ width: `${job.progressPercent}%` }}
-                  />
-                </span>
-              )}
-              <Button size="sm" variant="outline" className="h-6" onClick={() => onCancel(job.id)}>
-                キャンセル
-              </Button>
-            </>
-          )}
-          {job.phase === "done" && job.inserted === true && (
-            <>
-              <span className="text-muted-foreground">完了（本文に挿入済み）</span>
-              <Button size="sm" variant="ghost" className="h-6" onClick={() => onClose(job.id)}>
-                閉じる
-              </Button>
-            </>
-          )}
+            )}
+            {job.phase === "done" && job.inserted === true && (
+              <span className="inline-flex shrink-0 items-center gap-1 text-success">
+                <Check aria-hidden className="h-4 w-4" />
+                完了（本文に挿入済み）
+              </span>
+            )}
+            {job.phase === "done" && job.inserted === false && (
+              <span className="inline-flex shrink-0 items-center gap-1 text-success">
+                <Check aria-hidden className="h-4 w-4" />
+                完了（保存済み・本文には未挿入）
+              </span>
+            )}
+            {job.phase === "done" && job.inserted === undefined && (
+              <span className="inline-flex shrink-0 items-center gap-1 text-success">
+                <Check aria-hidden className="h-4 w-4" />
+                完了
+              </span>
+            )}
+            {job.phase === "failed" && (
+              <span role="alert" className={`min-w-0 ${FIELD_ERROR_CLASS}`}>
+                {job.message ?? "アップロードに失敗しました。"}
+              </span>
+            )}
+            {job.phase === "cancelled" && (
+              <span className="shrink-0 text-muted-foreground tabular-nums">
+                {job.message ?? "キャンセルしました。"}
+              </span>
+            )}
+          </div>
+
           {job.phase === "done" && job.inserted === false && (
-            <>
-              <span className="text-muted-foreground">完了（保存済み・本文には未挿入）</span>
-              {job.message && <span className="text-destructive">{job.message}</span>}
+            <div className="flex flex-col gap-1">
+              {job.message && <span className={FIELD_ERROR_CLASS}>{job.message}</span>}
               <span className="text-muted-foreground">
                 {job.kind === "video"
                   ? "動画自体は保存されています。"
@@ -145,58 +124,164 @@ export function ImageUploadStatus({
                     : "ファイル自体は保存されています。"}
                 画像タブからいつでも挿入できます。
               </span>
-              {job.assetKey && onInsertAsset && (
+            </div>
+          )}
+          {job.phase === "done" && job.inserted === undefined && job.message && (
+            <span className={FIELD_ERROR_CLASS}>{job.message}</span>
+          )}
+
+          <div className="flex items-center gap-2">
+            {job.phase === "waiting" && (
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-6 shrink-0"
+                onClick={() => onCancel(job.id)}
+              >
+                キャンセル
+              </Button>
+            )}
+            {job.phase === "converting" && (
+              <>
+                {job.progressPercent !== null && (
+                  <span
+                    role="progressbar"
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    aria-valuenow={job.progressPercent}
+                    aria-label="変換の進捗"
+                    className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted"
+                  >
+                    <span
+                      className="block h-full bg-primary"
+                      style={{ width: `${job.progressPercent}%` }}
+                    />
+                  </span>
+                )}
                 <Button
                   size="sm"
                   variant="outline"
-                  className="h-6"
-                  onClick={() => onInsertAsset(job.id)}
+                  className="h-6 shrink-0"
+                  onClick={() => onCancel(job.id)}
                 >
-                  本文に挿入
+                  キャンセル
                 </Button>
-              )}
-              <Button size="sm" variant="ghost" className="h-6" onClick={() => onClose(job.id)}>
-                閉じる
-              </Button>
-            </>
-          )}
-          {job.phase === "done" && job.inserted === undefined && (
-            <>
-              <span className="text-muted-foreground">完了</span>
-              {job.message && <span className="text-destructive">{job.message}</span>}
-              <Button size="sm" variant="ghost" className="h-6" onClick={() => onClose(job.id)}>
-                閉じる
-              </Button>
-            </>
-          )}
-          {job.phase === "failed" && (
-            <>
-              <span role="alert" className="text-destructive">
-                {job.message ?? "アップロードに失敗しました。"}
-              </span>
-              {job.canRetry && (
-                <Button size="sm" variant="outline" className="h-6" onClick={() => onRetry(job.id)}>
-                  再試行
+              </>
+            )}
+            {job.phase === "uploading" && (
+              <>
+                {job.progressPercent !== null && (
+                  <span
+                    role="progressbar"
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    aria-valuenow={job.progressPercent}
+                    aria-label="アップロードの進捗"
+                    className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted"
+                  >
+                    <span
+                      className="block h-full bg-primary"
+                      style={{ width: `${job.progressPercent}%` }}
+                    />
+                  </span>
+                )}
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="h-6 shrink-0"
+                  onClick={() => onCancel(job.id)}
+                >
+                  キャンセル
                 </Button>
-              )}
-              <Button size="sm" variant="ghost" className="h-6" onClick={() => onClose(job.id)}>
+              </>
+            )}
+            {job.phase === "done" && job.inserted === true && (
+              <Button
+                size="sm"
+                variant="ghost"
+                className="h-6 shrink-0"
+                onClick={() => onClose(job.id)}
+              >
                 閉じる
               </Button>
-            </>
-          )}
-          {job.phase === "cancelled" && (
-            <>
-              <span className="text-muted-foreground">{job.message ?? "キャンセルしました。"}</span>
-              {job.canRetry && (
-                <Button size="sm" variant="outline" className="h-6" onClick={() => onRetry(job.id)}>
-                  再試行
+            )}
+            {job.phase === "done" && job.inserted === false && (
+              <>
+                {job.assetKey && onInsertAsset && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="h-6 shrink-0"
+                    onClick={() => onInsertAsset(job.id)}
+                  >
+                    本文に挿入
+                  </Button>
+                )}
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="h-6 shrink-0"
+                  onClick={() => onClose(job.id)}
+                >
+                  閉じる
                 </Button>
-              )}
-              <Button size="sm" variant="ghost" className="h-6" onClick={() => onClose(job.id)}>
+              </>
+            )}
+            {job.phase === "done" && job.inserted === undefined && (
+              <Button
+                size="sm"
+                variant="ghost"
+                className="h-6 shrink-0"
+                onClick={() => onClose(job.id)}
+              >
                 閉じる
               </Button>
-            </>
-          )}
+            )}
+            {job.phase === "failed" && (
+              <>
+                {job.canRetry && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="h-6 shrink-0"
+                    onClick={() => onRetry(job.id)}
+                  >
+                    再試行
+                  </Button>
+                )}
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="h-6 shrink-0"
+                  onClick={() => onClose(job.id)}
+                >
+                  閉じる
+                </Button>
+              </>
+            )}
+            {job.phase === "cancelled" && (
+              <>
+                {job.canRetry && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="h-6 shrink-0"
+                    onClick={() => onRetry(job.id)}
+                  >
+                    再試行
+                  </Button>
+                )}
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="h-6 shrink-0"
+                  onClick={() => onClose(job.id)}
+                >
+                  閉じる
+                </Button>
+              </>
+            )}
+          </div>
         </div>
       ))}
     </div>

@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Accepted（Decision 1 の危険な操作の色は [ADR-089](089-phone-first-screens.md) Decision 3 で置き換え）
 
 ## Date
 

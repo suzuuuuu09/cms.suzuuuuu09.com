@@ -2,6 +2,8 @@ import { ensureSyntaxTree, syntaxTree } from "@codemirror/language";
 import type { EditorState } from "@codemirror/state";
 import { EditorView, ViewPlugin, type ViewUpdate } from "@codemirror/view";
 import { useMemo, useRef, useState } from "react";
+import { LIST_ROW_CLASS } from "@/components/ui/styles";
+import { cn } from "@/lib/utils";
 
 export interface OutlineHeading {
   level: number;
@@ -144,7 +146,7 @@ export function OutlinePanel({ headings, onSelect }: OutlinePanelProps) {
             type="button"
             onClick={() => onSelect(heading)}
             style={{ paddingInlineStart: `${1 + (heading.level - topLevel)}rem` }}
-            className="w-full truncate py-1 pr-4 text-left hover:bg-muted"
+            className={cn(LIST_ROW_CLASS, "truncate py-2")}
           >
             {heading.text || "（空の見出し）"}
           </button>

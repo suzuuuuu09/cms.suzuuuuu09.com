@@ -6,9 +6,21 @@ import {
   settingsDocumentSchema,
   TEXTLINT_INITIAL_RULES,
 } from "@cms/api-contract/schemas";
-import { Settings } from "lucide-react";
+import { Check, Settings } from "lucide-react";
 import { type FormEvent, type MouseEvent, useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import {
+  DIALOG_BODY_CLASS,
+  DIALOG_CLASS,
+  DIALOG_FOOTER_CLASS,
+  DIALOG_FRAME_CLASS,
+  DIALOG_TITLE_CLASS,
+  FIELD_CLASS,
+  FIELD_ERROR_CLASS,
+  FIELD_HINT_CLASS,
+  FIELD_LABEL_CLASS,
+} from "@/components/ui/styles";
+import { cn } from "@/lib/utils";
 import {
   type FieldErrors,
   formFromImage,
@@ -129,7 +141,7 @@ export function SettingsDialog({ client, onSettingsChange }: SettingsDialogProps
       setLoaded(null);
       setLoadError({
         parts: describeApiError({}),
-        suffix: "「再読込」を押してください。初期値では上書きしません。",
+        suffix: "「再試行」を押してください。初期値では上書きしません。",
       });
     } finally {
       setLoading(false);
@@ -175,7 +187,7 @@ export function SettingsDialog({ client, onSettingsChange }: SettingsDialogProps
           } else {
             setSaveError({
               kind: "text",
-              text: "設定がほかの端末で変更されていましたが、最新の内容を確認できませんでした。「再読込」を押してください。",
+              text: "設定がほかの端末で変更されていましたが、最新の内容を確認できませんでした。「再試行」を押してください。",
             });
           }
           return;
@@ -332,356 +344,367 @@ export function SettingsDialog({ client, onSettingsChange }: SettingsDialogProps
             requestClose();
           }
         }}
-        className="m-auto w-[min(28rem,calc(100%-2rem))] rounded-lg border border-border bg-background p-4 text-foreground backdrop:bg-black/40"
+        className={DIALOG_CLASS}
       >
         {/* noValidate: range errors must reach the schema check so they can be shown by the field. */}
-        <form
-          noValidate
-          className="flex flex-col gap-4"
-          onSubmit={(event) => void handleSubmit(event)}
-        >
-          <h2
-            id={`${uid}-heading`}
-            ref={headingRef}
-            tabIndex={-1}
-            className="text-base font-semibold"
-          >
-            設定
-          </h2>
+        <form noValidate onSubmit={(event) => void handleSubmit(event)}>
+          <div className={DIALOG_FRAME_CLASS}>
+            <h2 id={`${uid}-heading`} ref={headingRef} tabIndex={-1} className={DIALOG_TITLE_CLASS}>
+              設定
+            </h2>
 
-          {loading && <p className="text-sm text-muted-foreground">読み込み中…</p>}
+            <div className={DIALOG_BODY_CLASS}>
+              {loading && <p className="text-sm text-muted-foreground">読み込み中…</p>}
 
-          {loadError && (
-            <div role="alert" className="flex flex-col items-start gap-2 text-sm text-destructive">
-              <p>
-                設定を読み込めませんでした。
-                <ApiErrorText parts={loadError.parts} />
-                {loadError.suffix}
-              </p>
+              {loadError && (
+                <div
+                  role="alert"
+                  className="flex flex-col items-start gap-2 text-sm text-destructive"
+                >
+                  <p>
+                    設定を読み込めませんでした。
+                    <ApiErrorText parts={loadError.parts} />
+                    {loadError.suffix}
+                  </p>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={loading}
+                    onClick={() => void load()}
+                  >
+                    再試行
+                  </Button>
+                </div>
+              )}
+
+              <div className="flex flex-col gap-1">
+                <label htmlFor={qualityId} className={FIELD_LABEL_CLASS}>
+                  画質（1〜100）
+                </label>
+                <input
+                  id={qualityId}
+                  type="number"
+                  min={1}
+                  max={100}
+                  step={1}
+                  value={form.quality}
+                  disabled={settingsDisabled}
+                  aria-describedby={fieldErrors.quality ? `${qualityId}-error` : undefined}
+                  onChange={(event) =>
+                    setForm((previous) => ({ ...previous, quality: event.target.value }))
+                  }
+                  className={FIELD_CLASS}
+                />
+                {fieldErrors.quality && (
+                  <p id={`${qualityId}-error`} className={FIELD_ERROR_CLASS}>
+                    {fieldErrors.quality}
+                  </p>
+                )}
+              </div>
+
+              <div className="flex flex-col gap-1">
+                <label htmlFor={maxLongEdgeId} className={FIELD_LABEL_CLASS}>
+                  長辺の上限（100〜4096 px）
+                </label>
+                <input
+                  id={maxLongEdgeId}
+                  type="number"
+                  min={100}
+                  max={4096}
+                  step={1}
+                  value={form.maxLongEdgePx}
+                  disabled={settingsDisabled}
+                  aria-describedby={
+                    fieldErrors.maxLongEdgePx ? `${maxLongEdgeId}-error` : undefined
+                  }
+                  onChange={(event) =>
+                    setForm((previous) => ({ ...previous, maxLongEdgePx: event.target.value }))
+                  }
+                  className={FIELD_CLASS}
+                />
+                {fieldErrors.maxLongEdgePx && (
+                  <p id={`${maxLongEdgeId}-error`} className={FIELD_ERROR_CLASS}>
+                    {fieldErrors.maxLongEdgePx}
+                  </p>
+                )}
+              </div>
+
+              <div className="flex flex-col gap-1">
+                <label
+                  htmlFor={allowLargerId}
+                  className="flex items-center gap-2 text-sm pointer-coarse:min-h-11"
+                >
+                  <input
+                    id={allowLargerId}
+                    type="checkbox"
+                    checked={form.allowLargerOutput}
+                    disabled={settingsDisabled}
+                    onChange={(event) =>
+                      setForm((previous) => ({
+                        ...previous,
+                        allowLargerOutput: event.target.checked,
+                      }))
+                    }
+                  />
+                  元より大きくなっても変換後を送る
+                </label>
+                {fieldErrors.allowLargerOutput && (
+                  <p className={FIELD_ERROR_CLASS}>{fieldErrors.allowLargerOutput}</p>
+                )}
+              </div>
+
+              <h3 className="text-sm font-semibold">動画</h3>
+
+              <div className="flex flex-col gap-1">
+                <label htmlFor={videoBitrateId} className={FIELD_LABEL_CLASS}>
+                  映像ビットレート（200〜20000 kbps）
+                </label>
+                <input
+                  id={videoBitrateId}
+                  type="number"
+                  min={200}
+                  max={20000}
+                  step={1}
+                  value={videoForm.videoBitrateKbps}
+                  disabled={settingsDisabled}
+                  aria-describedby={
+                    fieldErrors.videoBitrateKbps ? `${videoBitrateId}-error` : undefined
+                  }
+                  onChange={(event) =>
+                    setVideoForm((previous) => ({
+                      ...previous,
+                      videoBitrateKbps: event.target.value,
+                    }))
+                  }
+                  className={FIELD_CLASS}
+                />
+                {fieldErrors.videoBitrateKbps && (
+                  <p id={`${videoBitrateId}-error`} className={FIELD_ERROR_CLASS}>
+                    {fieldErrors.videoBitrateKbps}
+                  </p>
+                )}
+              </div>
+
+              <div className="flex flex-col gap-1">
+                <label htmlFor={audioBitrateId} className={FIELD_LABEL_CLASS}>
+                  音声ビットレート（16〜320 kbps）
+                </label>
+                <input
+                  id={audioBitrateId}
+                  type="number"
+                  min={16}
+                  max={320}
+                  step={1}
+                  value={videoForm.audioBitrateKbps}
+                  disabled={settingsDisabled}
+                  aria-describedby={
+                    fieldErrors.audioBitrateKbps ? `${audioBitrateId}-error` : undefined
+                  }
+                  onChange={(event) =>
+                    setVideoForm((previous) => ({
+                      ...previous,
+                      audioBitrateKbps: event.target.value,
+                    }))
+                  }
+                  className={FIELD_CLASS}
+                />
+                {fieldErrors.audioBitrateKbps && (
+                  <p id={`${audioBitrateId}-error`} className={FIELD_ERROR_CLASS}>
+                    {fieldErrors.audioBitrateKbps}
+                  </p>
+                )}
+              </div>
+
+              <div className="flex flex-col gap-1">
+                <label htmlFor={maxEdgeId} className={FIELD_LABEL_CLASS}>
+                  幅・高さの上限（160〜3840 px）
+                </label>
+                <input
+                  id={maxEdgeId}
+                  type="number"
+                  min={160}
+                  max={3840}
+                  step={1}
+                  value={videoForm.maxEdgePx}
+                  disabled={settingsDisabled}
+                  aria-describedby={fieldErrors.maxEdgePx ? `${maxEdgeId}-error` : undefined}
+                  onChange={(event) =>
+                    setVideoForm((previous) => ({ ...previous, maxEdgePx: event.target.value }))
+                  }
+                  className={FIELD_CLASS}
+                />
+                {fieldErrors.maxEdgePx && (
+                  <p id={`${maxEdgeId}-error`} className={FIELD_ERROR_CLASS}>
+                    {fieldErrors.maxEdgePx}
+                  </p>
+                )}
+              </div>
+
+              <div className="flex flex-col gap-1">
+                <label htmlFor={maxFpsId} className={FIELD_LABEL_CLASS}>
+                  最大 fps（1〜120）
+                </label>
+                <input
+                  id={maxFpsId}
+                  type="number"
+                  min={1}
+                  max={120}
+                  step={1}
+                  value={videoForm.maxFps}
+                  disabled={settingsDisabled}
+                  aria-describedby={fieldErrors.maxFps ? `${maxFpsId}-error` : undefined}
+                  onChange={(event) =>
+                    setVideoForm((previous) => ({ ...previous, maxFps: event.target.value }))
+                  }
+                  className={FIELD_CLASS}
+                />
+                {fieldErrors.maxFps && (
+                  <p id={`${maxFpsId}-error`} className={FIELD_ERROR_CLASS}>
+                    {fieldErrors.maxFps}
+                  </p>
+                )}
+              </div>
+
+              <h3 className="text-sm font-semibold">textlint</h3>
+
+              <div className="flex flex-col gap-1">
+                <label htmlFor={textlintRulesId} className={FIELD_LABEL_CLASS}>
+                  textlintのルール（初期設定への上書き）
+                </label>
+                <p id={`${textlintRulesId}-description`} className={FIELD_HINT_CLASS}>
+                  初期設定のルールへの上書きです。空の {"{}"} は初期設定のままです。
+                </p>
+                <details className={FIELD_HINT_CLASS}>
+                  <summary className="cursor-pointer">詳しく</summary>
+                  <p>
+                    {
+                      "初期設定のルールへの上書きです。空の{}は初期設定のままです。指定したルールのオプションは初期値と深くマージされず丸ごと置き換わります。プリセットで一部のサブルールだけを指定した場合は、指定しなかったサブルールは初期値のままです。プリセット名にtrue / falseを指定すると、配下の全サブルールに適用されます。バンドルにないルールは追加できません。"
+                    }
+                  </p>
+                </details>
+                <textarea
+                  id={textlintRulesId}
+                  rows={8}
+                  spellCheck={false}
+                  value={textlintRulesText}
+                  disabled={settingsDisabled}
+                  aria-describedby={
+                    fieldErrors.textlintRules
+                      ? `${textlintRulesId}-error`
+                      : `${textlintRulesId}-description`
+                  }
+                  onChange={(event) => setTextlintRulesText(event.target.value)}
+                  className={cn(FIELD_CLASS, "font-mono")}
+                />
+                {fieldErrors.textlintRules && (
+                  <p id={`${textlintRulesId}-error`} className={FIELD_ERROR_CLASS}>
+                    {fieldErrors.textlintRules}
+                  </p>
+                )}
+                <details>
+                  <summary className="cursor-pointer text-sm">初期設定のルールを表示</summary>
+                  <textarea
+                    aria-label="初期設定のtextlintルール"
+                    readOnly
+                    rows={8}
+                    value={INITIAL_TEXTLINT_RULES_JSON}
+                    className={cn(FIELD_CLASS, "mt-1 bg-muted font-mono")}
+                  />
+                </details>
+              </div>
+
+              {conflict && (
+                <div
+                  ref={conflictRef}
+                  tabIndex={-1}
+                  role="alert"
+                  className="flex flex-col gap-2 rounded-md border border-border p-3"
+                >
+                  <h3 className="text-sm font-semibold">設定の競合</h3>
+                  <p className="text-sm">
+                    ほかの端末で先に設定が変更されました。保存されていません。違う項目は次のとおりです。
+                  </p>
+                  {diffLines.length > 0 ? (
+                    <ul className="list-disc pl-5 text-sm">
+                      {diffLines.map((line) => (
+                        <li key={line}>{line}</li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="text-sm">画像・動画・textlintの設定に違いはありません。</p>
+                  )}
+                  <div className="flex flex-wrap gap-2">
+                    <Button type="button" size="sm" disabled={saving} onClick={handleUseLatest}>
+                      最新の設定を使う
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="destructive"
+                      size="sm"
+                      disabled={saving}
+                      onClick={() => void handleOverwrite()}
+                    >
+                      自分の設定で上書きする
+                    </Button>
+                  </div>
+                </div>
+              )}
+
+              {saved && (
+                <p role="status" className="inline-flex items-center gap-1 text-sm text-success">
+                  <Check className="h-4 w-4" aria-hidden />
+                  保存しました。
+                </p>
+              )}
+
+              {saveError && (
+                <p role="alert" className={FIELD_ERROR_CLASS}>
+                  {saveError.kind === "api" ? (
+                    <>
+                      保存できませんでした。
+                      <ApiErrorText parts={saveError.parts} />
+                    </>
+                  ) : (
+                    saveError.text
+                  )}
+                </p>
+              )}
+
+              {errorEntries.length > 0 && (
+                <p role="alert" className={FIELD_ERROR_CLASS}>
+                  {errorEntries.length} 件の項目を直してください。
+                </p>
+              )}
+
+              <div>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="text-destructive"
+                  disabled={settingsDisabled}
+                  onClick={handleReset}
+                >
+                  初期値に戻す（保存が必要です）
+                </Button>
+              </div>
+            </div>
+
+            <div className={DIALOG_FOOTER_CLASS}>
               <Button
                 type="button"
                 variant="outline"
                 size="sm"
-                disabled={loading}
-                onClick={() => void load()}
+                disabled={saving}
+                onClick={requestClose}
               >
-                再読込
+                閉じる
+              </Button>
+              <Button type="submit" size="sm" disabled={settingsDisabled}>
+                保存
               </Button>
             </div>
-          )}
-
-          {saveError && (
-            <p role="alert" className="text-sm text-destructive">
-              {saveError.kind === "api" ? (
-                <>
-                  保存できませんでした。
-                  <ApiErrorText parts={saveError.parts} />
-                </>
-              ) : (
-                saveError.text
-              )}
-            </p>
-          )}
-
-          <div className="flex flex-col gap-1">
-            <label htmlFor={qualityId} className="text-sm font-medium">
-              画質（1〜100）
-            </label>
-            <input
-              id={qualityId}
-              type="number"
-              min={1}
-              max={100}
-              step={1}
-              value={form.quality}
-              disabled={settingsDisabled}
-              aria-describedby={fieldErrors.quality ? `${qualityId}-error` : undefined}
-              onChange={(event) =>
-                setForm((previous) => ({ ...previous, quality: event.target.value }))
-              }
-              className="h-9 rounded-md border border-border bg-background px-2 text-sm"
-            />
-            {fieldErrors.quality && (
-              <p id={`${qualityId}-error`} className="text-sm text-destructive">
-                {fieldErrors.quality}
-              </p>
-            )}
-          </div>
-
-          <div className="flex flex-col gap-1">
-            <label htmlFor={maxLongEdgeId} className="text-sm font-medium">
-              長辺の上限（100〜4096 px）
-            </label>
-            <input
-              id={maxLongEdgeId}
-              type="number"
-              min={100}
-              max={4096}
-              step={1}
-              value={form.maxLongEdgePx}
-              disabled={settingsDisabled}
-              aria-describedby={fieldErrors.maxLongEdgePx ? `${maxLongEdgeId}-error` : undefined}
-              onChange={(event) =>
-                setForm((previous) => ({ ...previous, maxLongEdgePx: event.target.value }))
-              }
-              className="h-9 rounded-md border border-border bg-background px-2 text-sm"
-            />
-            {fieldErrors.maxLongEdgePx && (
-              <p id={`${maxLongEdgeId}-error`} className="text-sm text-destructive">
-                {fieldErrors.maxLongEdgePx}
-              </p>
-            )}
-          </div>
-
-          <div className="flex flex-col gap-1">
-            <label htmlFor={allowLargerId} className="flex items-center gap-2 text-sm">
-              <input
-                id={allowLargerId}
-                type="checkbox"
-                checked={form.allowLargerOutput}
-                disabled={settingsDisabled}
-                onChange={(event) =>
-                  setForm((previous) => ({ ...previous, allowLargerOutput: event.target.checked }))
-                }
-              />
-              元より大きくなっても変換後を送る
-            </label>
-            {fieldErrors.allowLargerOutput && (
-              <p className="text-sm text-destructive">{fieldErrors.allowLargerOutput}</p>
-            )}
-          </div>
-
-          <h3 className="text-sm font-semibold">動画</h3>
-
-          <div className="flex flex-col gap-1">
-            <label htmlFor={videoBitrateId} className="text-sm font-medium">
-              映像ビットレート（200〜20000 kbps）
-            </label>
-            <input
-              id={videoBitrateId}
-              type="number"
-              min={200}
-              max={20000}
-              step={1}
-              value={videoForm.videoBitrateKbps}
-              disabled={settingsDisabled}
-              aria-describedby={
-                fieldErrors.videoBitrateKbps ? `${videoBitrateId}-error` : undefined
-              }
-              onChange={(event) =>
-                setVideoForm((previous) => ({ ...previous, videoBitrateKbps: event.target.value }))
-              }
-              className="h-9 rounded-md border border-border bg-background px-2 text-sm"
-            />
-            {fieldErrors.videoBitrateKbps && (
-              <p id={`${videoBitrateId}-error`} className="text-sm text-destructive">
-                {fieldErrors.videoBitrateKbps}
-              </p>
-            )}
-          </div>
-
-          <div className="flex flex-col gap-1">
-            <label htmlFor={audioBitrateId} className="text-sm font-medium">
-              音声ビットレート（16〜320 kbps）
-            </label>
-            <input
-              id={audioBitrateId}
-              type="number"
-              min={16}
-              max={320}
-              step={1}
-              value={videoForm.audioBitrateKbps}
-              disabled={settingsDisabled}
-              aria-describedby={
-                fieldErrors.audioBitrateKbps ? `${audioBitrateId}-error` : undefined
-              }
-              onChange={(event) =>
-                setVideoForm((previous) => ({ ...previous, audioBitrateKbps: event.target.value }))
-              }
-              className="h-9 rounded-md border border-border bg-background px-2 text-sm"
-            />
-            {fieldErrors.audioBitrateKbps && (
-              <p id={`${audioBitrateId}-error`} className="text-sm text-destructive">
-                {fieldErrors.audioBitrateKbps}
-              </p>
-            )}
-          </div>
-
-          <div className="flex flex-col gap-1">
-            <label htmlFor={maxEdgeId} className="text-sm font-medium">
-              幅・高さの上限（160〜3840 px）
-            </label>
-            <input
-              id={maxEdgeId}
-              type="number"
-              min={160}
-              max={3840}
-              step={1}
-              value={videoForm.maxEdgePx}
-              disabled={settingsDisabled}
-              aria-describedby={fieldErrors.maxEdgePx ? `${maxEdgeId}-error` : undefined}
-              onChange={(event) =>
-                setVideoForm((previous) => ({ ...previous, maxEdgePx: event.target.value }))
-              }
-              className="h-9 rounded-md border border-border bg-background px-2 text-sm"
-            />
-            {fieldErrors.maxEdgePx && (
-              <p id={`${maxEdgeId}-error`} className="text-sm text-destructive">
-                {fieldErrors.maxEdgePx}
-              </p>
-            )}
-          </div>
-
-          <div className="flex flex-col gap-1">
-            <label htmlFor={maxFpsId} className="text-sm font-medium">
-              最大 fps（1〜120）
-            </label>
-            <input
-              id={maxFpsId}
-              type="number"
-              min={1}
-              max={120}
-              step={1}
-              value={videoForm.maxFps}
-              disabled={settingsDisabled}
-              aria-describedby={fieldErrors.maxFps ? `${maxFpsId}-error` : undefined}
-              onChange={(event) =>
-                setVideoForm((previous) => ({ ...previous, maxFps: event.target.value }))
-              }
-              className="h-9 rounded-md border border-border bg-background px-2 text-sm"
-            />
-            {fieldErrors.maxFps && (
-              <p id={`${maxFpsId}-error`} className="text-sm text-destructive">
-                {fieldErrors.maxFps}
-              </p>
-            )}
-          </div>
-
-          <h3 className="text-sm font-semibold">textlint</h3>
-
-          <div className="flex flex-col gap-1">
-            <label htmlFor={textlintRulesId} className="text-sm font-medium">
-              textlintのルール（初期設定への上書き）
-            </label>
-            <p id={`${textlintRulesId}-description`} className="text-sm text-muted-foreground">
-              {
-                "初期設定のルールへの上書きです。空の{}は初期設定のままです。指定したルールのオプションは初期値と深くマージされず丸ごと置き換わります。プリセットで一部のサブルールだけを指定した場合は、指定しなかったサブルールは初期値のままです。プリセット名にtrue / falseを指定すると、配下の全サブルールに適用されます。バンドルにないルールは追加できません。"
-              }
-            </p>
-            <textarea
-              id={textlintRulesId}
-              rows={8}
-              spellCheck={false}
-              value={textlintRulesText}
-              disabled={settingsDisabled}
-              aria-describedby={
-                fieldErrors.textlintRules
-                  ? `${textlintRulesId}-error`
-                  : `${textlintRulesId}-description`
-              }
-              onChange={(event) => setTextlintRulesText(event.target.value)}
-              className="rounded-md border border-border bg-background px-2 py-2 font-mono text-sm"
-            />
-            {fieldErrors.textlintRules && (
-              <p id={`${textlintRulesId}-error`} className="text-sm text-destructive">
-                {fieldErrors.textlintRules}
-              </p>
-            )}
-            <details>
-              <summary className="cursor-pointer text-sm">初期設定のルールを表示</summary>
-              <textarea
-                aria-label="初期設定のtextlintルール"
-                readOnly
-                rows={8}
-                value={INITIAL_TEXTLINT_RULES_JSON}
-                className="mt-1 w-full rounded-md border border-border bg-muted px-2 py-2 font-mono text-xs"
-              />
-            </details>
-          </div>
-
-          {conflict && (
-            <div
-              ref={conflictRef}
-              tabIndex={-1}
-              role="alert"
-              className="flex flex-col gap-2 rounded-md border border-border p-3"
-            >
-              <h3 className="text-sm font-semibold">設定の競合</h3>
-              <p className="text-sm">
-                ほかの端末で先に設定が変更されました。保存されていません。違う項目は次のとおりです。
-              </p>
-              {diffLines.length > 0 ? (
-                <ul className="list-disc pl-5 text-sm">
-                  {diffLines.map((line) => (
-                    <li key={line}>{line}</li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="text-sm">画像・動画・textlintの設定に違いはありません。</p>
-              )}
-              <div className="flex flex-wrap gap-2">
-                <Button type="button" size="sm" disabled={saving} onClick={handleUseLatest}>
-                  最新の設定を使う
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  disabled={saving}
-                  onClick={() => void handleOverwrite()}
-                >
-                  自分の設定で上書きする
-                </Button>
-              </div>
-            </div>
-          )}
-
-          {saved && (
-            <p role="status" className="text-sm text-muted-foreground">
-              保存しました。
-            </p>
-          )}
-
-          {errorEntries.length > 0 && (
-            <div
-              role="alert"
-              className="flex flex-col gap-1 rounded-md border border-destructive/40 p-3 text-sm text-destructive"
-            >
-              <p>入力エラーが {errorEntries.length} 件あります。</p>
-              <ul className="list-disc pl-5">
-                {errorEntries.map((entry) => (
-                  <li key={entry.field}>
-                    {entry.label}：{entry.message}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="w-full sm:w-auto"
-              disabled={settingsDisabled}
-              onClick={handleReset}
-            >
-              初期値に戻す（保存が必要です）
-            </Button>
-            <span className="flex-1" />
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={saving}
-              onClick={requestClose}
-            >
-              閉じる
-            </Button>
-            <Button type="submit" size="sm" disabled={settingsDisabled}>
-              保存
-            </Button>
           </div>
         </form>
       </dialog>

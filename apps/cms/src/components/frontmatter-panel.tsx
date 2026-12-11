@@ -8,6 +8,15 @@ import {
 } from "@cms/api-contract/schemas";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import {
+  ACTION_LINK_CLASS,
+  FIELD_CLASS,
+  FIELD_HINT_CLASS,
+  FIELD_LABEL_CLASS,
+  SEGMENT_GROUP_CLASS,
+  segmentClass,
+} from "@/components/ui/styles";
+import { cn } from "@/lib/utils";
 
 type FieldKind = "text" | "list" | "category";
 
@@ -47,9 +56,8 @@ const EDITABLE_FIELDS: Record<ArticleType, FieldDef[]> = {
 // Set by the publish operations (ADR-040), so the form only shows them.
 const MANAGED_FIELDS = ["isPublish", "publishDate", "updateDate", "publishedOnce", "modifiedDate"];
 
-// text-base (16px) keeps iOS Safari from zooming the page on focus.
-const inputClass =
-  "w-full rounded-md border border-input bg-background px-2 py-1 text-base read-only:bg-muted read-only:text-muted-foreground";
+// FIELD_CLASS is text-base (16px), which keeps iOS Safari from zooming on focus.
+const inputClass = cn(FIELD_CLASS, "read-only:bg-muted read-only:text-muted-foreground");
 
 function displayValue(value: unknown): string {
   if (value === null || value === undefined) {
@@ -151,7 +159,7 @@ function ListField({ id, value, onCommit, suggestions = [] }: ListFieldProps) {
               key={item}
               size="sm"
               variant="outline"
-              className="px-2 text-xs"
+              className="px-2 text-sm"
               // Keeps focus in the box, which would otherwise re-render from the YAML mid-edit.
               onMouseDown={(event) => event.preventDefault()}
               onClick={() => pick(item)}
@@ -234,14 +242,12 @@ export function FrontmatterPanel({
   };
 
   return (
-    <section aria-label="Frontmatter" className="flex flex-col gap-3 p-4 text-sm">
-      <div className="flex gap-1" role="group" aria-label="編集方法">
-        <Button
-          size="sm"
-          variant={showForm ? "secondary" : "ghost"}
+    <section aria-label="Frontmatter" className="flex flex-col gap-4 p-4 text-sm">
+      <div className={SEGMENT_GROUP_CLASS} role="group" aria-label="編集方法">
+        <button
+          type="button"
           aria-pressed={showForm}
-          // Not colour alone: the secondary tint is nearly the background in light mode.
-          className={showForm ? "font-bold underline underline-offset-4" : undefined}
+          className={cn(segmentClass(showForm), "h-8")}
           // YAML that does not parse cannot fill the form; the alert below says why.
           onClick={() => {
             if (read.ok) {
@@ -250,16 +256,15 @@ export function FrontmatterPanel({
           }}
         >
           フォーム
-        </Button>
-        <Button
-          size="sm"
-          variant={showForm ? "ghost" : "secondary"}
+        </button>
+        <button
+          type="button"
           aria-pressed={!showForm}
-          className={!showForm ? "font-bold underline underline-offset-4" : undefined}
+          className={cn(segmentClass(!showForm), "h-8")}
           onClick={() => setMode("yaml")}
         >
           YAML
-        </Button>
+        </button>
       </div>
 
       {issues.length > 0 && (
@@ -268,7 +273,7 @@ export function FrontmatterPanel({
             <li key={`${issue.field}:${issue.message}`}>
               <button
                 type="button"
-                className="text-left underline underline-offset-2"
+                className={ACTION_LINK_CLASS}
                 title="修正する項目へ移動"
                 onClick={() => focusIssue(issue.field)}
               >
@@ -301,7 +306,7 @@ export function FrontmatterPanel({
 
             return (
               <div key={field.key} className="flex flex-col gap-1">
-                <label htmlFor={id} className="text-xs text-muted-foreground">
+                <label htmlFor={id} className={FIELD_LABEL_CLASS}>
                   {field.label}
                 </label>
                 {field.kind === "text" && (
@@ -318,7 +323,7 @@ export function FrontmatterPanel({
                 )}
                 {/* ADR-065: a published slug is fixed because changing it would break links to the public URL. */}
                 {field.key === "slug" && slugLocked && (
-                  <p id={`${id}-description`} className="text-xs text-muted-foreground">
+                  <p id={`${id}-description`} className={FIELD_HINT_CLASS}>
                     公開されたことがある記事のため、変更できません。slug
                     を変えると公開URLへの参照が切れます。
                   </p>
@@ -355,17 +360,21 @@ export function FrontmatterPanel({
           })}
 
           {otherKeys.length > 0 && (
-            <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 border-t border-border pt-3 text-xs">
+            <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 border-t border-border pt-3">
               {otherKeys.map((key) => (
                 <div key={key} className="contents">
-                  <dt className="text-muted-foreground">
+                  <dt className="text-sm font-medium">
                     {key}
                     {MANAGED_FIELDS.includes(key) ? "（公開操作で設定）" : ""}
                   </dt>
-                  <dd className="break-all">{displayValue(fields[key])}</dd>
+                  <dd className="text-sm text-muted-foreground break-all">
+                    {displayValue(fields[key])}
+                  </dd>
                 </div>
               ))}
-              <p className="col-span-2 text-muted-foreground">これらの項目は YAML で編集します。</p>
+              <p className={cn("col-span-2", FIELD_HINT_CLASS)}>
+                これらの項目は YAML で編集します。
+              </p>
             </dl>
           )}
         </>
