@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted（§5 の複数タブ編集中の入力の扱いと、保存失敗時の離脱確認は [ADR-086](086-ux-hardening-after-production.md) で変更）
+Accepted（§5 の複数タブ編集中の入力の扱いと、保存失敗時の離脱確認は [ADR-086](086-ux-hardening-after-production.md) で変更。§5 の記事を持つタブの主張条件は [ADR-093](093-edit-lock-claimed-by-local-input.md) で変更）
 
 ## Date
 
