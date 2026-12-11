@@ -87,3 +87,5 @@ Accepted（§5 の複数タブ編集中の入力の扱いと、保存失敗時�
 - 実環境でのポーリングによる GitHub API 消費量（GraphQL レート制限との兼ね合い）、および IME 変換遅延後にカーソル・スクロール位置を保つ挙動は実装・結合時に検証する。
 - `BroadcastChannel` が使えない環境や別端末・CLI との同時編集では、API のリビジョン検証（`409 REVISION_CONFLICT`）と 3-way merge が最終防衛線となる。
 - 本 ADR のうち PR 1（`GET /api/articles/sync-state`、自動同期・手動保存、10 秒共通ポーリング、IME 変換中保護、401/503/404 保護、`BroadcastChannel` 複数タブ警告）は実装・単体/DOM テスト済みである。PR 2（`node-diff3` 導入・3-way merge・専用競合解決ビュー・途中状態の IndexedDB 保持・解決後 `409` 時の再マージ）も実装・単体/DOM テスト済みである。隣接する行を両側で変更した場合も diff3 の規則どおり競合として扱う。
+
+- 関連：ADR-098 で `Cmd/Ctrl+S` は端末への保存だけにした（GitHub へは自動保存で送る）。保存ボタンは即時同期のまま。
