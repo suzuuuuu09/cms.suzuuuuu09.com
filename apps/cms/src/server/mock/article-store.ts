@@ -33,10 +33,12 @@ import {
   applyUpdate,
   assertCreatable,
   assertRestorable,
+  assertRestoreSlugAvailable,
   assertSavableFrontmatter,
   buildDuplicate,
   cloneDocument,
   findBacklinks,
+  frontmatterForRestore,
   listPage,
   type NewArticle,
   newDraftDocument,
@@ -584,14 +586,37 @@ export function createMockArticleHandlers(options: MockArticleStoreOptions = {})
       if (!validated.ok) {
         throw notFound(input.id);
       }
-      assertSavableFrontmatter(validated.type, frontmatterRaw, current);
-
       const fileName = input.id.split("/").at(-1) ?? input.id;
+      const fallbackSlug = fileName.replace(/\.md$/, "");
+      // A removed article is created again, so its slug must still be free (#127).
+      if (!current) {
+        assertRestoreSlugAvailable(
+          allDocuments(),
+          validated.type,
+          summaryFields(frontmatterRaw, fallbackSlug).slug,
+        );
+      }
+
+      // Without main there is no published text to inherit a slug lock from,
+      // so the restored draft is checked as a new article, not as an edit
+      // of the current draft, whose publishedOnce may be the thing removed.
+      const previous = entry.main !== undefined ? current : undefined;
+      assertSavableFrontmatter(validated.type, frontmatterRaw, previous);
+      const restoredFrontmatterRaw = frontmatterForRestore(
+        validated.type,
+        frontmatterRaw,
+        fallbackSlug,
+        entry.main !== undefined,
+      );
+      if (restoredFrontmatterRaw !== frontmatterRaw) {
+        assertSavableFrontmatter(validated.type, restoredFrontmatterRaw, previous);
+      }
+
       const nextVersion = entry.version + 1;
       const restored: ArticleDocument = {
         id: input.id,
         type: validated.type,
-        ...summaryFields(frontmatterRaw, fileName.replace(/\.md$/, "")),
+        ...summaryFields(restoredFrontmatterRaw, fallbackSlug),
         status: current?.status ?? "draft",
         hasDraft: true,
         onMain: entry.main !== undefined,
@@ -599,7 +624,7 @@ export function createMockArticleHandlers(options: MockArticleStoreOptions = {})
         updatedAt: new Date().toISOString(),
         updatedBy: principal.actor,
         body,
-        frontmatterRaw,
+        frontmatterRaw: restoredFrontmatterRaw,
         ref: "draft",
       };
 
