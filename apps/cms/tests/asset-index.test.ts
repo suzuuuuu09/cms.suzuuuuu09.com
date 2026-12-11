@@ -3,15 +3,17 @@ import { describe, expect, it } from "vite-plus/test";
 import { createAssetIndex, type IndexedAsset } from "@/server/r2/asset-index";
 import type { LedgerSql } from "@/server/r2/write-ledger";
 
-function openIndex() {
-  const db = new DatabaseSync(":memory:");
-  const sql: LedgerSql = {
+function ledgerSql(db: DatabaseSync): LedgerSql {
+  return {
     exec: (query, ...params) => {
       const rows = db.prepare(query).all(...(params as SQLInputValue[]));
       return { toArray: () => rows };
     },
   };
-  return createAssetIndex(sql);
+}
+
+function openIndex() {
+  return createAssetIndex(ledgerSql(new DatabaseSync(":memory:")));
 }
 
 function asset(
@@ -89,9 +91,99 @@ describe("draft asset index in SQLite (ADR-072)", () => {
     index.record(asset("assets/post-1000.webp", 1000));
     index.record(asset("assets/post-2000.webp", 2000));
 
-    index.remove("assets/post-1000.webp");
+    index.remove("assets/post-1000.webp", "draft");
 
     expect(index.list().map((entry) => entry.key)).toEqual(["assets/post-2000.webp"]);
+  });
+
+  it("keeps the same key in both scopes without overwriting either row (ADR-092)", () => {
+    const index = openIndex();
+    const key = "assets/post-1000.webp";
+    index.record(asset(key, 1000));
+    index.record({ ...asset(key, 2000, "public"), size: 42 });
+
+    expect(index.list({ scope: "draft" })).toEqual([asset(key, 1000)]);
+    expect(index.list({ scope: "public" })).toEqual([{ ...asset(key, 2000, "public"), size: 42 }]);
+    expect(index.list().map((entry) => entry.scope)).toEqual(["public", "draft"]);
+
+    // Re-recording one scope refreshes only that scope's row.
+    index.record({ ...asset(key, 3000), size: 7 });
+
+    expect(index.list({ scope: "draft" })).toEqual([{ ...asset(key, 3000), size: 7 }]);
+    expect(index.list({ scope: "public" })).toEqual([{ ...asset(key, 2000, "public"), size: 42 }]);
+  });
+
+  it("removes only the given scope of a key held in both scopes (ADR-092)", () => {
+    const index = openIndex();
+    const key = "assets/post-1000.webp";
+    index.record(asset(key, 1000));
+    index.record(asset(key, 2000, "public"));
+
+    index.remove(key, "draft");
+
+    expect(index.list()).toEqual([asset(key, 2000, "public")]);
+  });
+
+  it("keeps the public row when the draft scope is replaced for the same key (ADR-092)", () => {
+    const index = openIndex();
+    const key = "assets/post-1000.webp";
+    index.record(asset(key, 1000));
+    index.record(asset(key, 2000, "public"));
+
+    index.replaceScope("draft", [asset(key, 3000)]);
+
+    expect(index.list({ scope: "draft" })).toEqual([asset(key, 3000)]);
+    expect(index.list({ scope: "public" })).toEqual([asset(key, 2000, "public")]);
+  });
+
+  it("migrates a table created with the old single-column key, preserving its rows (ADR-092)", () => {
+    const db = new DatabaseSync(":memory:");
+    db.exec(
+      `CREATE TABLE asset_index (
+         key TEXT PRIMARY KEY,
+         scope TEXT NOT NULL,
+         size INTEGER NOT NULL,
+         content_type TEXT NOT NULL,
+         uploaded_at INTEGER NOT NULL
+       )`,
+    );
+    db.prepare(
+      "INSERT INTO asset_index (key, scope, size, content_type, uploaded_at) VALUES (?, ?, ?, ?, ?)",
+    ).run("assets/draft-post-1000.webp", "draft", 100, "image/webp", 1000);
+    db.prepare(
+      "INSERT INTO asset_index (key, scope, size, content_type, uploaded_at) VALUES (?, ?, ?, ?, ?)",
+    ).run("assets/public-post-2000.webp", "public", 200, "image/webp", 2000);
+
+    const sql = ledgerSql(db);
+    let transactions = 0;
+    const index = createAssetIndex(sql, (fn) => {
+      transactions += 1;
+      fn();
+    });
+
+    expect(transactions).toBe(1);
+    expect(index.list({ scope: "draft" })).toEqual([asset("assets/draft-post-1000.webp", 1000)]);
+    expect(index.list({ scope: "public" })).toEqual([
+      { ...asset("assets/public-post-2000.webp", 2000, "public"), size: 200 },
+    ]);
+
+    // The migrated table has the composite key, so the same key can now be
+    // recorded in the other scope instead of overwriting the kept row.
+    index.record(asset("assets/draft-post-1000.webp", 3000, "public"));
+
+    expect(index.list({ scope: "draft" })).toEqual([asset("assets/draft-post-1000.webp", 1000)]);
+    expect(index.list({ scope: "public" }).map((entry) => entry.key)).toEqual([
+      "assets/draft-post-1000.webp",
+      "assets/public-post-2000.webp",
+    ]);
+
+    // Opening the migrated table again does not run the migration a second time.
+    const reopened = createAssetIndex(sql, (fn) => {
+      transactions += 1;
+      fn();
+    });
+    expect(transactions).toBe(1);
+    expect(reopened.list()).toHaveLength(3);
   });
 
   it("replaces one scope wholesale and leaves the other scope alone", () => {
