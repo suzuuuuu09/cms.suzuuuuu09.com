@@ -1,4 +1,14 @@
 import { Button } from "@/components/ui/button";
+import {
+  ACTION_LINK_CLASS,
+  FIELD_CLASS,
+  FIELD_ERROR_CLASS,
+  FIELD_HINT_CLASS,
+  SEGMENT_GROUP_CLASS,
+  STICKY_ACTION_BAR_CLASS,
+  segmentClass,
+} from "@/components/ui/styles";
+import { cn } from "@/lib/utils";
 import type {
   ConflictField,
   ConflictHunk,
@@ -55,73 +65,64 @@ function HunkCard({
   const manual = typeof choice === "object" ? choice : null;
 
   return (
-    <section id={id} className="flex flex-col gap-2 rounded border border-border p-3">
+    <section id={id} className="flex flex-col gap-2 rounded-md border border-border p-3">
       <h3 className="text-sm font-semibold">{title}</h3>
       {/* Side by side on wide screens; stacked on phones so neither side scrolls sideways. */}
       <div className="grid gap-2 md:grid-cols-2">
         <div>
-          <p className="text-xs text-muted-foreground">この端末</p>
-          <pre className="whitespace-pre-wrap break-words rounded bg-muted p-2 text-xs">
+          <p className="text-sm font-medium text-muted-foreground">この端末</p>
+          <pre className="whitespace-pre-wrap break-words rounded-md bg-muted p-2 text-sm">
             {hunk.local}
           </pre>
         </div>
         <div>
-          <p className="text-xs text-muted-foreground">リモート</p>
-          <pre className="whitespace-pre-wrap break-words rounded bg-muted p-2 text-xs">
+          <p className="text-sm font-medium text-muted-foreground">リモート</p>
+          <pre className="whitespace-pre-wrap break-words rounded-md bg-muted p-2 text-sm">
             {hunk.remote}
           </pre>
         </div>
       </div>
       {baseMissing ? (
-        <p className="text-xs text-muted-foreground">
+        <p className={FIELD_HINT_CLASS}>
           編集開始時点の内容が端末に残っていないため、元の内容を表示できません。
         </p>
       ) : (
         <details>
-          <summary className="cursor-pointer text-xs text-muted-foreground">
+          <summary className={`cursor-pointer ${FIELD_HINT_CLASS}`}>
             元の内容（編集開始時点）
           </summary>
-          <pre className="mt-1 whitespace-pre-wrap break-words rounded bg-muted p-2 text-xs">
+          <pre className="mt-1 whitespace-pre-wrap break-words rounded-md bg-muted p-2 text-sm">
             {hunk.base || "（元の内容はありません）"}
           </pre>
         </details>
       )}
-      <div className="flex flex-wrap gap-1">
+      <div className={cn(SEGMENT_GROUP_CLASS, "flex-wrap")}>
         {SIDE_CHOICES.map((option) => (
-          <Button
+          <button
             key={option.choice}
-            size="sm"
-            variant={choice === option.choice ? "secondary" : "outline"}
+            type="button"
             aria-pressed={choice === option.choice}
-            // Weight and underline, not the secondary tint alone, mark the pick
-            // in light mode where that tint barely differs from the background.
-            className={
-              choice === option.choice ? "font-bold underline underline-offset-4" : undefined
-            }
+            className={cn(segmentClass(choice === option.choice), "h-9")}
             onClick={() => onChoose(option.choice)}
           >
             {option.label}
-          </Button>
+          </button>
         ))}
-        <Button
-          size="sm"
-          variant={manual ? "secondary" : "outline"}
+        <button
+          type="button"
           aria-pressed={manual !== null}
-          className={manual ? "font-bold underline underline-offset-4" : undefined}
+          className={cn(segmentClass(manual !== null), "h-9")}
           onClick={() => onChoose(manual ?? { manual: hunk.local })}
         >
           手で編集
-        </Button>
+        </button>
       </div>
-      <p className="text-xs text-muted-foreground">
-        「両方残す」では、この端末の内容の後にリモートの内容が続きます。
-      </p>
       {manual && (
         <textarea
           aria-label={`${title}を手で編集`}
           value={manual.manual}
           onChange={(event) => onChoose({ manual: event.target.value })}
-          className="min-h-24 rounded border border-input bg-background p-2 font-mono text-xs"
+          className={`${FIELD_CLASS} min-h-24 font-mono`}
         />
       )}
     </section>
@@ -225,9 +226,9 @@ export function ConflictResolutionView({
       aria-label="競合の解決"
       className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4"
     >
-      <p role="alert" className="text-sm text-destructive">
-        リモートが更新されています。{REASON_MESSAGES[conflict.reason]}
-        採用する内容を選ぶまで、通常の編集と自動保存を停止しています。
+      <p role="alert" className={FIELD_ERROR_CLASS}>
+        リモートが更新されていますが、採用する内容を選ぶまで通常の編集と自動保存を停止しています（
+        {REASON_MESSAGES[conflict.reason].replace(/。$/, "")}）。
       </p>
       <div className="flex flex-col gap-1">
         <p role="status" className="text-sm">
@@ -235,13 +236,10 @@ export function ConflictResolutionView({
             ? `未選択の箇所があと${remaining}件あります。`
             : "すべての箇所を選んでいます。"}
         </p>
-        <p className="text-sm text-muted-foreground">
-          選んだ内容はこの端末に自動で保存されます。閉じても、次にこの記事を開いたときに続きから解決できます。
-        </p>
         {firstUnselected && (
           <p className="text-sm">
             <a
-              className="underline"
+              className={ACTION_LINK_CLASS}
               href={`#conflict-hunk-${firstUnselected.field}-${firstUnselected.index}`}
             >
               最初の未選択箇所へ
@@ -249,6 +247,13 @@ export function ConflictResolutionView({
           </p>
         )}
       </div>
+      <details className={FIELD_HINT_CLASS}>
+        <summary className={`cursor-pointer ${FIELD_HINT_CLASS}`}>詳しく</summary>
+        <p>
+          選んだ内容はこの端末に自動で保存されます。閉じても、次にこの記事を開いたときに続きから解決できます。
+        </p>
+        <p>「両方残す」では、この端末の内容の後にリモートの内容が続きます。</p>
+      </details>
       <FieldHunks
         field="frontmatter"
         label="Frontmatter"
@@ -266,17 +271,20 @@ export function ConflictResolutionView({
         onChoose={onChoose}
       />
       {error && (
-        <p role="alert" className="text-sm text-destructive">
+        <p role="alert" className={FIELD_ERROR_CLASS}>
           {error}
         </p>
       )}
-      {!canResolve && disabledReason && (
-        <p id={RESOLVE_DISABLED_REASON_ID} className="text-sm text-destructive">
-          {disabledReason}
-        </p>
-      )}
-      <div className="flex flex-wrap items-center gap-2">
+      <div className={STICKY_ACTION_BAR_CLASS}>
+        {!canResolve && disabledReason ? (
+          <p id={RESOLVE_DISABLED_REASON_ID} className={cn(FIELD_ERROR_CLASS, "flex-1")}>
+            {disabledReason}
+          </p>
+        ) : (
+          <span className="flex-1" />
+        )}
         <Button
+          variant="default"
           disabled={!canResolve || saving}
           aria-describedby={!canResolve && disabledReason ? RESOLVE_DISABLED_REASON_ID : undefined}
           onClick={onResolve}

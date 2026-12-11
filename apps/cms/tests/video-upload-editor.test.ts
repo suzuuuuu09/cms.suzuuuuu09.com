@@ -134,9 +134,11 @@ async function waitForXhr(index: number): Promise<FakeXhr> {
 }
 
 function jobRow(host: HTMLElement, fileName: string): HTMLDivElement {
+  // A job is two rows (name/status, then progress/buttons), so the job
+  // container is the parent of the name row the filename span sits in.
   const row = [...host.querySelectorAll("span")]
     .find((span) => span.textContent === fileName)
-    ?.closest("div");
+    ?.closest("div")?.parentElement;
   if (!row) {
     throw new Error(`job row for ${fileName} never appeared`);
   }

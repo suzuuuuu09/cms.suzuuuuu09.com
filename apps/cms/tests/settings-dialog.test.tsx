@@ -237,7 +237,7 @@ describe("settings dialog (ADR-073 PR 2)", () => {
     );
     expect(buttonByText(dialog, "保存").disabled).toBe(true);
 
-    await clickInDialog(host, "再読込");
+    await clickInDialog(host, "再試行");
     await waitFor(() => fieldByLabel(dialogOf(host), "画質").value === "80", "reloaded quality");
 
     expect(gets(requests)).toHaveLength(2);
@@ -626,7 +626,9 @@ describe("settings dialog (ADR-073 PR 2)", () => {
       "loaded textlint form",
     );
 
-    const details = dialogOf(host).querySelector("details");
+    const details = [...dialogOf(host).querySelectorAll("details")].find((item) =>
+      item.querySelector("summary")?.textContent?.includes("初期設定のルール"),
+    );
     expect(details?.querySelector("summary")?.textContent).toContain("初期設定のルール");
     const initialRules = details?.querySelector("textarea");
     expect(initialRules?.readOnly).toBe(true);
@@ -868,7 +870,7 @@ describe("settings dialog (ADR-073 PR 2)", () => {
     expect(puts(requests)).toHaveLength(1);
   });
 
-  it("summarises the input errors with their count beside the save buttons", async () => {
+  it("shows each input error by its field and summarises only the count at the foot of the body", async () => {
     const { client, requests } = createSettingsFakeClient({
       get: () => jsonOk(makeDocument()),
       put: () => expect.unreachable("invalid settings must not be sent"),
@@ -883,11 +885,10 @@ describe("settings dialog (ADR-073 PR 2)", () => {
     await clickInDialog(host, "保存");
 
     const dialog = dialogOf(host);
-    expect(dialog.textContent).toContain("入力エラーが 2 件あります。");
-    expect(dialog.textContent).toContain("画質：画質は1〜100の整数で入力してください。");
-    expect(dialog.textContent).toContain(
-      "映像ビットレート：映像ビットレートは200〜20000の整数で入力してください。",
-    );
+    expect(dialog.textContent).toContain("2 件の項目を直してください。");
+    expect(dialog.textContent).toContain("画質は1〜100の整数で入力してください。");
+    expect(dialog.textContent).toContain("映像ビットレートは200〜20000の整数で入力してください。");
+    expect(dialog.textContent).not.toContain("入力エラーが 2 件あります。");
     expect(puts(requests)).toHaveLength(0);
   });
 
@@ -917,7 +918,7 @@ describe("settings dialog (ADR-073 PR 2)", () => {
     }
   });
 
-  it("moves focus to the conflict box and makes adopting the latest the primary choice", async () => {
+  it("moves focus to the conflict box, keeps adopting the latest primary and makes overwriting destructive", async () => {
     const loaded = makeDocument({
       settings: makeSettings({
         image: { format: "webp", quality: 75, maxLongEdgePx: 1200, allowLargerOutput: true },
@@ -945,11 +946,11 @@ describe("settings dialog (ADR-073 PR 2)", () => {
     );
 
     const dialog = dialogOf(host);
-    const conflictBox = [...dialog.querySelectorAll("div")].find((item) =>
-      item.textContent?.includes("設定の競合"),
+    const conflictBox = [...dialog.querySelectorAll("div")].find(
+      (item) => item.getAttribute("role") === "alert" && item.textContent?.includes("設定の競合"),
     );
     expect(document.activeElement).toBe(conflictBox);
     expect(buttonByText(dialog, "最新の設定を使う").className).toContain("bg-primary");
-    expect(buttonByText(dialog, "自分の設定で上書きする").className).toContain("border");
+    expect(buttonByText(dialog, "自分の設定で上書きする").className).toContain("bg-destructive");
   });
 });

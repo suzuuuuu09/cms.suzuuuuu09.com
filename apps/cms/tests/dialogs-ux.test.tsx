@@ -16,6 +16,12 @@ import { MissingArticleBanner } from "@/components/missing-article-banner";
 import { NewArticleDialog } from "@/components/new-article-dialog";
 import { PublishArticleDialog } from "@/components/publish-article-dialog";
 import { SettingsDialog } from "@/components/settings-dialog";
+import {
+  DIALOG_BODY_CLASS,
+  DIALOG_CLASS,
+  DIALOG_FOOTER_CLASS,
+  DIALOG_FRAME_CLASS,
+} from "@/components/ui/styles";
 import { SlugAndTitleFields } from "@/components/slug-and-title-fields";
 import { watchDeployStatus } from "@/lib/deploy-status-store";
 import { wait } from "./test-utils";
@@ -150,7 +156,7 @@ describe("confirm dialogs naming the article", () => {
     expect(dialog.textContent).toContain("確認に失敗しました。");
     expect(buttonNamed(dialog, "公開する")?.disabled).toBe(true);
 
-    await click(buttonNamed(dialog, "再確認する"));
+    await click(buttonNamed(dialog, "再試行"));
 
     expect(onPrepare).toHaveBeenCalledTimes(2);
     expect(dialog.textContent).not.toContain("確認に失敗しました。");
@@ -244,7 +250,7 @@ describe("new article kind radios on touch pointers", () => {
 });
 
 describe("slug field hint", () => {
-  it("states the format and limit before anything is typed", () => {
+  it("summarises the format and keeps the limit under 詳しく", () => {
     const host = mount(
       createElement(SlugAndTitleFields, {
         type: "blog",
@@ -256,13 +262,20 @@ describe("slug field hint", () => {
       }),
     );
 
-    expect(host.textContent).toContain("半角英小文字・数字とハイフン");
-    expect(host.textContent).toContain("my-article-1");
+    expect(host.textContent).toContain("半角英小文字・数字・ハイフン（例：my-article-1）");
     expect(host.textContent).toContain("120文字以内");
 
     const input = host.querySelector<HTMLInputElement>("input");
     const describedBy = input?.getAttribute("aria-describedby") ?? "";
-    expect(document.getElementById(describedBy)?.textContent).toContain("120文字以内");
+    expect(document.getElementById(describedBy)?.textContent).toContain(
+      "半角英小文字・数字・ハイフン（例：my-article-1）",
+    );
+    expect(document.getElementById(describedBy)?.textContent).not.toContain("120文字以内");
+
+    const details = host.querySelector("details");
+    expect(details?.querySelector("summary")?.textContent).toBe("詳しく");
+    expect(details?.textContent).toContain("120文字以内");
+    expect(details?.textContent).toContain("blog/<slug>.md");
   });
 });
 
@@ -285,6 +298,41 @@ describe("missing article banner", () => {
       "端末内の未同期の変更を引き継いで、新しい記事として作り直します。",
     );
     expect(host.textContent).toContain("端末内の未同期の変更を削除します。元に戻せません。");
+  });
+
+  it("shows the list button without the duplicate back link when onOpenList is given (ADR-089)", () => {
+    const host = mount(
+      createElement(MissingArticleBanner, {
+        articleType: "blog",
+        hasUnsyncedChange: false,
+        recreateSlug: "",
+        recreating: false,
+        recreateError: null,
+        onChangeRecreateSlug: () => {},
+        onRecreate: () => {},
+        onDiscardLocal: () => {},
+        onOpenList: () => {},
+      }),
+    );
+
+    expect(buttonNamed(host, "記事一覧を開く")).toBeTruthy();
+    expect(host.querySelector('a[href="/edit"]')).toBeNull();
+    expect(host.textContent).not.toContain("記事一覧へ戻る");
+
+    const linkHost = mount(
+      createElement(MissingArticleBanner, {
+        articleType: "blog",
+        hasUnsyncedChange: false,
+        recreateSlug: "",
+        recreating: false,
+        recreateError: null,
+        onChangeRecreateSlug: () => {},
+        onRecreate: () => {},
+        onDiscardLocal: () => {},
+      }),
+    );
+    expect(linkHost.querySelector('a[href="/edit"]')?.textContent).toContain("記事一覧へ戻る");
+    expect(buttonNamed(linkHost, "記事一覧を開く")).toBeUndefined();
   });
 });
 
@@ -546,6 +594,45 @@ describe("dialogs returning focus to their opener", () => {
 
     expect(dialog.open).toBe(false);
     expect(document.activeElement).toBe(trigger);
+  });
+});
+
+describe("confirm dialog frame (ADR-089)", () => {
+  it("keeps the footer outside the scrolling body, directly under the frame", async () => {
+    const host = mount(
+      createElement(ConfirmActionDialog<string>, {
+        triggerLabel: "対象操作",
+        disabled: false,
+        heading: "確認",
+        description: "実行前の説明です。",
+        preparingLabel: "準備中…",
+        prepareErrorMessage: "準備に失敗しました。",
+        actionErrorMessage: "実行に失敗しました。",
+        successLabel: "完了しました",
+        confirmLabel: "実行する",
+        confirmingLabel: "実行中…",
+        onPrepare: async () => ({ kind: "ready" as const, value: "ready" }),
+        onAction: async () => expect.unreachable("not acting"),
+        children: () => null,
+      }),
+    );
+    await click(buttonNamed(host, "対象操作"));
+    const dialog = dialogOf(host);
+
+    expect(dialog.className).toBe(DIALOG_CLASS);
+    const frame = dialog.firstElementChild;
+    expect(frame?.className).toBe(DIALOG_FRAME_CLASS);
+
+    const body = [...(frame?.children ?? [])].find(
+      (element) => element.className === DIALOG_BODY_CLASS,
+    );
+    const footer = [...(frame?.children ?? [])].find(
+      (element) => element.className === DIALOG_FOOTER_CLASS,
+    );
+    expect(body).toBeDefined();
+    expect(footer).toBeDefined();
+    expect(footer?.parentElement).toBe(frame);
+    expect(body?.contains(footer)).toBe(false);
   });
 });
 

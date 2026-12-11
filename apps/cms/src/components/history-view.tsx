@@ -11,6 +11,14 @@ import { ApiErrorText } from "@/components/api-error-text";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
+  FIELD_ERROR_CLASS,
+  FIELD_HINT_CLASS,
+  LIST_ROW_CLASS,
+  LIST_ROW_SELECTED_CLASS,
+  STICKY_ACTION_BAR_CLASS,
+} from "@/components/ui/styles";
+import { cn } from "@/lib/utils";
+import {
   describeThrownError,
   describeThrownErrorParts,
   formatApiErrorDisplay,
@@ -110,17 +118,17 @@ function VersionList({
         }
       }}
     >
-      <summary className="flex cursor-pointer items-center gap-2 px-3 py-2 text-sm">
+      <summary className="flex cursor-pointer items-center gap-2 px-3 py-2 text-sm font-medium">
         <span>{label}</span>
         <Badge variant={lifecycle.state === "editing" ? "secondary" : "outline"}>
           {STATE_LABELS[lifecycle.state]}
         </Badge>
       </summary>
       {versions?.status === "loading" && (
-        <p className="px-3 pb-2 text-xs text-muted-foreground">読み込み中…</p>
+        <p className={`px-3 pb-2 ${FIELD_HINT_CLASS}`}>読み込み中…</p>
       )}
       {versions?.status === "error" && (
-        <p role="alert" className="flex items-center gap-2 px-3 pb-2 text-xs text-destructive">
+        <p role="alert" className={`flex items-center gap-2 px-3 pb-2 ${FIELD_ERROR_CLASS}`}>
           版の一覧を取得できませんでした。
           <ApiErrorText parts={versions.parts} />
           <Button size="sm" variant="outline" className="h-6" onClick={load}>
@@ -136,17 +144,21 @@ function VersionList({
                 type="button"
                 aria-pressed={selected === version.commit}
                 onClick={() => onSelect(version.commit)}
-                className={`flex w-full flex-wrap items-center gap-2 px-3 py-1.5 text-left text-xs hover:bg-muted aria-pressed:bg-muted ${
-                  selected === version.commit ? "font-bold underline underline-offset-4" : ""
-                }`}
-              >
-                <span>{formatDate(version.committedDate)}</span>
-                <span className="text-muted-foreground">
-                  {version.actor === "cli" ? "CLI" : "Web"}
-                </span>
-                {version.restoredFrom && (
-                  <Badge variant="outline">復元 {version.restoredFrom.slice(0, 7)}</Badge>
+                className={cn(
+                  LIST_ROW_CLASS,
+                  selected === version.commit && LIST_ROW_SELECTED_CLASS,
+                  "flex-col items-start",
                 )}
+              >
+                <span className="text-sm font-medium tabular-nums">
+                  {formatDate(version.committedDate)}
+                </span>
+                <span className="flex flex-wrap gap-1 text-sm text-muted-foreground">
+                  <span>{version.actor === "cli" ? "CLI" : "Web"}</span>
+                  {version.restoredFrom && (
+                    <Badge variant="outline">復元 {version.restoredFrom.slice(0, 7)}</Badge>
+                  )}
+                </span>
               </button>
             </li>
           ))}
@@ -167,7 +179,7 @@ function VersionDetail({
 
   if (currentText === null) {
     return (
-      <pre className="whitespace-pre-wrap break-words rounded bg-muted p-2 text-xs">{text}</pre>
+      <pre className="whitespace-pre-wrap break-words rounded-md bg-muted p-2 text-sm">{text}</pre>
     );
   }
 
@@ -177,21 +189,21 @@ function VersionDetail({
   }
   return hunks.map((hunk, index) => (
     // Hunks are recomputed as a whole for each version, so the index is stable within one render.
-    <section key={index} className="flex flex-col gap-2 rounded border border-border p-3">
+    <section key={index} className="flex flex-col gap-2 rounded-md border border-border p-3">
       <h3 className="text-sm font-semibold">
         変更 {index + 1}/{hunks.length}
       </h3>
       {/* Side by side on wide screens; stacked on phones, as in the conflict view. */}
       <div className="grid gap-2 md:grid-cols-2">
         <div>
-          <p className="text-xs text-muted-foreground">選んだ版</p>
-          <pre className="whitespace-pre-wrap break-words rounded bg-muted p-2 text-xs">
+          <p className="text-sm font-medium text-muted-foreground">選んだ版</p>
+          <pre className="whitespace-pre-wrap break-words rounded-md bg-muted p-2 text-sm">
             {hunk.before}
           </pre>
         </div>
         <div>
-          <p className="text-xs text-muted-foreground">現在</p>
-          <pre className="whitespace-pre-wrap break-words rounded bg-muted p-2 text-xs">
+          <p className="text-sm font-medium text-muted-foreground">現在</p>
+          <pre className="whitespace-pre-wrap break-words rounded-md bg-muted p-2 text-sm">
             {hunk.after}
           </pre>
         </div>
@@ -330,7 +342,7 @@ export function HistoryView({
       className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4"
     >
       <div className="flex items-center gap-2">
-        <h2 className="mr-auto text-sm font-semibold">変更履歴</h2>
+        <h2 className="mr-auto text-base font-semibold">変更履歴</h2>
         {onClose && (
           <Button size="sm" variant="outline" onClick={onClose}>
             編集に戻る
@@ -342,7 +354,7 @@ export function HistoryView({
         <p className="text-sm text-muted-foreground">読み込み中…</p>
       )}
       {lifecycles.status === "error" && (
-        <p role="alert" className="flex flex-wrap items-center gap-2 text-sm text-destructive">
+        <p role="alert" className={`flex flex-wrap items-center gap-2 ${FIELD_ERROR_CLASS}`}>
           <span>
             変更履歴を取得できませんでした。
             <ApiErrorText parts={lifecycles.parts} />
@@ -353,7 +365,7 @@ export function HistoryView({
             className="h-6"
             onClick={() => setLifecyclesReloadKey((key) => key + 1)}
           >
-            再読み込み
+            再試行
           </Button>
         </p>
       )}
@@ -376,7 +388,7 @@ export function HistoryView({
         <p className="text-sm text-muted-foreground">版を読み込み中…</p>
       )}
       {version?.status === "error" && (
-        <p role="alert" className="flex flex-wrap items-center gap-2 text-sm text-destructive">
+        <p role="alert" className={`flex flex-wrap items-center gap-2 ${FIELD_ERROR_CLASS}`}>
           <span>
             版を取得できませんでした。
             <ApiErrorText parts={version.parts} />
@@ -388,7 +400,7 @@ export function HistoryView({
             disabled={selected === null}
             onClick={() => selected !== null && select(selected)}
           >
-            再読み込み
+            再試行
           </Button>
         </p>
       )}
@@ -412,25 +424,28 @@ export function HistoryView({
           </h3>
           <VersionDetail version={version.data} currentText={currentText} />
           {restoreError && (
-            <p role="alert" className="text-sm text-destructive">
+            <p role="alert" className={FIELD_ERROR_CLASS}>
               {restoreError}
             </p>
           )}
-          {/* After the diff: the restore is pressed only once it has been read. */}
-          <div className="flex justify-end">
-            <Button
-              size="sm"
-              disabled={
-                restoring ||
-                restoreDisabled ||
-                checkingAssets ||
-                fileText(version.data) === currentText
-              }
-              onClick={() => void restore(version.data)}
-            >
-              {restoring ? "復元中…" : "この版を復元"}
-            </Button>
-          </div>
+        </div>
+      )}
+      {/* At the bottom edge so restore is reachable without scrolling past the diff (ADR-089). */}
+      {version?.status === "ready" && (
+        <div className={STICKY_ACTION_BAR_CLASS}>
+          <Button
+            size="sm"
+            variant="default"
+            disabled={
+              restoring ||
+              restoreDisabled ||
+              checkingAssets ||
+              fileText(version.data) === currentText
+            }
+            onClick={() => void restore(version.data)}
+          >
+            {restoring ? "復元中…" : "この版を復元"}
+          </Button>
         </div>
       )}
     </div>

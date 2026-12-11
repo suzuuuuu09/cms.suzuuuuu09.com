@@ -29,6 +29,7 @@ import { ResponsivePane, usePane } from "@/components/responsive-pane";
 import { SettingsDialog } from "@/components/settings-dialog";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Button } from "@/components/ui/button";
+import { ACTION_LINK_CLASS } from "@/components/ui/styles";
 import { ApiErrorText } from "@/components/api-error-text";
 import {
   describeApiError,
@@ -819,7 +820,7 @@ export default function EditPage({
         {/* The pane is an aside or a dialog, so the navigation landmark is kept inside it. */}
         <nav aria-label="記事一覧" className="flex flex-col">
           <div className="flex items-center gap-1 border-b border-border px-4 py-2">
-            <span className="mr-auto text-sm font-semibold">記事</span>
+            <span className="mr-auto text-base font-semibold">記事</span>
             {client && <NewArticleDialog client={client} onCreated={leaveForArticle} />}
             <Button
               variant="ghost"
@@ -838,13 +839,13 @@ export default function EditPage({
                 <ApiErrorText parts={listError} />
                 {/* /__dev/login exists only on the dev server. */}
                 {import.meta.env.DEV && (
-                  <a className="underline" href="/__dev/login">
+                  <a className={ACTION_LINK_CLASS} href="/__dev/login">
                     再ログイン
                   </a>
                 )}
               </p>
               <Button size="sm" variant="outline" className="h-6" onClick={refreshArticleList}>
-                再読み込み
+                再試行
               </Button>
             </div>
           )}
@@ -897,7 +898,7 @@ export default function EditPage({
         {pollNotice && !(pollNotice.kind === "auth" && openArticle.status === "ready") && (
           <div
             role="alert"
-            className="border-b border-border bg-muted px-4 py-1.5 text-xs text-destructive"
+            className="border-b border-l-4 border-l-destructive border-border bg-muted px-4 py-2 text-sm text-destructive"
           >
             {pollNotice.kind === "fatal" ? (
               <ApiErrorText parts={pollNotice.parts} />
@@ -919,11 +920,10 @@ export default function EditPage({
 
         <div className="min-h-0 flex-1">
           {openArticle.status === "none" && (
-            <div className="flex flex-col items-start gap-2 p-4 text-sm text-muted-foreground">
+            <div className="flex flex-col items-start gap-2 px-4 py-6 text-sm text-muted-foreground">
               <p>記事一覧から記事を選んでください。</p>
               {/* On a phone the list is a closed drawer, so the hint alone leads nowhere. */}
               <Button
-                variant="outline"
                 size="sm"
                 className="lg:hidden"
                 onClick={(event) => navPane.setOpen(true, event.currentTarget)}
@@ -942,7 +942,7 @@ export default function EditPage({
                 className="flex flex-wrap items-center gap-2 p-4 text-sm text-destructive"
               >
                 <span>{openArticle.message}</span>
-                <a className="underline text-foreground" href="/edit">
+                <a className={ACTION_LINK_CLASS} href="/edit">
                   記事一覧へ戻る
                 </a>
                 <Button
@@ -998,7 +998,7 @@ export default function EditPage({
                     });
                   }}
                 >
-                  再読み込み
+                  再試行
                 </Button>
               )}
             </div>

@@ -45,6 +45,7 @@ export function UnpublishArticleDialog({
       successLabel="非公開にしました"
       confirmLabel="非公開にする"
       confirmingLabel="処理中…"
+      confirmVariant="destructive"
       onPrepare={prepare}
       onAction={onUnpublish}
     >

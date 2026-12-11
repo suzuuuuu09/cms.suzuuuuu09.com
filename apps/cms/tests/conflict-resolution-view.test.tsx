@@ -101,16 +101,27 @@ describe("conflict resolution view (remaining hunks and reasons)", () => {
     }
   });
 
-  it("shows the base text in a collapsed section and explains the both order", async () => {
+  it("shows the base text in a collapsed section and explains the both order once", async () => {
     const view = await mountView(baseProps());
     try {
       const details = [...view.host.querySelectorAll("details")];
-      expect(details).toHaveLength(2);
-      expect(details[0]?.textContent).toContain("元の内容（編集開始時点）");
-      expect(details[0]?.textContent).toContain("本文（元の内容）");
-      expect(view.host.textContent).toContain(
-        "「両方残す」では、この端末の内容の後にリモートの内容が続きます。",
+      // One top-level "詳しく" plus one collapsed base section per hunk.
+      expect(details).toHaveLength(3);
+      const baseDetails = details.filter((el) =>
+        el.textContent?.includes("元の内容（編集開始時点）"),
       );
+      expect(baseDetails).toHaveLength(2);
+      expect(baseDetails[0]?.textContent).toContain("本文（元の内容）");
+      // The both-order note lives once in the top "詳しく", not per card.
+      const bothNote = "「両方残す」では、この端末の内容の後にリモートの内容が続きます。";
+      expect(view.host.textContent?.split(bothNote)).toHaveLength(2);
+      expect(
+        details.some(
+          (el) =>
+            el.querySelector("summary")?.textContent === "詳しく" &&
+            el.textContent.includes(bothNote),
+        ),
+      ).toBe(true);
     } finally {
       await view.unmount();
     }
@@ -143,7 +154,7 @@ describe("conflict resolution view (remaining hunks and reasons)", () => {
     }
   });
 
-  it("marks the chosen side with weight and underline, not colour alone", async () => {
+  it("marks the chosen side with the shared segment look (ADR-089)", async () => {
     const view = await mountView(baseProps());
     try {
       const localButtons = [...view.host.querySelectorAll("button")].filter(
@@ -151,9 +162,12 @@ describe("conflict resolution view (remaining hunks and reasons)", () => {
       );
       // The first hunk already has the local side chosen.
       expect(localButtons[0]?.getAttribute("aria-pressed")).toBe("true");
-      expect(localButtons[0]?.className).toContain("font-bold");
-      expect(localButtons[0]?.className).toContain("underline");
+      expect(localButtons[0]?.className).toContain("bg-accent");
+      expect(localButtons[0]?.className).toContain("font-semibold");
+      expect(localButtons[0]?.className).not.toContain("font-bold");
+      expect(localButtons[0]?.className).not.toContain("underline");
       expect(localButtons[1]?.getAttribute("aria-pressed")).toBe("false");
+      expect(localButtons[1]?.className).not.toContain("bg-accent");
       expect(localButtons[1]?.className).not.toContain("underline");
     } finally {
       await view.unmount();
@@ -202,7 +216,10 @@ describe("conflict resolution view (remaining hunks and reasons)", () => {
       expect(view.host.textContent).toContain(
         "編集開始時点の内容が端末に残っていないため、元の内容を表示できません。",
       );
-      expect(view.host.querySelectorAll("details")).toHaveLength(0);
+      // Only the top-level "詳しく" remains; there is no base section to open.
+      const details = [...view.host.querySelectorAll("details")];
+      expect(details).toHaveLength(1);
+      expect(details[0]?.querySelector("summary")?.textContent).toBe("詳しく");
     } finally {
       await view.unmount();
     }

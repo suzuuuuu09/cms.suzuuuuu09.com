@@ -481,18 +481,16 @@ describe("focus handoff around the side sheet and history", () => {
 });
 
 describe("selected side tab", () => {
-  it("marks the chosen tab with weight and underline, not colour alone", async () => {
+  it("marks only the chosen tab with the primary band (ADR-089)", async () => {
     const { host } = await mountPublishedEditor("blog/mobile-ux-sidetab.md");
 
-    expect(buttonByText(host, "Frontmatter")?.className).toContain("font-bold");
-    expect(buttonByText(host, "Frontmatter")?.className).toContain("underline");
-    expect(buttonByText(host, "アウトライン")?.className).not.toContain("font-bold");
+    expect(buttonByText(host, "Frontmatter")?.className).toContain("border-primary");
+    expect(buttonByText(host, "アウトライン")?.className).not.toContain("border-primary");
 
     await clickButton(buttonByText(host, "アウトライン"));
 
-    expect(buttonByText(host, "アウトライン")?.className).toContain("font-bold");
-    expect(buttonByText(host, "アウトライン")?.className).toContain("underline");
-    expect(buttonByText(host, "Frontmatter")?.className).not.toContain("font-bold");
+    expect(buttonByText(host, "アウトライン")?.className).toContain("border-primary");
+    expect(buttonByText(host, "Frontmatter")?.className).not.toContain("border-primary");
   });
 });
 
