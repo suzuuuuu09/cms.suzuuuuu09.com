@@ -125,16 +125,22 @@ export function assertRestorable(
 }
 
 /** `existing` holds every article on main and in drafts. */
-export function assertCreatable(existing: Iterable<ArticleDocument>, input: CreateArticleInput) {
-  const id = `${input.type}/${input.slug}.md`;
-  const conflict = findCreateConflict(existing, input.type, input.slug);
+function assertNoCreateConflict(
+  existing: Iterable<ArticleDocument>,
+  type: CreatableArticleType,
+  slug: string,
+): string {
+  const id = `${type}/${slug}.md`;
+  const conflict = findCreateConflict(existing, type, slug);
 
   if (conflict === "slug-in-use") {
     throw new CmsApiHttpError(
       409,
       "SLUG_ALREADY_USED",
-      `Slug '${input.slug}' is already used in ${input.type}.`,
-      { hint: "Choose a different slug." },
+      `Slug '${slug}' is already used in ${type}.`,
+      {
+        hint: "Choose a different slug.",
+      },
     );
   }
   if (conflict === "file-exists") {
@@ -144,6 +150,26 @@ export function assertCreatable(existing: Iterable<ArticleDocument>, input: Crea
   }
 
   return id;
+}
+
+/** `existing` holds every article on main and in drafts. */
+export function assertCreatable(existing: Iterable<ArticleDocument>, input: CreateArticleInput) {
+  return assertNoCreateConflict(existing, input.type, input.slug);
+}
+
+/**
+ * Restoring a removed article creates a new draft under a slug another
+ * article may have taken meanwhile, so the create-time check applies (#127).
+ * A fixed page's identity is its file name, not a creatable slug.
+ */
+export function assertRestoreSlugAvailable(
+  existing: Iterable<ArticleDocument>,
+  type: ArticleType,
+  slug: string,
+) {
+  if (type !== "page") {
+    assertNoCreateConflict(existing, type, slug);
+  }
 }
 
 export interface NewArticle {
@@ -229,6 +255,25 @@ export function assertSavableFrontmatter(
       details: { issues },
     });
   }
+}
+
+/**
+ * A version restored onto an article main does not hold becomes a new draft,
+ * so publication fields a formerly published text carries would make it look
+ * published or lock its slug; reset them as duplication does (#127). Callers
+ * validate the version first, because the reset re-parses the YAML.
+ */
+export function frontmatterForRestore(
+  frontmatterRaw: string,
+  fallbackSlug: string,
+  onMain: boolean,
+): string {
+  if (onMain) {
+    return frontmatterRaw;
+  }
+  return duplicateFrontmatter(frontmatterRaw, {
+    slug: summaryFields(frontmatterRaw, fallbackSlug).slug,
+  });
 }
 
 /** The text an update would save, after the same validation every store applies. */

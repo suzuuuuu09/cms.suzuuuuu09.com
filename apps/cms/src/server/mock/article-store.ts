@@ -33,10 +33,12 @@ import {
   applyUpdate,
   assertCreatable,
   assertRestorable,
+  assertRestoreSlugAvailable,
   assertSavableFrontmatter,
   buildDuplicate,
   cloneDocument,
   findBacklinks,
+  frontmatterForRestore,
   listPage,
   type NewArticle,
   newDraftDocument,
@@ -584,14 +586,32 @@ export function createMockArticleHandlers(options: MockArticleStoreOptions = {})
       if (!validated.ok) {
         throw notFound(input.id);
       }
-      assertSavableFrontmatter(validated.type, frontmatterRaw, current);
-
       const fileName = input.id.split("/").at(-1) ?? input.id;
+      const fallbackSlug = fileName.replace(/\.md$/, "");
+      // A removed article is created again, so its slug must still be free (#127).
+      if (!current) {
+        assertRestoreSlugAvailable(
+          allDocuments(),
+          validated.type,
+          summaryFields(frontmatterRaw, fallbackSlug).slug,
+        );
+      }
+
+      assertSavableFrontmatter(validated.type, frontmatterRaw, current);
+      const restoredFrontmatterRaw = frontmatterForRestore(
+        frontmatterRaw,
+        fallbackSlug,
+        entry.main !== undefined,
+      );
+      if (restoredFrontmatterRaw !== frontmatterRaw) {
+        assertSavableFrontmatter(validated.type, restoredFrontmatterRaw, current);
+      }
+
       const nextVersion = entry.version + 1;
       const restored: ArticleDocument = {
         id: input.id,
         type: validated.type,
-        ...summaryFields(frontmatterRaw, fileName.replace(/\.md$/, "")),
+        ...summaryFields(restoredFrontmatterRaw, fallbackSlug),
         status: current?.status ?? "draft",
         hasDraft: true,
         onMain: entry.main !== undefined,
@@ -599,7 +619,7 @@ export function createMockArticleHandlers(options: MockArticleStoreOptions = {})
         updatedAt: new Date().toISOString(),
         updatedBy: principal.actor,
         body,
-        frontmatterRaw,
+        frontmatterRaw: restoredFrontmatterRaw,
         ref: "draft",
       };
 
