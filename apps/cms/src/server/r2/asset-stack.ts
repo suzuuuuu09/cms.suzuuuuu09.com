@@ -20,6 +20,7 @@ export interface AssetStackDeps {
   loadArticleFrontmatterRaw: AssetUploadDeps["loadArticleFrontmatterRaw"];
   loadAllArticles: AssetManagerDeps["loadAllArticles"];
   now?: () => number;
+  randomSuffix?: AssetUploadDeps["randomSuffix"];
 }
 
 export function createAssetStack(deps: AssetStackDeps) {
@@ -37,6 +38,7 @@ export function createAssetStack(deps: AssetStackDeps) {
     // Uploads feed the same index the manager lists from (ADR-072).
     recordAsset: deps.recordAsset ?? (async (entry) => assetIndex.record(entry)),
     now: deps.now,
+    randomSuffix: deps.randomSuffix,
     loadArticleFrontmatterRaw: deps.loadArticleFrontmatterRaw,
   });
 

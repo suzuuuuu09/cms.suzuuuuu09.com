@@ -93,6 +93,20 @@ export interface AssetUploadDeps {
    */
   recordAsset?: (entry: IndexedAsset) => Promise<void>;
   now?: () => number;
+  /**
+   * The 8-hex-char suffix separating two keys minted in the same
+   * millisecond (ADR-094). Injectable like `now`, so tests are deterministic;
+   * production draws it from Web Crypto.
+   */
+  randomSuffix?: () => string;
+}
+
+// Date.now() does not advance within one I/O turn in Workers, so two parallel
+// uploads named by slug and millisecond alone would collide on one key.
+function randomHexSuffix(): string {
+  const bytes = new Uint8Array(4);
+  crypto.getRandomValues(bytes);
+  return [...bytes].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
 interface IdempotencyRecord {
@@ -184,6 +198,7 @@ function frontmatterSlug(frontmatterRaw: string, articleId: string): string {
 
 export function createAssetUploader(deps: AssetUploadDeps) {
   const now = deps.now ?? Date.now;
+  const randomSuffix = deps.randomSuffix ?? randomHexSuffix;
 
   async function reserveOrThrow(write: R2Write): Promise<void> {
     let result: ReservationResult;
@@ -475,7 +490,7 @@ export function createAssetUploader(deps: AssetUploadDeps) {
     }
     const slug = frontmatterSlug(frontmatterRaw, articleId);
 
-    const assetKey = `assets/${slug}-${Math.trunc(now())}.${prepared.extension}`;
+    const assetKey = `assets/${slug}-${Math.trunc(now())}-${randomSuffix()}.${prepared.extension}`;
     const recordText = JSON.stringify({ inputSha256, assetKey });
     const recordBytes = new TextEncoder().encode(recordText).byteLength;
 

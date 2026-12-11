@@ -127,7 +127,10 @@ export interface GitHubArticleStoreOptions {
    * Without a bucket both answer 503, which is also what an unconfigured
    * deployment does.
    */
-  assetUpload?: Pick<AssetUploadDeps, "bucket" | "reserveR2Write" | "recordAsset"> & {
+  assetUpload?: Pick<
+    AssetUploadDeps,
+    "bucket" | "reserveR2Write" | "recordAsset" | "randomSuffix"
+  > & {
     /** Index backing for list/orphan/delete/rebuild (ADR-072). */
     assetIndex?: AssetIndexStore;
     /** Where publishing copies referenced assets (ADR-083); absent stays unconfigured. */
@@ -345,6 +348,7 @@ export function createGitHubArticleHandlers(
       reserveR2Write: options.assetUpload?.reserveR2Write,
       recordAsset: options.assetUpload?.recordAsset,
       assetIndex: options.assetUpload?.assetIndex,
+      randomSuffix: options.assetUpload?.randomSuffix,
       now: () => now().getTime(),
       loadArticleFrontmatterRaw: async (articleId) => {
         const { article } = await loadOne(articleId);

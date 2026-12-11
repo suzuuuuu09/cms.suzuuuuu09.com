@@ -22,7 +22,11 @@ function setup(mainFiles: Record<string, string>) {
   const reserve = fakeReserve();
   const handlers = createGitHubArticleHandlers(github, {
     now: () => new Date(NOW),
-    assetUpload: { bucket, reserveR2Write: reserve.reserveR2Write },
+    assetUpload: {
+      bucket,
+      reserveR2Write: reserve.reserveR2Write,
+      randomSuffix: () => "0123abcd",
+    },
   });
   return { github, bucket, reserve, handlers };
 }
@@ -58,9 +62,9 @@ describe("uploading an image through the GitHub article store (ADR-068)", () => 
 
     const result = await handlers.uploadAsset(web, uploadInput());
 
-    expect(result).toEqual({ key: `assets/draft-hello-${NOW}.webp`, created: true });
+    expect(result).toEqual({ key: `assets/draft-hello-${NOW}-0123abcd.webp`, created: true });
     expect(bucket.objects.has(result.key)).toBe(true);
-    expect(bucket.objects.has(`assets/hello-${NOW}.webp`)).toBe(false);
+    expect(bucket.objects.has(`assets/hello-${NOW}-0123abcd.webp`)).toBe(false);
   });
 
   it("names the asset key from the main slug when no draft exists", async () => {
@@ -70,7 +74,7 @@ describe("uploading an image through the GitHub article store (ADR-068)", () => 
 
     const result = await handlers.uploadAsset(web, uploadInput());
 
-    expect(result).toEqual({ key: `assets/hello-${NOW}.webp`, created: true });
+    expect(result).toEqual({ key: `assets/hello-${NOW}-0123abcd.webp`, created: true });
     expect(bucket.objects.has(result.key)).toBe(true);
   });
 

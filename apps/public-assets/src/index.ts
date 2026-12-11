@@ -178,8 +178,31 @@ async function putInCache(
   await put;
 }
 
-function withoutBody(response: Response): Response {
-  return new Response(null, { status: response.status, headers: response.headers });
+// A public asset must never be sniffed or scripted in its own right: the
+// same two headers the CMS sends for authenticated downloads (ADR-069),
+// applied when serving so entries cached before they existed gain them too.
+function addSecurityHeaders(headers: Headers): Headers {
+  headers.set("X-Content-Type-Options", "nosniff");
+  headers.set("Content-Security-Policy", "default-src 'none'; sandbox");
+  return headers;
+}
+
+function securityHeadersFor(status: number, headers: Headers): Headers {
+  return status >= 200 && status < 300 ? addSecurityHeaders(headers) : headers;
+}
+
+// A body read only to be thrown away (a HEAD answer, an unsatisfiable
+// range) must be cancelled, never left as an unread R2/cache stream.
+async function cancelBody(body: ReadableStream<Uint8Array> | null | undefined): Promise<void> {
+  await body?.cancel().catch(() => undefined);
+}
+
+async function withoutBody(response: Response): Promise<Response> {
+  await cancelBody(response.body);
+  return new Response(null, {
+    status: response.status,
+    headers: securityHeadersFor(response.status, new Headers(response.headers)),
+  });
 }
 
 function rangeNotSatisfiable(total: string): Response {
@@ -258,19 +281,20 @@ async function sliceCachedBody(
   range: ByteRange,
   isHead: boolean,
 ): Promise<Response> {
-  const headers = new Headers(cached.headers);
+  const headers = addSecurityHeaders(new Headers(cached.headers));
   headers.set("Accept-Ranges", "bytes");
   const lengthHeader = cached.headers.get("content-length")?.trim() ?? "";
   if (/^\d+$/.test(lengthHeader) && cached.body) {
     const total = Number(lengthHeader);
     const resolved = resolveRange(range, total);
     if (!resolved) {
+      await cancelBody(cached.body);
       return rangeNotSatisfiable(String(total));
     }
     headers.set("Content-Range", `bytes ${resolved.start}-${resolved.end}/${total}`);
     headers.set("Content-Length", String(resolved.end - resolved.start + 1));
     if (isHead) {
-      await cached.body.cancel().catch(() => undefined);
+      await cancelBody(cached.body);
       return new Response(null, { status: 206, headers });
     }
     return new Response(sliceStream(cached.body, resolved.start, resolved.end), {
@@ -334,7 +358,15 @@ export default {
       if (cached.status === 200 && range) {
         return sliceCachedBody(cached, range, isHead);
       }
-      return isHead ? withoutBody(cached) : cached;
+      if (isHead) {
+        return withoutBody(cached);
+      }
+      // Entries stored before the security headers existed gain them here,
+      // at serve time, rather than waiting for their cache entry to expire.
+      return new Response(cached.body, {
+        status: cached.status,
+        headers: securityHeadersFor(cached.status, new Headers(cached.headers)),
+      });
     }
 
     let object: PublicAssetObject | null;
@@ -377,6 +409,7 @@ export default {
     }
     headers.set("Cache-Control", PUBLIC_CACHE_CONTROL);
     headers.set("Accept-Ranges", "bytes");
+    addSecurityHeaders(headers);
 
     if (range) {
       const resolved =
@@ -386,13 +419,17 @@ export default {
               end: object.range.offset + object.range.length - 1,
             }
           : resolveRange(range, object.size);
-      if (!resolved) {
+      // A zero-length range result (a 0-byte object, or a range starting at
+      // its end) has end before start; answering 206 with it would invent
+      // a span such as `bytes 0--1/0`, so it is unsatisfiable like the rest.
+      if (!resolved || resolved.end < resolved.start) {
+        await cancelBody(object.body);
         return rangeNotSatisfiable(String(object.size));
       }
       headers.set("Content-Range", `bytes ${resolved.start}-${resolved.end}/${object.size}`);
       headers.set("Content-Length", String(resolved.end - resolved.start + 1));
       if (isHead) {
-        await object.body.cancel().catch(() => undefined);
+        await cancelBody(object.body);
         return new Response(null, { status: 206, headers });
       }
       return new Response(object.body, { status: 206, headers });

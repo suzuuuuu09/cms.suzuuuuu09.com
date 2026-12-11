@@ -57,9 +57,12 @@ export function imageReferenceForKey(key: string): string {
 
 /**
  * The only key shapes an upload creates, and so the only ones a download may
- * serve (ADR-068, ADR-069; `.mp4` added by ADR-080).
+ * serve (ADR-068, ADR-069; `.mp4` added by ADR-080). New uploads append an
+ * 8-hex random suffix after the millisecond timestamp (ADR-094); keys minted
+ * before that keep working, so the suffix stays optional here.
  */
-export const ASSET_KEY_RE = /^assets\/[a-z0-9]+(?:-[a-z0-9]+)*-[0-9]+\.(?:webp|mp4)$/;
+export const ASSET_KEY_RE =
+  /^assets\/[a-z0-9]+(?:-[a-z0-9]+)*-[0-9]+(?:-[0-9a-f]{8})?\.(?:webp|mp4)$/;
 
 export interface ReferencingArticle {
   id: string;
