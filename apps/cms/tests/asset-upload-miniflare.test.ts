@@ -9,7 +9,7 @@ import { sha256Hex } from "./test-utils";
 
 const NOW = 1_700_000_000_000;
 const ARTICLE_ID = "blog/local.md";
-const EXPECTED_KEY = `assets/local-post-${NOW}.webp`;
+const EXPECTED_KEY = `assets/local-post-${NOW}-0123abcd.webp`;
 const BODY = webpBytes("local image");
 
 let script: string;
@@ -78,7 +78,7 @@ function uploadTo(
 }
 
 const VIDEO_BODY = new TextEncoder().encode("local mp4 stream");
-const VIDEO_KEY = `assets/local-post-${NOW}.mp4`;
+const VIDEO_KEY = `assets/local-post-${NOW}-0123abcd.mp4`;
 
 async function uploadVideoTo(started: Miniflare, idempotencyKey: string, sha256?: string) {
   return started.dispatchFetch(

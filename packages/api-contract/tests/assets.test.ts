@@ -1,9 +1,34 @@
 import { describe, expect, it } from "vite-plus/test";
-import { extractReferencedAssetKeys, type ReferencingArticle } from "../src/assets";
+import { ASSET_KEY_RE, extractReferencedAssetKeys, type ReferencingArticle } from "../src/assets";
 
 function article(frontmatterRaw: string, body = ""): ReferencingArticle {
   return { id: "product/app.md", body, frontmatterRaw };
 }
+
+describe("ASSET_KEY_RE", () => {
+  it("accepts both the pre-ADR-094 key form and the suffixed form uploads now mint", () => {
+    expect(ASSET_KEY_RE.test("assets/my-post-1700000000000.webp")).toBe(true);
+    expect(ASSET_KEY_RE.test("assets/my-post-1700000000000.mp4")).toBe(true);
+    expect(ASSET_KEY_RE.test("assets/my-post-1700000000000-0123abcd.webp")).toBe(true);
+    expect(ASSET_KEY_RE.test("assets/my-post-1700000000000-deadbeef.mp4")).toBe(true);
+  });
+
+  it("still rejects malformed keys", () => {
+    for (const key of [
+      "assets/my-post-1700000000000-0123abc.webp",
+      "assets/my-post-1700000000000-0123abcde.webp",
+      "assets/my-post-1700000000000-0123abcg.webp",
+      "assets/my-post-1700000000000-0123ABCD.webp",
+      "assets/my-post-1700000000000-0123abcd.png",
+      "assets/My-Post-1700000000000-0123abcd.webp",
+      "assets/my-post.webp",
+      "my-post-1700000000000-0123abcd.webp",
+      "assets/my-post-1700000000000-0123abcd.webp/extra",
+    ]) {
+      expect(ASSET_KEY_RE.test(key), key).toBe(false);
+    }
+  });
+});
 
 describe("extractReferencedAssetKeys frontmatter media fields", () => {
   it("extracts a bare thumbnail filename", () => {
