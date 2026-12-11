@@ -362,6 +362,43 @@ describe("ArticleEditor autosync and protections", () => {
     expect(await loadUnsyncedChange(id)).toBeUndefined();
   });
 
+  it.each([
+    { label: "Retry-After", id: "blog/backoff-kept.md" },
+    { label: "network-error", id: "blog/backoff-network.md" },
+  ])(
+    "does not overwrite a $label backoff with the periodic remote-save delay",
+    async ({ id, label }) => {
+      await clearUnsyncedChange(id);
+      const remote = makeDoc({ id });
+      let attempts = 0;
+      const { client, patchCalls } = createFakeClient(async () => {
+        attempts += 1;
+        if (label === "network-error" && attempts === 1) {
+          throw new Error("network down");
+        }
+        return jsonErr(503, "UPSTREAM_UNAVAILABLE", "GitHub down", { retryAfterSeconds: 60 });
+      });
+
+      const { view } = await mountEditor({
+        articleId: id,
+        articleType: "blog",
+        remote,
+        client,
+        syncTimings: { ...FAST_TIMINGS, backoffInitialMs: 5_000, backoffMaxMs: 5_000 },
+      });
+
+      await typeAtEnd(view, "障害中");
+      await act(() => wait(FAST_TIMINGS.remoteSaveDelayMs + 40));
+      expect(patchCalls).toHaveLength(1);
+
+      // The backoff (60-second Retry-After / 5-second initial delay) must
+      // survive: the finally of the failed save used to restart the 70ms
+      // periodic delay and burn through it.
+      await act(() => wait(250));
+      expect(patchCalls).toHaveLength(1);
+    },
+  );
+
   it("offers recreate and discard on 404 when unsynced changes exist", async () => {
     const id = "blog/missing-404.md";
     await clearUnsyncedChange(id);
@@ -1127,6 +1164,170 @@ describe("ArticleEditor autosync and protections", () => {
 
     expect(onArticleRecreated).toHaveBeenCalled();
     expect((await loadUnsyncedChange(id))?.body).toBe(`${remote.body}同じIDで残す`);
+  });
+
+  it("stays unsynced and auto-retries when saving into a recreated article under the same id fails", async () => {
+    const id = "blog/recreate-same-id-retry.md";
+    await clearUnsyncedChange(id);
+    const remote = makeDoc({ id });
+    await recordEdit(
+      id,
+      { body: `${remote.body}同じIDで再送`, frontmatterRaw: remote.frontmatterRaw },
+      remote,
+      remote.revision,
+    );
+    const onUnsyncedChange = vi.fn();
+    let patchAttempts = 0;
+    const { client, patchCalls } = createFakeClient(
+      async (input) => {
+        patchAttempts += 1;
+        if (patchAttempts === 1) {
+          return jsonErr(503, "UPSTREAM_UNAVAILABLE", "Down");
+        }
+        return jsonOk(
+          makeDoc({
+            id,
+            body: String(input.body),
+            frontmatterRaw: String(input.frontmatterRaw),
+            revision: "rev-new-2",
+          }),
+        );
+      },
+      async () => jsonOk(makeDoc({ id, body: "## 概要\n", revision: "rev-new-1" }), 201),
+    );
+    const { host, rerender } = await mountEditor({
+      articleId: id,
+      articleType: "blog",
+      remote,
+      remoteMissing: true,
+      client,
+      syncTimings: FAST_TIMINGS,
+      onUnsyncedChange,
+    });
+
+    const recreateBtn = [...host.querySelectorAll("button")].find((b) =>
+      b.textContent?.includes("新しい記事として再作成"),
+    );
+    await act(async () => {
+      recreateBtn?.click();
+      await wait(40);
+    });
+
+    // The edits are recorded under the recreated draft but not yet on GitHub:
+    // the editor must not claim they match, and auto-save must retry.
+    expect(patchCalls).toHaveLength(1);
+    expect((await loadUnsyncedChange(id))?.body).toBe(`${remote.body}同じIDで再送`);
+    expect(host.textContent).not.toContain("GitHub と一致");
+    expect(onUnsyncedChange.mock.calls.at(-1)).toEqual([id, true]);
+
+    // The page now hands back the recreated draft (no longer missing), which
+    // is what lifts the missing guard and lets the retry go out.
+    await rerender({
+      articleId: id,
+      articleType: "blog",
+      remote: makeDoc({ id, body: "## 概要\n", revision: "rev-new-1" }),
+      remoteMissing: false,
+      client,
+      syncTimings: FAST_TIMINGS,
+      onUnsyncedChange,
+    });
+    await act(() => wait(FAST_TIMINGS.remoteSaveDelayMs + 160));
+    expect(patchCalls.length).toBeGreaterThanOrEqual(2);
+    expect(await loadUnsyncedChange(id)).toBeUndefined();
+  });
+
+  it("records the edits under the new id when the follow-up patch throws a network error", async () => {
+    const id = "blog/recreate-network.md";
+    await clearUnsyncedChange(id);
+    const remote = makeDoc({ id });
+    await recordEdit(
+      id,
+      { body: `${remote.body}ネットワークでも残す`, frontmatterRaw: remote.frontmatterRaw },
+      remote,
+      remote.revision,
+    );
+    const recreatedId = "blog/recreate-network-2.md";
+    const onArticleRecreated = vi.fn();
+    const onUnsyncedChange = vi.fn();
+    let patchAttempts = 0;
+    const { client } = createFakeClient(
+      async (input) => {
+        patchAttempts += 1;
+        if (patchAttempts === 1) {
+          throw new Error("network down");
+        }
+        return jsonOk(
+          makeDoc({ id: recreatedId, body: String(input.body), revision: "rev-new-2" }),
+        );
+      },
+      async () =>
+        jsonOk(makeDoc({ id: recreatedId, body: "## 概要\n", revision: "rev-new-1" }), 201),
+    );
+    const { host } = await mountEditor({
+      articleId: id,
+      articleType: "blog",
+      remote,
+      remoteMissing: true,
+      client,
+      syncTimings: FAST_TIMINGS,
+      onArticleRecreated,
+      onUnsyncedChange,
+    });
+
+    const recreateBtn = [...host.querySelectorAll("button")].find((b) =>
+      b.textContent?.includes("新しい記事として再作成"),
+    );
+    await act(async () => {
+      recreateBtn?.click();
+      await wait(40);
+    });
+
+    expect(host.textContent).not.toContain("通信できませんでした");
+    expect(onArticleRecreated).toHaveBeenCalledWith(expect.objectContaining({ id: recreatedId }));
+    expect((await loadUnsyncedChange(recreatedId))?.body).toBe(
+      `${remote.body}ネットワークでも残す`,
+    );
+    expect(await loadUnsyncedChange(id)).toBeUndefined();
+    expect(onUnsyncedChange.mock.calls).toContainEqual([recreatedId, true]);
+    expect(onUnsyncedChange.mock.calls).toContainEqual([id, false]);
+    expect(host.textContent).not.toContain("GitHub と一致");
+  });
+
+  it("does not start auto-save when a missing article merely reappears through polling", async () => {
+    const id = "blog/reappears-by-polling.md";
+    await clearUnsyncedChange(id);
+    const remote = makeDoc({ id });
+    await recordEdit(
+      id,
+      { body: `${remote.body}復帰しても勝手に出し直さない`, frontmatterRaw: remote.frontmatterRaw },
+      remote,
+      remote.revision,
+    );
+    const { client, patchCalls } = createFakeClient(async (input) =>
+      jsonOk(makeDoc({ id, body: String(input.body), revision: "rev-2" })),
+    );
+    const mounted = await mountEditor({
+      articleId: id,
+      articleType: "blog",
+      remote,
+      remoteMissing: true,
+      client,
+      syncTimings: FAST_TIMINGS,
+    });
+
+    // Polling hands the article back (no recreate happened): only the
+    // recreate path gets the missing-guard-lift retry route.
+    await mounted.rerender({
+      articleId: id,
+      articleType: "blog",
+      remote: makeDoc({ id }),
+      remoteMissing: false,
+      client,
+      syncTimings: FAST_TIMINGS,
+    });
+    await act(() => wait(FAST_TIMINGS.remoteSaveDelayMs + 120));
+
+    expect(patchCalls).toHaveLength(0);
   });
 
   it("keeps the article when another tab with a higher id claims it after both typed", async () => {

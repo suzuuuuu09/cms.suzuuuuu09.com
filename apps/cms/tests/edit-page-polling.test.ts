@@ -10,7 +10,7 @@ import {
 } from "@cms/api-contract/schemas";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { clearUnsyncedChange, loadUnsyncedChange, recordEdit } from "@/lib/unsynced-changes";
 import EditPage from "@/pages/edit";
 import { wait } from "./test-utils";
@@ -78,7 +78,7 @@ class FakeBackend {
     ["blog/other.md", makeDoc("blog/other.md", "別記事\n", "rev-other-1")],
   ]);
   backlinks: ArticleSummary[] = [];
-  counts = { list: 0, syncState: 0, item: 0, backlinks: 0, patch: 0 };
+  counts = { list: 0, syncState: 0, item: 0, backlinks: 0, patch: 0, discard: 0 };
   syncStateOverride: (() => Response) | null = null;
   listOverride: (() => Response | Promise<Response>) | null = null;
   itemNotFound = false;
@@ -126,6 +126,20 @@ class FakeBackend {
         if (url.pathname === "/api/articles/backlinks" && method === "GET") {
           this.counts.backlinks += 1;
           return jsonOk(this.backlinks);
+        }
+        if (url.pathname === "/api/articles/discard" && method === "POST") {
+          this.counts.discard += 1;
+          const body = JSON.parse(String(init?.body ?? "{}")) as { id: string; revision: string };
+          const current = this.docs.get(body.id);
+          if (!current) {
+            return jsonErr(404, "NOT_FOUND", "Not found");
+          }
+          if (current.revision !== body.revision) {
+            return jsonErr(409, "REVISION_CONFLICT", "Conflict");
+          }
+          const article = makeDoc(body.id, "公開本文\n", "rev-main", false);
+          this.docs.set(body.id, article);
+          return jsonOk({ id: body.id, lifecycleId: "lc-1", article });
         }
         if (url.pathname === "/api/articles/item" && method === "PATCH") {
           this.counts.patch += 1;
@@ -545,5 +559,48 @@ describe("EditPage common polling and selective refetch", () => {
     });
     expect(host.textContent).not.toContain("読み込み中…");
     expect(host.textContent).toContain("この種別の記事はありません。");
+  });
+
+  it("navigates after a draft discard without asking a second leave confirmation", async () => {
+    await clearUnsyncedChange("blog/open.md");
+    const backend = new FakeBackend();
+    const { host } = await mountEditPage(backend, { pollIntervalMs: 60, remoteSaveDelayMs: 5_000 });
+    const contentDom = host.querySelector(".cm-content") as HTMLElement;
+    const { EditorView } = await import("@codemirror/view");
+    const view = EditorView.findFromDOM(contentDom);
+    if (!view) throw new Error("view missing");
+
+    // Fail the device save so the page-level leave guard is armed, then let
+    // storage work again for the discard's own save and clear.
+    const putSpy = vi.spyOn(IDBObjectStore.prototype, "put").mockImplementation(() => {
+      throw new DOMException("broken", "UnknownError");
+    });
+    try {
+      await act(async () => {
+        view.dispatch({ selection: { anchor: view.state.doc.length } });
+        typeText(view, "破棄前の入力");
+        await wait(80);
+      });
+    } finally {
+      putSpy.mockRestore();
+    }
+    expect(host.textContent).toContain("端末に保存できませんでした");
+
+    const confirm = vi.fn(() => true);
+    Object.assign(window, { confirm });
+    const discardButton = [...host.querySelectorAll("button")].find(
+      (b) => b.textContent === "下書きを破棄",
+    );
+    expect(discardButton).toBeDefined();
+    await act(async () => {
+      discardButton?.click();
+      await wait(120);
+    });
+
+    expect(backend.counts.discard).toBe(1);
+    // Only the discard's own confirmation: the navigation that follows it is
+    // part of the same confirmed operation, not a second question.
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(window.location.href).toContain("/edit?id=blog%2Fopen.md");
   });
 });

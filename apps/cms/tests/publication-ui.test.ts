@@ -368,6 +368,148 @@ describe("publishing an article from the editor", () => {
   });
 });
 
+describe("confirm dialogs send the revision they were prepared against", () => {
+  const readyCheck = {
+    action: "publish" as const,
+    frontmatterIssues: [],
+    referenceIssues: [],
+    assetsToCopy: [],
+    missingAssets: [],
+  };
+
+  type PreparedAction = "publish" | "unpublish" | "delete";
+  const meta: Record<
+    PreparedAction,
+    { triggerLabel: string; confirmLabel: string; staleMessage: string; status: ArticleStatus }
+  > = {
+    publish: {
+      triggerLabel: "公開",
+      confirmLabel: "公開する",
+      staleMessage: "もう一度公開してください",
+      status: "draft",
+    },
+    unpublish: {
+      triggerLabel: "非公開にする",
+      confirmLabel: "非公開にする",
+      staleMessage: "もう一度非公開化してください",
+      status: "published",
+    },
+    delete: {
+      triggerLabel: "削除",
+      confirmLabel: "削除する",
+      staleMessage: "もう一度削除してください",
+      status: "published",
+    },
+  };
+
+  async function expectPreparedRevisionSent(action: PreparedAction, pollDuringPrepare: boolean) {
+    const { triggerLabel, confirmLabel, staleMessage, status } = meta[action];
+    const id = `blog/${action}-prepared-${pollDuringPrepare ? "during" : "after"}.md`;
+    let resolvePrepare!: (res: Response) => void;
+    const prepareGate = pollDuringPrepare
+      ? new Promise<Response>((resolve) => {
+          resolvePrepare = resolve;
+        })
+      : null;
+    const prepareResponse = () => (action === "publish" ? jsonOk(readyCheck) : jsonOk([]));
+    const onActed = vi.fn();
+    const conflictOrSuccess = (input: Record<string, unknown>, success: unknown) =>
+      input.revision === "rev-1" ? jsonErr(409, "REVISION_CONFLICT", "moved") : jsonOk(success);
+
+    const { host, fake, rerender } = await mountPublicationEditor(
+      id,
+      status,
+      {
+        patch: async () => expect.unreachable("nothing to save"),
+        getItem: async () =>
+          jsonOk(
+            makeDoc({
+              id,
+              body: "別端末の内容\n",
+              revision: "rev-9",
+              status,
+              onMain: status !== "draft",
+            }),
+          ),
+        publicationCheck: async () => prepareGate ?? prepareResponse(),
+        backlinks: async () => prepareGate ?? prepareResponse(),
+        publish: async (input) =>
+          conflictOrSuccess(input, {
+            id,
+            status: "published",
+            publishedAt: "2026-12-10T00:00:00+09:00",
+            commitSha: COMMIT_SHA,
+          }),
+        unpublish: async (input) =>
+          conflictOrSuccess(input, { id, status: "unpublished", commitSha: COMMIT_SHA }),
+        deleteArticle: async (input) => conflictOrSuccess(input, { id, commitSha: COMMIT_SHA }),
+      },
+      { onArticlePublished: onActed, onArticleUnpublished: onActed, onArticleDeleted: onActed },
+    );
+
+    // Another device's update is polled in: either while the confirmation is
+    // open, or while the preparation fetch itself is still in flight.
+    const pollInOtherDeviceUpdate = async () => {
+      await rerender({
+        articleId: id,
+        articleType: "blog",
+        remote: makeDoc({
+          id,
+          body: "別端末の内容\n",
+          revision: "rev-9",
+          status,
+          onMain: status !== "draft",
+        }),
+        client: fake.client,
+        syncTimings: SLOW_REMOTE,
+        articleStatus: status,
+        onMain: status !== "draft",
+        hasDraft: true,
+        onArticlePublished: onActed,
+        onArticleUnpublished: onActed,
+        onArticleDeleted: onActed,
+      });
+      await act(() => wait(30));
+    };
+
+    const dialog = await openDialog(host, triggerLabel);
+    if (pollDuringPrepare) {
+      await pollInOtherDeviceUpdate();
+      resolvePrepare(prepareResponse());
+      await act(() => wait(80));
+    } else {
+      await pollInOtherDeviceUpdate();
+    }
+    expect(dialogButton(dialog, confirmLabel)?.disabled).toBe(false);
+
+    await clickDialogButton(dialog, confirmLabel);
+
+    const calls =
+      action === "publish"
+        ? fake.publishCalls
+        : action === "unpublish"
+          ? fake.unpublishCalls
+          : fake.deleteCalls;
+    expect(calls).toEqual([{ id, revision: "rev-1" }]);
+    expect(onActed).not.toHaveBeenCalled();
+    expect(alertText(dialog)).toContain(staleMessage);
+  }
+
+  it.each([
+    { action: "publish" as const, timing: "after preparation", pollDuringPrepare: false },
+    { action: "publish" as const, timing: "during preparation", pollDuringPrepare: true },
+    { action: "unpublish" as const, timing: "after preparation", pollDuringPrepare: false },
+    { action: "unpublish" as const, timing: "during preparation", pollDuringPrepare: true },
+    { action: "delete" as const, timing: "after preparation", pollDuringPrepare: false },
+    { action: "delete" as const, timing: "during preparation", pollDuringPrepare: true },
+  ])(
+    "sends the prepared revision for $action when a poll lands $timing",
+    async ({ action, pollDuringPrepare }) => {
+      await expectPreparedRevisionSent(action, pollDuringPrepare);
+    },
+  );
+});
+
 describe("unpublishing an article from the editor", () => {
   it("offers unpublishing only for a published article", async () => {
     const harness: PublicationHarness = {

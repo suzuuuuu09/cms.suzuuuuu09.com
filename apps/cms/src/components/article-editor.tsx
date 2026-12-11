@@ -621,12 +621,34 @@ export function ArticleEditor({
   const consecutiveFailuresRef = useRef(0);
 
   const [storageProblem, setStorageProblem] = useState<"load" | "save" | null>(null);
+  // Lifts the failed-save warning once the danger it names is gone (the
+  // unsynced text reached GitHub, was discarded, or its record was deleted).
+  // Callers decide eligibility; a failed IndexedDB delete must not call this.
+  const clearSaveProblem = useCallback(() => {
+    setStorageProblem((problem) => (problem === "save" ? null : problem));
+  }, []);
   const [syncBlock, setSyncBlockState] = useState<SyncBlock | null>(null);
   const syncBlockRef = useRef<SyncBlock | null>(null);
   const updateSyncBlock = useCallback((next: SyncBlock | null) => {
     syncBlockRef.current = next;
     setSyncBlockState(next);
   }, []);
+
+  // The revision each open confirm dialog is prepared against, captured
+  // before its preparation fetch starts. Polling can move remoteRef while
+  // a dialog is open or preparing; confirming must send the checked
+  // revision so a moved remote answers 409 (stale) instead of being acted
+  // on unseen, and null (failed or invalidated preparation) never confirms.
+  // The backlink dialogs (unpublish, delete) share one slot because only
+  // one of them can be open, and prepared, at a time.
+  const publishPreparedRevisionRef = useRef<string | null>(null);
+  const backlinkPreparedRevisionRef = useRef<string | null>(null);
+
+  // Set only when recreating left edits unsynced against the new draft: the
+  // missing-guard effect below resumes auto-save for that case alone, once
+  // the caller hands back the recreated article, and not for an article
+  // that merely reappears through polling.
+  const recreateRetryPendingRef = useRef(false);
 
   const [conflict, setConflictState] = useState<PendingConflict | null>(null);
   const conflictRef = useRef<PendingConflict | null>(null);
@@ -993,10 +1015,42 @@ export function ArticleEditor({
     backoffTimer.current = undefined;
   }, []);
 
-  // Settles when the last IndexedDB write does, so a discard can clear the record after it.
-  // Resolves to whether that write landed, which the re-login path (ADR-086
-  // Context) needs before it reloads the page.
+  // Settles when the last queued IndexedDB write or delete does, so a discard
+  // can clear the record after it. Resolves to whether that operation landed,
+  // which the re-login path (ADR-086 Context) needs before it reloads.
   const localWriteRef = useRef<Promise<boolean>>(Promise.resolve(true));
+
+  // Every write and delete of the unsynced record goes through this one
+  // chain, in call order: a clear cannot overtake a write queued before it,
+  // and a write queued after a clear cannot be erased by that clear. The
+  // chain never rejects, so one failed operation cannot jam the ones behind it.
+  const enqueueLocalWrite = useCallback((write: () => Promise<void>): Promise<boolean> => {
+    const queued = localWriteRef.current.then(write, write).then(
+      () => true,
+      () => false,
+    );
+    localWriteRef.current = queued;
+    return queued;
+  }, []);
+  const enqueueRecordEdit = useCallback(
+    (
+      editArticleId: string,
+      content: ArticleContent,
+      editRemote: RemoteArticle,
+      baseRevision: string,
+      baseContent?: ArticleContent,
+    ): Promise<boolean> =>
+      enqueueLocalWrite(() =>
+        recordEdit(editArticleId, content, editRemote, baseRevision, baseContent),
+      ),
+    [enqueueLocalWrite],
+  );
+  const enqueueClearUnsynced = useCallback(
+    (editArticleId: string): Promise<boolean> =>
+      enqueueLocalWrite(() => clearUnsyncedChange(editArticleId)),
+    [enqueueLocalWrite],
+  );
+
   const flushRef = useRef<() => void>(() => {});
   flushRef.current = () => {
     clearLocalTimers();
@@ -1007,29 +1061,28 @@ export function ArticleEditor({
     }
     pendingEdit.current = null;
 
-    localWriteRef.current = recordEdit(
-      edit.articleId,
-      edit.content,
-      edit.remote,
-      edit.baseRevision,
-      edit.baseContent,
-    ).then(
-      () => {
-        setStorageProblem((problem) => (problem === "save" ? null : problem));
-        if (pendingEdit.current === null) {
-          setLocalSavePending(false);
-        }
-        return true;
-      },
-      () => {
+    void enqueueLocalWrite(async () => {
+      try {
+        await recordEdit(
+          edit.articleId,
+          edit.content,
+          edit.remote,
+          edit.baseRevision,
+          edit.baseContent,
+        );
+      } catch (error) {
         // Put the edit back unless newer text replaced it, so the next flush
         // (typing, hiding the page) retries instead of losing it silently.
         pendingEdit.current ??= edit;
         setStorageProblem("save");
         setLocalSavePending(true);
-        return false;
-      },
-    );
+        throw error;
+      }
+      clearSaveProblem();
+      if (pendingEdit.current === null) {
+        setLocalSavePending(false);
+      }
+    });
   };
 
   const tabSyncRef = useRef<TabSyncClient | null>(null);
@@ -1040,6 +1093,13 @@ export function ArticleEditor({
     }
     if (!differsFromRemote(latestContent.current, remoteRef.current)) {
       clearRemoteTimers();
+      return;
+    }
+    // A pending backoff owns the next attempt: reserving the ordinary delay
+    // on top of it would discard the exponential delay and any Retry-After.
+    // Editing back to the remote text clears the timers above, so scheduling
+    // is possible again from there.
+    if (backoffTimer.current !== undefined) {
       return;
     }
     // "unavailable" is left out: an edit back to the remote text cancels the
@@ -1064,6 +1124,24 @@ export function ArticleEditor({
 
   const saveToRemoteRef = useRef<(manual?: boolean) => Promise<void>>(async () => {});
   const handleManualSaveRef = useRef<() => Promise<void>>(async () => {});
+
+  // One backoff booking for both unavailable paths (an HTTP answer and a
+  // thrown network error): count the failure, show the retry state, and
+  // hold the next attempt until the computed delay (Retry-After-aware).
+  const scheduleBackoffRetry = (retryAfterSeconds?: number) => {
+    consecutiveFailuresRef.current += 1;
+    const delay = computeRetryDelayMs(
+      consecutiveFailuresRef.current,
+      retryAfterSeconds,
+      timingsRef.current.backoffInitialMs,
+      timingsRef.current.backoffMaxMs,
+    );
+    updateSyncBlock({ kind: "unavailable" });
+    backoffTimer.current = setTimeout(() => {
+      backoffTimer.current = undefined;
+      void saveToRemoteRef.current(false);
+    }, delay);
+  };
 
   // Opens the Frontmatter tab and focuses the first field that blocks the
   // save (or the YAML box when the issue has no field, e.g. broken YAML).
@@ -1189,15 +1267,7 @@ export function ArticleEditor({
           return;
         }
 
-        consecutiveFailuresRef.current += 1;
-        const delay = computeRetryDelayMs(
-          consecutiveFailuresRef.current,
-          action.retryAfterSeconds,
-          timingsRef.current.backoffInitialMs,
-          timingsRef.current.backoffMaxMs,
-        );
-        updateSyncBlock({ kind: "unavailable" });
-        backoffTimer.current = setTimeout(() => void saveToRemoteRef.current(false), delay);
+        scheduleBackoffRetry(action.retryAfterSeconds);
         return;
       }
 
@@ -1234,20 +1304,30 @@ export function ArticleEditor({
       } else {
         pendingEdit.current = null;
         setLocalSavePending(false);
-        await clearUnsyncedChange(articleId).catch(() => {});
-        updateHasUnsynced(false);
-        onUnsyncedChange?.(articleId, false);
+        const cleared = await enqueueClearUnsynced(articleId);
+        if (!differsFromRemote(latestContent.current, nextRemote)) {
+          updateHasUnsynced(false);
+          onUnsyncedChange?.(articleId, false);
+          // The save-failure warning lifts only once the device record is
+          // actually gone; a failed delete leaves it in place.
+          if (cleared) {
+            clearSaveProblem();
+          }
+        } else {
+          // Text typed while the clear was in flight is newer than the save:
+          // keep it unsynced and record it behind the clear on the queue.
+          pendingEdit.current = {
+            articleId,
+            content: latestContent.current,
+            remote: nextRemote,
+            baseRevision: savedDoc.revision,
+            baseContent: { body: savedDoc.body, frontmatterRaw: savedDoc.frontmatterRaw },
+          };
+          flushRef.current();
+        }
       }
     } catch {
-      consecutiveFailuresRef.current += 1;
-      const delay = computeRetryDelayMs(
-        consecutiveFailuresRef.current,
-        undefined,
-        timingsRef.current.backoffInitialMs,
-        timingsRef.current.backoffMaxMs,
-      );
-      updateSyncBlock({ kind: "unavailable" });
-      backoffTimer.current = setTimeout(() => void saveToRemoteRef.current(false), delay);
+      scheduleBackoffRetry();
     } finally {
       savingInFlightRef.current = false;
       setSaving(false);
@@ -1256,7 +1336,10 @@ export function ArticleEditor({
         if (differsFromRemote(latestContent.current, remoteRef.current)) {
           void saveToRemoteRef.current(true);
         }
-      } else if (differsFromRemote(latestContent.current, remoteRef.current)) {
+      } else if (
+        backoffTimer.current === undefined &&
+        differsFromRemote(latestContent.current, remoteRef.current)
+      ) {
         scheduleRemoteSave();
       }
     }
@@ -1368,7 +1451,7 @@ export function ArticleEditor({
         setLocalSavePending(false);
         clearLocalTimers();
         clearRemoteTimers();
-        void clearUnsyncedChange(articleId).catch(() => {});
+        void enqueueClearUnsynced(articleId);
         updateSyncBlock(null);
         updateHasUnsynced(false);
         onUnsyncedChange?.(articleId, false);
@@ -1404,6 +1487,7 @@ export function ArticleEditor({
       articleId,
       clearLocalTimers,
       clearRemoteTimers,
+      enqueueClearUnsynced,
       onUnsyncedChange,
       updateHasUnsynced,
       updateSyncBlock,
@@ -1455,10 +1539,10 @@ export function ArticleEditor({
         ? { resumed: asStored, merged: false }
         : mergeOnResume(articleType, initialRemote, asStored, isPublishedOnMainRef.current);
       if (merged && !otherTabEditingRef.current) {
-        void recordEdit(articleId, next, initialRemote, initialRemote.revision).catch(() => {});
+        void enqueueRecordEdit(articleId, next, initialRemote, initialRemote.revision);
       }
       if (local && !next.hasUnsyncedChange) {
-        void clearUnsyncedChange(articleId).catch(() => {});
+        void enqueueClearUnsynced(articleId);
         onUnsyncedChange?.(articleId, false);
       }
       latestContent.current = { body: next.body, frontmatterRaw: next.frontmatterRaw };
@@ -1509,6 +1593,8 @@ export function ArticleEditor({
     articleId,
     articleType,
     claimsEditLock,
+    enqueueClearUnsynced,
+    enqueueRecordEdit,
     enterConflict,
     onUnsyncedChange,
     scheduleRemoteSave,
@@ -1521,8 +1607,21 @@ export function ArticleEditor({
   useEffect(() => {
     if (remoteMissing) {
       clearRemoteTimers();
+      return;
     }
-  }, [clearRemoteTimers, remoteMissing]);
+    // Only the recreate path resumes auto-save from here: its own
+    // scheduleRemoteSave call ran while the missing guard still blocked it,
+    // so the retry is owed once the caller hands back the recreated article.
+    // An article that merely reappears through polling gets no new route.
+    if (
+      recreateRetryPendingRef.current &&
+      hasUnsyncedRef.current &&
+      differsFromRemote(latestContent.current, remoteRef.current)
+    ) {
+      recreateRetryPendingRef.current = false;
+      scheduleRemoteSave();
+    }
+  }, [clearRemoteTimers, remoteMissing, scheduleRemoteSave]);
 
   useEffect(() => {
     if (syncPausedReason === "auth") {
@@ -1770,14 +1869,19 @@ export function ArticleEditor({
   // ADR-086 Decision 3: only while the device save keeps failing does leaving
   // need a confirmation. ADR-060's no-beforeunload decision assumed the save
   // succeeds, so it is lifted exactly for that failure window and put back
-  // once a save lands.
-  useEffect(() => {
-    onStorageSaveProblemChange?.(storageProblem === "save");
-    return () => onStorageSaveProblemChange?.(false);
-  }, [onStorageSaveProblemChange, storageProblem]);
+  // once a save lands. ADR-095 extends the same confirmation to a yielded
+  // tab whose pre-yield input exists only in memory (Decision 2 shows the
+  // banner and copy-out for that input, but defines no leave confirmation).
+  const leaveNeedsConfirmation =
+    storageProblem === "save" || (otherTabEditing && localSavePending && hasUnsyncedChange);
 
   useEffect(() => {
-    if (storageProblem !== "save") {
+    onStorageSaveProblemChange?.(leaveNeedsConfirmation);
+    return () => onStorageSaveProblemChange?.(false);
+  }, [onStorageSaveProblemChange, leaveNeedsConfirmation]);
+
+  useEffect(() => {
+    if (!leaveNeedsConfirmation) {
       storageLeaveConfirmed = false;
       storageLeaveUnloading = false;
       return;
@@ -1801,7 +1905,7 @@ export function ArticleEditor({
       window.removeEventListener("beforeunload", warnOnLeave);
       window.removeEventListener("pagehide", noteUnloading);
     };
-  }, [storageProblem]);
+  }, [leaveNeedsConfirmation]);
 
   // ADR-086 Context (re-login): reloading is the way back through Access, but only
   // once unsynced edits are on this device. Anything still pending is flushed
@@ -2337,12 +2441,34 @@ export function ArticleEditor({
       return;
     }
     const wasMissing = remoteMissingRef.current || syncBlockRef.current?.kind === "missing";
-    updateConflict(null);
-    void clearPendingConflict(articleId).catch(() => {});
+    setDiscardError(null);
     pendingEdit.current = null;
     clearLocalTimers();
     clearRemoteTimers();
-    await clearUnsyncedChange(articleId).catch(() => {});
+    const cleared = await enqueueClearUnsynced(articleId);
+    if (!cleared) {
+      // The record survived, so the text must too: keep the editor, its
+      // unsynced state and the other tabs' view of it exactly as they were,
+      // and put the pending edit back so a later flush can retry the save.
+      const base = baseRef.current;
+      pendingEdit.current = {
+        articleId,
+        content: latestContent.current,
+        remote: remoteRef.current,
+        baseRevision: base.revision,
+        ...(base.body !== undefined && base.frontmatterRaw !== undefined
+          ? { baseContent: { body: base.body, frontmatterRaw: base.frontmatterRaw } }
+          : {}),
+      };
+      setStorageProblem("save");
+      setLocalSavePending(true);
+      setDiscardError(
+        "端末内の未同期の変更を破棄できませんでした。内容はそのまま残っています。もう一度お試しください。",
+      );
+      return;
+    }
+    updateConflict(null);
+    void clearPendingConflict(articleId).catch(() => {});
     const currentRemote = remoteRef.current;
     baseRef.current = {
       revision: currentRemote.revision,
@@ -2356,6 +2482,10 @@ export function ArticleEditor({
     setFrontmatterRaw(currentRemote.frontmatterRaw);
     applyRemoteBody(currentRemote.body);
     updateHasUnsynced(false);
+    // The discarded text is gone from this device, so a failed-save warning
+    // no longer applies (the failed-delete case returned above).
+    clearSaveProblem();
+    setLocalSavePending(false);
     updateSyncBlock(wasMissing ? { kind: "missing" } : null);
     tabSyncRef.current?.postCleared(articleId);
     onUnsyncedChange?.(articleId, false);
@@ -2407,21 +2537,30 @@ export function ArticleEditor({
         latestContent.current.body !== created.body ||
         nextFrontmatter !== created.frontmatterRaw
       ) {
-        const patchRes = await activeClient.api.articles.item.$patch({
-          json: {
-            id: created.id,
-            revision: created.revision,
-            body: latestContent.current.body,
-            frontmatterRaw: nextFrontmatter,
-          },
-        });
-        if (patchRes.ok) {
-          finalDoc = (await patchRes.json()).data;
-        } else {
+        try {
+          const patchRes = await activeClient.api.articles.item.$patch({
+            json: {
+              id: created.id,
+              revision: created.revision,
+              body: latestContent.current.body,
+              frontmatterRaw: nextFrontmatter,
+            },
+          });
+          if (patchRes.ok) {
+            finalDoc = (await patchRes.json()).data;
+          } else {
+            editsLeftUnsynced = true;
+          }
+        } catch {
+          // A network failure is a failed save too: the recreated draft
+          // exists, but the edits never reached it.
+          editsLeftUnsynced = true;
+        }
+        if (editsLeftUnsynced) {
           // The new draft already holds the slug, so recreating again would
           // fail. The edits move to it as unsynced changes that auto-save
-          // retries there.
-          await recordEdit(
+          // retries there — on an HTTP error and on a thrown one alike.
+          const recorded = await enqueueRecordEdit(
             created.id,
             { body: latestContent.current.body, frontmatterRaw: nextFrontmatter },
             {
@@ -2431,7 +2570,9 @@ export function ArticleEditor({
             },
             created.revision,
           );
-          editsLeftUnsynced = true;
+          if (!recorded) {
+            setStorageProblem("save");
+          }
         }
       }
 
@@ -2440,8 +2581,9 @@ export function ArticleEditor({
       clearRemoteTimers();
       // Recreating under the same id shares the record that may now hold the
       // edits a failed save could not deliver.
+      let cleared = false;
       if (!editsLeftUnsynced || created.id !== articleId) {
-        await clearUnsyncedChange(articleId).catch(() => {});
+        cleared = await enqueueClearUnsynced(articleId);
       }
       remoteRef.current = {
         body: finalDoc.body,
@@ -2455,8 +2597,27 @@ export function ArticleEditor({
         frontmatterRaw: finalDoc.frontmatterRaw,
       };
       updateSyncBlock(null);
-      updateHasUnsynced(false);
-      onUnsyncedChange?.(articleId, false);
+      if (editsLeftUnsynced) {
+        // Never report "synced" over edits GitHub does not hold: stay
+        // unsynced under the recreated draft and let auto-save retry there.
+        // (scheduleRemoteSave still waits for the missing guard to lift,
+        // which the recreated callback's fresh load does.) The old id's
+        // record is gone, so its badge clears when the draft moved.
+        updateHasUnsynced(true);
+        onUnsyncedChange?.(created.id, true);
+        if (created.id !== articleId) {
+          onUnsyncedChange?.(articleId, false);
+        }
+        recreateRetryPendingRef.current = true;
+        scheduleRemoteSave();
+      } else {
+        updateHasUnsynced(false);
+        onUnsyncedChange?.(articleId, false);
+        if (cleared) {
+          clearSaveProblem();
+          setLocalSavePending(false);
+        }
+      }
       onArticleRecreated?.(finalDoc);
     } catch {
       setRecreateError(NETWORK_ERROR_MESSAGE);
@@ -2521,16 +2682,18 @@ export function ArticleEditor({
       clearRemoteTimers();
       updateConflict(null);
       void clearPendingConflict(articleId).catch(() => {});
-      // A write still in flight would otherwise land after the clear and bring the text back on reopen.
-      await localWriteRef.current;
-      try {
-        await clearUnsyncedChange(articleId);
-      } catch {
+      // The queued clear runs after any write still in flight, which would
+      // otherwise land after it and bring the text back on reopen.
+      const cleared = await enqueueClearUnsynced(articleId);
+      if (!cleared) {
         setDiscardError(
           "下書きは破棄しましたが、この端末の未同期の変更を消せませんでした。再読み込みすると、破棄した内容が未同期の変更として戻ります。",
         );
         return;
       }
+      // The local record is gone, so a failed-save warning no longer applies.
+      clearSaveProblem();
+      setLocalSavePending(false);
       updateHasUnsynced(false);
       tabSyncRef.current?.postCleared(articleId);
       onUnsyncedChange?.(articleId, false);
@@ -2635,16 +2798,25 @@ export function ArticleEditor({
     if (!activeClient) {
       return { kind: "error", message: NETWORK_ERROR_MESSAGE };
     }
+    // Capture before the fetch starts: the revision this preparation is
+    // checked against. A poll landing while the fetch is in flight moves
+    // remoteRef, but must not silently retarget the confirm (that poll is
+    // exactly what the server's 409 is for). Cleared again on any failure
+    // below, so a failed preparation can never confirm.
+    backlinkPreparedRevisionRef.current = remoteRef.current.revision;
     try {
       const res = await activeClient.api.articles.backlinks.$get({ query: { id: articleId } });
       if (!res.ok) {
+        backlinkPreparedRevisionRef.current = null;
         return {
           kind: "error",
           message: "バックリンクを取得できませんでした。影響を確認できないため、中止しました。",
         };
       }
-      return { kind: "ready", backlinks: (await res.json()).data };
+      const backlinks = (await res.json()).data;
+      return { kind: "ready", backlinks };
     } catch {
+      backlinkPreparedRevisionRef.current = null;
       return { kind: "error", message: NETWORK_ERROR_MESSAGE };
     }
   };
@@ -2654,20 +2826,29 @@ export function ArticleEditor({
     if (!activeClient) {
       return { kind: "error", message: NETWORK_ERROR_MESSAGE };
     }
+    publishPreparedRevisionRef.current = null;
     const saveError = await saveUnsyncedChangesFirst("公開");
     if (saveError) {
       return { kind: "error", message: saveError };
     }
+    // Capture after the save-first step (which may have moved the revision)
+    // but before the check fetch starts: a poll landing while that fetch is
+    // in flight must not silently retarget the confirm. Cleared again on
+    // any failure below, so a failed preparation can never confirm.
+    publishPreparedRevisionRef.current = remoteRef.current.revision;
     try {
       const res = await activeClient.api.articles["publication-check"].$get({
         query: { id: articleId },
       });
       if (!res.ok) {
+        publishPreparedRevisionRef.current = null;
         const parsed = await parseApiErrorResponse(res);
         return { kind: "error", message: formatApiErrorDisplay(parsed) };
       }
-      return { kind: "ready", check: (await res.json()).data };
+      const check = (await res.json()).data;
+      return { kind: "ready", check };
     } catch {
+      publishPreparedRevisionRef.current = null;
       return { kind: "error", message: NETWORK_ERROR_MESSAGE };
     }
   };
@@ -2691,9 +2872,19 @@ export function ArticleEditor({
     if (!activeClient) {
       return { kind: "error", message: NETWORK_ERROR_MESSAGE };
     }
+    // Fail closed: without a prepared revision there is nothing the user
+    // checked, so do not call the API at a guessed (latest) revision.
+    const preparedRevision = publishPreparedRevisionRef.current;
+    if (preparedRevision === null) {
+      return {
+        kind: "error",
+        stale: true,
+        message: "別の端末で更新されています。最新の内容を確認してから、もう一度公開してください。",
+      };
+    }
     try {
       const res = await activeClient.api.articles.publish.$post({
-        json: { id: articleId, revision: remoteRef.current.revision },
+        json: { id: articleId, revision: preparedRevision },
       });
       if (res.ok) {
         const result = (await res.json()).data;
@@ -2702,6 +2893,9 @@ export function ArticleEditor({
       }
       const parsed = await parseApiErrorResponse(res);
       if (parsed.code === "REVISION_CONFLICT") {
+        // The checked revision is spent: the dialog drops its preparation
+        // (stale) and the next confirm must prepare again.
+        publishPreparedRevisionRef.current = null;
         await reconcileWithLatestRemote(activeClient);
         return {
           kind: "error",
@@ -2728,9 +2922,18 @@ export function ArticleEditor({
     if (!activeClient) {
       return { kind: "error", message: NETWORK_ERROR_MESSAGE };
     }
+    const preparedRevision = backlinkPreparedRevisionRef.current;
+    if (preparedRevision === null) {
+      return {
+        kind: "error",
+        stale: true,
+        message:
+          "別の端末で更新されています。最新の内容を確認してから、もう一度非公開化してください。",
+      };
+    }
     try {
       const res = await activeClient.api.articles.unpublish.$post({
-        json: { id: articleId, revision: remoteRef.current.revision },
+        json: { id: articleId, revision: preparedRevision },
       });
       if (res.ok) {
         const result = (await res.json()).data;
@@ -2745,6 +2948,7 @@ export function ArticleEditor({
         };
       }
       if (parsed.code === "REVISION_CONFLICT") {
+        backlinkPreparedRevisionRef.current = null;
         await reconcileWithLatestRemote(activeClient);
         return {
           kind: "error",
@@ -2772,9 +2976,17 @@ export function ArticleEditor({
     if (!activeClient) {
       return { kind: "error", message: NETWORK_ERROR_MESSAGE };
     }
+    const preparedRevision = backlinkPreparedRevisionRef.current;
+    if (preparedRevision === null) {
+      return {
+        kind: "error",
+        stale: true,
+        message: "別の端末で更新されています。最新の内容を確認してから、もう一度削除してください。",
+      };
+    }
     try {
       const res = await activeClient.api.articles.delete.$post({
-        json: { id: articleId, revision: remoteRef.current.revision },
+        json: { id: articleId, revision: preparedRevision },
       });
       if (res.ok) {
         const result = (await res.json()).data;
@@ -2786,10 +2998,10 @@ export function ArticleEditor({
         clearRemoteTimers();
         updateConflict(null);
         void clearPendingConflict(articleId).catch(() => {});
-        await localWriteRef.current;
-        // The article is already deleted on GitHub, so a failed local clear
-        // must not turn the successful delete into a reported failure.
-        await clearUnsyncedChange(articleId).catch(() => {});
+        // Queued behind any write still in flight. The article is already
+        // deleted on GitHub, so a failed local clear must not turn the
+        // successful delete into a reported failure.
+        await enqueueClearUnsynced(articleId);
         updateHasUnsynced(false);
         tabSyncRef.current?.postCleared(articleId);
         onUnsyncedChange?.(articleId, false);
@@ -2810,6 +3022,7 @@ export function ArticleEditor({
         };
       }
       if (parsed.code === "REVISION_CONFLICT") {
+        backlinkPreparedRevisionRef.current = null;
         await reconcileWithLatestRemote(activeClient);
         return {
           kind: "error",
@@ -3269,7 +3482,7 @@ export function ArticleEditor({
       // in edit.tsx covers the article list; the shared confirmed flag keeps
       // the two from asking twice.
       onClickCapture={(event) => {
-        if (storageProblem !== "save") {
+        if (!leaveNeedsConfirmation) {
           return;
         }
         const anchor = (event.target as Element | null)?.closest?.(
