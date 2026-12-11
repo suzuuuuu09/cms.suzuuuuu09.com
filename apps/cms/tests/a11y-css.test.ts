@@ -84,13 +84,22 @@ const TEXT_PAIRS: ReadonlyArray<readonly [string, string]> = [
   ["accent-foreground", "accent"],
   ["destructive", "background"],
   ["destructive-foreground", "destructive"],
+  // Indigo is also text: the chosen type tab and links in the editor body.
+  ["primary", "background"],
+  // The open article's row: its meta line sits on the accent tint.
+  ["muted-foreground", "accent"],
 ];
 
 const NON_TEXT_PAIRS: ReadonlyArray<readonly [string, string]> = [
+  // Status dots and focus rings sit on the card-coloured badge and inputs,
+  // and the unsynced dot on the secondary badge, not only on the page.
   ["ring", "background"],
-  ["success", "background"],
-  ["warning", "background"],
-  ["primary", "background"],
+  ["ring", "card"],
+  ["success", "card"],
+  ["warning", "card"],
+  ["warning", "secondary"],
+  ["primary", "card"],
+  ["destructive", "card"],
 ];
 
 describe("coarse-pointer touch targets (ADR-086 Decision 6)", () => {

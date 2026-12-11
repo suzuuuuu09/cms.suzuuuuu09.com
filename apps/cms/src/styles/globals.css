@@ -154,7 +154,8 @@
 
 @media (min-width: 64rem) {
   .atomic-cm-editor {
-    --atomic-editor-measure: 42em;
+    /* 42em of text plus the 2rem inline padding on each side below. */
+    --atomic-editor-measure: calc(42em + 4rem);
   }
 }
 
