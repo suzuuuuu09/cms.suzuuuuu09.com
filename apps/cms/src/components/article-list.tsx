@@ -11,6 +11,7 @@ import {
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { DEPLOY_STATUS_UNKNOWN_REASON, describeThrownError } from "@/lib/api-error-display";
 import {
   getDeployStatusSnapshot,
   subscribeDeployStatuses,
@@ -222,7 +223,7 @@ export function ArticleList({
       .then((items) => !cancelled && setRemovedArticles(items))
       .catch((error: unknown) => {
         if (!cancelled) {
-          setRemovedError(error instanceof Error ? error.message : String(error));
+          setRemovedError(describeThrownError(error));
         }
       });
     return () => {
@@ -340,9 +341,22 @@ export function ArticleList({
       </div>
 
       {view.removed && removedError && (
-        <p role="alert" className="px-4 py-2 text-sm text-destructive">
-          破棄・削除済みの記事を取得できません（{removedError}）。
-        </p>
+        <div className="flex flex-wrap items-center gap-2 px-4 py-2">
+          <p role="alert" className="text-sm text-destructive">
+            破棄・削除済みの記事を取得できませんでした。{removedError}
+          </p>
+          <Button
+            size="sm"
+            variant="outline"
+            className="h-6"
+            onClick={() => {
+              setRemovedError(null);
+              setRemovedArticles(null);
+            }}
+          >
+            再読み込み
+          </Button>
+        </div>
       )}
       {view.removed && removedArticles === null && !removedError && (
         <p className="px-4 py-2 text-sm text-muted-foreground">読み込み中…</p>
@@ -379,7 +393,11 @@ export function ArticleList({
         {visibleArticles.map((article) => {
           const deploy = view.removed ? undefined : deploySnapshot.get(article.id);
           const badge = deploy ? deployBadge(deploy) : null;
-          const runUrl = deploy?.status?.status === "failure" ? deploy.status.runUrl : null;
+          const runUrl =
+            deploy?.status?.status === "failure" || deploy?.status?.status === "unknown"
+              ? deploy.status.runUrl
+              : null;
+          const deployUnknown = deploy?.status?.status === "unknown";
           return (
             <li key={article.id} className="flex items-start">
               <a
@@ -405,6 +423,9 @@ export function ArticleList({
                     </Badge>
                   )}
                   {badge && <Badge variant={badge.variant}>{badge.label}</Badge>}
+                  {deployUnknown && (
+                    <span className="basis-full">{DEPLOY_STATUS_UNKNOWN_REASON}</span>
+                  )}
                   {/* A draft is always being edited, so only an edit to a released article is worth flagging. */}
                   {article.status !== "draft" && article.hasDraft && (
                     <Badge variant="outline">編集中</Badge>

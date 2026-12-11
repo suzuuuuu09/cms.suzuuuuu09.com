@@ -148,7 +148,9 @@ describe("discarding a draft from the editor", () => {
       answer(jsonErr(503, "UPSTREAM_UNAVAILABLE", "GitHub is not available right now."));
       await wait(20);
     });
-    expect(alertText(host)).toContain("GitHub is not available right now.");
+    expect(alertText(host)).toContain(
+      "サーバーに一時的に接続できませんでした。 しばらくしてからもう一度お試しください。（UPSTREAM_UNAVAILABLE）",
+    );
     expect(host.querySelector(".cm-editor")?.closest("[inert]")).toBeNull();
     expect(view.state.doc.toString()).toBe(makeDoc({ id }).body);
   });

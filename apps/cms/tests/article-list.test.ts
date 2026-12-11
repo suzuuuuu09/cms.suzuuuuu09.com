@@ -335,7 +335,9 @@ describe("removed articles in the list", () => {
     });
     list.select("公開状態", "removed");
     await act(async () => {});
-    expect(document.querySelector('[role="alert"]')?.textContent).toContain("offline");
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain(
+      "通信できませんでした。電波の良い場所で、もう一度お試しください。",
+    );
 
     list.select("公開状態", "");
     list.select("公開状態", "removed");

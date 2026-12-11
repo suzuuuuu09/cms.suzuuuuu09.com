@@ -1,5 +1,6 @@
 import type { renderPreviewHtml as portfolioRenderPreviewHtml } from "@suzuuuuu09/portfolio-core/browser";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { describeThrownError } from "@/lib/api-error-display";
 import { PUBLIC_ASSET_BASE_URL } from "@/lib/editor-image-blocks";
 
 export type PreviewHtmlRenderer = typeof portfolioRenderPreviewHtml;
@@ -107,7 +108,7 @@ export function ArticlePreview({ markdown, renderPreviewHtml }: ArticlePreviewPr
         }
       } catch (caught) {
         if (!cancelled) {
-          setError(caught instanceof Error ? caught.message : String(caught));
+          setError(describeThrownError(caught));
         }
       }
     })();
@@ -181,7 +182,7 @@ export function ArticlePreview({ markdown, renderPreviewHtml }: ArticlePreviewPr
     return (
       <div className="h-full overflow-y-auto" aria-label="公開前プレビュー">
         <p role="alert" className="p-4 text-sm text-destructive">
-          プレビューの描画に失敗しました（{error}）。「編集」に戻って編集を続けてください。
+          プレビューの描画に失敗しました。{error}「編集」に戻って編集を続けてください。
         </p>
       </div>
     );

@@ -1,5 +1,6 @@
 import type { CmsRpcClient } from "@cms/api-contract/client";
 import type { ArticleSummary } from "@cms/api-contract/schemas";
+import { formatApiErrorDisplay } from "./api-error-display";
 import { ApiResponseError, parseApiErrorResponse } from "./sync-polling";
 
 // The API pages its results, so the cursor is followed to the end; otherwise
@@ -17,7 +18,7 @@ export async function listAllArticles(
     });
     if (!res.ok) {
       const parsed = await parseApiErrorResponse(res);
-      throw new ApiResponseError(parsed, `Article list request failed with ${res.status}`);
+      throw new ApiResponseError(parsed, formatApiErrorDisplay(parsed));
     }
     const page = await res.json();
     articles.push(...page.data);

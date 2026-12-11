@@ -3,6 +3,7 @@ import type { IndexedAsset } from "@cms/api-contract/schemas";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { formatApiErrorDisplay } from "@/lib/api-error-display";
 
 interface AssetPanelProps {
   client: CmsRpcClient;
@@ -20,7 +21,7 @@ type AssetMode = "list" | "orphans";
 interface ParsedAssetError {
   status: number;
   code?: string;
-  message?: string;
+  hint?: string;
   reason?: string;
   referencedBy?: string[];
 }
@@ -34,7 +35,7 @@ async function parseAssetError(res: {
   const body = (await res.json().catch(() => null)) as {
     error?: {
       code?: unknown;
-      message?: unknown;
+      hint?: unknown;
       details?: { reason?: unknown; referencedBy?: unknown };
     };
   } | null;
@@ -42,7 +43,7 @@ async function parseAssetError(res: {
   return {
     status: res.status,
     code: typeof body?.error?.code === "string" ? body.error.code : undefined,
-    message: typeof body?.error?.message === "string" ? body.error.message : undefined,
+    hint: typeof body?.error?.hint === "string" ? body.error.hint : undefined,
     reason:
       typeof body?.error?.details?.reason === "string" ? body.error.details.reason : undefined,
     referencedBy: Array.isArray(referencedBy)
@@ -240,7 +241,7 @@ export function AssetPanel({
           );
           return;
         }
-        setDeleteError(parsed.message ?? "画像を削除できませんでした。");
+        setDeleteError(formatApiErrorDisplay(parsed));
         return;
       }
       // Invalidate any in-flight fetch so its stale answer cannot resurrect

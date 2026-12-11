@@ -58,6 +58,11 @@ import {
 } from "@/components/text-count-status";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import {
+  NETWORK_ERROR_MESSAGE,
+  describeThrownError,
+  formatApiErrorDisplay,
+} from "@/lib/api-error-display";
 import { describeCreateError, SLUG_FORMAT_MESSAGE } from "@/lib/article-creation";
 import {
   type ConflictField,
@@ -1942,7 +1947,7 @@ export function ArticleEditor({
         updateImageJob(jobId, {
           phase: "failed",
           progressPercent: null,
-          message: error instanceof Error ? error.message : "アップロードに失敗しました。",
+          message: describeThrownError(error),
           // A 409 keeps the stored asset, so resending the same key and bytes
           // would only be refused again; cancelled uploads above stay retryable.
           canRetry: !(error instanceof AssetUploadError) || error.canRetry,
@@ -2297,7 +2302,7 @@ export function ArticleEditor({
             parsed.code,
             articleType,
             recreateSlug,
-            parsed.message ?? "記事を再作成できませんでした。",
+            formatApiErrorDisplay(parsed),
           ),
         );
         return;
@@ -2371,7 +2376,7 @@ export function ArticleEditor({
       onUnsyncedChange?.(articleId, false);
       onArticleRecreated?.(finalDoc);
     } catch {
-      setRecreateError("CMS API に接続できませんでした。");
+      setRecreateError(NETWORK_ERROR_MESSAGE);
     } finally {
       setRecreating(false);
     }
@@ -2422,7 +2427,7 @@ export function ArticleEditor({
           );
           return;
         }
-        setDiscardError(parsed.message ?? "下書きを破棄できませんでした。");
+        setDiscardError(formatApiErrorDisplay(parsed));
         return;
       }
 
@@ -2448,7 +2453,7 @@ export function ArticleEditor({
       onUnsyncedChange?.(articleId, false);
       onDraftDiscarded?.(article);
     } catch {
-      setDiscardError("CMS API に接続できませんでした。");
+      setDiscardError(NETWORK_ERROR_MESSAGE);
     } finally {
       setDiscarding(false);
     }
@@ -2506,10 +2511,10 @@ export function ArticleEditor({
         parsed.code,
         articleType,
         input.slug,
-        parsed.message ?? "記事を複製できませんでした。",
+        formatApiErrorDisplay(parsed),
       );
     } catch {
-      return "CMS API に接続できませんでした。";
+      return NETWORK_ERROR_MESSAGE;
     }
   };
 
@@ -2545,7 +2550,7 @@ export function ArticleEditor({
   const loadBacklinksForDialog = async (): Promise<BacklinkPreparation> => {
     const activeClient = clientRef.current;
     if (!activeClient) {
-      return { kind: "error", message: "CMS API に接続できませんでした。" };
+      return { kind: "error", message: NETWORK_ERROR_MESSAGE };
     }
     try {
       const res = await activeClient.api.articles.backlinks.$get({ query: { id: articleId } });
@@ -2557,14 +2562,14 @@ export function ArticleEditor({
       }
       return { kind: "ready", backlinks: (await res.json()).data };
     } catch {
-      return { kind: "error", message: "CMS API に接続できませんでした。" };
+      return { kind: "error", message: NETWORK_ERROR_MESSAGE };
     }
   };
 
   const preparePublish = async (): Promise<PublishPreparation> => {
     const activeClient = clientRef.current;
     if (!activeClient) {
-      return { kind: "error", message: "CMS API に接続できませんでした。" };
+      return { kind: "error", message: NETWORK_ERROR_MESSAGE };
     }
     const saveError = await saveUnsyncedChangesFirst("公開");
     if (saveError) {
@@ -2576,18 +2581,18 @@ export function ArticleEditor({
       });
       if (!res.ok) {
         const parsed = await parseApiErrorResponse(res);
-        return { kind: "error", message: parsed.message ?? "公開前の確認を取得できませんでした。" };
+        return { kind: "error", message: formatApiErrorDisplay(parsed) };
       }
       return { kind: "ready", check: (await res.json()).data };
     } catch {
-      return { kind: "error", message: "CMS API に接続できませんでした。" };
+      return { kind: "error", message: NETWORK_ERROR_MESSAGE };
     }
   };
 
   const loadDeployStatus = async (commitSha: string): Promise<DeployStatusResult> => {
     const activeClient = clientRef.current;
     if (!activeClient) {
-      throw new Error("CMS API に接続できませんでした。");
+      throw new Error(NETWORK_ERROR_MESSAGE);
     }
     const res = await activeClient.api.articles["deploy-status"].$get({
       query: { commitSha },
@@ -2601,7 +2606,7 @@ export function ArticleEditor({
   const handlePublishConfirmed = async (): Promise<PublishOutcome> => {
     const activeClient = clientRef.current;
     if (!activeClient) {
-      return { kind: "error", message: "CMS API に接続できませんでした。" };
+      return { kind: "error", message: NETWORK_ERROR_MESSAGE };
     }
     try {
       const res = await activeClient.api.articles.publish.$post({
@@ -2625,20 +2630,20 @@ export function ArticleEditor({
       if (parsed.code === "INVALID_FRONTMATTER") {
         return {
           kind: "error",
-          message: parsed.message ?? "Frontmatter に不備があるため公開できませんでした。",
+          message: formatApiErrorDisplay(parsed),
           issues: frontmatterIssuesFromDetails(parsed.details),
         };
       }
-      return { kind: "error", message: parsed.message ?? "公開できませんでした。" };
+      return { kind: "error", message: formatApiErrorDisplay(parsed) };
     } catch {
-      return { kind: "error", message: "CMS API に接続できませんでした。" };
+      return { kind: "error", message: NETWORK_ERROR_MESSAGE };
     }
   };
 
   const handleUnpublishConfirmed = async (): Promise<UnpublishOutcome> => {
     const activeClient = clientRef.current;
     if (!activeClient) {
-      return { kind: "error", message: "CMS API に接続できませんでした。" };
+      return { kind: "error", message: NETWORK_ERROR_MESSAGE };
     }
     try {
       const res = await activeClient.api.articles.unpublish.$post({
@@ -2665,9 +2670,9 @@ export function ArticleEditor({
             "別の端末で更新されています。最新の内容を確認してから、もう一度非公開化してください。",
         };
       }
-      return { kind: "error", message: parsed.message ?? "非公開にできませんでした。" };
+      return { kind: "error", message: formatApiErrorDisplay(parsed) };
     } catch {
-      return { kind: "error", message: "CMS API に接続できませんでした。" };
+      return { kind: "error", message: NETWORK_ERROR_MESSAGE };
     }
   };
 
@@ -2682,7 +2687,7 @@ export function ArticleEditor({
   const handleDeleteConfirmed = async (): Promise<DeleteArticleOutcome> => {
     const activeClient = clientRef.current;
     if (!activeClient) {
-      return { kind: "error", message: "CMS API に接続できませんでした。" };
+      return { kind: "error", message: NETWORK_ERROR_MESSAGE };
     }
     try {
       const res = await activeClient.api.articles.delete.$post({
@@ -2730,16 +2735,16 @@ export function ArticleEditor({
             "別の端末で更新されています。最新の内容を確認してから、もう一度削除してください。",
         };
       }
-      return { kind: "error", message: parsed.message ?? "削除できませんでした。" };
+      return { kind: "error", message: formatApiErrorDisplay(parsed) };
     } catch {
-      return { kind: "error", message: "CMS API に接続できませんでした。" };
+      return { kind: "error", message: NETWORK_ERROR_MESSAGE };
     }
   };
 
   const handleRestoreVersion = async (version: ArticleVersion): Promise<string | null> => {
     const activeClient = clientRef.current;
     if (!activeClient) {
-      return "CMS API に接続できませんでした。";
+      return NETWORK_ERROR_MESSAGE;
     }
 
     // Syncing goes on while the history is open, so the diff on screen may be
@@ -3191,8 +3196,8 @@ export function ArticleEditor({
           )}
           {syncBlock?.kind === "invalid-frontmatter" && (
             <span role="alert" className="text-destructive lg:order-20">
-              Frontmatter に不備があるため GitHub への自動保存を一時停止しています（
-              {syncBlock.message}）。
+              Frontmatter に不備があるため GitHub への自動保存を一時停止しています。
+              {syncBlock.message}
               <Button
                 size="sm"
                 variant="outline"
@@ -3207,7 +3212,7 @@ export function ArticleEditor({
           )}
           {syncBlock?.kind === "fatal" && (
             <span role="alert" className="text-destructive lg:order-21">
-              同期を停止しました（{syncBlock.code}：{syncBlock.message}）。
+              同期を停止しました。{syncBlock.message}
             </span>
           )}
         </div>
@@ -3422,7 +3427,11 @@ export function ArticleEditor({
             />
           </div>
           <div hidden={sideTab !== "backlinks"}>
-            <BacklinksPanel backlinks={backlinks.articles} failed={backlinks.failed} />
+            <BacklinksPanel
+              backlinks={backlinks.articles}
+              failed={backlinks.failed}
+              onRetry={onRefreshBacklinks}
+            />
           </div>
           <div hidden={sideTab !== "assets"}>
             {client && (

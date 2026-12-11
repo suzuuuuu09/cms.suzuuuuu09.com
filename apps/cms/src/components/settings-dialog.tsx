@@ -25,6 +25,7 @@ import {
   videoDiffLines,
   videoFromForm,
 } from "@/lib/settings-form";
+import { NETWORK_ERROR_MESSAGE, formatApiErrorDisplay } from "@/lib/api-error-display";
 import { parseApiErrorResponse } from "@/lib/sync-polling";
 
 // The initial rules never change at runtime, so the read-only display in
@@ -94,8 +95,8 @@ export function SettingsDialog({ client, onSettingsChange }: SettingsDialogProps
         setLoaded(null);
         setLoadError(
           error?.code === "INVALID_SETTINGS"
-            ? `設定を読み込めませんでした。保存された設定に問題があります${error.message ? `（${error.message}）` : ""}。初期値では上書きしません。`
-            : `設定を読み込めませんでした${error?.message ? `（${error.message}）` : ""}。初期値では上書きしません。`,
+            ? `設定を読み込めませんでした。保存された設定に問題があります（INVALID_SETTINGS）。初期値では上書きしません。`
+            : `設定を読み込めませんでした。${formatApiErrorDisplay(error)} 初期値では上書きしません。`,
         );
         return;
       }
@@ -116,7 +117,7 @@ export function SettingsDialog({ client, onSettingsChange }: SettingsDialogProps
     } catch {
       setLoaded(null);
       setLoadError(
-        "設定を読み込めませんでした。通信状態を確認して「再読込」を押してください。初期値では上書きしません。",
+        `設定を読み込めませんでした。${NETWORK_ERROR_MESSAGE}「再読込」を押してください。初期値では上書きしません。`,
       );
     } finally {
       setLoading(false);
@@ -165,11 +166,7 @@ export function SettingsDialog({ client, onSettingsChange }: SettingsDialogProps
           }
           return;
         }
-        setSaveError(
-          error?.message
-            ? `保存できませんでした（${error.message}）。`
-            : "保存できませんでした。時間をおいてもう一度お試しください。",
-        );
+        setSaveError(`保存できませんでした。${formatApiErrorDisplay(error)}`);
         return;
       }
       const document = (await res.json()).data;

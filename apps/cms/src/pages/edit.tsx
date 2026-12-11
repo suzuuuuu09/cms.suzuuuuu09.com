@@ -29,6 +29,7 @@ import { ResponsivePane, usePane } from "@/components/responsive-pane";
 import { SettingsDialog } from "@/components/settings-dialog";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Button } from "@/components/ui/button";
+import { describeThrownError, formatApiErrorDisplay } from "@/lib/api-error-display";
 import { listAllArticles } from "@/lib/list-all-articles";
 import { requestRestore } from "@/lib/restore-version";
 import {
@@ -231,7 +232,7 @@ export default function EditPage({
                 ? previous
                 : {
                     status: "error",
-                    message: parsed.message ?? `設定を取得できません（${res.status}）。`,
+                    message: formatApiErrorDisplay(parsed),
                   },
             );
           }
@@ -251,7 +252,7 @@ export default function EditPage({
               ? previous
               : {
                   status: "error",
-                  message: error instanceof Error ? error.message : String(error),
+                  message: describeThrownError(error),
                 },
           );
         }
@@ -269,7 +270,8 @@ export default function EditPage({
     try {
       const res = await activeClient.api.articles.backlinks.$get({ query: { id } });
       if (!res.ok) {
-        throw new Error(`Backlinks request failed with ${res.status}`);
+        const parsed = await parseApiErrorResponse(res);
+        throw new ApiResponseError(parsed, formatApiErrorDisplay(parsed));
       }
       const data = (await res.json()).data;
       if (activeArticleIdRef.current === id) {
@@ -325,15 +327,12 @@ export default function EditPage({
           return;
         }
         if (options.fromPoll) {
-          throw new ApiResponseError(
-            parsed,
-            parsed.message ?? `Article fetch failed (${res.status})`,
-          );
+          throw new ApiResponseError(parsed, formatApiErrorDisplay(parsed));
         }
         if (openArticleRef.current.status !== "ready" || openArticleRef.current.id !== id) {
           setOpenArticle({
             status: "error",
-            message: parsed.message ?? "記事を取得できません。",
+            message: formatApiErrorDisplay(parsed),
           });
         }
         return;
@@ -385,7 +384,7 @@ export default function EditPage({
       })
       .catch((error: unknown) => {
         if (!cancelled) {
-          setListError(error instanceof Error ? error.message : String(error));
+          setListError(describeThrownError(error));
         }
       })
       .finally(() => {
@@ -706,7 +705,7 @@ export default function EditPage({
       setListError(null);
       setArticles(items);
     } catch (error: unknown) {
-      setListError(error instanceof Error ? error.message : String(error));
+      setListError(describeThrownError(error));
     }
   }, [client]);
 
@@ -826,15 +825,20 @@ export default function EditPage({
             </Button>
           </div>
           {listError && (
-            <p role="alert" className="px-4 py-2 text-sm text-destructive">
-              記事一覧を取得できません（{listError}）。
-              {/* /__dev/login exists only on the dev server. */}
-              {import.meta.env.DEV && (
-                <a className="underline" href="/__dev/login">
-                  再ログイン
-                </a>
-              )}
-            </p>
+            <div className="flex flex-wrap items-center gap-2 px-4 py-2">
+              <p role="alert" className="text-sm text-destructive">
+                記事一覧を取得できませんでした。{listError}
+                {/* /__dev/login exists only on the dev server. */}
+                {import.meta.env.DEV && (
+                  <a className="underline" href="/__dev/login">
+                    再ログイン
+                  </a>
+                )}
+              </p>
+              <Button size="sm" variant="outline" className="h-6" onClick={refreshArticleList}>
+                再読み込み
+              </Button>
+            </div>
           )}
           <ArticleList
             articles={articles}
@@ -958,9 +962,28 @@ export default function EditPage({
             </div>
           )}
           {openArticle.status === "error" && (
-            <p role="alert" className="p-4 text-sm text-destructive">
-              {openArticle.message}
-            </p>
+            <div className="flex flex-wrap items-center gap-2 p-4">
+              <p role="alert" className="text-sm text-destructive">
+                {openArticle.message}
+              </p>
+              {client && activeArticleId && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="h-6"
+                  onClick={() => {
+                    setOpenArticle({ status: "loading" });
+                    void fetchArticleDocument(client, activeArticleId).catch(() => {
+                      if (activeArticleIdRef.current === activeArticleId) {
+                        setOpenArticle({ status: "error", message: "記事を取得できません。" });
+                      }
+                    });
+                  }}
+                >
+                  再読み込み
+                </Button>
+              )}
+            </div>
           )}
           {openArticle.status === "ready" && previewOpen && (
             <div ref={previewRegionRef} tabIndex={-1} className="h-full outline-none">

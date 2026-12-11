@@ -9,6 +9,7 @@ import {
   CMS_CLIENT_API_VERSION_HEADER,
   CMS_CONTENT_SHA256_HEADER,
 } from "@cms/api-contract/schemas";
+import { formatApiErrorDisplay } from "@/lib/api-error-display";
 
 export interface AssetUploadProgress {
   loaded: number;
@@ -72,7 +73,7 @@ function describeAssetUploadError(input: {
   status: number;
   code?: string;
   reason?: string;
-  message?: string;
+  hint?: string;
   media?: "image" | "video";
 }): string {
   const noun = input.media === "video" ? "動画" : "画像";
@@ -113,8 +114,10 @@ function describeAssetUploadError(input: {
   if (input.status === 400) {
     return "アップロードの内容が正しくありませんでした。";
   }
-  return input.message
-    ? `アップロードに失敗しました（${input.message}）`
+  // No scene-specific sentence above: fall back to the shared Japanese
+  // wording for the code instead of the server's English message.
+  return input.code
+    ? formatApiErrorDisplay({ code: input.code, hint: input.hint })
     : `アップロードに失敗しました（HTTP ${input.status}）。`;
 }
 
@@ -125,18 +128,18 @@ function assetUploadUrl(baseUrl: string, articleId: string): string {
 
 interface ParsedErrorBody {
   code?: string;
-  message?: string;
+  hint?: string;
   reason?: string;
 }
 
 function parseErrorBody(responseText: string): ParsedErrorBody {
   try {
     const parsed = JSON.parse(responseText) as {
-      error?: { code?: unknown; message?: unknown; details?: { reason?: unknown } };
+      error?: { code?: unknown; hint?: unknown; details?: { reason?: unknown } };
     };
     return {
       code: typeof parsed.error?.code === "string" ? parsed.error.code : undefined,
-      message: typeof parsed.error?.message === "string" ? parsed.error.message : undefined,
+      hint: typeof parsed.error?.hint === "string" ? parsed.error.hint : undefined,
       reason:
         typeof parsed.error?.details?.reason === "string" ? parsed.error.details.reason : undefined,
     };

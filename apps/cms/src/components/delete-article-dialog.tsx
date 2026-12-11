@@ -1,6 +1,7 @@
 import type { ArticleSummary } from "@cms/api-contract/schemas";
 import { BacklinkImpactList, type BacklinkPreparation } from "@/components/backlink-impact-list";
 import { ConfirmActionDialog, type ConfirmPreparation } from "@/components/confirm-action-dialog";
+import { NETWORK_ERROR_MESSAGE } from "@/lib/api-error-display";
 
 export type DeleteArticleOutcome =
   | { kind: "success"; commitSha: string }
@@ -40,7 +41,7 @@ export function DeleteArticleDialog({
       description="main から記事を削除します。削除した記事は「破棄・削除済み」から復元できる。公開済みの画像は削除しない。"
       preparingLabel="未同期の変更を保存して確認中…"
       prepareErrorMessage="バックリンクを取得できませんでした。"
-      actionErrorMessage="CMS API に接続できませんでした。"
+      actionErrorMessage={NETWORK_ERROR_MESSAGE}
       successLabel="削除しました"
       confirmLabel="削除する"
       confirmingLabel="削除中…"

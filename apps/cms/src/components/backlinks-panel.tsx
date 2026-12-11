@@ -1,17 +1,27 @@
 import type { ArticleSummary } from "@cms/api-contract/schemas";
+import { Button } from "@/components/ui/button";
 
 interface BacklinksPanelProps {
   /** null while loading or when the lookup failed. */
   backlinks: ArticleSummary[] | null;
   failed: boolean;
+  /** Re-runs the lookup; omitted leaves a failed read without a way back. */
+  onRetry?: () => void;
 }
 
-export function BacklinksPanel({ backlinks, failed }: BacklinksPanelProps) {
+export function BacklinksPanel({ backlinks, failed, onRetry }: BacklinksPanelProps) {
   if (failed) {
     return (
-      <p role="alert" className="p-4 text-sm text-destructive">
-        バックリンクを取得できません。
-      </p>
+      <div className="flex flex-wrap items-center gap-2 p-4">
+        <p role="alert" className="text-sm text-destructive">
+          バックリンクを取得できませんでした。
+        </p>
+        {onRetry && (
+          <Button size="sm" variant="outline" className="h-6" onClick={onRetry}>
+            再読み込み
+          </Button>
+        )}
+      </div>
     );
   }
   if (!backlinks) {
