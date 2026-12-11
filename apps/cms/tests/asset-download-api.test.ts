@@ -20,7 +20,7 @@ vi.mock("../durable-objects/write-coordinator", () => ({
 // The mock draft's frontmatter slug (apps/cms/src/server/mock/article-store.ts).
 const ARTICLE_ID = "blog/phase0-hello-world.md";
 const NOW = 1_700_000_000_000;
-const KEY = `assets/phase0-hello-world-${NOW}.webp`;
+const KEY = `assets/phase0-hello-world-${NOW}-0123abcd.webp`;
 const BODY = webpBytes("stored image");
 
 const testAuth = useTestAuth();
@@ -33,6 +33,7 @@ function createApp(bucket?: FakeAssetBucket, reserve?: FakeReserve) {
         bucket,
         reserveR2Write: (reserve ?? fakeReserve()).reserveR2Write,
         now: () => NOW,
+        randomSuffix: () => "0123abcd",
       },
     }),
   });

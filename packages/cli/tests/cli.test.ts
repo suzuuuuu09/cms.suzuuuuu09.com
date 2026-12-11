@@ -333,7 +333,7 @@ describe("connection", () => {
 describe("uploading an image", () => {
   const ARTICLE_ID = "blog/phase0-hello-world.md";
   const NOW = 1_700_000_000_000;
-  const EXPECTED_KEY = `assets/phase0-hello-world-${NOW}.webp`;
+  const EXPECTED_KEY = `assets/phase0-hello-world-${NOW}-0123abcd.webp`;
 
   function setupImageUpload(
     convertImage?: CliDeps["convertImage"],
@@ -345,6 +345,7 @@ describe("uploading an image", () => {
         bucket,
         reserveR2Write: fakeReserve().reserveR2Write,
         now: () => NOW,
+        randomSuffix: () => "0123abcd",
       },
     });
     const handlers: CmsApiHandlers = storedImage
@@ -388,7 +389,7 @@ describe("uploading an image", () => {
 
     expect(result).toEqual({
       exitCode: 0,
-      stdout: `![[phase0-hello-world-${NOW}.webp]]\nkey: ${EXPECTED_KEY}\nidempotency-key: cli-upload-1\nconverted: yes\n`,
+      stdout: `![[phase0-hello-world-${NOW}-0123abcd.webp]]\nkey: ${EXPECTED_KEY}\nidempotency-key: cli-upload-1\nconverted: yes\n`,
       stderr: "",
     });
     expect(storedKeys()).toEqual([EXPECTED_KEY]);
@@ -417,7 +418,7 @@ describe("uploading an image", () => {
 
     expect(uploaded).toEqual({
       key: EXPECTED_KEY,
-      markdown: `![[phase0-hello-world-${NOW}.webp]]`,
+      markdown: `![[phase0-hello-world-${NOW}-0123abcd.webp]]`,
       articleId: ARTICLE_ID,
       idempotencyKey: "cli-upload-1",
       converted: true,

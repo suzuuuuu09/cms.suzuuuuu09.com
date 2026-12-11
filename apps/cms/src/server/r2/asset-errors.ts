@@ -19,7 +19,7 @@ export function invalidAssetKeyError(): CmsApiHttpError {
     "VALIDATION_ERROR",
     "The asset key is not one an upload created.",
     {
-      hint: "Use the key returned by an upload, such as assets/<slug>-<timestamp>.webp or .mp4.",
+      hint: "Use the key returned by an upload, such as assets/<slug>-<timestamp>-<8 hex chars>.webp or .mp4.",
     },
   );
 }

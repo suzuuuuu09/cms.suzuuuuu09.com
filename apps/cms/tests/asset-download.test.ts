@@ -5,7 +5,8 @@ import { createAssetUploader } from "@/server/r2/asset-upload";
 import { FakeAssetBucket, fakeReserve, webpBytes } from "./fake-asset-bucket";
 
 const NOW = 1_700_000_000_000;
-const KEY = `assets/my-post-${NOW}.webp`;
+const SUFFIX = "0123abcd";
+const KEY = `assets/my-post-${NOW}-${SUFFIX}.webp`;
 const BODY = webpBytes("stored image");
 
 async function streamBytes(body: ReadableStream<Uint8Array>): Promise<Uint8Array> {
@@ -117,6 +118,7 @@ describe("downloading one image from the private bucket (ADR-069)", () => {
       loadArticleFrontmatterRaw: async (articleId) =>
         articleId === "blog/my-post.md" ? `title: My Post\nslug: my-post\n` : null,
       now: () => NOW,
+      randomSuffix: () => SUFFIX,
     });
     const getAsset = createAssetDownloader({ bucket });
     const body = webpBytes("round trip");

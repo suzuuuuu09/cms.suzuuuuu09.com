@@ -35,6 +35,7 @@ function uploaderFor(env: Env) {
     loadArticleFrontmatterRaw: async (articleId) =>
       articleId === "blog/local.md" ? "title: Local\nslug: local-post\n" : null,
     now: () => NOW,
+    randomSuffix: () => "0123abcd",
   });
 }
 

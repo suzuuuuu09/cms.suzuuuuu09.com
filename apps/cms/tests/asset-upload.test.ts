@@ -14,7 +14,8 @@ import { sha256Hex } from "./test-utils";
 const NOW = 1_700_000_000_000;
 const ARTICLE_ID = "blog/my-post.md";
 const SLUG = "my-post";
-const EXPECTED_KEY = `assets/${SLUG}-${NOW}.webp`;
+const SUFFIX = "0123abcd";
+const EXPECTED_KEY = `assets/${SLUG}-${NOW}-${SUFFIX}.webp`;
 const BODY = webpBytes("one");
 
 const FRONTMATTER: Record<string, string> = {
@@ -31,6 +32,7 @@ function setup(overrides: Partial<AssetUploadDeps> & { reserve?: FakeReserve } =
     reserveR2Write: reserve.reserveR2Write,
     loadArticleFrontmatterRaw: async (id) => FRONTMATTER[id] ?? null,
     now: () => NOW,
+    randomSuffix: () => SUFFIX,
     ...overrides,
   });
   return { bucket: bucket as FakeAssetBucket, reserve, upload };
@@ -49,6 +51,7 @@ function mutableSetup() {
       return articles.get(id) ?? null;
     },
     now: () => NOW,
+    randomSuffix: () => SUFFIX,
   });
   return { articles, state, bucket, reserve, upload };
 }
@@ -84,7 +87,7 @@ describe("uploading one WebP image to the private bucket (ADR-068)", () => {
     const result = await upload(input());
 
     expect(result).toEqual({ key: EXPECTED_KEY, created: true });
-    expect(result.key).toMatch(/^assets\/[a-z0-9]+(?:-[a-z0-9]+)*-\d+\.webp$/);
+    expect(result.key).toMatch(/^assets\/[a-z0-9]+(?:-[a-z0-9]+)*-\d+-[0-9a-f]{8}\.webp$/);
 
     const recordKey = [...bucket.objects.keys()].find((k) => k.startsWith("idempotency/assets/"));
     expect(recordKey).toMatch(/^idempotency\/assets\/[0-9a-f]{64}\.json$/);
@@ -106,6 +109,28 @@ describe("uploading one WebP image to the private bucket (ADR-068)", () => {
 
     const recordBytes = new TextEncoder().encode(recordText).byteLength;
     expect(reserve.calls).toEqual([{ bytes: BODY.byteLength + recordBytes, classAOperations: 2 }]);
+  });
+
+  it("gives two uploads in the same millisecond different keys when their idempotency keys differ", async () => {
+    const suffixes = ["aaaa0001", "bbbb0002"];
+    let next = 0;
+    const { bucket, upload } = setup({
+      randomSuffix: () => suffixes[next++] ?? "cccc0003",
+    });
+
+    const [first, second] = await Promise.all([
+      upload(input({ body: webpBytes("one"), idempotencyKey: "parallel-1" })),
+      upload(input({ body: webpBytes("two"), idempotencyKey: "parallel-2" })),
+    ]);
+
+    expect(first.created).toBe(true);
+    expect(second.created).toBe(true);
+    expect(first.key).not.toBe(second.key);
+    expect(new Set([first.key, second.key])).toEqual(
+      new Set([`assets/${SLUG}-${NOW}-aaaa0001.webp`, `assets/${SLUG}-${NOW}-bbbb0002.webp`]),
+    );
+    expect(bucket.objects.has(first.key)).toBe(true);
+    expect(bucket.objects.has(second.key)).toBe(true);
   });
 
   it("replaying the same key and input stores nothing and reserves nothing", async () => {
@@ -383,7 +408,7 @@ describe("uploading one WebP image to the private bucket (ADR-068)", () => {
 // A video is streamed to R2 with the browser's declared SHA-256, which R2
 // checks itself; the Worker never buffers the body (ADR-080).
 const VIDEO_BODY = new TextEncoder().encode("fake-mp4-bytes-for-streaming");
-const VIDEO_KEY = `assets/${SLUG}-${NOW}.mp4`;
+const VIDEO_KEY = `assets/${SLUG}-${NOW}-${SUFFIX}.mp4`;
 
 async function videoInput(
   overrides: Partial<Parameters<ReturnType<typeof setup>["upload"]>[0]> = {},

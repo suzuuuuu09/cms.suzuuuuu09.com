@@ -22,13 +22,13 @@ vi.mock("../durable-objects/write-coordinator", () => ({
 // The mock draft's frontmatter slug (apps/cms/src/server/mock/article-store.ts).
 const ARTICLE_ID = "blog/phase0-hello-world.md";
 const NOW = 1_700_000_000_000;
-const EXPECTED_KEY = `assets/phase0-hello-world-${NOW}.webp`;
+const EXPECTED_KEY = `assets/phase0-hello-world-${NOW}-0123abcd.webp`;
 const BODY = webpBytes("image");
 
 const testAuth = useTestAuth();
 
 const VIDEO_BODY = new TextEncoder().encode("fake-mp4-over-http");
-const VIDEO_KEY = `assets/phase0-hello-world-${NOW}.mp4`;
+const VIDEO_KEY = `assets/phase0-hello-world-${NOW}-0123abcd.mp4`;
 
 function createApp(bucket?: FakeAssetBucket, reserve?: FakeReserve) {
   return createCmsServerApi({
@@ -38,6 +38,7 @@ function createApp(bucket?: FakeAssetBucket, reserve?: FakeReserve) {
         bucket,
         reserveR2Write: (reserve ?? fakeReserve()).reserveR2Write,
         now: () => NOW,
+        randomSuffix: () => "0123abcd",
       },
     }),
   });

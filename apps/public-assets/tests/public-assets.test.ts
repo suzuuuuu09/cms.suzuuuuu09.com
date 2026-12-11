@@ -11,6 +11,14 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vite-plu
 
 const PUBLIC_CACHE_CONTROL = "public, max-age=31536000, immutable";
 
+function expectSecurityHeaders(
+  res: { headers: { get(name: string): string | null } },
+  label?: string,
+): void {
+  expect(res.headers.get("x-content-type-options"), label).toBe("nosniff");
+  expect(res.headers.get("content-security-policy"), label).toBe("default-src 'none'; sandbox");
+}
+
 let script: string;
 let storageDir: string;
 let worker: Miniflare | undefined;
@@ -106,6 +114,7 @@ describe("public asset delivery worker (ADR-084)", () => {
       expect(res.headers.get("content-type"), filename).toBe(contentType);
       expect(res.headers.get("etag"), filename).toMatch(/^".+"$/);
       expect(res.headers.get("cache-control"), filename).toBe(PUBLIC_CACHE_CONTROL);
+      expectSecurityHeaders(res, filename);
       expect(res.headers.get("content-length"), filename).toBe(
         String(new TextEncoder().encode(text).byteLength),
       );
@@ -129,6 +138,7 @@ describe("public asset delivery worker (ADR-084)", () => {
     const second = await started.dispatchFetch(assetUrl(filename));
     expect(second.status).toBe(200);
     expect(second.headers.get("cache-control")).toBe(PUBLIC_CACHE_CONTROL);
+    expectSecurityHeaders(second);
     expect(await second.text()).toBe("cached-body");
     expect((await counts(started)).gets).toEqual([key]);
   });
@@ -186,12 +196,14 @@ describe("public asset delivery worker (ADR-084)", () => {
     expect(res.headers.get("content-type")).toBe("video/mp4");
     expect(res.headers.get("etag")).toMatch(/^".+"$/);
     expect(res.headers.get("cache-control")).toBe(PUBLIC_CACHE_CONTROL);
+    expectSecurityHeaders(res);
     expect(res.headers.get("content-length")).toBe(String(text.length));
     expect(await res.text()).toBe("");
     expect(await counts(started)).toEqual({ gets: [key], heads: [] });
 
     const again = await started.dispatchFetch(assetUrl(filename), { method: "HEAD" });
     expect(again.status).toBe(200);
+    expectSecurityHeaders(again);
     expect(await again.text()).toBe("");
     expect(await counts(started)).toEqual({ gets: [key], heads: [] });
   });
@@ -208,6 +220,7 @@ describe("public asset delivery worker (ADR-084)", () => {
       headers: { Range: "bytes=4-9" },
     });
     expect(ranged.status).toBe(206);
+    expectSecurityHeaders(ranged);
     expect(ranged.headers.get("content-range")).toBe(`bytes 4-9/${text.length}`);
     expect(ranged.headers.get("content-length")).toBe("6");
     expect(await ranged.text()).toBe(text.slice(4, 10));
@@ -243,6 +256,7 @@ describe("public asset delivery worker (ADR-084)", () => {
       headers: { Range: "bytes=4-9" },
     });
     expect(fromCache.status).toBe(206);
+    expectSecurityHeaders(fromCache);
     expect(fromCache.headers.get("content-range")).toBe(`bytes 4-9/${text.length}`);
     expect(await fromCache.text()).toBe(text.slice(4, 10));
     expect(await counts(started)).toEqual({ gets: [], heads: [] });
@@ -309,6 +323,26 @@ describe("public asset delivery worker (ADR-084)", () => {
     expect(suffix.headers.get("content-range")).toBe(`bytes 0-${text.length - 1}/${text.length}`);
     expect(await suffix.text()).toBe(text);
     expect(await counts(started)).toEqual({ gets: [], heads: [] });
+  });
+
+  it("answers a Range on a zero-byte object with 416, never a 206 with an empty span", async () => {
+    const started = await startWorker();
+    const filename = "empty-1700000000000.mp4";
+    const key = `assets/${filename}`;
+    await seed(started, key, "", "video/mp4");
+    await resetCounts(started);
+
+    const res = await started.dispatchFetch(assetUrl(filename), {
+      headers: { Range: "bytes=0-0" },
+    });
+
+    expect(res.status).toBe(416);
+    // workerd throws a ranged get on an empty object, so the total is
+    // unknown within the one allowed read and left open (ADR-084); what
+    // matters here is that no 206 with an empty span is invented.
+    expect(res.headers.get("content-range")).toBe("bytes */*");
+    expect(await res.text()).toBe("");
+    expect((await counts(started)).gets).toEqual([key]);
   });
 
   it("caches a missing key as 404 for 60 seconds without re-reading the bucket", async () => {
