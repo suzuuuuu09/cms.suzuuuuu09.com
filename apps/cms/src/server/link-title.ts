@@ -8,6 +8,7 @@ import { decodeHTML } from "entities";
 const MAX_REDIRECTS = 5;
 const MAX_BODY_BYTES = 512 * 1024;
 const TIMEOUT_MS = 5_000;
+const MAX_TITLE_SOURCE_CHARS = 4096;
 
 const IPV4_LITERAL = /^\d+\.\d+\.\d+\.\d+$/;
 
@@ -146,20 +147,101 @@ function decoderFor(label: string | null): TextDecoder {
 // eslint-disable-next-line no-control-regex -- removing C0/DEL controls is the point (ADR-076).
 const NON_WHITESPACE_CONTROLS = /[\u0000-\u0008\u000B\u000E-\u001F\u007F]/g;
 
+const WHITESPACE_CHAR = /\s/;
+
+function matchesTagNeedle(html: string, index: number, needle: string): boolean {
+  if (index + needle.length > html.length) {
+    return false;
+  }
+  for (let offset = 0; offset < needle.length; offset += 1) {
+    let code = html.charCodeAt(index + offset);
+    // ASCII folding only: HTML tag names are ASCII case-insensitive, and
+    // lowercasing the whole body could change its length (for example
+    // U+0130), which would shift every index taken from the copy.
+    if (code >= 65 && code <= 90) {
+      code += 32;
+    }
+    if (code !== needle.charCodeAt(offset)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * Finds a tag needle such as `<title` or `</title` case-insensitively.
+ * Resuming `indexOf("<")` from each candidate keeps the scan linear in
+ * the body size, unlike a regex that retries from every `<title` when
+ * no closing tag follows (quadratic on hostile input).
+ */
+function findTagStart(html: string, needle: string, from: number): number {
+  let index = html.indexOf("<", from);
+  while (index !== -1) {
+    if (matchesTagNeedle(html, index, needle)) {
+      return index;
+    }
+    index = html.indexOf("<", index + 1);
+  }
+  return -1;
+}
+
 function extractTitle(html: string): string | null {
-  const match = /<title[^>]*>([\s\S]*?)<\/title\s*>/i.exec(html);
-  if (!match) {
+  let searchFrom = 0;
+  while (searchFrom <= html.length) {
+    const openStart = findTagStart(html, "<title", searchFrom);
+    if (openStart === -1) {
+      return null;
+    }
+
+    // Only `>`, whitespace, or `/` may follow the tag name, so lookalikes
+    // such as `<titlex>` are not title elements.
+    const afterOpen = html[openStart + 6];
+    if (afterOpen === undefined) {
+      return null;
+    }
+    if (afterOpen !== ">" && afterOpen !== "/" && !WHITESPACE_CHAR.test(afterOpen)) {
+      searchFrom = openStart + 6;
+      continue;
+    }
+
+    const openEnd = html.indexOf(">", openStart + 6);
+    if (openEnd === -1) {
+      return null;
+    }
+    const contentStart = openEnd + 1;
+
+    let closeSearchFrom = contentStart;
+    while (closeSearchFrom <= html.length) {
+      const closeStart = findTagStart(html, "</title", closeSearchFrom);
+      if (closeStart === -1) {
+        return null;
+      }
+
+      let cursor = closeStart + 7;
+      while (cursor < html.length && WHITESPACE_CHAR.test(html.charAt(cursor))) {
+        cursor += 1;
+      }
+      if (html.charAt(cursor) === ">") {
+        // Bound the tag-stripping and entity-decoding work by real title
+        // lengths: a hostile body can pad `<title>` with far more fake
+        // markup than any genuine title contains.
+        const raw = html.slice(
+          contentStart,
+          Math.min(closeStart, contentStart + MAX_TITLE_SOURCE_CHARS),
+        );
+        // Character references follow the HTML rules (full named table, and
+        // numeric references such as &#0; or surrogates become U+FFFD);
+        // control characters other than whitespace are dropped.
+        const text = decodeHTML(raw.replace(/<[^<>]*>/g, "")).replace(NON_WHITESPACE_CONTROLS, "");
+        const collapsed = text.replace(/\s+/g, " ").trim();
+        return collapsed === "" ? null : collapsed;
+      }
+
+      closeSearchFrom = closeStart + 7;
+    }
     return null;
   }
-  // Character references follow the HTML rules (full named table, and
-  // numeric references such as &#0; or surrogates become U+FFFD); control
-  // characters other than whitespace are dropped from the title text.
-  const text = decodeHTML((match[1] ?? "").replace(/<[^>]*>/g, "")).replace(
-    NON_WHITESPACE_CONTROLS,
-    "",
-  );
-  const collapsed = text.replace(/\s+/g, " ").trim();
-  return collapsed === "" ? null : collapsed;
+  return null;
 }
 
 export function createLinkTitleFetcher(
