@@ -2920,19 +2920,22 @@ export function ArticleEditor({
   // from on-this-device-waiting-for-GitHub, and stamps the last GitHub save.
   // Below lg the badge shares one row with 保存・その他・記事情報 (ADR-087),
   // so each state carries a short form; one cascade keeps the two in step.
+  // The dot colour follows the same cascade as the words (ADR-088): the text
+  // stays the source of truth, the dot only makes the state findable at a glance.
   const syncStatus = saving
-    ? { long: "GitHub に保存中…", short: "保存中…" }
+    ? { long: "GitHub に保存中…", short: "保存中…", tone: "bg-primary" }
     : hasUnsyncedChange
       ? localSavePending
-        ? { long: "端末に未保存", short: "端末未保存" }
-        : { long: "端末に保存済み・GitHub 待ち", short: "GitHub 待ち" }
+        ? { long: "端末に未保存", short: "端末未保存", tone: "bg-warning" }
+        : { long: "端末に保存済み・GitHub 待ち", short: "GitHub 待ち", tone: "bg-warning" }
       : effectiveMissing
-        ? { long: "リモートに記事なし", short: "記事なし" }
+        ? { long: "リモートに記事なし", short: "記事なし", tone: "bg-destructive" }
         : {
             long: lastRemoteSavedAt
               ? `GitHub と一致（${formatSaveClock(lastRemoteSavedAt)} 保存）`
               : "GitHub と一致",
             short: "一致",
+            tone: "bg-success",
           };
 
   // First field blocking the save, for the status row's link into the panel.
@@ -2979,11 +2982,15 @@ export function ArticleEditor({
           {/* The short form is aria-hidden below lg so the live region
               announces the long form (sr-only) once, not both. */}
           <Badge
-            variant={hasUnsyncedChange || saving ? "secondary" : "outline"}
-            className="min-w-0 lg:order-1"
+            variant="outline"
+            className="inline-flex min-w-0 items-center gap-1.5 bg-card font-medium text-foreground lg:order-1"
             role="status"
             aria-live="polite"
           >
+            <span
+              aria-hidden="true"
+              className={`h-2 w-2 shrink-0 rounded-full ${syncStatus.tone}${saving ? " motion-safe:animate-pulse" : ""}`}
+            />
             <span aria-hidden="true" title={syncStatus.long} className="truncate lg:hidden">
               {syncStatus.short}
             </span>
@@ -2991,13 +2998,13 @@ export function ArticleEditor({
             <span className="sr-only lg:hidden">{syncStatus.long}</span>
           </Badge>
           {/* Phone keeps the bottom edge for the keyboard toolbar (ADR-043), so the count sits here. */}
-          <span className="min-w-0 truncate text-muted-foreground lg:hidden lg:order-12">
+          <span className="min-w-0 truncate text-xs tabular-nums text-muted-foreground lg:hidden lg:order-12">
             <DocumentCountShort count={count} />
           </span>
           {client && (
             <Button
               size="sm"
-              variant="outline"
+              variant="default"
               className="lg:order-2"
               disabled={saveDisabled}
               onClick={() => void handleManualSave()}

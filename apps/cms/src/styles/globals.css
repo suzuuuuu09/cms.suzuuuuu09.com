@@ -2,55 +2,62 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
+/* ADR-088 （藍と墨）: slightly blue-tinted paper white and ink text, with a
+   single indigo accent. Text, the focus ring, and the status colours are
+   checked against WCAG AA in tests/a11y-css.test.ts. */
 :root {
-  --background: oklch(0.99 0 0);
-  --foreground: oklch(0.145 0 0);
+  --background: oklch(0.98 0.004 255);
+  --foreground: oklch(0.25 0.025 265);
   --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
+  --card-foreground: oklch(0.25 0.025 265);
   --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.205 0 0);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.96 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.96 0 0);
-  --muted-foreground: oklch(0.5 0 0);
-  --accent: oklch(0.96 0 0);
-  --accent-foreground: oklch(0.205 0 0);
+  --popover-foreground: oklch(0.25 0.025 265);
+  --primary: oklch(0.4 0.11 262);
+  --primary-foreground: oklch(0.985 0.003 255);
+  --secondary: oklch(0.955 0.008 255);
+  --secondary-foreground: oklch(0.25 0.025 265);
+  --muted: oklch(0.955 0.008 255);
+  --muted-foreground: oklch(0.5 0.02 260);
+  --accent: oklch(0.94 0.02 262);
+  --accent-foreground: oklch(0.33 0.1 262);
   /* Darker than the previous 0.577 so destructive text reaches WCAG AA (4.5:1)
      on the background, on muted surfaces, and under its own foreground. */
   --destructive: oklch(0.52 0.2 27.325);
   --destructive-foreground: oklch(0.985 0 0);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.6 0 0);
+  --success: oklch(0.5 0.12 150);
+  --warning: oklch(0.55 0.12 70);
+  --border: oklch(0.9 0.01 255);
+  --input: oklch(0.9 0.01 255);
+  --ring: oklch(0.5 0.13 262);
   --radius: 0.625rem;
   color-scheme: light;
 }
 
 .dark {
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.19 0 0);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.19 0 0);
-  --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.922 0 0);
-  --primary-foreground: oklch(0.205 0 0);
-  --secondary: oklch(0.269 0 0);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.269 0 0);
-  --accent-foreground: oklch(0.985 0 0);
+  --background: oklch(0.19 0.012 265);
+  --foreground: oklch(0.94 0.008 255);
+  --card: oklch(0.225 0.014 265);
+  --card-foreground: oklch(0.94 0.008 255);
+  --popover: oklch(0.225 0.014 265);
+  --popover-foreground: oklch(0.94 0.008 255);
+  --primary: oklch(0.76 0.09 262);
+  --primary-foreground: oklch(0.2 0.02 265);
+  --secondary: oklch(0.27 0.015 265);
+  --secondary-foreground: oklch(0.94 0.008 255);
+  --muted: oklch(0.27 0.015 265);
+  --muted-foreground: oklch(0.72 0.015 260);
+  --accent: oklch(0.3 0.04 262);
+  --accent-foreground: oklch(0.9 0.04 262);
   --destructive: oklch(0.704 0.191 22.216);
   /* Near-white text on this light red was only about 2.8:1; dark text on it
      keeps destructive buttons and badges readable while the red itself stays
      light enough to read as text on the dark background. */
   --destructive-foreground: oklch(0.145 0 0);
+  --success: oklch(0.75 0.13 150);
+  --warning: oklch(0.8 0.13 75);
   --border: oklch(1 0 0 / 12%);
   --input: oklch(1 0 0 / 16%);
-  --ring: oklch(0.556 0 0);
+  --ring: oklch(0.7 0.1 262);
   color-scheme: dark;
 }
 
@@ -71,6 +78,8 @@
   --color-accent-foreground: var(--accent-foreground);
   --color-destructive: var(--destructive);
   --color-destructive-foreground: var(--destructive-foreground);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
@@ -90,6 +99,85 @@
     font-family:
       ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
       "Hiragino Sans", "Noto Sans JP", sans-serif;
+  }
+}
+
+/* Atomic Editor themes itself from --atomic-editor-* variables, with dark
+   fallbacks baked into the package (see atomic-theme.js and
+   styles/inline-preview.css in @atomic-editor/editor). Mapping them onto the
+   CMS variables here keeps the body readable in the light theme and in step
+   with the rest of the UI; the fallback colours would otherwise be a dark
+   palette on a light background. The measure stays unbounded below lg so a
+   phone uses the full width, and only caps the line length at lg and up
+   (ADR-088). Heading sizes in the package are relative (em), so setting the
+   body size here scales them along instead of overriding them. */
+.atomic-cm-editor {
+  --atomic-editor-font:
+    ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
+    "Hiragino Sans", "Noto Sans JP", sans-serif;
+  --atomic-editor-body-size: 1rem;
+  --atomic-editor-body-leading: 1.8;
+  --atomic-editor-measure: none;
+  --atomic-editor-fg: var(--foreground);
+  --atomic-editor-fg-muted: var(--muted-foreground);
+  --atomic-editor-fg-faint: var(--muted-foreground);
+  --atomic-editor-bg: var(--background);
+  --atomic-editor-bg-surface: var(--card);
+  --atomic-editor-bg-panel: var(--muted);
+  --atomic-editor-border: var(--border);
+  --atomic-editor-accent: var(--primary);
+  --atomic-editor-accent-bright: var(--primary);
+  --atomic-editor-accent-soft: var(--primary);
+  --atomic-editor-link: var(--primary);
+  --atomic-editor-link-hover: var(--primary);
+  --atomic-editor-code-bg: var(--muted);
+  --atomic-editor-code-rail: var(--primary);
+  --atomic-editor-selection-bg: color-mix(in oklch, var(--primary) 22%, transparent);
+  --atomic-editor-search-bg: color-mix(in srgb, var(--primary) 20%, transparent);
+  --atomic-editor-search-bg-active: color-mix(in srgb, var(--primary) 40%, transparent);
+  /* Syntax tokens reuse the CMS palette instead of the package's dark-tuned
+     pastels, several of which are near-white on a light background. */
+  --atomic-editor-hl-keyword: var(--primary);
+  --atomic-editor-hl-string: var(--foreground);
+  --atomic-editor-hl-number: var(--muted-foreground);
+  --atomic-editor-hl-comment: var(--muted-foreground);
+  --atomic-editor-hl-type: var(--primary);
+  --atomic-editor-hl-function: var(--primary);
+  --atomic-editor-hl-property: var(--foreground);
+  --atomic-editor-hl-regexp: var(--destructive);
+  --atomic-editor-hl-escape: var(--primary);
+  --atomic-editor-hl-tag: var(--primary);
+  --atomic-editor-hl-variable: var(--foreground);
+  --atomic-editor-hl-operator: var(--muted-foreground);
+  --atomic-editor-hl-invalid: var(--destructive);
+}
+
+@media (min-width: 64rem) {
+  .atomic-cm-editor {
+    /* 42em of text plus the 2rem inline padding on each side below. */
+    --atomic-editor-measure: calc(42em + 4rem);
+  }
+}
+
+/* Body padding and caret have no package variable, so they are set directly
+   on CodeMirror's content element. The three-class selector outranks both
+   the package stylesheet (.atomic-cm-editor .cm-content) and the generated
+   EditorView.theme rules, whichever order they load in. The bottom padding
+   stays the package theme's 40vh: it keeps the last line (and the caret)
+   reachable above the on-screen keyboard, which a fixed 16px would lose.
+   Selection colour goes through --atomic-editor-selection-bg instead,
+   because the package's focused-selection selector outranks any flat
+   .cm-selectionBackground rule written here. */
+.atomic-cm-editor .cm-editor .cm-content {
+  padding-inline: 1rem;
+  padding-top: 1rem;
+  caret-color: var(--primary);
+}
+
+@media (min-width: 64rem) {
+  .atomic-cm-editor .cm-editor .cm-content {
+    padding-inline: 2rem;
+    padding-top: 2rem;
   }
 }
 

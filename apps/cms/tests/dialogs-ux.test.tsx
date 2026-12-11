@@ -549,8 +549,8 @@ describe("dialogs returning focus to their opener", () => {
   });
 });
 
-describe("selected states that do not rely on colour alone", () => {
-  it("marks the chosen kind tab and the open article with weight and underline", () => {
+describe("selected states in the indigo accent (ADR-088)", () => {
+  it("marks the chosen kind tab and the open article with the accent band", () => {
     const host = mount(
       createElement(ArticleList, {
         articles: [article("blog/open.md", { title: "開いている記事" })],
@@ -562,14 +562,26 @@ describe("selected states that do not rely on colour alone", () => {
 
     const chosenTab = buttonNamed(host, "ブログ");
     expect(chosenTab?.getAttribute("aria-pressed")).toBe("true");
-    expect(chosenTab?.className).toContain("font-bold");
-    expect(chosenTab?.className).toContain("underline");
-    expect(buttonNamed(host, "作品")?.className).not.toContain("underline");
+    expect(chosenTab?.className).toContain("text-primary");
+    expect(chosenTab?.className).toContain("font-semibold");
+    expect(chosenTab?.className).toContain("border-b-2");
+    expect(chosenTab?.className).toContain("-mb-px");
+    expect(chosenTab?.className).toContain("border-primary");
+    expect(chosenTab?.className).not.toContain("font-bold");
+    expect(chosenTab?.className).not.toContain("underline");
+    expect(buttonNamed(host, "作品")?.className).not.toContain("border-primary");
 
     const currentRow = host.querySelector('a[aria-current="page"]');
     expect(currentRow).not.toBeNull();
+    expect(currentRow?.className).toContain("aria-[current=page]:bg-accent");
+    expect(currentRow?.className).toContain("border-l-[3px]");
+    expect(currentRow?.className).toContain("aria-[current=page]:border-l-primary");
     const title = currentRow?.querySelector("span");
-    expect(title?.className).toContain("font-bold");
+    expect(title?.className).toContain("text-[15px]");
+    // Weight marks the open article too, so the cue is not colour alone.
+    expect(title?.className).toContain("font-semibold");
+    expect(title?.className).toContain("line-clamp-2");
+    expect(title?.className).toContain("text-accent-foreground");
     expect(title?.textContent).toContain("開いている記事");
   });
 });

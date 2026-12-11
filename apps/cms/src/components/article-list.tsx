@@ -263,20 +263,28 @@ export function ArticleList({
     .filter((article) => matchesArticleFilter(article, view))
     .sort(SORT_ORDERS[view.sort].compare);
 
-  const selectClass = "h-8 min-w-0 rounded-md border border-border bg-background px-2 text-xs";
+  const selectClass =
+    "h-9 min-w-0 rounded-md border border-input bg-card px-3 text-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
   return (
     <>
-      <div role="group" aria-label="種別" className="flex gap-1 border-b border-border px-2 py-1">
+      <div role="group" aria-label="種別" className="flex gap-1 border-b border-border px-2">
         {TYPE_TABS.map(({ type, label }) => (
           <Button
             key={type}
             size="sm"
-            variant={view.type === type ? "secondary" : "ghost"}
+            // Ghost for both: a secondary fill on the chosen tab would add a
+            // second cue on top of the band (ADR-088).
+            variant="ghost"
             aria-pressed={view.type === type}
-            // The secondary tint alone is nearly invisible in light mode, so
-            // the chosen tab also gets weight and an underline (not colour only).
-            className={view.type === type ? "font-bold underline underline-offset-4" : undefined}
+            // ADR-088: the band sits on the row's bottom border (-mb-px), so
+            // the row carries no bottom padding for it to overlap. Every tab
+            // keeps the same-width band so selecting one does not shift the row.
+            className={
+              view.type === type
+                ? "-mb-px h-10 rounded-none border-b-2 border-primary px-3 text-sm font-semibold text-primary"
+                : "-mb-px h-10 rounded-none border-b-2 border-transparent px-3 text-sm text-muted-foreground hover:text-foreground"
+            }
             onClick={() => update({ type })}
           >
             {label}
@@ -291,7 +299,7 @@ export function ArticleList({
           placeholder="タイトル・スラッグ・IDで検索"
           value={view.query}
           onChange={(event) => update({ query: event.target.value })}
-          className="h-8 rounded-md border border-border bg-background px-2 text-sm"
+          className="h-9 rounded-md border border-input bg-card px-3 text-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         />
         {/* Two per row: three side by side in the 288px pane cut every label short. */}
         <div className="grid grid-cols-2 gap-1">
@@ -368,25 +376,25 @@ export function ArticleList({
         </div>
       )}
       {view.removed && removedArticles === null && !removedError && (
-        <p className="px-4 py-2 text-sm text-muted-foreground">読み込み中…</p>
+        <p className="px-4 py-6 text-sm text-muted-foreground">読み込み中…</p>
       )}
       {view.removed && removedArticles !== null && articlesOfType.length === 0 && (
-        <p className="px-4 py-2 text-sm text-muted-foreground">
+        <p className="px-4 py-6 text-sm text-muted-foreground">
           この種別の破棄・削除済みの記事はありません。
         </p>
       )}
 
       {!view.removed && loading && articlesOfType.length === 0 && (
-        <p role="status" className="px-4 py-2 text-sm text-muted-foreground">
+        <p role="status" className="px-4 py-6 text-sm text-muted-foreground">
           読み込み中…
         </p>
       )}
       {!view.removed && !loading && articlesOfType.length === 0 && (
-        <p className="px-4 py-2 text-sm text-muted-foreground">この種別の記事はありません。</p>
+        <p className="px-4 py-6 text-sm text-muted-foreground">この種別の記事はありません。</p>
       )}
 
       {articlesOfType.length > 0 && visibleArticles.length === 0 && (
-        <div className="flex flex-col items-start gap-2 px-4 py-2">
+        <div className="flex flex-col items-start gap-2 px-4 py-6">
           <p className="text-sm text-muted-foreground">条件に合う記事はありません。</p>
           <Button
             size="sm"
@@ -408,21 +416,23 @@ export function ArticleList({
           const deployUnknown = deploy?.status?.status === "unknown";
           return (
             <li key={article.id} className="flex items-start">
+              {/* The transparent 3px band on every row keeps titles aligned when
+                  the open article swaps it for the indigo one (ADR-088). */}
               <a
                 href={articleHref(view, article.id)}
                 aria-current={article.id === currentId ? "page" : undefined}
-                className="flex min-w-0 flex-1 flex-col gap-1 px-4 py-2 text-sm hover:bg-muted aria-[current=page]:bg-muted"
+                className="flex min-w-0 flex-1 flex-col gap-1 border-b border-b-border/60 border-l-[3px] border-l-transparent px-4 py-3 not-aria-[current=page]:hover:bg-muted aria-[current=page]:border-l-primary aria-[current=page]:bg-accent"
               >
                 <span
-                  className={
+                  className={`text-[15px] leading-snug line-clamp-2 ${
                     article.id === currentId
-                      ? "font-bold underline underline-offset-2"
-                      : "font-medium"
-                  }
+                      ? "font-semibold text-accent-foreground"
+                      : "font-medium text-foreground"
+                  }`}
                 >
                   {article.title || "（無題）"}
                 </span>
-                <span className="flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
+                <span className="flex flex-wrap items-center gap-1 text-xs tabular-nums text-muted-foreground">
                   <code>{article.id}</code>
                   {/* Removed articles carry no main state, so their rows get no publication badge. */}
                   {!view.removed && (
@@ -438,7 +448,12 @@ export function ArticleList({
                   {article.status !== "draft" && article.hasDraft && (
                     <Badge variant="outline">編集中</Badge>
                   )}
-                  {unsyncedIds.has(article.id) && <Badge variant="secondary">未同期</Badge>}
+                  {unsyncedIds.has(article.id) && (
+                    <Badge variant="secondary" className="gap-1">
+                      <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-warning" />
+                      未同期
+                    </Badge>
+                  )}
                   <span>更新 {formatUpdatedAt(article.updatedAt)}</span>
                 </span>
               </a>
