@@ -25,6 +25,20 @@ export interface FrontmatterIssue {
   message: string;
 }
 
+/**
+ * Frontmatter that cannot be edited field by field. Carries the same line and
+ * message `readFrontmatter` reports, so callers can surface it unchanged.
+ */
+export class InvalidFrontmatterError extends Error {
+  readonly line: number | null;
+
+  constructor(message: string, line: number | null) {
+    super(message);
+    this.name = "InvalidFrontmatterError";
+    this.line = line;
+  }
+}
+
 export function readFrontmatter(raw: string): FrontmatterReadResult {
   const doc = parseDocument(raw);
 
@@ -43,9 +57,27 @@ export function readFrontmatter(raw: string): FrontmatterReadResult {
   return { ok: true, fields: doc.toJS() as FrontmatterFields };
 }
 
+// Re-serializing a document with syntax errors keeps only the part that
+// parsed, silently dropping the rest, so such YAML must be refused before any
+// edit rather than rewritten (issue #106). Validity is judged exactly as
+// `readFrontmatter` judges it.
+function parseEditableDocument(raw: string) {
+  const doc = parseDocument(raw);
+
+  const error = doc.errors[0];
+  if (error) {
+    throw new InvalidFrontmatterError(error.message, error.linePos?.[0].line ?? null);
+  }
+  if (doc.contents !== null && !isMap(doc.contents)) {
+    throw new InvalidFrontmatterError("Frontmatter must be key: value pairs.", null);
+  }
+
+  return doc;
+}
+
 /** Sets one field in place; `null` leaves a blank `key:` instead of removing it. */
 export function editFrontmatterField(raw: string, key: string, value: unknown): string {
-  const doc = parseDocument(raw);
+  const doc = parseEditableDocument(raw);
   doc.set(key, value);
   return doc.toString(KEEP_EXISTING_STYLE);
 }
@@ -58,7 +90,7 @@ export function duplicateFrontmatter(
   raw: string,
   { slug, title }: { slug: string; title?: string },
 ): string {
-  const doc = parseDocument(raw);
+  const doc = parseEditableDocument(raw);
 
   doc.set("slug", slug);
   if (title !== undefined) {
