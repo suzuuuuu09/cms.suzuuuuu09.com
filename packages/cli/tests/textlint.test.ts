@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
@@ -82,6 +82,9 @@ self.addEventListener("message", async (event) => {
     "/textlint/../outside.txt",
     "/textlint/%2e%2e/outside.txt",
     "%2e%2e/outside.txt",
+    "linked-outside.txt",
+    "linked-dir/outside.txt",
+    "linked-inside.txt",
   ];
   const results = [];
   for (const url of urls) {
@@ -133,6 +136,30 @@ describe("the in-worker fetch shim", () => {
     }
     expect(reported).not.toContain("outside-body-xyz");
   });
+
+  it("refuses symlinks inside the worker directory that point outside it", async () => {
+    const workerDir = join(dir, "worker");
+    await mkdir(workerDir, { recursive: true });
+    await writeFile(join(dir, "outside.txt"), "outside-body-xyz");
+    await writeFile(join(workerDir, "real-inside.txt"), "inside-body");
+    // A lexical check passes all three links; only the realpath target
+    // distinguishes the two pointing outside from the one staying inside.
+    await symlink(join(dir, "outside.txt"), join(workerDir, "linked-outside.txt"));
+    await symlink(dir, join(workerDir, "linked-dir"), "dir");
+    await symlink(join(workerDir, "real-inside.txt"), join(workerDir, "linked-inside.txt"));
+    const workerFile = join(workerDir, "textlint-worker.js");
+    await writeFile(workerFile, FAKE_FETCH_WORKER);
+
+    const messages = await runTextlintWorkerFile(workerFile, { text: "文章です。", rules: {} });
+    const reported = messages[0]?.message ?? "";
+
+    expect(reported).toContain("linked-outside.txt:rejected");
+    expect(reported).toContain("linked-dir/outside.txt:rejected");
+    expect(reported).toContain("linked-inside.txt:200:inside-body");
+    // A missing file still takes the 404 path rather than a refusal.
+    expect(reported).toContain("/textlint/nope.dict:404");
+    expect(reported).not.toContain("outside-body-xyz");
+  });
 });
 
 // A stand-in for the generated worker: records any merged config and echoes
@@ -171,6 +198,32 @@ self.addEventListener("message", (event) => {
   }
 });
 self.postMessage({ command: "init" });
+`;
+
+// A stand-in worker that reports the environment it can see, so the host's
+// variables leaking into the worker thread is observable.
+const FAKE_ENV_WORKER = `
+self.addEventListener("message", (event) => {
+  const data = event.data;
+  if (data.command !== "lint") return;
+  self.postMessage({
+    command: "lint:result",
+    id: data.id,
+    result: {
+      messages: [
+        {
+          line: 1,
+          column: 1,
+          ruleId: "fake/env",
+          message: JSON.stringify({
+            secret: process.env.CMS_TEST_SECRET ?? null,
+            keys: Object.keys(process.env).sort(),
+          }),
+        },
+      ],
+    },
+  });
+});
 `;
 
 describe("running a worker file", () => {
@@ -225,4 +278,30 @@ describe("running a worker file", () => {
     // the suite) proves terminate() stopped the looped thread.
     expect(performance.now() - startedAt).toBeLessThan(4_000);
   }, 10_000);
+
+  it("does not pass the host environment to the worker", async () => {
+    const workerFile = join(dir, "textlint-worker.js");
+    await writeFile(workerFile, FAKE_ENV_WORKER);
+    const previous = process.env.CMS_TEST_SECRET;
+    process.env.CMS_TEST_SECRET = "host-only-secret-value";
+    try {
+      const messages = await runTextlintWorkerFile(workerFile, { text: "文章です。", rules: {} });
+
+      expect(messages).toEqual([
+        {
+          line: 1,
+          column: 1,
+          ruleId: "fake/env",
+          message: JSON.stringify({ secret: null, keys: [] }),
+        },
+      ]);
+      expect(messages[0]?.message ?? "").not.toContain("host-only-secret-value");
+    } finally {
+      if (previous === undefined) {
+        delete process.env.CMS_TEST_SECRET;
+      } else {
+        process.env.CMS_TEST_SECRET = previous;
+      }
+    }
+  });
 });
