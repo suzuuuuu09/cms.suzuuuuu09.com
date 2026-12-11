@@ -359,7 +359,7 @@ describe("settings dialog (ADR-073 PR 2)", () => {
     await fillField(host, "長辺の上限", "500");
     await fillField(host, "映像ビットレート", "9000");
     await fillField(host, "最大 fps", "15");
-    await clickInDialog(host, "初期値に戻す");
+    await clickInDialog(host, "初期値に戻す（保存が必要です）");
 
     expect(fieldByLabel(dialogOf(host), "画質").value).toBe("75");
     expect(fieldByLabel(dialogOf(host), "長辺の上限").value).toBe("1200");
@@ -751,7 +751,7 @@ describe("settings dialog (ADR-073 PR 2)", () => {
     );
 
     await fillTextlint(host, '{"preset-ai-words-ja": false}');
-    await clickInDialog(host, "初期値に戻す");
+    await clickInDialog(host, "初期値に戻す（保存が必要です）");
 
     expect(textlintField(host).value).toBe("{}");
     expect(puts(requests)).toHaveLength(0);
@@ -843,5 +843,90 @@ describe("settings dialog (ADR-073 PR 2)", () => {
 
     expect(dialogOf(host).textContent).not.toContain("設定に違いはありません");
     expect(puts(requests)).toHaveLength(1);
+  });
+
+  it("summarises the input errors with their count beside the save buttons", async () => {
+    const { client, requests } = createSettingsFakeClient({
+      get: () => jsonOk(makeDocument()),
+      put: () => expect.unreachable("invalid settings must not be sent"),
+    });
+    const { host } = await mountDialog(client);
+
+    await openDialog(host);
+    await waitFor(() => fieldByLabel(dialogOf(host), "画質").value === "80", "loaded form");
+
+    await fillField(host, "画質", "0");
+    await fillField(host, "映像ビットレート", "199");
+    await clickInDialog(host, "保存");
+
+    const dialog = dialogOf(host);
+    expect(dialog.textContent).toContain("入力エラーが 2 件あります。");
+    expect(dialog.textContent).toContain("画質：画質は1〜100の整数で入力してください。");
+    expect(dialog.textContent).toContain(
+      "映像ビットレート：映像ビットレートは200〜20000の整数で入力してください。",
+    );
+    expect(puts(requests)).toHaveLength(0);
+  });
+
+  it("asks before discarding unsaved changes on close, and does not ask after saving", async () => {
+    const { client } = createSettingsFakeClient({
+      get: () => jsonOk(makeDocument()),
+      put: (body) => jsonOk({ revision: "rev-2", settings: body.settings }),
+    });
+    const { host } = await mountDialog(client);
+    await openDialog(host);
+    await waitFor(() => fieldByLabel(dialogOf(host), "画質").value === "80", "loaded form");
+
+    const confirm = vi.fn(() => false);
+    vi.stubGlobal("confirm", confirm);
+    try {
+      await fillField(host, "画質", "90");
+      await clickInDialog(host, "閉じる");
+
+      expect(confirm).toHaveBeenCalledTimes(1);
+      expect(dialogOf(host).open).toBe(true);
+
+      confirm.mockReturnValue(true);
+      await clickInDialog(host, "閉じる");
+      expect(dialogOf(host).open).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("moves focus to the conflict box and makes adopting the latest the primary choice", async () => {
+    const loaded = makeDocument({
+      settings: makeSettings({
+        image: { format: "webp", quality: 75, maxLongEdgePx: 1200, allowLargerOutput: true },
+      }),
+    });
+    const latest: SettingsDocument = {
+      revision: "rev-9",
+      settings: makeSettings({
+        image: { format: "webp", quality: 90, maxLongEdgePx: 1500, allowLargerOutput: true },
+      }),
+    };
+    const { client } = createSettingsFakeClient({
+      get: () => jsonOk(loaded),
+      put: () => jsonErr(409, "REVISION_CONFLICT", "changed elsewhere", { latest }),
+    });
+    const { host } = await mountDialog(client);
+
+    await openDialog(host);
+    await waitFor(() => fieldByLabel(dialogOf(host), "画質").value === "75", "loaded form");
+    await fillField(host, "画質", "80");
+    await clickInDialog(host, "保存");
+    await waitFor(
+      () => dialogOf(host).textContent?.includes("設定の競合") ?? false,
+      "conflict box",
+    );
+
+    const dialog = dialogOf(host);
+    const conflictBox = [...dialog.querySelectorAll("div")].find((item) =>
+      item.textContent?.includes("設定の競合"),
+    );
+    expect(document.activeElement).toBe(conflictBox);
+    expect(buttonByText(dialog, "最新の設定を使う").className).toContain("bg-primary");
+    expect(buttonByText(dialog, "自分の設定で上書きする").className).toContain("border");
   });
 });

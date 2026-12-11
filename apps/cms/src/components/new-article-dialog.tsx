@@ -67,6 +67,8 @@ export function NewArticleDialog({ client, onCreated }: NewArticleDialogProps) {
       <dialog
         ref={dialogRef}
         aria-labelledby="new-article-heading"
+        // Closing now would not stop the request, which then opens the new article unexpectedly.
+        onCancel={(event) => submitting && event.preventDefault()}
         className="m-auto w-[min(28rem,calc(100%-2rem))] rounded-lg border border-border bg-background p-4 text-foreground backdrop:bg-black/40"
       >
         <form className="flex flex-col gap-4" onSubmit={(event) => void handleSubmit(event)}>
@@ -100,7 +102,12 @@ export function NewArticleDialog({ client, onCreated }: NewArticleDialogProps) {
           />
 
           <div className="flex justify-end gap-2">
-            <Button type="button" variant="outline" onClick={() => dialogRef.current?.close()}>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={submitting}
+              onClick={() => dialogRef.current?.close()}
+            >
               キャンセル
             </Button>
             <Button type="submit" disabled={submitting}>
