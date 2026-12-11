@@ -225,19 +225,6 @@ export function ConfirmActionDialog<T>({
                 {successLabel}（{successSha.slice(0, 7)}）
               </p>
             )}
-
-            {showRetry && (
-              <div>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={busy}
-                  onClick={() => void runPrepare()}
-                >
-                  再試行
-                </Button>
-              </div>
-            )}
           </div>
 
           <div className={DIALOG_FOOTER_CLASS}>
@@ -252,6 +239,12 @@ export function ConfirmActionDialog<T>({
                 >
                   キャンセル
                 </Button>
+                {/* In the footer, not the body: the footer is what stays in view (ADR-089 Decision 1). */}
+                {showRetry && (
+                  <Button variant="outline" disabled={busy} onClick={() => void runPrepare()}>
+                    再試行
+                  </Button>
+                )}
                 <Button
                   variant={confirmVariant}
                   disabled={!canAct}

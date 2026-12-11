@@ -579,7 +579,7 @@ export function SettingsDialog({ client, onSettingsChange }: SettingsDialogProps
                   <summary className="cursor-pointer">詳しく</summary>
                   <p>
                     {
-                      "初期設定のルールへの上書きです。空の{}は初期設定のままです。指定したルールのオプションは初期値と深くマージされず丸ごと置き換わります。プリセットで一部のサブルールだけを指定した場合は、指定しなかったサブルールは初期値のままです。プリセット名にtrue / falseを指定すると、配下の全サブルールに適用されます。バンドルにないルールは追加できません。"
+                      "指定したルールのオプションは初期値と深くマージされず丸ごと置き換わります。プリセットで一部のサブルールだけを指定した場合は、指定しなかったサブルールは初期値のままです。プリセット名にtrue / falseを指定すると、配下の全サブルールに適用されます。バンドルにないルールは追加できません。"
                     }
                   </p>
                 </details>
@@ -651,32 +651,6 @@ export function SettingsDialog({ client, onSettingsChange }: SettingsDialogProps
                 </div>
               )}
 
-              {saved && (
-                <p role="status" className="inline-flex items-center gap-1 text-sm text-success">
-                  <Check className="h-4 w-4" aria-hidden />
-                  保存しました。
-                </p>
-              )}
-
-              {saveError && (
-                <p role="alert" className={FIELD_ERROR_CLASS}>
-                  {saveError.kind === "api" ? (
-                    <>
-                      保存できませんでした。
-                      <ApiErrorText parts={saveError.parts} />
-                    </>
-                  ) : (
-                    saveError.text
-                  )}
-                </p>
-              )}
-
-              {errorEntries.length > 0 && (
-                <p role="alert" className={FIELD_ERROR_CLASS}>
-                  {errorEntries.length} 件の項目を直してください。
-                </p>
-              )}
-
               <div>
                 <Button
                   type="button"
@@ -690,6 +664,38 @@ export function SettingsDialog({ client, onSettingsChange }: SettingsDialogProps
                 </Button>
               </div>
             </div>
+
+            {/* Outside the scrolling body so the outcome of 保存 is seen even when
+                the form is scrolled away from it on a phone (ADR-089 Decision 1). */}
+            {(saved || saveError || errorEntries.length > 0) && (
+              <div className="flex flex-col gap-1 border-t border-border px-4 pt-3">
+                {saved && (
+                  <p role="status" className="inline-flex items-center gap-1 text-sm text-success">
+                    <Check className="h-4 w-4" aria-hidden />
+                    保存しました。
+                  </p>
+                )}
+
+                {saveError && (
+                  <p role="alert" className={FIELD_ERROR_CLASS}>
+                    {saveError.kind === "api" ? (
+                      <>
+                        保存できませんでした。
+                        <ApiErrorText parts={saveError.parts} />
+                      </>
+                    ) : (
+                      saveError.text
+                    )}
+                  </p>
+                )}
+
+                {errorEntries.length > 0 && (
+                  <p role="alert" className={FIELD_ERROR_CLASS}>
+                    {errorEntries.length} 件の項目を直してください。
+                  </p>
+                )}
+              </div>
+            )}
 
             <div className={DIALOG_FOOTER_CLASS}>
               <Button

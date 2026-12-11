@@ -1,9 +1,9 @@
 // ADR-089 Decision 6: the screens drifted apart when each one spelled out its
 // own input, list row and dialog classes, so the shared looks live here.
 
-/** Text inputs, selects and textareas. 16px on a phone so iOS does not zoom in. */
+/** Text inputs, selects and textareas. 16px on any touch screen (landscape phones too) so iOS does not zoom in. */
 export const FIELD_CLASS =
-  "w-full rounded-md border border-input bg-card px-3 py-2 text-base text-foreground placeholder:text-muted-foreground sm:text-sm";
+  "w-full rounded-md border border-input bg-card px-3 py-2 text-base text-foreground placeholder:text-muted-foreground pointer-fine:text-sm";
 
 export const FIELD_LABEL_CLASS = "text-sm font-medium text-foreground";
 
@@ -41,7 +41,9 @@ export function tabClass(selected: boolean): string {
 export const DIALOG_CLASS =
   "fixed inset-x-0 top-auto bottom-0 m-0 w-full max-w-none rounded-t-xl border-t border-border bg-card p-0 text-foreground backdrop:bg-black/40 sm:inset-0 sm:m-auto sm:w-[min(28rem,calc(100%-2rem))] sm:rounded-lg sm:border";
 
-export const DIALOG_FRAME_CLASS = "flex max-h-[90dvh] flex-col sm:max-h-[85dvh]";
+// vh first for browsers without dvh, which would drop the declaration and let the footer slide off-screen.
+export const DIALOG_FRAME_CLASS =
+  "flex max-h-[90vh] flex-col supports-[height:100dvh]:max-h-[90dvh] sm:max-h-[85vh] sm:supports-[height:100dvh]:max-h-[85dvh]";
 
 export const DIALOG_TITLE_CLASS = "px-4 pt-4 pb-2 text-base font-semibold";
 

@@ -58,8 +58,8 @@ export function SlugAndTitleFields({
         <details className={FIELD_HINT_CLASS}>
           <summary className="cursor-pointer">詳しく</summary>
           <span>
-            半角英小文字・数字とハイフンで指定してください（例：my-article-1）。ハイフンは最初・最後・連続では使えず、120文字以内です。ファイル名{" "}
-            {type}/{slug || "<slug>"}.md になり、作成後は原則変更しません。
+            ハイフンは最初・最後・連続では使えず、120文字以内です。ファイル名 {type}/
+            {slug || "<slug>"}.md になり、作成後は原則変更しません。
           </span>
         </details>
       </div>

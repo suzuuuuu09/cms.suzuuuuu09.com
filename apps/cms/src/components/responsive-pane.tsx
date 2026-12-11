@@ -98,7 +98,7 @@ const OVERLAY_SIDE = {
   // A fixed height, so the sheet does not jump in size between short and long
   // content (switching tabs, a two-heading outline).
   bottom:
-    "inset-x-0 top-auto bottom-0 h-[85dvh] w-full max-w-none max-h-none rounded-t-xl border-t bg-card",
+    "inset-x-0 top-auto bottom-0 h-[85vh] supports-[height:100dvh]:h-[85dvh] w-full max-w-none max-h-none rounded-t-xl border-t bg-card",
 };
 
 interface ResponsivePaneProps {

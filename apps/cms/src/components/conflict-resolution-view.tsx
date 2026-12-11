@@ -277,7 +277,7 @@ export function ConflictResolutionView({
       )}
       <div className={STICKY_ACTION_BAR_CLASS}>
         {!canResolve && disabledReason ? (
-          <p id={RESOLVE_DISABLED_REASON_ID} className={cn(FIELD_HINT_CLASS, "flex-1")}>
+          <p id={RESOLVE_DISABLED_REASON_ID} className={cn(FIELD_ERROR_CLASS, "flex-1")}>
             {disabledReason}
           </p>
         ) : (

@@ -146,9 +146,10 @@ export function OutlinePanel({ headings, onSelect }: OutlinePanelProps) {
             type="button"
             onClick={() => onSelect(heading)}
             style={{ paddingInlineStart: `${1 + (heading.level - topLevel)}rem` }}
-            className={cn(LIST_ROW_CLASS, "truncate py-2")}
+            className={cn(LIST_ROW_CLASS, "py-2")}
           >
-            {heading.text || "（空の見出し）"}
+            {/* text-overflow needs a real child: a bare text node in a flex row ends without the ellipsis. */}
+            <span className="min-w-0 flex-1 truncate">{heading.text || "（空の見出し）"}</span>
           </button>
         </li>
       ))}
