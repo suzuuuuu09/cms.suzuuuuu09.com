@@ -4,6 +4,14 @@ import { themeHeadScript } from "./src/lib/theme";
 export default defineConfig({
   sourceDir: "src",
   target: "cloudflare",
+  routing: {
+    // ADR-086: the root used to serve the Phase 0 PoC page whose publish
+    // button skipped the editor's confirmation. Redirect at the edge,
+    // before the Worker, so no page remains to serve that button.
+    redirects: {
+      "/": "/edit",
+    },
+  },
   cloudflare: {
     name: "cms-web",
     // Cloudflare Access protects only the custom domains below (ADR-062).
