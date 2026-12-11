@@ -182,11 +182,20 @@ describe("ArticleEditor autosync and protections", () => {
     });
     expect(patchCalls).toHaveLength(0);
 
+    // Ctrl+S keeps the edit on this device and leaves GitHub to the autosave (ADR-098).
     await typeAtEnd(view, "手動");
     await act(async () => {
       window.dispatchEvent(
         new KeyboardEvent("keydown", { key: "s", ctrlKey: true, bubbles: true }),
       );
+      await wait(30);
+    });
+    expect(patchCalls).toHaveLength(0);
+    expect((await loadUnsyncedChange(id))?.body).toBe(`${remote.body}手動`);
+
+    // The button still commits at once.
+    await act(async () => {
+      saveBtn?.click();
       await wait(30);
     });
     expect(patchCalls).toHaveLength(1);

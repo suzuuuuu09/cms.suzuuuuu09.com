@@ -3,7 +3,7 @@ import "fake-indexeddb/auto";
 import { undo } from "@codemirror/commands";
 import { act } from "react";
 import { describe, expect, it } from "vite-plus/test";
-import { clearUnsyncedChange } from "@/lib/unsynced-changes";
+import { clearUnsyncedChange, loadUnsyncedChange } from "@/lib/unsynced-changes";
 import {
   createFakeClient,
   FAST_TIMINGS,
@@ -68,7 +68,7 @@ describe("CJK spacing on manual save (ADR-075)", () => {
     expect(patchCalls).toHaveLength(1);
   });
 
-  it("formats before saving from the Ctrl+S shortcut and reports the edit count", async () => {
+  it("formats on the Ctrl+S shortcut and keeps the result on the device without a commit", async () => {
     const id = "blog/cjk-ctrl-save.md";
     await clearUnsyncedChange(id);
     const remote = makeDoc({ id, body: "日本語API" });
@@ -98,8 +98,8 @@ describe("CJK spacing on manual save (ADR-075)", () => {
       await wait(40);
     });
 
-    expect(patchCalls).toHaveLength(1);
-    expect(patchCalls[0]?.body).toBe("日本語 API");
+    expect(patchCalls).toHaveLength(0);
+    expect((await loadUnsyncedChange(id))?.body).toBe("日本語 API");
     expect(
       [...host.querySelectorAll('[role="status"]')].find((node) =>
         node.textContent?.includes("整形"),

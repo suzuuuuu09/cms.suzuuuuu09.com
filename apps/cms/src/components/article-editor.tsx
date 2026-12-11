@@ -1124,7 +1124,7 @@ export function ArticleEditor({
   }, [clearRemoteTimers]);
 
   const saveToRemoteRef = useRef<(manual?: boolean) => Promise<void>>(async () => {});
-  const handleManualSaveRef = useRef<() => Promise<void>>(async () => {});
+  const saveShortcutRef = useRef<() => void>(() => {});
 
   // One backoff booking for both unavailable paths (an HTTP answer and a
   // thrown network error): count the failure, show the retry state, and
@@ -1849,7 +1849,7 @@ export function ArticleEditor({
     const onKeyDown = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s") {
         event.preventDefault();
-        void handleManualSaveRef.current();
+        saveShortcutRef.current();
       }
     };
 
@@ -3164,14 +3164,11 @@ export function ArticleEditor({
     return read.ok && typeof read.fields.title === "string" ? read.fields.title : "";
   };
 
-  // Manual save (the 保存 button and Ctrl+S/Cmd+S, ADR-075): formatting runs
-  // as its own history event, so one undo removes exactly the inserted
-  // spaces. Autosave and the pre-action saves call saveToRemoteRef directly
-  // and keep their text unformatted.
-  const handleManualSave = async () => {
-    if (otherTabEditingRef.current) {
-      return;
-    }
+  // ADR-075 formatting on an explicit save: it runs as its own history event,
+  // so one undo removes exactly the inserted spaces. Autosave and the
+  // pre-action saves call saveToRemoteRef directly and keep their text
+  // unformatted.
+  const formatBodyOnSave = () => {
     const view = getEditorView();
     let editCount = 0;
 
@@ -3181,7 +3178,7 @@ export function ArticleEditor({
       editCount = edits.length;
 
       // Atomic Editor's update listener reports the change synchronously, so
-      // the save below already reads the formatted body.
+      // a save right after this already reads the formatted body.
       if (edits.length > 0) {
         view.dispatch({
           changes: edits,
@@ -3192,10 +3189,29 @@ export function ArticleEditor({
     }
 
     setFormattedCount(editCount);
+  };
+
+  // The 保存 button and the phone status button commit to GitHub at once.
+  const handleManualSave = async () => {
+    if (otherTabEditingRef.current) {
+      return;
+    }
+
+    formatBodyOnSave();
     await saveToRemoteRef.current(true);
   };
 
-  handleManualSaveRef.current = handleManualSave;
+  // ADR-098: Ctrl+S/Cmd+S is pressed out of habit, so it formats and keeps
+  // the text on this device only; GitHub gets it from the idle autosave
+  // instead of one commit per keystroke.
+  saveShortcutRef.current = () => {
+    if (otherTabEditingRef.current) {
+      return;
+    }
+
+    formatBodyOnSave();
+    flushRef.current();
+  };
 
   if (!resumed) {
     return <div className="p-4 text-sm text-muted-foreground">読み込み中…</div>;
