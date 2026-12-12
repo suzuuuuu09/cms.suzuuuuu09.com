@@ -15,6 +15,14 @@ export function applyTheme(preference: string | null): void {
   document.documentElement.classList.toggle("dark", dark);
   // Atomic Editor is dark by default and turns light only under data-theme="light".
   document.documentElement.dataset.theme = dark ? "dark" : "light";
+  // Hex equivalents of --background: theme-color oklch() support varies by browser.
+  let themeColor = document.querySelector('meta[name="theme-color"]');
+  if (!themeColor) {
+    themeColor = document.createElement("meta");
+    themeColor.setAttribute("name", "theme-color");
+    document.head.appendChild(themeColor);
+  }
+  themeColor.setAttribute("content", dark ? "#111419" : "#f7f9fb");
 }
 
 export function readThemePreference(): ThemePreference {

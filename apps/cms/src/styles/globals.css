@@ -30,6 +30,9 @@
   --input: oklch(0.9 0.01 255);
   --ring: oklch(0.5 0.13 262);
   --radius: 0.625rem;
+  /* Shared motion curves, so sheets, dialogs and presses move alike. */
+  --ease-out-strong: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
   color-scheme: light;
 }
 
@@ -99,6 +102,34 @@
     font-family:
       ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
       "Hiragino Sans", "Noto Sans JP", sans-serif;
+  }
+  /* The app scrolls inside h-dvh panes, so a pull at the edge must not
+     reload the page or bounce the whole page behind a sheet. */
+  html,
+  body {
+    overscroll-behavior: none;
+  }
+  /* Taps should not flash grey, and the browser must not inflate text. */
+  html {
+    -webkit-tap-highlight-color: transparent;
+    -webkit-text-size-adjust: 100%;
+  }
+  /* Removing the double-tap zoom delay keeps taps feeling immediate. */
+  button,
+  a,
+  summary,
+  select,
+  label,
+  [role="button"] {
+    touch-action: manipulation;
+  }
+  /* Long-pressing a control should not start a text selection. Body text
+     and error copy stay selectable, so this is not applied to body. */
+  button,
+  summary,
+  [role="button"] {
+    user-select: none;
+    -webkit-user-select: none;
   }
 }
 
@@ -321,8 +352,119 @@
   outline-offset: 2px;
 }
 
-/* Users who asked the OS for less motion get no animated transitions; the
-   only motion in this app is colour transitions on shared controls. */
+/* ADR-099: panes and dialogs enter slower than they leave, so closing never
+   holds the user up. display/overlay transition discretely so the exit can
+   play before the dialog leaves the top layer; Safari lacks the overlay
+   property, so there the exit is instant. */
+.motion-sheet-bottom,
+.motion-sheet-left,
+.motion-dialog {
+  transition:
+    transform 200ms var(--ease-out-strong),
+    opacity 200ms var(--ease-out-strong),
+    display 200ms allow-discrete,
+    overlay 200ms allow-discrete;
+}
+
+.motion-sheet-bottom[open],
+.motion-sheet-left[open],
+.motion-dialog[open] {
+  transition:
+    transform 300ms var(--ease-drawer),
+    opacity 300ms var(--ease-drawer),
+    display 300ms allow-discrete,
+    overlay 300ms allow-discrete;
+}
+
+.motion-sheet-bottom,
+.motion-dialog {
+  transform: translateY(100%);
+}
+
+.motion-sheet-left {
+  transform: translateX(-100%);
+}
+
+.motion-sheet-bottom[open],
+.motion-sheet-left[open],
+.motion-dialog[open] {
+  transform: none;
+}
+
+@starting-style {
+  .motion-sheet-bottom[open],
+  .motion-dialog[open] {
+    transform: translateY(100%);
+  }
+
+  .motion-sheet-left[open] {
+    transform: translateX(-100%);
+  }
+}
+
+/* At sm and up DIALOG_CLASS is a centred modal, not a sheet: it fades and
+   grows slightly from the centre instead of sliding from an edge. */
+@media (min-width: 40rem) {
+  .motion-dialog {
+    opacity: 0;
+    transform: scale(0.96);
+    transition:
+      transform 150ms var(--ease-out-strong),
+      opacity 150ms var(--ease-out-strong),
+      display 150ms allow-discrete,
+      overlay 150ms allow-discrete;
+  }
+
+  .motion-dialog[open] {
+    opacity: 1;
+    transform: none;
+    transition:
+      transform 200ms var(--ease-out-strong),
+      opacity 200ms var(--ease-out-strong),
+      display 200ms allow-discrete,
+      overlay 200ms allow-discrete;
+  }
+
+  @starting-style {
+    .motion-dialog[open] {
+      opacity: 0;
+      transform: scale(0.96);
+    }
+  }
+}
+
+/* The dimmed backdrop fades with its pane; its colour stays the
+   backdrop:bg-black/40 utility on each dialog. */
+.motion-sheet-bottom::backdrop,
+.motion-sheet-left::backdrop,
+.motion-dialog::backdrop {
+  opacity: 0;
+  transition:
+    opacity 200ms var(--ease-out-strong),
+    display 200ms allow-discrete,
+    overlay 200ms allow-discrete;
+}
+
+.motion-sheet-bottom[open]::backdrop,
+.motion-sheet-left[open]::backdrop,
+.motion-dialog[open]::backdrop {
+  opacity: 1;
+  transition:
+    opacity 300ms var(--ease-out-strong),
+    display 300ms allow-discrete,
+    overlay 300ms allow-discrete;
+}
+
+@starting-style {
+  .motion-sheet-bottom[open]::backdrop,
+  .motion-sheet-left[open]::backdrop,
+  .motion-dialog[open]::backdrop {
+    opacity: 0;
+  }
+}
+
+/* Users who asked the OS for less motion get no animated transitions;
+   sheets, dialogs and button presses then appear instantly. */
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
