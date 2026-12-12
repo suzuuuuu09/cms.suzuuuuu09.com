@@ -6,6 +6,7 @@ afterEach(() => {
   localStorage.clear();
   document.documentElement.className = "";
   delete document.documentElement.dataset.theme;
+  document.querySelector('meta[name="theme-color"]')?.remove();
 });
 
 function runHeadScript() {
@@ -39,6 +40,26 @@ describe("theme before the first paint", () => {
 
     expect(document.documentElement.classList.contains("dark")).toBe(false);
     expect(document.documentElement.dataset.theme).toBe("light");
+  });
+
+  it("sets theme-color to the dark background after a dark choice", () => {
+    localStorage.setItem(THEME_STORAGE_KEY, "dark");
+
+    runHeadScript();
+
+    expect(document.querySelector('meta[name="theme-color"]')?.getAttribute("content")).toBe(
+      "#111419",
+    );
+  });
+
+  it("sets theme-color to the light background after a light choice", () => {
+    localStorage.setItem(THEME_STORAGE_KEY, "light");
+
+    runHeadScript();
+
+    expect(document.querySelector('meta[name="theme-color"]')?.getAttribute("content")).toBe(
+      "#f7f9fb",
+    );
   });
 
   it("follows the device when nothing is stored", () => {

@@ -144,6 +144,27 @@ describe("editor body links (ADR-090 Decision 6)", () => {
   });
 });
 
+describe("phone touch feel (ADR-099)", () => {
+  it("suppresses the grey tap flash on html", () => {
+    expect(blockOf(/html\s*\{/)).toMatch(/-webkit-tap-highlight-color:\s*transparent;/);
+  });
+
+  it("stops overscroll chaining on html and body", () => {
+    expect(blockOf(/html,\s*body\s*\{/)).toMatch(/overscroll-behavior:\s*none;/);
+  });
+
+  it("removes the tap delay and long-press selection on controls", () => {
+    expect(blockOf(/button,\s*a,\s*summary,\s*select,\s*label,\s*\[role="button"\]\s*\{/)).toMatch(
+      /touch-action:\s*manipulation;/,
+    );
+    expect(blockOf(/button,\s*summary,\s*\[role="button"\]\s*\{/)).toMatch(/user-select:\s*none;/);
+  });
+
+  it("leaves body text selectable", () => {
+    expect(blockOf(/body\s*\{/)).not.toMatch(/user-select/);
+  });
+});
+
 describe("reduced motion", () => {
   it("stops transitions and animations for users who prefer reduced motion", () => {
     expect(css).toMatch(

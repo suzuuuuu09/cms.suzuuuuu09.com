@@ -39,7 +39,7 @@ export function tabClass(selected: boolean): string {
  * Its single child should be DIALOG_FRAME_CLASS holding title, body, footer.
  */
 export const DIALOG_CLASS =
-  "fixed inset-x-0 top-auto bottom-0 m-0 w-full max-w-none rounded-t-xl border-t border-border bg-card p-0 text-foreground backdrop:bg-black/40 sm:inset-0 sm:m-auto sm:w-[min(28rem,calc(100%-2rem))] sm:rounded-lg sm:border";
+  "motion-dialog fixed inset-x-0 top-auto bottom-0 m-0 w-full max-w-none rounded-t-xl border-t border-border bg-card p-0 text-foreground backdrop:bg-black/40 sm:inset-0 sm:m-auto sm:w-[min(28rem,calc(100%-2rem))] sm:rounded-lg sm:border";
 
 // vh first for browsers without dvh, which would drop the declaration and let the footer slide off-screen.
 export const DIALOG_FRAME_CLASS =
@@ -48,7 +48,7 @@ export const DIALOG_FRAME_CLASS =
 export const DIALOG_TITLE_CLASS = "px-4 pt-4 pb-2 text-base font-semibold";
 
 export const DIALOG_BODY_CLASS =
-  "flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pb-4 text-sm";
+  "flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-contain px-4 pb-4 text-sm";
 
 /** Buttons share the width on a phone; the main action goes last (right). */
 export const DIALOG_FOOTER_CLASS =

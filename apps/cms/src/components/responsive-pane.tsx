@@ -94,11 +94,11 @@ export function usePane(storageKey: string) {
 export type Pane = ReturnType<typeof usePane>;
 
 const OVERLAY_SIDE = {
-  left: "inset-y-0 right-auto left-0 h-dvh max-h-none w-72 max-w-[85vw] border-r",
+  left: "motion-sheet-left inset-y-0 right-auto left-0 h-dvh max-h-none w-72 max-w-[85vw] border-r",
   // A fixed height, so the sheet does not jump in size between short and long
   // content (switching tabs, a two-heading outline).
   bottom:
-    "inset-x-0 top-auto bottom-0 h-[85vh] supports-[height:100dvh]:h-[85dvh] w-full max-w-none max-h-none rounded-t-xl border-t bg-card",
+    "motion-sheet-bottom inset-x-0 top-auto bottom-0 h-[85vh] supports-[height:100dvh]:h-[85dvh] w-full max-w-none max-h-none rounded-t-xl border-t bg-card",
 };
 
 interface ResponsivePaneProps {
@@ -194,7 +194,7 @@ export function ResponsivePane({
         }
       }}
       className={cn(
-        "fixed m-0 overflow-y-auto border-border bg-background p-0 text-foreground shadow-lg backdrop:bg-black/40",
+        "fixed m-0 overflow-y-auto overscroll-contain border-border bg-background p-0 text-foreground shadow-lg backdrop:bg-black/40",
         OVERLAY_SIDE[side],
       )}
     >
