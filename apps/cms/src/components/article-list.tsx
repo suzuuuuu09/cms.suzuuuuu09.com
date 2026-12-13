@@ -424,7 +424,7 @@ export function ArticleList({
                 className="flex min-w-0 flex-1 flex-col gap-1 border-b border-b-border/60 border-l-[3px] border-l-transparent px-4 py-3 not-aria-[current=page]:hover:bg-muted aria-[current=page]:border-l-primary aria-[current=page]:bg-accent"
               >
                 <span
-                  className={`text-[15px] leading-snug line-clamp-2 ${
+                  className={`text-[15px] leading-snug line-clamp-2 wrap-anywhere ${
                     article.id === currentId
                       ? "font-semibold text-accent-foreground"
                       : "font-medium text-foreground"

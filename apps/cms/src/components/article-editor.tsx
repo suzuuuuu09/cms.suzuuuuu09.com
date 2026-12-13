@@ -3854,7 +3854,8 @@ export function ArticleEditor({
             // no vertical padding so the tab band lands on the bottom border.
             className="sticky top-0 z-10 flex items-end border-b border-border bg-card px-2"
           >
-            <div className="flex min-w-0 flex-1 flex-nowrap overflow-x-auto">
+            {/* Fades the right edge so tabs cut off there signal that more tabs lie off-screen. */}
+            <div className="flex min-w-0 flex-1 flex-nowrap overflow-x-auto pr-8 [mask-image:linear-gradient(to_right,black_calc(100%-2rem),transparent)]">
               {SIDE_TABS.map(({ tab, label }) => (
                 <Button
                   key={tab}

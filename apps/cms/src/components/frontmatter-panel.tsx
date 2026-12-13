@@ -18,7 +18,7 @@ import {
 } from "@/components/ui/styles";
 import { cn } from "@/lib/utils";
 
-type FieldKind = "text" | "list" | "category";
+type FieldKind = "text" | "longText" | "list" | "category";
 
 interface FieldDef {
   key: string;
@@ -35,7 +35,7 @@ const EDITABLE_FIELDS: Record<ArticleType, FieldDef[]> = {
     text("slug", "slug"),
     text("author", "著者"),
     text("emoji", "絵文字"),
-    text("description", "説明"),
+    { key: "description", label: "説明", kind: "longText" },
     { key: "category", label: "カテゴリー", kind: "category" },
     { key: "tags", label: "タグ（1行に1つ）", kind: "list" },
     text("careerDate", "経歴の日付"),
@@ -48,7 +48,7 @@ const EDITABLE_FIELDS: Record<ArticleType, FieldDef[]> = {
     { key: "tags", label: "タグ（1行に1つ）", kind: "list" },
     text("thumbnail", "サムネイル"),
     { key: "carousel", label: "カルーセル（1行に1つ）", kind: "list" },
-    text("description", "説明"),
+    { key: "description", label: "説明", kind: "longText" },
   ],
   page: [text("title", "タイトル")],
 };
@@ -319,6 +319,18 @@ export function FrontmatterPanel({
                     }
                     value={displayValue(value)}
                     onChange={(event) => setField(field.key, event.target.value || null)}
+                  />
+                )}
+                {/* description is a single-line YAML string on the public site, so a pasted line break becomes a space. */}
+                {field.kind === "longText" && (
+                  <textarea
+                    id={id}
+                    rows={3}
+                    className={cn(inputClass, "resize-y")}
+                    value={displayValue(value)}
+                    onChange={(event) =>
+                      setField(field.key, event.target.value.replace(/\r?\n/g, " ") || null)
+                    }
                   />
                 )}
                 {/* ADR-065: a published slug is fixed because changing it would break links to the public URL. */}

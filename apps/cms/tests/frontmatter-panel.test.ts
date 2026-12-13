@@ -177,6 +177,20 @@ describe("frontmatter panel", () => {
     expect((input(host, "タイトル") as HTMLInputElement).className).toContain("text-base");
   });
 
+  it("shows the description in a multi-line field", () => {
+    const { host } = renderPanel("title: a\ndescription: short\n");
+
+    expect(input(host, "説明")).toBeInstanceOf(HTMLTextAreaElement);
+  });
+
+  it("replaces a line break typed into the description with a space", () => {
+    const { host } = renderPanel("title: a\ndescription: old\n");
+
+    typeInto(input(host, "説明"), "first line\nsecond line");
+
+    expect(input(host, "説明").value).toBe("first line second line");
+  });
+
   it("edits the YAML directly and stays there while it does not parse", () => {
     const { host, state } = renderPanel("title: a\n");
 

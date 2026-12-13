@@ -841,7 +841,8 @@ export default function EditPage({
       >
         {/* The pane is an aside or a dialog, so the navigation landmark is kept inside it. */}
         <nav aria-label="記事一覧" className="flex flex-col">
-          <div className="flex items-center gap-1 border-b border-border px-4 py-2">
+          {/* The New Article button only renders once the client exists, so the row reserves its final height to keep the list from dropping. */}
+          <div className="flex min-h-12 items-center gap-1 border-b border-border px-4 py-2 pointer-coarse:min-h-15">
             <span className="mr-auto text-base font-semibold">記事</span>
             {client && <NewArticleDialog client={client} onCreated={leaveForArticle} />}
             {phoneWithArticle && headerSettingsAndTheme}
