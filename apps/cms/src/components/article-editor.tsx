@@ -794,26 +794,27 @@ export function ArticleEditor({
     return () => document.removeEventListener("pointerdown", closeOnOutsidePointerDown, true);
   }, [dangerousOpen, sidePane.isOverlay]);
 
-  // A dialog started from the menu refocuses its own trigger on close, but
-  // the trigger sits inside the now-closed menu; land on the summary that
-  // can reopen it instead. The focus is deferred one microtask so it runs
-  // after the dialog's own close handler has had its say.
+  // A dialog started from the menu kept the menu open under it; when the
+  // dialog closes, the menu closes too. The dialog then refocuses its own
+  // trigger, which sits inside the now-closed menu, so focus lands on the
+  // summary that can reopen it instead. The focus is deferred one microtask
+  // so it runs after the dialog's own close handler has had its say.
   useEffect(() => {
-    const focusSummaryOnDialogClose = (event: Event) => {
+    const closeMenuOnDialogClose = (event: Event) => {
       const menu = dangerousMenuRef.current;
       if (
         sidePane.isOverlay &&
-        !dangerousOpen &&
         menu &&
-        event.target instanceof Node &&
+        event.target instanceof HTMLDialogElement &&
         menu.contains(event.target)
       ) {
+        setDangerousOpen(false);
         queueMicrotask(() => dangerousSummaryRef.current?.focus());
       }
     };
-    document.addEventListener("close", focusSummaryOnDialogClose, true);
-    return () => document.removeEventListener("close", focusSummaryOnDialogClose, true);
-  }, [dangerousOpen, sidePane.isOverlay]);
+    document.addEventListener("close", closeMenuOnDialogClose, true);
+    return () => document.removeEventListener("close", closeMenuOnDialogClose, true);
+  }, [sidePane.isOverlay]);
 
   useEffect(() => {
     if (!pendingFrontmatterFocus || !sidePane.open || sideTab !== "frontmatter") {
@@ -3276,8 +3277,7 @@ export function ArticleEditor({
     if (event.key !== "Escape" || !sidePane.isOverlay) {
       return;
     }
-    // An open dialog handles its own Esc; the menu under it is already closed
-    // by the trigger click that opened it.
+    // An open dialog handles its own Esc, and closing it closes the menu.
     if (dangerousMenuRef.current?.querySelector("dialog[open]")) {
       return;
     }
@@ -3285,11 +3285,20 @@ export function ArticleEditor({
     dangerousSummaryRef.current?.focus();
   };
   const handleDangerousMenuClickCapture = (event: ReactMouseEvent<HTMLDivElement>) => {
-    // Starting an action closes the menu; the dialog it opens lives in the
-    // top layer, so closing details under it does not hide it.
-    if (sidePane.isOverlay && (event.target as Element).closest?.("button")) {
-      setDangerousOpen(false);
+    if (!sidePane.isOverlay || !(event.target as Element).closest?.("button")) {
+      return;
     }
+
+    // A closed <details> stops rendering its content, and Chromium applies
+    // that to a modal dialog inside it too, top layer or not: the page went
+    // inert behind an invisible dialog. So a dialog started here keeps the
+    // menu open until it closes; other actions close the menu at once. The
+    // check waits a task because the dialog opens from React's own handlers.
+    setTimeout(() => {
+      if (!dangerousMenuRef.current?.querySelector("dialog[open]")) {
+        setDangerousOpen(false);
+      }
+    }, 0);
   };
 
   // The sr-only long form stays readable inside the save button too: the

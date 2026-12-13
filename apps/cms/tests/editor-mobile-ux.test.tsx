@@ -225,11 +225,11 @@ describe("editor top bar on a narrow screen (ADR-086 Decision 6)", () => {
     expect(details?.open).toBe(false);
     expect(document.activeElement).toBe(summary);
 
-    // Starting the publish dialog closes the menu, but the dialog itself
-    // is in the top layer and stays open and displayed.
+    // Starting the publish dialog keeps the menu open under it: a closed
+    // <details> would stop rendering the dialog inside it (Chromium).
     await clickButton(summary ?? undefined);
     await clickButton(buttonByText(details as HTMLElement, "更新を公開"));
-    expect(details?.open).toBe(false);
+    expect(details?.open).toBe(true);
     // The open one is the publish dialog, not the (closed) duplicate
     // dialog that now precedes it in the menu.
     const dialog = details?.querySelector<HTMLDialogElement>("dialog[open]");
@@ -242,12 +242,13 @@ describe("editor top bar on a narrow screen (ADR-086 Decision 6)", () => {
     });
     expect(dialog?.open).toBe(true);
 
-    // Cancelling the dialog returns focus to the summary.
+    // Cancelling the dialog closes the menu and returns focus to the summary.
     const cancel = Array.from(dialog?.querySelectorAll("button") ?? []).find(
       (button) => button.textContent === "キャンセル",
     );
     await clickButton(cancel);
     expect(dialog?.open).toBe(false);
+    expect(details?.open).toBe(false);
     expect(document.activeElement).toBe(summary);
   });
 
