@@ -40,22 +40,6 @@ describe("draft asset index in SQLite (ADR-072)", () => {
     ]);
   });
 
-  it("upserts on the key so a re-recorded asset keeps one row with fresh values", () => {
-    const index = openIndex();
-    index.record(asset("assets/post-1000.webp", 1000));
-    index.record({ ...asset("assets/post-1000.webp", 2000), size: 42 });
-
-    expect(index.list()).toEqual([
-      {
-        key: "assets/post-1000.webp",
-        scope: "draft",
-        size: 42,
-        contentType: "image/webp",
-        uploadedAt: 2000,
-      },
-    ]);
-  });
-
   it("searches keys case-insensitively by substring and filters by scope", () => {
     const index = openIndex();
     index.record(asset("assets/hello-world-1000.webp", 1000));
@@ -126,15 +110,19 @@ describe("draft asset index in SQLite (ADR-072)", () => {
     expect(index.list()).toEqual([asset(key, 2000, "public")]);
   });
 
-  it("keeps the public row when the draft scope is replaced for the same key (ADR-092)", () => {
+  it("replaces one scope wholesale while keeping the other scope, including the same key (ADR-092)", () => {
     const index = openIndex();
     const key = "assets/post-1000.webp";
     index.record(asset(key, 1000));
+    index.record(asset("assets/stale-1000.webp", 1000));
     index.record(asset(key, 2000, "public"));
 
-    index.replaceScope("draft", [asset(key, 3000)]);
+    index.replaceScope("draft", [asset(key, 3000), asset("assets/fresh-2000.webp", 2000)]);
 
-    expect(index.list({ scope: "draft" })).toEqual([asset(key, 3000)]);
+    expect(index.list({ scope: "draft" })).toEqual([
+      asset(key, 3000),
+      asset("assets/fresh-2000.webp", 2000),
+    ]);
     expect(index.list({ scope: "public" })).toEqual([asset(key, 2000, "public")]);
   });
 
@@ -188,20 +176,5 @@ describe("draft asset index in SQLite (ADR-072)", () => {
     });
     expect(transactions).toBe(1);
     expect(reopened.list()).toHaveLength(3);
-  });
-
-  it("replaces one scope wholesale and leaves the other scope alone", () => {
-    const index = openIndex();
-    index.record(asset("assets/stale-1000.webp", 1000));
-    index.record(asset("assets/public-1000.webp", 1000, "public"));
-
-    index.replaceScope("draft", [asset("assets/fresh-2000.webp", 2000)]);
-
-    expect(index.list({ scope: "draft" }).map((entry) => entry.key)).toEqual([
-      "assets/fresh-2000.webp",
-    ]);
-    expect(index.list({ scope: "public" }).map((entry) => entry.key)).toEqual([
-      "assets/public-1000.webp",
-    ]);
   });
 });

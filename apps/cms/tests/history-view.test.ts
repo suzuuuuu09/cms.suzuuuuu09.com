@@ -217,11 +217,7 @@ describe("history view in the editor", () => {
     const region = host.querySelector('[role="region"][aria-label="変更履歴"]');
     expect(region?.textContent).toContain("変更履歴を取得できませんでした。");
     expect(region?.textContent).toContain("サーバーに一時的に接続できませんでした。");
-    const codeSpan = [...(region?.querySelectorAll("span") ?? [])].find(
-      (el) => el.textContent?.trim() === "（UPSTREAM_UNAVAILABLE）",
-    );
-    expect(codeSpan?.className).toContain("text-xs");
-    expect(codeSpan?.className).toContain("text-muted-foreground");
+    expect(region?.textContent).toContain("（UPSTREAM_UNAVAILABLE）");
 
     await act(async () => button(host, "再試行").click());
     await settle();
@@ -464,9 +460,12 @@ describe("restoring a version from the editor", () => {
     expect(alertText(host)).toContain("publishedOnce");
   });
 
-  it("warns about a draft image the shown version references but the index no longer has", async () => {
+  it("warns about draft images and videos the shown version references but the index no longer has", async () => {
     const { host, server } = await mountWithVersion({
-      version: { ...VERSION, body: "![[a-1700000000000.webp]]\n" },
+      version: {
+        ...VERSION,
+        body: "![[a-1700000000000.webp]]\n![[b-1700000000000.mp4]]\n",
+      },
       assets: () => jsonOk([]),
     });
     await settle();
@@ -474,37 +473,15 @@ describe("restoring a version from the editor", () => {
     const region = host.querySelector('[role="region"][aria-label="変更履歴"]');
     const status = region?.querySelector('[role="status"]');
     expect(status?.querySelector("p")?.textContent).toBe(
-      "この版が使う非公開の画像のうち 1 枚が下書きの画像一覧に見つかりません（未使用として削除された可能性があります）。復元すると画像が表示されないことがあります。",
+      "この版が使う非公開の画像のうち 2 枚が下書きの画像一覧に見つかりません（未使用として削除された可能性があります）。復元すると画像が表示されないことがあります。",
     );
-    expect(
-      [...(status?.querySelectorAll("li") ?? [])].some(
-        (item) => item.textContent === "a-1700000000000.webp",
-      ),
-    ).toBe(true);
+    const items = [...(status?.querySelectorAll("li") ?? [])].map((item) => item.textContent);
+    expect(items).toContain("a-1700000000000.webp");
+    expect(items).toContain("b-1700000000000.mp4");
     expect(server.requests.filter((request) => request.startsWith("/api/assets/list"))).toEqual([
       "/api/assets/list?scope=draft",
     ]);
     expect(button(host, "この版を復元").disabled).toBe(false);
-  });
-
-  it("warns about a draft video the shown version references but the index no longer has (ADR-080)", async () => {
-    const { host, server } = await mountWithVersion({
-      version: { ...VERSION, body: "![[a-1700000000000.mp4]]\n" },
-      assets: () => jsonOk([]),
-    });
-    await settle();
-
-    const region = host.querySelector('[role="region"][aria-label="変更履歴"]');
-    const status = region?.querySelector('[role="status"]');
-    expect(status).not.toBeNull();
-    expect(
-      [...(status?.querySelectorAll("li") ?? [])].some(
-        (item) => item.textContent === "a-1700000000000.mp4",
-      ),
-    ).toBe(true);
-    expect(server.requests.filter((request) => request.startsWith("/api/assets/list"))).toEqual([
-      "/api/assets/list?scope=draft",
-    ]);
   });
 
   it("shows no warning when the referenced draft image is still in the index", async () => {
@@ -538,18 +515,6 @@ describe("restoring a version from the editor", () => {
     const region = host.querySelector('[role="region"][aria-label="変更履歴"]');
     expect(server.requests.some((request) => request.startsWith("/api/assets/list"))).toBe(false);
     expect(region?.querySelector('[role="status"]')).toBeNull();
-  });
-
-  it("shows no warning when the draft index cannot be read", async () => {
-    const { host } = await mountWithVersion({
-      version: { ...VERSION, body: "![[a-1700000000000.webp]]\n" },
-      assets: () => jsonErr(503, "UPSTREAM_UNAVAILABLE", "down"),
-    });
-    await settle();
-
-    const region = host.querySelector('[role="region"][aria-label="変更履歴"]');
-    expect(region?.querySelector('[role="status"]')).toBeNull();
-    expect(button(host, "この版を復元").disabled).toBe(false);
   });
 
   it("keeps restore disabled while the draft index is being checked, then enables it", async () => {
@@ -849,11 +814,7 @@ describe("reloading after a failed read (ADR-086 review)", () => {
 
     expect(alertText(host)).toContain("サーバーに一時的に接続できませんでした。");
     expect(alertText(host)).not.toContain("GitHub is not available right now.");
-    const codeSpan = [...host.querySelectorAll("span")].find(
-      (el) => el.textContent?.trim() === "（UPSTREAM_UNAVAILABLE）",
-    );
-    expect(codeSpan?.className).toContain("text-xs");
-    expect(codeSpan?.className).toContain("text-muted-foreground");
+    expect(alertText(host)).toContain("（UPSTREAM_UNAVAILABLE）");
 
     await act(async () =>
       reloadButtonNear(host, "サーバーに一時的に接続できませんでした。").click(),

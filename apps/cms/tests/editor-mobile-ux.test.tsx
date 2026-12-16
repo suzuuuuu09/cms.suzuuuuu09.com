@@ -156,47 +156,6 @@ async function openPhoneArticleInfo(menuSlot: HTMLElement) {
 }
 
 describe("editor top bar on a narrow screen (ADR-086 Decision 6)", () => {
-  it("keeps duplicate, publish, unpublish, delete and discard behind the その他 menu", async () => {
-    const { host, statusSlot, menuSlot } = await mountPublishedEditor("blog/mobile-ux-topbar.md");
-
-    const summary = Array.from(menuSlot.querySelectorAll("summary")).find(
-      (element) => element.textContent === "その他",
-    );
-    expect(summary).toBeDefined();
-    expect(summary?.getAttribute("aria-label")).toBe("その他の操作");
-    const details = summary?.closest("details");
-    expect(details?.open).toBe(false);
-
-    const grouped = Array.from(details?.querySelectorAll("button") ?? []).map(
-      (button) => button.textContent,
-    );
-    expect(grouped).toContain("複製");
-    expect(grouped).toContain("下書きを破棄");
-    expect(grouped).toContain("更新を公開");
-    expect(grouped).toContain("非公開にする");
-    expect(grouped).toContain("削除");
-    // Duplicating is not a daily action, so it shares the menu, listed
-    // before publishing; discarding the draft stays last, so the
-    // destructive action is not the first tap target.
-    expect(grouped.indexOf("複製")).toBeLessThan(grouped.indexOf("更新を公開"));
-    expect(grouped.indexOf("下書きを破棄")).toBeGreaterThan(grouped.indexOf("更新を公開"));
-
-    // ADR-090: the editor's own top row is gone on a phone — no 保存 button,
-    // and 複製 lives only inside the header's "…" menu.
-    expect(buttonByText(host, "保存")).toBeUndefined();
-    expect(buttonByText(menuSlot, "複製")?.closest("details")).not.toBeNull();
-
-    // The synced status is a plain rounded badge in the header slot.
-    const badge = statusSlot.querySelector('[role="status"]');
-    expect(badge?.textContent).toContain("GitHub と一致");
-    expect(badge?.className).toContain("rounded-full");
-    expect(statusSlot.querySelector("button")).toBeNull();
-
-    await clickButton(summary ?? undefined);
-
-    expect(details?.open).toBe(true);
-  });
-
   it("closes on an outside tap, on Esc (back to the summary), and when a dialog starts", async () => {
     const { host, menuSlot } = await mountPublishedEditor("blog/mobile-ux-menu-close.md");
     const summary = Array.from(menuSlot.querySelectorAll("summary")).find(
@@ -339,21 +298,13 @@ describe("editor top bar on a narrow screen (ADR-086 Decision 6)", () => {
         (span) => span.className.includes("sr-only") && span.textContent?.includes("GitHub と一致"),
       ),
     ).toBe(true);
-  });
 
-  it("colours the status dot for the synced state (ADR-088)", async () => {
-    const { statusSlot } = await mountPublishedEditor("blog/mobile-ux-status-dot.md");
-
-    const badge = Array.from(statusSlot.querySelectorAll('[role="status"]')).find((element) =>
-      element.textContent?.includes("GitHub と一致"),
-    );
-    expect(badge).toBeDefined();
-
+    // ADR-088: synced badge is a plain rounded pill with a success status dot.
+    expect(badge?.className).toContain("rounded-full");
+    expect(statusSlot.querySelector("button")).toBeNull();
     // The dot sits inside an aria-hidden 8px box that also carries the
     // matched-state pulse ring.
-    const dot = Array.from(badge?.querySelectorAll("span") ?? []).find((span) =>
-      span.className.includes("bg-success"),
-    );
+    const dot = forms.find((span) => span.className.includes("bg-success"));
     expect(dot?.closest("[aria-hidden='true']")).not.toBeNull();
     expect(dot?.parentElement?.className).toContain("h-2");
     expect(dot?.parentElement?.className).toContain("w-2");

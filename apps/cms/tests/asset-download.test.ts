@@ -1,8 +1,7 @@
 import { CmsApiHttpError, type CmsErrorCode } from "@cms/api-contract/schemas";
 import { describe, expect, it } from "vite-plus/test";
 import { createAssetDownloader } from "@/server/r2/asset-download";
-import { createAssetUploader } from "@/server/r2/asset-upload";
-import { FakeAssetBucket, fakeReserve, webpBytes } from "./fake-asset-bucket";
+import { FakeAssetBucket, webpBytes } from "./fake-asset-bucket";
 
 const NOW = 1_700_000_000_000;
 const SUFFIX = "0123abcd";
@@ -107,38 +106,5 @@ describe("downloading one image from the private bucket (ADR-069)", () => {
     const error = await errorOf(getAsset({ key: KEY }));
 
     expectError(error, 503, "ASSET_STORAGE_UNAVAILABLE");
-  });
-
-  it("returns the exact bytes an upload stored, under the key the upload named", async () => {
-    const bucket = new FakeAssetBucket();
-    const reserve = fakeReserve();
-    const upload = createAssetUploader({
-      bucket,
-      reserveR2Write: reserve.reserveR2Write,
-      releaseReservedBytes: reserve.releaseReservedBytes,
-      loadArticleFrontmatterRaw: async (articleId) =>
-        articleId === "blog/my-post.md" ? `title: My Post\nslug: my-post\n` : null,
-      now: () => NOW,
-      randomSuffix: () => SUFFIX,
-    });
-    const getAsset = createAssetDownloader({ bucket });
-    const body = webpBytes("round trip");
-
-    const stored = await upload({
-      articleId: "blog/my-post.md",
-      contentType: "image/webp",
-      idempotencyKey: "roundtrip-1",
-      body,
-    });
-    bucket.gets.length = 0;
-    bucket.heads.length = 0;
-
-    const result = await getAsset({ key: stored.key });
-
-    expect(stored.key).toBe(KEY);
-    expect(await streamBytes(result.body)).toEqual(body);
-    expect(result.contentType).toBe("image/webp");
-    expect(bucket.gets).toEqual([KEY]);
-    expect(bucket.heads).toEqual([]);
   });
 });

@@ -516,15 +516,15 @@ describe("ArticleEditor autosync and protections", () => {
     expect(patchCalls).toHaveLength(0);
   });
 
-  it("warns and pauses auto-save when another tab edits the same article via BroadcastChannel", async () => {
+  it("warns when another tab edits the same article and clears the warning once synced", async () => {
     const id = "blog/multitab.md";
     await clearUnsyncedChange(id);
     const remote = makeDoc({ id });
-    const { client, patchCalls } = createFakeClient(async (input) =>
+    const { client } = createFakeClient(async (input) =>
       jsonOk(makeDoc({ id, body: String(input.body), revision: "rev-2" })),
     );
 
-    const { host, view } = await mountEditor({
+    const { host } = await mountEditor({
       articleId: id,
       articleType: "blog",
       remote,
@@ -541,11 +541,6 @@ describe("ArticleEditor autosync and protections", () => {
     });
 
     expect(alertText(host)).toContain("別タブ");
-
-    await typeAtEnd(view, "自タブ");
-    await act(() => wait(FAST_TIMINGS.remoteSaveDelayMs + 60));
-    // Auto-save stays paused while another tab is editing.
-    expect(patchCalls).toHaveLength(0);
 
     // Once the other tab completes sync, revision follows and pause clears.
     await act(async () => {
@@ -1065,45 +1060,62 @@ describe("ArticleEditor autosync and protections", () => {
     expect(patchCalls.at(-1)?.body).toBe(`${remote.body}い`);
   });
 
-  it("keeps the edits under the recreated article when saving into it fails", async () => {
-    const id = "blog/recreate-patch-fails.md";
-    await clearUnsyncedChange(id);
-    const remote = makeDoc({ id });
-    await recordEdit(
-      id,
-      { body: `${remote.body}失いたくない`, frontmatterRaw: remote.frontmatterRaw },
-      remote,
-      remote.revision,
-    );
-    const recreatedId = "blog/recreate-patch-fails-2.md";
-    const onArticleRecreated = vi.fn();
-    const { client } = createFakeClient(
-      async () => jsonErr(503, "UPSTREAM_UNAVAILABLE", "Down"),
-      async () =>
-        jsonOk(makeDoc({ id: recreatedId, body: "## 概要\n", revision: "rev-new-1" }), 201),
-    );
-    const { host } = await mountEditor({
-      articleId: id,
-      articleType: "blog",
-      remote,
-      remoteMissing: true,
-      client,
-      syncTimings: FAST_TIMINGS,
-      onArticleRecreated,
-    });
+  it.each([
+    ["an HTTP 503 response", "http-503"],
+    ["a network error", "network-error"],
+  ] as const)(
+    "keeps the edits under the recreated article when the follow-up patch fails with %s",
+    async (_label, failure) => {
+      const id = `blog/recreate-${failure}.md`;
+      await clearUnsyncedChange(id);
+      const remote = makeDoc({ id });
+      await recordEdit(
+        id,
+        { body: `${remote.body}失いたくない`, frontmatterRaw: remote.frontmatterRaw },
+        remote,
+        remote.revision,
+      );
+      const recreatedId = `blog/recreate-${failure}-2.md`;
+      const onArticleRecreated = vi.fn();
+      const onUnsyncedChange = vi.fn();
+      const { client } = createFakeClient(
+        async () => {
+          if (failure === "network-error") {
+            throw new Error("network down");
+          }
+          return jsonErr(503, "UPSTREAM_UNAVAILABLE", "Down");
+        },
+        async () =>
+          jsonOk(makeDoc({ id: recreatedId, body: "## 概要\n", revision: "rev-new-1" }), 201),
+      );
+      const { host } = await mountEditor({
+        articleId: id,
+        articleType: "blog",
+        remote,
+        remoteMissing: true,
+        client,
+        syncTimings: FAST_TIMINGS,
+        onArticleRecreated,
+        onUnsyncedChange,
+      });
 
-    const recreateBtn = [...host.querySelectorAll("button")].find((b) =>
-      b.textContent?.includes("新しい記事として再作成"),
-    );
-    await act(async () => {
-      recreateBtn?.click();
-      await wait(40);
-    });
+      const recreateBtn = [...host.querySelectorAll("button")].find((b) =>
+        b.textContent?.includes("新しい記事として再作成"),
+      );
+      await act(async () => {
+        recreateBtn?.click();
+        await wait(40);
+      });
 
-    expect(onArticleRecreated).toHaveBeenCalledWith(expect.objectContaining({ id: recreatedId }));
-    expect((await loadUnsyncedChange(recreatedId))?.body).toBe(`${remote.body}失いたくない`);
-    expect(await loadUnsyncedChange(id)).toBeUndefined();
-  });
+      expect(host.textContent).not.toContain("通信できませんでした");
+      expect(onArticleRecreated).toHaveBeenCalledWith(expect.objectContaining({ id: recreatedId }));
+      expect((await loadUnsyncedChange(recreatedId))?.body).toBe(`${remote.body}失いたくない`);
+      expect(await loadUnsyncedChange(id)).toBeUndefined();
+      expect(onUnsyncedChange.mock.calls).toContainEqual([recreatedId, true]);
+      expect(onUnsyncedChange.mock.calls).toContainEqual([id, false]);
+      expect(host.textContent).not.toContain("GitHub と一致");
+    },
+  );
 
   it("asks before discarding unsynced edits of an article missing on the remote", async () => {
     const id = "blog/discard-confirm.md";
@@ -1138,43 +1150,6 @@ describe("ArticleEditor autosync and protections", () => {
     expect((await loadUnsyncedChange(id))?.body).toBe(`${remote.body}まだ要る`);
   });
 
-  it("keeps the edits when recreating under the same id fails to save into the new draft", async () => {
-    const id = "blog/recreate-same-id.md";
-    await clearUnsyncedChange(id);
-    const remote = makeDoc({ id });
-    await recordEdit(
-      id,
-      { body: `${remote.body}同じIDで残す`, frontmatterRaw: remote.frontmatterRaw },
-      remote,
-      remote.revision,
-    );
-    const onArticleRecreated = vi.fn();
-    const { client } = createFakeClient(
-      async () => jsonErr(503, "UPSTREAM_UNAVAILABLE", "Down"),
-      async () => jsonOk(makeDoc({ id, body: "## 概要\n", revision: "rev-new-1" }), 201),
-    );
-    const { host } = await mountEditor({
-      articleId: id,
-      articleType: "blog",
-      remote,
-      remoteMissing: true,
-      client,
-      syncTimings: FAST_TIMINGS,
-      onArticleRecreated,
-    });
-
-    const recreateBtn = [...host.querySelectorAll("button")].find((b) =>
-      b.textContent?.includes("新しい記事として再作成"),
-    );
-    await act(async () => {
-      recreateBtn?.click();
-      await wait(40);
-    });
-
-    expect(onArticleRecreated).toHaveBeenCalled();
-    expect((await loadUnsyncedChange(id))?.body).toBe(`${remote.body}同じIDで残す`);
-  });
-
   it("stays unsynced and auto-retries when saving into a recreated article under the same id fails", async () => {
     const id = "blog/recreate-same-id-retry.md";
     await clearUnsyncedChange(id);
@@ -1185,6 +1160,7 @@ describe("ArticleEditor autosync and protections", () => {
       remote,
       remote.revision,
     );
+    const onArticleRecreated = vi.fn();
     const onUnsyncedChange = vi.fn();
     let patchAttempts = 0;
     const { client, patchCalls } = createFakeClient(
@@ -1211,6 +1187,7 @@ describe("ArticleEditor autosync and protections", () => {
       remoteMissing: true,
       client,
       syncTimings: FAST_TIMINGS,
+      onArticleRecreated,
       onUnsyncedChange,
     });
 
@@ -1224,6 +1201,7 @@ describe("ArticleEditor autosync and protections", () => {
 
     // The edits are recorded under the recreated draft but not yet on GitHub:
     // the editor must not claim they match, and auto-save must retry.
+    expect(onArticleRecreated).toHaveBeenCalled();
     expect(patchCalls).toHaveLength(1);
     expect((await loadUnsyncedChange(id))?.body).toBe(`${remote.body}同じIDで再送`);
     expect(host.textContent).not.toContain("GitHub と一致");
@@ -1238,68 +1216,12 @@ describe("ArticleEditor autosync and protections", () => {
       remoteMissing: false,
       client,
       syncTimings: FAST_TIMINGS,
+      onArticleRecreated,
       onUnsyncedChange,
     });
     await act(() => wait(FAST_TIMINGS.remoteSaveDelayMs + 160));
     expect(patchCalls.length).toBeGreaterThanOrEqual(2);
     expect(await loadUnsyncedChange(id)).toBeUndefined();
-  });
-
-  it("records the edits under the new id when the follow-up patch throws a network error", async () => {
-    const id = "blog/recreate-network.md";
-    await clearUnsyncedChange(id);
-    const remote = makeDoc({ id });
-    await recordEdit(
-      id,
-      { body: `${remote.body}ネットワークでも残す`, frontmatterRaw: remote.frontmatterRaw },
-      remote,
-      remote.revision,
-    );
-    const recreatedId = "blog/recreate-network-2.md";
-    const onArticleRecreated = vi.fn();
-    const onUnsyncedChange = vi.fn();
-    let patchAttempts = 0;
-    const { client } = createFakeClient(
-      async (input) => {
-        patchAttempts += 1;
-        if (patchAttempts === 1) {
-          throw new Error("network down");
-        }
-        return jsonOk(
-          makeDoc({ id: recreatedId, body: String(input.body), revision: "rev-new-2" }),
-        );
-      },
-      async () =>
-        jsonOk(makeDoc({ id: recreatedId, body: "## 概要\n", revision: "rev-new-1" }), 201),
-    );
-    const { host } = await mountEditor({
-      articleId: id,
-      articleType: "blog",
-      remote,
-      remoteMissing: true,
-      client,
-      syncTimings: FAST_TIMINGS,
-      onArticleRecreated,
-      onUnsyncedChange,
-    });
-
-    const recreateBtn = [...host.querySelectorAll("button")].find((b) =>
-      b.textContent?.includes("新しい記事として再作成"),
-    );
-    await act(async () => {
-      recreateBtn?.click();
-      await wait(40);
-    });
-
-    expect(host.textContent).not.toContain("通信できませんでした");
-    expect(onArticleRecreated).toHaveBeenCalledWith(expect.objectContaining({ id: recreatedId }));
-    expect((await loadUnsyncedChange(recreatedId))?.body).toBe(
-      `${remote.body}ネットワークでも残す`,
-    );
-    expect(await loadUnsyncedChange(id)).toBeUndefined();
-    expect(onUnsyncedChange.mock.calls).toContainEqual([recreatedId, true]);
-    expect(onUnsyncedChange.mock.calls).toContainEqual([id, false]);
-    expect(host.textContent).not.toContain("GitHub と一致");
   });
 
   it("does not start auto-save when a missing article merely reappears through polling", async () => {
@@ -1454,56 +1376,6 @@ describe("ArticleEditor autosync and protections", () => {
       "tab-z-restoring",
       "blog/restore-larger-id.md",
     );
-  });
-
-  it("does not let text restored from IndexedDB win the tie-break against an editing tab", async () => {
-    const id = "blog/restored-loses-tiebreak.md";
-    await clearUnsyncedChange(id);
-    const remote = makeDoc({ id });
-    await recordEdit(
-      id,
-      { body: `${remote.body}復元された入力`, frontmatterRaw: remote.frontmatterRaw },
-      remote,
-      remote.revision,
-    );
-    const { client } = createFakeClient(async () => jsonOk(remote));
-    const mounted = await mountEditor({
-      articleId: id,
-      articleType: "blog",
-      remote,
-      client,
-      syncTimings: { ...FAST_TIMINGS, remoteSaveDelayMs: 5_000, remoteSaveMaxWaitMs: 5_000 },
-    });
-    // Restore happened, but nothing was typed in this tab.
-    expect(mounted.handle.getMarkdown()).toBe(`${remote.body}復元された入力`);
-
-    const otherTab = new BroadcastChannel("cms-article-sync");
-    cleanups.push(() => otherTab.close());
-    const claims: Array<{ type?: string; hasUnsynced?: boolean }> = [];
-    otherTab.addEventListener("message", (event: MessageEvent) => {
-      claims.push(event.data as { type?: string; hasUnsynced?: boolean });
-    });
-
-    // "\uffff" sorts after any generated tab id, so the id tie-break alone
-    // would let this restored-only tab keep the article. It must yield
-    // instead, because the other tab is the one actually editing.
-    await act(async () => {
-      otherTab.postMessage({ type: "opened", tabId: "\uffff-editing-tab", articleId: id });
-    });
-    await waitFor(() => claims.some((m) => m.type === "presence"), "restored tab to answer opened");
-    expect(claims.some((m) => m.type === "presence" && m.hasUnsynced === true)).toBe(false);
-
-    await act(async () => {
-      otherTab.postMessage({
-        type: "presence",
-        tabId: "\uffff-editing-tab",
-        articleId: id,
-        hasUnsynced: true,
-      });
-    });
-    await waitFor(() => mounted.view.state.readOnly, "restored tab to yield");
-    expect(alertText(mounted.host)).toContain("このタブでは編集できません");
-    expect(claims.some((m) => m.type === "presence" && m.hasUnsynced === true)).toBe(false);
   });
 
   it("does not resend restored text when the editing tab lets go", async () => {

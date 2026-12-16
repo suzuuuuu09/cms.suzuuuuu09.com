@@ -303,8 +303,21 @@ describe("publication on the mock store", () => {
       revision: null,
       commit: version?.commit ?? "",
     });
-    expect(restored).toMatchObject({ id, status: "draft", hasDraft: true, onMain: false });
+    expect(restored).toMatchObject({
+      id,
+      status: "draft",
+      hasDraft: true,
+      onMain: false,
+      slug: "sample-project",
+    });
     expect(restored.body).toContain("Sample Portfolio Product");
+    expect(restored.frontmatterRaw).toContain("isPublish: false\n");
+    expect(restored.frontmatterRaw).toContain("publishDate:\n");
+    expect(restored.frontmatterRaw).toContain("updateDate:\n");
+    expect(restored.frontmatterRaw).not.toContain("publishedOnce");
+    const saved = await handlers.getArticle(web, { id, ref: "draft" });
+    expect(saved.frontmatterRaw).toContain("isPublish: false\n");
+    expect(saved.frontmatterRaw).not.toContain("publishedOnce");
   });
 
   it("answers NOT_ON_MAIN for a draft-only article", async () => {

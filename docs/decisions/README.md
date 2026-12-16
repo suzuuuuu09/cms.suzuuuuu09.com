@@ -69,6 +69,7 @@
 | [098](098-save-shortcut-keeps-local.md) | Ctrl+S / Cmd+S は整形と端末への保存だけにする（GitHub へは自動保存で送る。保存ボタンは即時同期のまま） | Accepted |
 | [099](099-mobile-feel-and-sheet-motion.md) | スマホの操作感とシート・ダイアログの出入りの動き（タップの点滅・引っ張りを抑え、Button の押下とシートの出入りを CSS で動かし、theme-color をテーマに合わせる） | Accepted |
 | [100](100-quiet-single-screen-editor.md) | 静かな1画面の記事作成画面（紙白と墨色の配色、PC もヘッダー1行、記事情報は既定で閉じる、書いているあいだは周りが引く、はっきり分かる動き） | Accepted |
+| [101](101-first-save-race.md) | 下書きを作る保存は main を読み直し、再送ごとに新しいライフサイクルを開く（ADR-055 の再送の規則の例外） | Accepted |
 
 ## 過去のADR（統合済み）
 
@@ -115,6 +116,6 @@
 ## 運用
 
 - `Proposed`、`Accepted`、`Superseded by ADR-XXX`、`Deprecated` を使用する。
-- 判断を変更する場合は新ADRを作り、旧ADRに統合先を記す。削除・番号再利用はしない。次の番号は101。
+- 判断を変更する場合は新ADRを作り、旧ADRに統合先を記す。削除・番号再利用はしない。次の番号は102。
 - 仕様は要件、判断と理由はADR、実装順序は実装計画、未検証事項は未決定事項に記録する。Acceptedは実装済みを意味しない。
 - [テンプレート](template.md)

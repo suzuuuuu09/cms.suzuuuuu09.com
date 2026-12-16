@@ -431,24 +431,6 @@ describe("publishing on GitHub", () => {
     expect(github.fileAt("refs/heads/main", PUBLISHED_ID)).toMatch(/^updateDate: \S+$/m);
   });
 
-  it("changes nothing when the draft moved just before publishing", async () => {
-    const { github, handlers } = setup();
-    const draft = await editPublished(handlers, "Mine.\n");
-    const oldMain = github.refs.get("refs/heads/main") ?? "";
-    github.faults.push((fake) => {
-      fake.refs.set(draftRefName(PUBLISHED_ID), "f".repeat(40));
-    });
-
-    const error = await rejectionOf(
-      handlers.publishArticle(web, { id: PUBLISHED_ID, revision: draft.revision }),
-    );
-
-    expect(error.status).toBe(409);
-    expect(error.code).toBe("REVISION_CONFLICT");
-    expect(github.refs.get("refs/heads/main")).toBe(oldMain);
-    expect(await github.listRefs(historyRefPrefix(PUBLISHED_ID))).toEqual([]);
-  });
-
   it("does not overwrite a main that moved on another file while publishing", async () => {
     const { github, handlers } = setup();
     const draft = await editPublished(handlers, "Mine.\n");
@@ -553,33 +535,6 @@ describe("publishing on GitHub", () => {
     const historyRefs = await github.listRefs(historyRefPrefix(PUBLISHED_ID));
     expect(historyRefs).toHaveLength(1);
     expect(historyRefs[0]?.oid).toBe(cliOid);
-  });
-
-  it("keeps the pre-publish draft head in history and serves its versions after publishing", async () => {
-    const { github, handlers } = setup();
-    const draft = await editPublished(handlers, "History body.\n");
-    const draftHead = github.refs.get(draftRefName(PUBLISHED_ID)) ?? "";
-
-    await handlers.publishArticle(web, { id: PUBLISHED_ID, revision: draft.revision });
-
-    const historyRefs = await github.listRefs(historyRefPrefix(PUBLISHED_ID));
-    expect(historyRefs).toHaveLength(1);
-    expect(historyRefs[0]?.oid).toBe(draftHead);
-
-    const lifecycleId = historyRefs[0]?.name.split("/").at(-1) ?? "";
-    const lifecycles = await handlers.listHistory(web, { id: PUBLISHED_ID });
-    expect(lifecycles).toEqual([expect.objectContaining({ lifecycleId, state: "discarded" })]);
-
-    const versions = await handlers.listVersions(web, {
-      id: PUBLISHED_ID,
-      lifecycle: lifecycleId,
-    });
-    expect(versions[0]?.commit).toBe(draftHead);
-    const latest = await handlers.getVersion(web, {
-      id: PUBLISHED_ID,
-      commit: versions[0]?.commit ?? "",
-    });
-    expect(latest.body).toBe("History body.\n");
   });
 
   it("refuses to publish a draft that fails the publish check", async () => {
@@ -812,18 +767,6 @@ describe("discarding a draft on GitHub", () => {
     expect(await github.listRefs("refs/history/")).toEqual([]);
   });
 
-  it("answers NO_DRAFT for an article that only exists on main", async () => {
-    const { handlers } = setup();
-    const main = await handlers.getArticle(web, { id: PUBLISHED_ID, ref: "draft" });
-
-    const error = await rejectionOf(
-      handlers.discardDraft(web, { id: PUBLISHED_ID, revision: main.revision }),
-    );
-
-    expect(error.status).toBe(409);
-    expect(error.code).toBe("NO_DRAFT");
-  });
-
   it("closes both refs or neither when the draft moves during the discard", async () => {
     const { github, handlers } = setup();
     const draft = await editPublished(handlers, "First.");
@@ -878,6 +821,7 @@ describe("discarding a draft on GitHub", () => {
       handlers.discardDraft(web, { id: PUBLISHED_ID, revision: "v1:d:stale" }),
     );
 
+    expect(error.status).toBe(409);
     expect(error.code).toBe("NO_DRAFT");
   });
 

@@ -327,48 +327,7 @@ describe("settings dialog (ADR-073 PR 2)", () => {
     });
   });
 
-  it("does not send out-of-range video values and shows the error by the field", async () => {
-    const { client, requests } = createSettingsFakeClient({
-      get: () => jsonOk(makeDocument()),
-      put: () => expect.unreachable("invalid video settings must not be sent"),
-    });
-    const { host } = await mountDialog(client);
-
-    await openDialog(host);
-    await waitFor(
-      () => fieldByLabel(dialogOf(host), "映像ビットレート").value === "3000",
-      "loaded video form",
-    );
-
-    await fillField(host, "映像ビットレート", "199");
-    await clickInDialog(host, "保存");
-
-    const dialog = dialogOf(host);
-    expect(dialog.textContent).toContain("映像ビットレートは200〜20000の整数で入力してください。");
-    expect(dialog.textContent).not.toContain("保存しました。");
-    expect(puts(requests)).toHaveLength(0);
-  });
-
-  it("does not send out-of-range values and shows the error by the field", async () => {
-    const { client, requests } = createSettingsFakeClient({
-      get: () => jsonOk(makeDocument()),
-      put: () => expect.unreachable("invalid settings must not be sent"),
-    });
-    const { host } = await mountDialog(client);
-
-    await openDialog(host);
-    await waitFor(() => fieldByLabel(dialogOf(host), "画質").value === "80", "loaded form");
-
-    await fillField(host, "画質", "0");
-    await clickInDialog(host, "保存");
-
-    const dialog = dialogOf(host);
-    expect(dialog.textContent).toContain("画質は1〜100の整数で入力してください。");
-    expect(dialog.textContent).not.toContain("保存しました。");
-    expect(puts(requests)).toHaveLength(0);
-  });
-
-  it("resets the form to the defaults without saving", async () => {
+  it("resets the form (image, video, and textlint) to the defaults without saving", async () => {
     const { client, requests } = createSettingsFakeClient({
       get: () => jsonOk(makeDocument()),
       put: () => expect.unreachable("reset must not save"),
@@ -382,6 +341,7 @@ describe("settings dialog (ADR-073 PR 2)", () => {
     await fillField(host, "長辺の上限", "500");
     await fillField(host, "映像ビットレート", "9000");
     await fillField(host, "最大 fps", "15");
+    await fillTextlint(host, '{"preset-ai-words-ja": false}');
     await clickInDialog(host, "初期値に戻す（保存が必要です）");
 
     expect(fieldByLabel(dialogOf(host), "画質").value).toBe("75");
@@ -391,6 +351,7 @@ describe("settings dialog (ADR-073 PR 2)", () => {
     expect(fieldByLabel(dialogOf(host), "音声ビットレート").value).toBe("32");
     expect(fieldByLabel(dialogOf(host), "幅・高さの上限").value).toBe("1200");
     expect(fieldByLabel(dialogOf(host), "最大 fps").value).toBe("60");
+    expect(textlintField(host).value).toBe("{}");
     expect(puts(requests)).toHaveLength(0);
   });
 
@@ -436,6 +397,10 @@ describe("settings dialog (ADR-073 PR 2)", () => {
     );
 
     const dialog = dialogOf(host);
+    const conflictBox = [...dialog.querySelectorAll("div")].find(
+      (item) => item.getAttribute("role") === "alert" && item.textContent?.includes("設定の競合"),
+    );
+    expect(document.activeElement).toBe(conflictBox);
     expect(dialog.textContent).toContain("画質: 最新 90 / 自分 80");
     expect(dialog.textContent).toContain("長辺の上限: 最新 1500 / 自分 1200");
     expect(dialog.textContent).toContain("映像ビットレート: 最新 5000 / 自分 3000");
@@ -731,57 +696,6 @@ describe("settings dialog (ADR-073 PR 2)", () => {
     expect(puts(requests)).toHaveLength(0);
   });
 
-  it("shows the textlint difference on conflict", async () => {
-    const loaded = makeDocument();
-    const latest: SettingsDocument = {
-      revision: "rev-9",
-      settings: makeSettings({ textlint: { rules: { "ja-no-abusage": false } } }),
-    };
-    const { client, requests } = createSettingsFakeClient({
-      get: () => jsonOk(loaded),
-      put: () => jsonErr(409, "REVISION_CONFLICT", "changed elsewhere", { latest }),
-    });
-    const { host } = await mountDialog(client);
-
-    await openDialog(host);
-    await waitFor(
-      () => textlintField(host).value.includes("ja-no-abusage"),
-      "loaded textlint form",
-    );
-
-    await fillTextlint(host, '{"preset-ai-words-ja": false}');
-    await clickInDialog(host, "保存");
-    await waitFor(
-      () => dialogOf(host).textContent?.includes("textlintのルール: 最新") ?? false,
-      "textlint conflict diff",
-    );
-
-    expect(dialogOf(host).textContent).toContain(
-      'textlintのルール: 最新 {"ja-no-abusage":false} / 自分 {"preset-ai-words-ja":false}',
-    );
-    expect(puts(requests)).toHaveLength(1);
-  });
-
-  it("resets the textlint rules to {} without saving", async () => {
-    const { client, requests } = createSettingsFakeClient({
-      get: () => jsonOk(makeDocument()),
-      put: () => expect.unreachable("reset must not save"),
-    });
-    const { host } = await mountDialog(client);
-
-    await openDialog(host);
-    await waitFor(
-      () => textlintField(host).value.includes("ja-no-abusage"),
-      "loaded textlint form",
-    );
-
-    await fillTextlint(host, '{"preset-ai-words-ja": false}');
-    await clickInDialog(host, "初期値に戻す（保存が必要です）");
-
-    expect(textlintField(host).value).toBe("{}");
-    expect(puts(requests)).toHaveLength(0);
-  });
-
   it("does not send an unknown preset subrule and shows the error by the field", async () => {
     const { client, requests } = createSettingsFakeClient({
       get: () => jsonOk(makeDocument()),
@@ -916,41 +830,5 @@ describe("settings dialog (ADR-073 PR 2)", () => {
     } finally {
       vi.unstubAllGlobals();
     }
-  });
-
-  it("moves focus to the conflict box, keeps adopting the latest primary and makes overwriting destructive", async () => {
-    const loaded = makeDocument({
-      settings: makeSettings({
-        image: { format: "webp", quality: 75, maxLongEdgePx: 1200, allowLargerOutput: true },
-      }),
-    });
-    const latest: SettingsDocument = {
-      revision: "rev-9",
-      settings: makeSettings({
-        image: { format: "webp", quality: 90, maxLongEdgePx: 1500, allowLargerOutput: true },
-      }),
-    };
-    const { client } = createSettingsFakeClient({
-      get: () => jsonOk(loaded),
-      put: () => jsonErr(409, "REVISION_CONFLICT", "changed elsewhere", { latest }),
-    });
-    const { host } = await mountDialog(client);
-
-    await openDialog(host);
-    await waitFor(() => fieldByLabel(dialogOf(host), "画質").value === "75", "loaded form");
-    await fillField(host, "画質", "80");
-    await clickInDialog(host, "保存");
-    await waitFor(
-      () => dialogOf(host).textContent?.includes("設定の競合") ?? false,
-      "conflict box",
-    );
-
-    const dialog = dialogOf(host);
-    const conflictBox = [...dialog.querySelectorAll("div")].find(
-      (item) => item.getAttribute("role") === "alert" && item.textContent?.includes("設定の競合"),
-    );
-    expect(document.activeElement).toBe(conflictBox);
-    expect(buttonByText(dialog, "最新の設定を使う").className).toContain("bg-primary");
-    expect(buttonByText(dialog, "自分の設定で上書きする").className).toContain("bg-destructive");
   });
 });

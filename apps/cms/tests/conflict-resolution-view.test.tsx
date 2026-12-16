@@ -78,6 +78,8 @@ describe("conflict resolution view (remaining hunks and reasons)", () => {
       );
       expect(view.host.textContent).toContain("選んだ内容はこの端末に自動で保存されます。");
       expect(view.host.textContent).toContain("続きから解決できます");
+      // No way out of the stopped state (ADR-060 §4).
+      expect(view.host.textContent).not.toContain("後で解決する");
 
       const save = [...view.host.querySelectorAll("button")].find(
         (button) => button.textContent === "解決して保存",
@@ -169,18 +171,6 @@ describe("conflict resolution view (remaining hunks and reasons)", () => {
       expect(localButtons[1]?.getAttribute("aria-pressed")).toBe("false");
       expect(localButtons[1]?.className).not.toContain("bg-accent");
       expect(localButtons[1]?.className).not.toContain("underline");
-    } finally {
-      await view.unmount();
-    }
-  });
-
-  it("offers no resolve-later exit even though choices are saved on the device", async () => {
-    const view = await mountView(baseProps());
-    try {
-      // No way out of the stopped state (ADR-060 §4): the autosave note stays,
-      // but there is no button that closes the view with the conflict open.
-      expect(view.host.textContent).toContain("選んだ内容はこの端末に自動で保存されます。");
-      expect(view.host.textContent).not.toContain("後で解決する");
     } finally {
       await view.unmount();
     }

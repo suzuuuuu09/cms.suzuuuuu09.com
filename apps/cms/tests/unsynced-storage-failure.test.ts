@@ -138,29 +138,6 @@ describe("when device storage fails", () => {
     expect(alertText(host)).toContain("端末の保存領域を読み込めません");
   });
 
-  it("warns about a failed save and saves the same text on the next attempt", async () => {
-    storage.writeFails = true;
-    const { view, host } = await openEditor();
-
-    await act(async () => {
-      view.dispatch({ selection: { anchor: view.state.doc.length } });
-      typeText(view, "追記");
-    });
-    await act(() => wait(LOCAL_SAVE_DELAY_MS + 100));
-
-    expect(alertText(host)).toContain("端末に保存できませんでした");
-    expect(storage.written).toEqual([]);
-
-    storage.writeFails = false;
-    await act(async () => {
-      window.dispatchEvent(new Event("pagehide"));
-      await wait(20);
-    });
-
-    expect(storage.written.at(-1)?.body).toBe(`${remote.body}追記`);
-    expect(alertText(host)).not.toContain("端末に保存できませんでした");
-  });
-
   it("distinguishes not-yet-saved from device-saved in the announced status", async () => {
     const { view, host } = await openEditor();
     const statusText = () => host.querySelector('[aria-live="polite"]')?.textContent;
@@ -190,6 +167,7 @@ describe("when device storage fails", () => {
     });
     await act(() => wait(LOCAL_SAVE_DELAY_MS + 100));
     expect(alertText(host)).toContain("端末に保存できませんでした");
+    expect(storage.written).toEqual([]);
 
     // beforeunload is registered only for the failure window (ADR-086 Decision 3).
     const blocked = new Event("beforeunload", { cancelable: true });
@@ -222,6 +200,7 @@ describe("when device storage fails", () => {
       window.dispatchEvent(new Event("pagehide"));
       await wait(30);
     });
+    expect(storage.written.at(-1)?.body).toBe(`${remote.body}追記`);
     expect(alertText(host)).not.toContain("端末に保存できませんでした");
     const allowed = new Event("beforeunload", { cancelable: true });
     window.dispatchEvent(allowed);

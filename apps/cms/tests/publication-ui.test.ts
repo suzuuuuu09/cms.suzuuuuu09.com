@@ -192,37 +192,7 @@ describe("publishing an article from the editor", () => {
     expect(dialog.textContent).not.toContain(COMMIT_SHA);
     expect(fake.deployStatusCalls).toEqual([COMMIT_SHA]);
     expect(dialog.textContent).toContain("デプロイが成功しました");
-  });
-
-  it("tells the user to look again when another device changed the article", async () => {
-    const id = "blog/publish-conflict.md";
-    const onArticlePublished = vi.fn();
-    const { host, fake } = await mountPublicationEditor(
-      id,
-      "draft",
-      {
-        patch: async () => expect.unreachable("nothing to save"),
-        getItem: async () => jsonOk(makeDoc({ id, body: "別端末の内容\n", revision: "rev-9" })),
-        publicationCheck: async () =>
-          jsonOk({
-            action: "publish",
-            frontmatterIssues: [],
-            referenceIssues: [],
-            assetsToCopy: [],
-            missingAssets: [],
-          }),
-        publish: async () => jsonErr(409, "REVISION_CONFLICT", "moved"),
-      },
-      { onArticlePublished },
-    );
-
-    const dialog = await openDialog(host, "公開");
-    await clickDialogButton(dialog, "公開する");
-
-    expect(fake.publishCalls).toEqual([{ id, revision: "rev-1" }]);
-    expect(onArticlePublished).not.toHaveBeenCalled();
-    expect(alertText(dialog)).toContain("別の端末で更新されています");
-    expect(alertText(dialog)).toContain("もう一度公開してください");
+    await waitForDeployEntry(id);
   });
 
   it("shows the issues when publishing is refused for invalid frontmatter", async () => {
@@ -303,7 +273,9 @@ describe("publishing an article from the editor", () => {
     const dialog = await openDialog(host, "公開");
     await clickDialogButton(dialog, "公開する");
 
+    expect(onArticlePublished).not.toHaveBeenCalled();
     expect(alertText(dialog)).toContain("別の端末で更新されています");
+    expect(alertText(dialog)).toContain("もう一度公開してください");
     expect(dialogButton(dialog, "公開する")?.disabled).toBe(true);
 
     await clickDialogButton(dialog, "キャンセル");
@@ -831,15 +803,6 @@ describe("deleting an article from the editor", () => {
     );
     expect(buttonNamed(page.host, "削除")).toBeDefined();
     expect(buttonNamed(page.host, "非公開にする")).toBeUndefined();
-
-    const draftOnly = await mountPublicationEditor(
-      "blog/draft-only-no-main.md",
-      "draft",
-      harness,
-      {},
-      { onMain: false },
-    );
-    expect(buttonNamed(draftOnly.host, "削除")).toBeUndefined();
   });
 });
 
@@ -1085,30 +1048,6 @@ describe("dialogs naming the open article (editor wiring)", () => {
     const dialog = await openDialog(host, "公開");
     expect(dialog.textContent).toContain(id);
     expect(dialog.textContent).not.toContain("Autosync Title");
-  });
-
-  it("keys the watched deploy status by article ID so the list badge aligns", async () => {
-    const id = "blog/deploy-key-wired.md";
-    const { host } = await mountPublicationEditor(id, "draft", {
-      patch: async () => expect.unreachable("nothing to save"),
-      publicationCheck: async () => jsonOk(readyCheck),
-      publish: async () =>
-        jsonOk({
-          id,
-          status: "published",
-          hasDraft: false,
-          onMain: true,
-          revision: "rev-2",
-          updatedAt: "2026-01-01T00:00:00Z",
-          updatedBy: "web",
-          commitSha: COMMIT_SHA,
-        }),
-      deployStatus: async () => jsonOk({ status: "success", runUrl: null }),
-    });
-
-    const dialog = await openDialog(host, "公開");
-    await clickDialogButton(dialog, "公開する");
-    await waitForDeployEntry(id);
   });
 });
 

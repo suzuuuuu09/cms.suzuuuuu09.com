@@ -103,15 +103,10 @@ const NON_TEXT_PAIRS: ReadonlyArray<readonly [string, string]> = [
 ];
 
 describe("coarse-pointer touch targets (ADR-086 Decision 6)", () => {
-  it("gives buttons, summaries, selects, and text inputs a 44px minimum height", () => {
+  it("gives buttons, summaries, selects, and text inputs a 44px minimum height while leaving checkbox and radio native", () => {
     expect(css).toMatch(
       /@media \(pointer: coarse\) \{[\s\S]*?button,\s*summary,\s*select,\s*input:not\(\[type="checkbox"\]\):not\(\[type="radio"\]\):not\(\[type="file"\]\):not\(\[type="hidden"\]\) \{[^}]*min-height: 2\.75rem;/,
     );
-  });
-
-  it("leaves checkbox and radio inputs at their native size", () => {
-    expect(css).toContain(':not([type="checkbox"])');
-    expect(css).toContain(':not([type="radio"])');
   });
 });
 

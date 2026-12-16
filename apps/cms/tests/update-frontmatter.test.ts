@@ -57,17 +57,17 @@ describe("saving frontmatter as YAML text", () => {
     });
   });
 
-  it("refuses to move a published article to another slug", async () => {
-    const handlers = createMockArticleHandlers();
-    const published = await handlers.getArticle(web, {
-      id: "product/sample-project.md",
-      ref: "main",
+  it("refuses to move a published article on main to another slug even without publishedOnce", async () => {
+    const github = new FakeGitHub({
+      "blog/legacy.md": "---\ntitle: Legacy\nslug: legacy-post\nisPublish: true\n---\nBody.\n",
     });
+    const handlers = createGitHubArticleHandlers(github);
+    const published = await handlers.getArticle(web, { id: "blog/legacy.md", ref: "main" });
 
     const saving = handlers.updateArticle(web, {
       id: published.id,
       revision: published.revision,
-      frontmatterRaw: published.frontmatterRaw.replace("slug: sample-project", "slug: moved"),
+      frontmatterRaw: published.frontmatterRaw.replace("slug: legacy-post", "slug: moved"),
     });
 
     await expect(saving).rejects.toMatchObject({ code: "INVALID_FRONTMATTER" });

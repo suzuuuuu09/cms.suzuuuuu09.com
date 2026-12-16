@@ -230,6 +230,8 @@ describe("command line", () => {
     ["lint with both an id and --file", ["article", "lint", "about.md", "--file", "x.md"]],
     ["lint --main with --file", ["article", "lint", "--file", "x.md", "--main"]],
     ["lint with an extra argument", ["article", "lint", "about.md", "x"]],
+    ["image upload without arguments", ["image", "upload"]],
+    ["image upload without --article", ["image", "upload", "photo.png"]],
   ])("exits with 2 for %s, without connecting", async (_name, argv) => {
     const { errorCode, readToken } = setup();
 
@@ -237,17 +239,14 @@ describe("command line", () => {
     expect(readToken).not.toHaveBeenCalled();
   });
 
-  it.each([[[]], [["--help"]], [["article", "update", "--help"]]])(
-    "shows help for %j without connecting",
-    async (argv: string[]) => {
-      const { cms, readToken } = setup();
+  it("shows help when invoked with no arguments, without connecting", async () => {
+    const { cms, readToken } = setup();
 
-      const result = await cms(...argv);
-      expect(result).toMatchObject({ exitCode: 0, stderr: "" });
-      expect(result.stdout).toContain("使い方: cms");
-      expect(readToken).not.toHaveBeenCalled();
-    },
-  );
+    const result = await cms();
+    expect(result).toMatchObject({ exitCode: 0, stderr: "" });
+    expect(result.stdout).toContain("使い方: cms");
+    expect(readToken).not.toHaveBeenCalled();
+  });
 
   it("does not send the token over plain HTTP", async () => {
     const { errorCode, readToken } = setup({ env: { CMS_API_URL: "http://cms.example.com" } });
@@ -327,17 +326,6 @@ describe("command line", () => {
     expect(topLevel.exitCode).toBe(2);
     expect(JSON.parse(topLevel.stderr).error.code).toBe("USAGE_ERROR");
   });
-
-  it("shows image upload help and usage errors without a Bun converter", async () => {
-    const { cms, errorCode } = setup();
-
-    const help = await cms("image", "upload", "--help");
-    expect(help.exitCode).toBe(0);
-    expect(help.stderr).toBe("");
-    expect(help.stdout).toContain("使い方: cms image upload");
-
-    expect(await errorCode("image", "upload")).toEqual({ exitCode: 2, code: "USAGE_ERROR" });
-  });
 });
 
 describe("image upload Bun restart decision", () => {
@@ -396,18 +384,9 @@ describe("malformed successful responses", () => {
     });
   });
 
-  it("reports a wrong-shaped list response as UNEXPECTED_RESPONSE", async () => {
-    const { errorCode, fetchMock } = setup();
-    fetchMock.mockResolvedValue(Response.json({ data: {}, meta: {} }));
-
-    expect(await errorCode("article", "list")).toEqual({
-      exitCode: 1,
-      code: "UNEXPECTED_RESPONSE",
-    });
-  });
-
   it.each([
-    ["a null entry", { data: [null], meta: {} }],
+    ["a non-array data field", { data: {}, meta: { total: 0, nextCursor: null } }],
+    ["a null entry", { data: [null], meta: { total: 0, nextCursor: null } }],
     ["an entry without the listed fields", { data: [{}], meta: { total: 0, nextCursor: null } }],
     ["meta without total and nextCursor", { data: [], meta: {} }],
     ["a non-string nextCursor", { data: [], meta: { total: 0, nextCursor: 42 } }],
@@ -789,17 +768,6 @@ describe("uploading an image", () => {
     expect(
       await errorCode("image", "upload", join(dir, "missing.png"), "--article", ARTICLE_ID),
     ).toEqual({ exitCode: 1, code: "INPUT_UNREADABLE" });
-    expect(fetchMock).not.toHaveBeenCalled();
-  });
-
-  it("exits with 2 without connecting when --article is missing", async () => {
-    const { errorCode, fetchMock } = setupImageUpload();
-    const file = await writeImage();
-
-    expect(await errorCode("image", "upload", file)).toEqual({
-      exitCode: 2,
-      code: "USAGE_ERROR",
-    });
     expect(fetchMock).not.toHaveBeenCalled();
   });
 

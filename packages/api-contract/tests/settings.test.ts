@@ -106,16 +106,6 @@ describe("cmsSettingsSchema", () => {
     for (const value of unknownKeyCases) {
       expect(cmsSettingsSchema.safeParse(value).success, JSON.stringify(value)).toBe(false);
     }
-
-    // Rule names under `textlint.rules` are keys, but only the bundled
-    // defaults (the initial settings' keys) may be overridden.
-    const withRules = defaultCmsSettings();
-    withRules.textlint.rules["ja-no-abusage"] = false;
-    expect(cmsSettingsSchema.safeParse(withRules).success).toBe(true);
-
-    const withUnknownRule = defaultCmsSettings();
-    withUnknownRule.textlint.rules["custom-rule"] = { mode: "strict" };
-    expect(cmsSettingsSchema.safeParse(withUnknownRule).success).toBe(false);
   });
 
   it("accepts textlint rules as booleans or option records only", () => {

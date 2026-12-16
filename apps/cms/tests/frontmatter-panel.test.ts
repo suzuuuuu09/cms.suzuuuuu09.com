@@ -117,36 +117,26 @@ describe("frontmatter panel", () => {
     expect(input(host, "タグ").value).toBe("cms\n");
   });
 
-  it("names the field of a contradiction", () => {
-    const { host } = renderPanel("category: diary\n");
-
-    expect(host.querySelector('[role="alert"]')?.textContent).toContain("category");
-  });
-
-  it("does not offer slug editing once the article has been published", () => {
-    const { host } = renderPanel("slug: live\npublishedOnce: true\n");
-
-    expect((input(host, "slug") as HTMLInputElement).readOnly).toBe(true);
-  });
-
   it("does not offer slug editing for an article published without publishedOnce", () => {
     const { host } = renderPanel("slug: live\n", undefined, [], true);
 
     expect((input(host, "slug") as HTMLInputElement).readOnly).toBe(true);
   });
 
-  it("explains why a locked slug cannot be changed (ADR-065)", () => {
+  it("locks slug editing and explains why once the article has been published (ADR-065)", () => {
     const { host } = renderPanel("slug: live\npublishedOnce: true\n");
     const slugInput = input(host, "slug") as HTMLInputElement;
 
+    expect(slugInput.readOnly).toBe(true);
     expect(host.textContent).toContain("公開されたことがある記事のため、変更できません");
     expect(host.textContent).toContain("公開URLへの参照が切れます");
     const describedBy = slugInput.getAttribute("aria-describedby") ?? "";
     expect(document.getElementById(describedBy)?.textContent).toContain("変更できません");
   });
 
-  it("moves focus to the field an issue names when the issue is activated", () => {
+  it("names the field of a contradiction and moves focus to it when activated", () => {
     const { host } = renderPanel("title: a\ncategory: diary\n");
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain("category");
     const issueButton = Array.from(host.querySelectorAll("button")).find((button) =>
       button.textContent?.includes("category"),
     );
@@ -177,16 +167,12 @@ describe("frontmatter panel", () => {
     expect((input(host, "タイトル") as HTMLInputElement).className).toContain("text-base");
   });
 
-  it("shows the description in a multi-line field", () => {
-    const { host } = renderPanel("title: a\ndescription: short\n");
-
-    expect(input(host, "説明")).toBeInstanceOf(HTMLTextAreaElement);
-  });
-
-  it("replaces a line break typed into the description with a space", () => {
+  it("shows the description in a multi-line field and replaces typed line breaks with spaces", () => {
     const { host } = renderPanel("title: a\ndescription: old\n");
+    const field = input(host, "説明");
+    expect(field).toBeInstanceOf(HTMLTextAreaElement);
 
-    typeInto(input(host, "説明"), "first line\nsecond line");
+    typeInto(field, "first line\nsecond line");
 
     expect(input(host, "説明").value).toBe("first line second line");
   });

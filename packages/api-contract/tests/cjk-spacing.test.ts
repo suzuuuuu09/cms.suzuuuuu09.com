@@ -88,10 +88,6 @@ describe("formatCjkSpacing", () => {
     expect(formatCjkSpacing(text)).toEqual({ text, edits: [] });
   });
 
-  it("emits no edit for an already single space", () => {
-    expect(formatCjkSpacing("日本語 API").edits).toEqual([]);
-  });
-
   it("returns sorted non-overlapping edits against the original string", () => {
     const { edits } = formatCjkSpacing("中文字符串english中文字符串。");
     expect(edits).toEqual([

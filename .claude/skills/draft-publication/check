@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# Runs the exhaustive check from any directory. Extra arguments go to vitest (e.g. -t 破棄).
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/../../.."
+exec node_modules/.bin/vp test run --silent=false \
+  --config .claude/skills/draft-publication/vite.config.ts "$@"

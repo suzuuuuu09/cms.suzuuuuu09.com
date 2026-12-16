@@ -159,37 +159,6 @@ describe("discarding a draft in the mock store", () => {
     expect(gone.code).toBe("NOT_FOUND");
   });
 
-  it("restores a deleted published article as an unpublished draft", async () => {
-    const handlers = createMockArticleHandlers();
-    const main = await handlers.getArticle(web, { id: PUBLISHED_ID, ref: "draft" });
-    await handlers.deleteArticle(web, { id: PUBLISHED_ID, revision: main.revision });
-    const [lifecycle] = await handlers.listHistory(web, { id: PUBLISHED_ID });
-    const [version] = await handlers.listVersions(web, {
-      id: PUBLISHED_ID,
-      lifecycle: lifecycle?.lifecycleId ?? undefined,
-    });
-
-    const restored = await handlers.restoreVersion(web, {
-      id: PUBLISHED_ID,
-      revision: null,
-      commit: version?.commit ?? "",
-    });
-
-    expect(restored).toMatchObject({
-      status: "draft",
-      hasDraft: true,
-      onMain: false,
-      slug: "sample-project",
-    });
-    expect(restored.frontmatterRaw).toContain("isPublish: false\n");
-    expect(restored.frontmatterRaw).toContain("publishDate:\n");
-    expect(restored.frontmatterRaw).toContain("updateDate:\n");
-    expect(restored.frontmatterRaw).not.toContain("publishedOnce");
-    const saved = await handlers.getArticle(web, { id: PUBLISHED_ID, ref: "draft" });
-    expect(saved.frontmatterRaw).toContain("isPublish: false\n");
-    expect(saved.frontmatterRaw).not.toContain("publishedOnce");
-  });
-
   it("restores a version without publishedOnce onto a draft-only article that carries it", async () => {
     const handlers = createMockArticleHandlers();
     const created = await handlers.createArticle(web, {

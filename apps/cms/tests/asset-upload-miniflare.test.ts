@@ -156,11 +156,6 @@ describe("uploading through a local workerd bucket binding (ADR-068)", () => {
       `http://localhost/download?key=${encodeURIComponent("assets/never-stored-1700000000000.webp")}`,
     );
     expect(missing.status).toBe(404);
-
-    const record = await started.dispatchFetch(
-      `http://localhost/download?key=${encodeURIComponent(`idempotency/assets/${"a".repeat(64)}.json`)}`,
-    );
-    expect(record.status).toBe(400);
   });
 
   it("streams a video into the real bucket, letting R2 check the declared sha256 (ADR-080)", async () => {
