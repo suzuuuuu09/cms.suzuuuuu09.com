@@ -118,6 +118,18 @@ describe("useQuietChrome (ADR-100)", () => {
     expect(root.hasAttribute("data-quiet-typing")).toBe(false);
   });
 
+  it("counts Backspace and Delete as typing", () => {
+    const host = mount(createElement(QuietPage));
+    const root = host.firstElementChild as HTMLElement;
+    const body = host.querySelector("textarea") as HTMLTextAreaElement;
+
+    for (const key of ["Backspace", "Delete"]) {
+      root.removeAttribute("data-quiet-typing");
+      press(body, key);
+      expect(root.hasAttribute("data-quiet-typing")).toBe(true);
+    }
+  });
+
   it("ignores shortcuts and keys outside the article, and wakes on focus outside it", () => {
     const host = mount(createElement(QuietPage));
     const root = host.firstElementChild as HTMLElement;

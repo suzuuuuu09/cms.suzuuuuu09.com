@@ -15,7 +15,12 @@ function isTypingKey(event: KeyboardEvent): boolean {
   if (event.ctrlKey || event.metaKey || event.altKey) {
     return false;
   }
-  return event.key.length === 1 || event.key === "Enter" || event.key === "Backspace";
+  return (
+    event.key.length === 1 ||
+    event.key === "Enter" ||
+    event.key === "Backspace" ||
+    event.key === "Delete"
+  );
 }
 
 /**

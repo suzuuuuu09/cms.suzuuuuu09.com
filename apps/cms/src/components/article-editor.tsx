@@ -1971,6 +1971,16 @@ export function ArticleEditor({
     }
   }, []);
 
+  // ADR-100 Decision 12: the history's 現在 follows what is done in this tab
+  // (typing, discarding the unsynced change, resolving a conflict). Text that
+  // syncing brings from elsewhere does not move it; the check right before a
+  // restore catches that instead (ADR-061).
+  const showInHistory = (content: ArticleContent) => {
+    if (sideTab === "history") {
+      setHistoryText(fileText(content));
+    }
+  };
+
   const handleContentChange = (change: Partial<ArticleContent>) => {
     if (applyingRemoteRef.current || !resumed) {
       return;
@@ -1992,9 +2002,7 @@ export function ArticleEditor({
 
     const content = { ...latestContent.current, ...change };
     latestContent.current = content;
-    if (sideTab === "history") {
-      setHistoryText(fileText(content));
-    }
+    showInHistory(content);
 
     const currentRemote = remoteRef.current;
     const base = baseRef.current;
@@ -2448,6 +2456,7 @@ export function ArticleEditor({
     updateConflict(null);
     updateSyncBlock(null);
     const unsynced = adoptContentOnRemote(resolved, pending.remote);
+    showInHistory(resolved);
     // Resolving here is input made in this tab, unlike a restored-derived
     // merge adopted through the reconcile path, which must not claim.
     if (unsynced) {
@@ -2507,6 +2516,7 @@ export function ArticleEditor({
       body: currentRemote.body,
       frontmatterRaw: currentRemote.frontmatterRaw,
     };
+    showInHistory(latestContent.current);
     setFrontmatterRaw(currentRemote.frontmatterRaw);
     applyRemoteBody(currentRemote.body);
     updateHasUnsynced(false);
@@ -3292,7 +3302,7 @@ export function ArticleEditor({
   // Without both slots the editor keeps its own row, so nothing goes missing.
   // ADR-100 extends this to every width: the editor's own row is the
   // fallback for an editor rendered without the page around it.
-  const usePhoneHeader = headerSlots;
+  const inPageHeader = headerSlots;
   // The status doubles as the save button only while an unsynced change can
   // actually be pushed; saveDisabled already covers 保存中 (ADR-090 Decision 2).
   const statusActsAsSave = hasUnsyncedChange && Boolean(client) && !saveDisabled;
@@ -3387,11 +3397,11 @@ export function ArticleEditor({
 
   // On a desktop with the page header, 公開 and 記事情報 sit in that row as
   // quiet text buttons, and only the rarer actions stay behind "…" (ADR-100).
-  const inHeaderRow = usePhoneHeader && !sidePane.isOverlay;
+  const inHeaderRow = inPageHeader && !sidePane.isOverlay;
 
   const duplicateAction =
     client && articleType !== "page" && !effectiveMissing ? (
-      <span className={usePhoneHeader ? MENU_ITEM_CLASS : "contents lg:flex lg:order-7"}>
+      <span className={inPageHeader ? MENU_ITEM_CLASS : "contents lg:flex lg:order-7"}>
         <DuplicateArticleDialog
           type={articleType}
           disabled={discarding || discarded || saveDisabled}
@@ -3405,7 +3415,7 @@ export function ArticleEditor({
       className={
         inHeaderRow
           ? "inline-flex [&>button]:h-9 [&>button]:rounded-full [&>button]:border-foreground/15 [&>button]:bg-transparent [&>button]:px-4 [&>button]:font-normal [&>button]:hover:bg-accent"
-          : usePhoneHeader
+          : inPageHeader
             ? MENU_ITEM_CLASS
             : "contents lg:flex lg:order-8"
       }
@@ -3425,7 +3435,7 @@ export function ArticleEditor({
     client && articleStatus === "published" && articleType !== "page" && !effectiveMissing ? (
       <span
         className={
-          usePhoneHeader
+          inPageHeader
             ? `${MENU_ITEM_CLASS} [&>button]:text-destructive`
             : "contents lg:flex lg:order-9 [&>button]:text-destructive"
         }
@@ -3443,7 +3453,7 @@ export function ArticleEditor({
     client && effectiveOnMain && !effectiveMissing ? (
       <span
         className={
-          usePhoneHeader
+          inPageHeader
             ? `${MENU_ITEM_CLASS} [&>button]:text-destructive`
             : "contents lg:flex lg:order-10 [&>button]:text-destructive"
         }
@@ -3460,9 +3470,9 @@ export function ArticleEditor({
   const discardAction = hasDraft ? (
     <Button
       size="sm"
-      variant={usePhoneHeader ? "ghost" : "outline"}
+      variant={inPageHeader ? "ghost" : "outline"}
       className={
-        usePhoneHeader
+        inPageHeader
           ? "w-full justify-start font-normal text-destructive"
           : "lg:order-11 text-destructive"
       }
@@ -3475,11 +3485,11 @@ export function ArticleEditor({
   const articleInfoAction = (
     <Button
       size="sm"
-      variant={usePhoneHeader ? "ghost" : "outline"}
+      variant={inPageHeader ? "ghost" : "outline"}
       className={
         inHeaderRow
           ? `h-9 rounded-full px-3 font-normal ${sidePane.open ? "bg-accent text-accent-foreground" : "text-muted-foreground"}`
-          : usePhoneHeader
+          : inPageHeader
             ? "w-full justify-start font-normal"
             : "ml-auto lg:order-13"
       }
@@ -3604,8 +3614,8 @@ export function ArticleEditor({
     >
       {/* ADR-090: on a phone the status and menu live in the page header's
           single row, portalled into the slots edit.tsx owns. */}
-      {usePhoneHeader && statusSlot && createPortal(phoneStatus, statusSlot)}
-      {usePhoneHeader && menuSlot && createPortal(phoneMenu, menuSlot)}
+      {inPageHeader && statusSlot && createPortal(phoneStatus, statusSlot)}
+      {inPageHeader && menuSlot && createPortal(phoneMenu, menuSlot)}
       {/* Below lg this is one row — status, count, 保存, その他, 記事情報 —
           with situational notices in the row below it when any appear
           (ADR-087). At lg the inner rows become contents of this one flex
@@ -3618,12 +3628,12 @@ export function ArticleEditor({
           body, at every width, taking no height when nothing needs saying. */}
       <div
         className={
-          usePhoneHeader
+          inPageHeader
             ? "quiet-notices relative text-xs empty:hidden"
             : "relative border-b border-border text-xs lg:flex lg:flex-wrap lg:items-center lg:gap-2 lg:px-4 lg:py-2"
         }
       >
-        {!usePhoneHeader && (
+        {!inPageHeader && (
           <div className="flex flex-nowrap items-center gap-2 px-4 py-2 lg:contents">
             {/* The short form is aria-hidden below lg so the live region
                 announces the long form (sr-only) once, not both. */}
@@ -3714,7 +3724,7 @@ export function ArticleEditor({
             height when nothing needs saying (ADR-087). */}
         <div
           className={
-            usePhoneHeader
+            inPageHeader
               ? "mx-auto flex w-full max-w-[var(--atomic-editor-measure)] flex-wrap items-center gap-x-3 gap-y-1 px-5 py-2 empty:hidden lg:px-8"
               : "flex min-h-6 flex-wrap items-center gap-x-3 gap-y-1 px-4 pb-2 empty:hidden lg:contents"
           }
@@ -3801,7 +3811,7 @@ export function ArticleEditor({
         {effectiveMissing && (
           <div
             className={
-              usePhoneHeader
+              inPageHeader
                 ? "mx-auto w-full max-w-[var(--atomic-editor-measure)] px-5 py-2 lg:px-8"
                 : "w-full px-4 py-2 lg:order-22 lg:p-0"
             }

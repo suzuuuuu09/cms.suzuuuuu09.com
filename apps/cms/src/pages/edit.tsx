@@ -805,7 +805,7 @@ export default function EditPage({
   // rendered in one place or the other, never both.
   // ADR-100 extends this to every width: while an article is open the header
   // is one quiet row, and settings and theme live in the article list.
-  const phoneWithArticle = openArticle.status === "ready";
+  const articleOpen = openArticle.status === "ready";
   const headerSettingsAndTheme = (
     <>
       {client && <SettingsDialog client={client} onSettingsChange={handleSettingsChange} />}
@@ -854,7 +854,7 @@ export default function EditPage({
               記事
             </span>
             {client && <NewArticleDialog client={client} onCreated={leaveForArticle} />}
-            {phoneWithArticle && headerSettingsAndTheme}
+            {articleOpen && headerSettingsAndTheme}
             <Button
               variant="ghost"
               size="icon"
@@ -948,7 +948,7 @@ export default function EditPage({
             </Button>
           )}
           <div ref={setMenuSlot} className="contents" />
-          {!phoneWithArticle && headerSettingsAndTheme}
+          {!articleOpen && headerSettingsAndTheme}
         </header>
 
         {/* While an article is open the editor shows the auth notice itself

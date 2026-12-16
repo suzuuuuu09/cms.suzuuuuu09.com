@@ -392,6 +392,28 @@ describe("restoring a version from the editor", () => {
     expect([...host.querySelectorAll("pre")].map((pre) => pre.textContent)).toContain("同期済み\n");
   });
 
+  it("follows a conflict resolved in this tab in the open history's 現在 (ADR-100)", async () => {
+    const { host, rerender, props } = await mountWithVersion({}, "追記");
+    expect([...host.querySelectorAll("pre")].map((pre) => pre.textContent).join()).toContain(
+      "追記",
+    );
+
+    await rerender({
+      ...props,
+      remote: makeDoc({ id: ID, body: "# 見出し\n\n本文\n別端末\n", revision: "rev-2" }),
+    });
+    await settle();
+    const resolver = host.querySelector<HTMLElement>('[aria-label="競合の解決"]');
+    expect(resolver).not.toBeNull();
+    await act(async () => button(resolver!, "リモートを採用").click());
+    await act(async () => button(resolver!, "解決して保存").click());
+    await settle();
+
+    const sides = [...host.querySelectorAll("pre")].map((pre) => pre.textContent).join();
+    expect(sides).toContain("別端末");
+    expect(sides).not.toContain("追記");
+  });
+
   it("keeps a newer text that syncing brought while the restore was answering", async () => {
     let answer!: (res: Response) => void;
     const { host, view, rerender, props } = await mountWithVersion({
