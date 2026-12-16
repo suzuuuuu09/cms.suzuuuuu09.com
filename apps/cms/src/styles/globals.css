@@ -464,9 +464,12 @@
   }
 }
 
-/* ADR-100: quiet motion. Content settles in with a short fade and a 2px
-   rise; the docked 記事情報 pane and the "…" menu ease in the same way, so
-   nothing on the page snaps into place. All of it is cancelled by the
+/* ADR-100: quiet motion, checked against the animation standards the user
+   pointed to (emilkowalski/skills). Rare screens (the empty and loading
+   states) settle in with a short fade and a 2px rise; opening an article is
+   done tens of times a day, so it is not animated (ADR-099). The docked
+   記事情報 pane and the "…" menu use interruptible transitions with
+   @starting-style, ease-out and under 300ms. All of it is cancelled by the
    reduced-motion rule below. */
 @keyframes quiet-enter {
   from {
@@ -475,17 +478,15 @@
   }
 }
 
-/* Short on purpose: an article opens many times a day (ADR-099), so the
-   fade only softens the swap and never holds the caret back. */
 .quiet-enter {
   animation: quiet-enter 280ms var(--ease-out-strong) both;
 }
 
 .motion-pane {
   transition:
-    opacity 320ms var(--ease-drawer),
-    transform 320ms var(--ease-drawer),
-    display 320ms allow-discrete;
+    opacity 240ms var(--ease-out-strong),
+    transform 240ms var(--ease-out-strong),
+    display 240ms allow-discrete;
 }
 
 @starting-style {
@@ -512,9 +513,11 @@
 /* The page chrome steps back while the body is typed into, on screens with a
    mouse or trackpad only (useQuietChrome sets the attribute). Hover or focus
    inside the chrome keeps it fully visible, so a keyboard user tabbing into
-   the header always sees where focus is. */
+   the header always sees where focus is. The timing is asymmetric: it fades
+   out slowly, so the change goes unnoticed, and comes back quickly the
+   moment the pointer moves, because then the user is reaching for it. */
 .quiet-chrome {
-  transition: opacity 600ms var(--ease-out-strong);
+  transition: opacity 180ms ease;
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -524,12 +527,14 @@
   }
 }
 
-/* The status changes its words in place; a soft fade marks the change
-   without drawing the eye the way a jump would. */
+/* The status changes its words in place; a soft colour change marks it
+   without drawing the eye the way a jump would. Colour changes use plain
+   ease, and the clock in it uses tabular figures so the row does not jitter. */
 .quiet-status {
+  font-variant-numeric: tabular-nums;
   transition:
-    background-color 240ms var(--ease-out-strong),
-    color 240ms var(--ease-out-strong);
+    background-color 200ms ease,
+    color 200ms ease;
 }
 
 /* Users who asked the OS for less motion get no animated transitions;

@@ -983,7 +983,7 @@ export default function EditPage({
             </div>
           )}
           {openArticle.status === "loading" && (
-            <p className="quiet-enter px-6 pt-[22vh] text-center text-sm text-muted-foreground motion-safe:animate-pulse">
+            <p className="quiet-enter px-6 pt-[22vh] text-center text-sm text-muted-foreground">
               読み込み中…
             </p>
           )}

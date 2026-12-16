@@ -64,7 +64,7 @@ export function ArticleTitleField({
         disabled={!read.ok}
         readOnly={readOnly}
         value={title}
-        className="block w-full resize-none overflow-hidden border-0 bg-transparent p-0 text-[1.5rem] font-medium leading-snug tracking-[0.01em] text-foreground outline-none placeholder:text-muted-foreground/40 lg:text-[1.75rem]"
+        className="block w-full resize-none overflow-hidden border-0 bg-transparent p-0 text-[1.5rem] font-medium leading-snug tracking-[-0.01em] text-foreground outline-none placeholder:text-muted-foreground/40 lg:text-[1.75rem]"
         onChange={(event) => {
           const value = event.target.value.replace(/\r\n|\r|\n/g, " ");
           onChange(editFrontmatterField(frontmatterRaw, "title", value || null));

@@ -3879,7 +3879,7 @@ export function ArticleEditor({
             inside it — so focus in the header row or the side sheet does not
             reveal the phone toolbar (ADR-090 Decision 5). */}
         <div className="group/editing flex min-h-0 min-w-0 flex-1 flex-col">
-          <div className="article-scroll quiet-enter min-h-0 flex-1 overflow-y-auto">
+          <div className="article-scroll min-h-0 flex-1 overflow-y-auto">
             <ArticleTitleField
               frontmatterRaw={frontmatterRaw}
               readOnly={otherTabEditing}
