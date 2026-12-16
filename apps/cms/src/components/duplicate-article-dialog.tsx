@@ -65,7 +65,7 @@ export function DuplicateArticleDialog({
 
   return (
     <>
-      <Button size="sm" variant="outline" className="h-6" disabled={disabled} onClick={open}>
+      <Button size="sm" variant="outline" disabled={disabled} onClick={open}>
         複製
       </Button>
 

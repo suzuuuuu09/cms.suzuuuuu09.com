@@ -616,7 +616,6 @@ export function ArticleEditor({
   }, [localSavePending]);
   const [lastRemoteSavedAt, setLastRemoteSavedAt] = useState<Date | null>(null);
   const [copyNotice, setCopyNotice] = useState<string | null>(null);
-  const [formattedCount, setFormattedCount] = useState(0);
   const savingInFlightRef = useRef(false);
   const queuedManualSaveRef = useRef(false);
   const consecutiveFailuresRef = useRef(0);
@@ -706,10 +705,6 @@ export function ArticleEditor({
     onEditorReadyChange?.(editorReady);
     return () => onEditorReadyChange?.(false);
   }, [editorReady, onEditorReadyChange]);
-
-  useEffect(() => {
-    setFormattedCount(0);
-  }, [articleId]);
 
   // ADR-070 image uploads: files queue behind one another, and every queued
   // file carries the insert position it started from until it is inserted.
@@ -3176,12 +3171,10 @@ export function ArticleEditor({
   // unformatted.
   const formatBodyOnSave = () => {
     const view = getEditorView();
-    let editCount = 0;
 
     // The editor document holds the body only; frontmatter is kept apart (ADR-053).
     if (view !== null && !view.composing) {
       const { edits } = formatCjkSpacing(view.state.doc.toString());
-      editCount = edits.length;
 
       // Atomic Editor's update listener reports the change synchronously, so
       // a save right after this already reads the formatted body.
@@ -3193,8 +3186,6 @@ export function ArticleEditor({
         });
       }
     }
-
-    setFormattedCount(editCount);
   };
 
   // The 保存 button and the phone status button commit to GitHub at once.
@@ -3376,7 +3367,7 @@ export function ArticleEditor({
     <span
       className={
         inHeaderRow
-          ? "inline-flex [&>button]:h-8 [&>button]:rounded-full [&>button]:border-foreground/15 [&>button]:bg-transparent [&>button]:px-4 [&>button]:font-normal [&>button]:hover:bg-accent"
+          ? "inline-flex [&>button]:h-9 [&>button]:rounded-full [&>button]:border-foreground/15 [&>button]:bg-transparent [&>button]:px-4 [&>button]:font-normal [&>button]:hover:bg-accent"
           : usePhoneHeader
             ? "[&>button]:w-full [&>button]:justify-start"
             : "contents lg:flex lg:order-8"
@@ -3448,7 +3439,7 @@ export function ArticleEditor({
       variant={usePhoneHeader ? "ghost" : "outline"}
       className={
         inHeaderRow
-          ? `h-8 rounded-full px-3 font-normal ${sidePane.open ? "bg-accent text-accent-foreground" : "text-muted-foreground"}`
+          ? `h-9 rounded-full px-3 font-normal ${sidePane.open ? "bg-accent text-accent-foreground" : "text-muted-foreground"}`
           : usePhoneHeader
             ? "w-full justify-start"
             : "ml-auto lg:order-13"
@@ -3691,11 +3682,6 @@ export function ArticleEditor({
               : "flex min-h-6 flex-wrap items-center gap-x-3 gap-y-1 px-4 pb-2 empty:hidden lg:contents"
           }
         >
-          {formattedCount > 0 && (
-            <span role="status" className="text-xs text-muted-foreground lg:order-3">
-              整形 {formattedCount} か所（Ctrl+Z で戻せます）
-            </span>
-          )}
           {discardError && (
             <span role="alert" className="text-destructive lg:order-11">
               {discardError}

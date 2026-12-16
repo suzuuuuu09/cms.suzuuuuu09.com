@@ -21,7 +21,7 @@ function findSaveButton(host: HTMLElement) {
 }
 
 describe("CJK spacing on manual save (ADR-075)", () => {
-  it("formats before saving from the 保存 button and reports the edit count", async () => {
+  it("formats before saving from the 保存 button without showing a format notice", async () => {
     const id = "blog/cjk-manual-save.md";
     await clearUnsyncedChange(id);
     const remote = makeDoc({ id, body: "日本語API\n" });
@@ -52,14 +52,10 @@ describe("CJK spacing on manual save (ADR-075)", () => {
     expect(patchCalls).toHaveLength(1);
     expect(patchCalls[0]?.body).toBe("日本語 API\n");
     expect(handle.getMarkdown()).toBe("日本語 API\n");
-    // The save-status badge is a status region too now, so match by text.
-    expect(
-      [...host.querySelectorAll('[role="status"]')].find((node) =>
-        node.textContent?.includes("整形"),
-      )?.textContent,
-    ).toContain("整形 1 か所（Ctrl+Z で戻せます）");
+    // No format notice is shown after formatting (the wording is not pinned).
+    expect(host.textContent).not.toContain("整形");
 
-    // A following manual save with nothing left to format hides the status.
+    // A following manual save with nothing left to format stays quiet.
     await act(async () => {
       findSaveButton(host)?.click();
       await wait(20);
@@ -100,11 +96,7 @@ describe("CJK spacing on manual save (ADR-075)", () => {
 
     expect(patchCalls).toHaveLength(0);
     expect((await loadUnsyncedChange(id))?.body).toBe("日本語 API");
-    expect(
-      [...host.querySelectorAll('[role="status"]')].find((node) =>
-        node.textContent?.includes("整形"),
-      )?.textContent,
-    ).toContain("整形 1 か所（Ctrl+Z で戻せます）");
+    expect(host.textContent).not.toContain("整形");
   });
 
   it("undoes exactly the formatting in one step, keeping earlier typing", async () => {

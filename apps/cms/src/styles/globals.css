@@ -124,6 +124,12 @@
   [role="button"] {
     touch-action: manipulation;
   }
+  /* Tailwind's reset leaves buttons with the arrow cursor. */
+  button:not(:disabled),
+  summary,
+  [role="button"] {
+    cursor: pointer;
+  }
   /* Long-pressing a control should not start a text selection. Body text
      and error copy stay selectable, so this is not applied to body. */
   button,
@@ -287,6 +293,14 @@
   .atomic-cm-editor .cm-line.cm-atomic-h6 * {
     font-weight: 600;
   }
+}
+
+/* A border, not text-decoration, which would stop at the end of the text
+   instead of running the full width (ADR-100 Decision 8). */
+.atomic-cm-editor .cm-line.cm-atomic-h2,
+.markdown-content h2 {
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 0.2em;
 }
 
 /* Hard line breaks (R-19) shown as ↵, as Obsidian's enter2.css did. The light
