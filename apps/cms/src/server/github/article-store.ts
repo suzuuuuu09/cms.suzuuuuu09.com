@@ -411,21 +411,74 @@ export function createGitHubArticleHandlers(
     });
   }
 
+  /**
+   * Creates the draft ref of an article that has none. `mainRevision` is what main held when
+   * `mainOid` was read, `undefined` for an article that was not on main.
+   */
+  async function openDraft(
+    id: string,
+    { mainOid, mainRevision: readRevision }: { mainOid: string; mainRevision: string | undefined },
+    commit: DraftCommit,
+  ) {
+    const name = draftRefName(id);
+    let headOid = "";
+    const prepareUpdates = async () => {
+      headOid = await startDraft(id, mainOid, commit);
+      return [{ name, beforeOid: ZERO_OID, afterOid: headOid }];
+    };
+
+    // An absent draft may also mean that the lost update landed and the draft was closed since.
+    // Re-sending the same commits would reopen that lifecycle, so each attempt opens its own (ADR-101).
+    await applyRefUpdates(id, await prepareUpdates(), prepareUpdates);
+
+    // "No draft" also holds after another device published and closed one, so main is read
+    // again. Not a no-op main update in the same call: GitHub is not known to accept one (ADR-101).
+    let failure: unknown = revisionConflict(id);
+    try {
+      if ((await currentMainRevision(id, mainOid, readRevision)) === readRevision) {
+        return headOid;
+      }
+    } catch (error) {
+      failure = error;
+    }
+
+    await applyRefUpdates(id, [{ name, beforeOid: headOid, afterOid: ZERO_OID }]);
+    throw failure;
+  }
+
+  /** The article's revision on main now; reads no file while main is still at `knownOid`. */
+  async function currentMainRevision(
+    id: string,
+    knownOid: string,
+    knownRevision: string | undefined,
+  ) {
+    const mainOid = await gateway.readRef(MAIN_REF);
+    if (!mainOid) {
+      throw new GitHubError("misconfigured", "The content repository has no main branch.");
+    }
+    if (mainOid === knownOid) {
+      return knownRevision;
+    }
+
+    const [read] = await gateway.readFiles([{ commitOid: mainOid, path: id }]);
+    return read?.file ? mainRevision(read.file.blobOid) : undefined;
+  }
+
   async function createDraft(
     principal: CmsApiPrincipal,
     mainOid: string,
     article: NewArticle,
     subject: string,
   ): Promise<ArticleDocument> {
-    const headOid = await startDraft(article.id, mainOid, {
-      subject,
-      actor: principal.actor,
-      text: joinArticleFile(article.frontmatterRaw, article.body),
-    });
-    // A zero beforeOid also refuses a draft another device created meanwhile.
-    await applyRefUpdates(article.id, [
-      { name: draftRefName(article.id), beforeOid: ZERO_OID, afterOid: headOid },
-    ]);
+    const headOid = await openDraft(
+      article.id,
+      { mainOid, mainRevision: undefined },
+      {
+        subject,
+        actor: principal.actor,
+        text: joinArticleFile(article.frontmatterRaw, article.body),
+      },
+    );
 
     return newDraftDocument(article, {
       revision: draftRevision(headOid),
@@ -460,12 +513,9 @@ export function createGitHubArticleHandlers(
     { article, mainOid }: { article: StoredArticle; mainOid: string },
     commit: DraftCommit,
   ) {
-    const name = draftRefName(id);
     if (!article.draft) {
       // Based on the main commit the revision's blob was read from, so the draft starts from what the editor saw.
-      const headOid = await startDraft(id, mainOid, commit);
-      await applyRefUpdates(id, [{ name, beforeOid: ZERO_OID, afterOid: headOid }]);
-      return headOid;
+      return openDraft(id, { mainOid, mainRevision: article.main?.doc.revision }, commit);
     }
 
     // A restore replaces the whole text, so what it replaces must stay listed as a version.
@@ -476,7 +526,9 @@ export function createGitHubArticleHandlers(
       message: contentCommitMessage(commit, parent.lifecycleId),
       files: [{ path: id, text: commit.text }],
     });
-    await applyRefUpdates(id, [{ name, beforeOid: article.draft.headOid, afterOid: headOid }]);
+    await applyRefUpdates(id, [
+      { name: draftRefName(id), beforeOid: article.draft.headOid, afterOid: headOid },
+    ]);
     return headOid;
   }
 
@@ -494,8 +546,16 @@ export function createGitHubArticleHandlers(
     };
   }
 
-  /** ADR-055: after any failure, re-read the refs instead of trusting the error. */
-  async function applyRefUpdates(id: string, updates: RefUpdate[]) {
+  /**
+   * ADR-055: after any failure, re-read the refs instead of trusting the error.
+   * `prepareResend` replaces the updates before each re-send.
+   */
+  async function applyRefUpdates(
+    id: string,
+    firstUpdates: RefUpdate[],
+    prepareResend?: () => Promise<RefUpdate[]>,
+  ) {
+    let updates = firstUpdates;
     for (let attempt = 0; ; attempt += 1) {
       try {
         await gateway.updateRefs(updates);
@@ -520,6 +580,7 @@ export function createGitHubArticleHandlers(
           throw new GitHubError("unavailable", error.message, error.retryAfterSeconds);
         }
         await sleep(delay);
+        updates = (await prepareResend?.()) ?? updates;
       }
     }
   }
