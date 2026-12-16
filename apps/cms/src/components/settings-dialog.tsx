@@ -9,9 +9,9 @@ import {
 import { Check, Settings } from "lucide-react";
 import { type FormEvent, type MouseEvent, useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { ModalDialog } from "@/components/ui/modal-dialog";
 import {
   DIALOG_BODY_CLASS,
-  DIALOG_CLASS,
   DIALOG_FOOTER_CLASS,
   DIALOG_FRAME_CLASS,
   DIALOG_TITLE_CLASS,
@@ -76,6 +76,7 @@ interface SettingsDialogProps {
 export function SettingsDialog({ client, onSettingsChange }: SettingsDialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
   const openerRef = useRef<HTMLButtonElement | null>(null);
   const conflictRef = useRef<HTMLDivElement>(null);
   const uid = useId().replace(/:/g, "");
@@ -152,6 +153,9 @@ export function SettingsDialog({ client, onSettingsChange }: SettingsDialogProps
     openerRef.current = event.currentTarget;
     dialogRef.current?.showModal();
     headingRef.current?.focus();
+    // Every field is disabled until the settings load, so showModal() focused
+    // the first control that was not, far down the form, and scrolled to it.
+    bodyRef.current?.scrollTo({ top: 0 });
     void load();
   };
 
@@ -332,19 +336,20 @@ export function SettingsDialog({ client, onSettingsChange }: SettingsDialogProps
         <Settings className="h-4 w-4" />
       </Button>
 
-      <dialog
-        ref={dialogRef}
+      <ModalDialog
+        dialogRef={dialogRef}
+        closeDisabled={saving}
+        onRequestClose={requestClose}
         aria-labelledby={`${uid}-heading`}
         onClose={() => openerRef.current?.focus()}
         // Closing now would not stop the request; the save outcome would be lost.
-        // With unsaved edits, Esc asks first, like the close button does.
+        // With unsaved edits, Esc asks first, like the X and a click outside do.
         onCancel={(event) => {
           if (saving || isDirty) {
             event.preventDefault();
             requestClose();
           }
         }}
-        className={DIALOG_CLASS}
       >
         {/* noValidate: range errors must reach the schema check so they can be shown by the field. */}
         <form noValidate onSubmit={(event) => void handleSubmit(event)}>
@@ -353,7 +358,7 @@ export function SettingsDialog({ client, onSettingsChange }: SettingsDialogProps
               設定
             </h2>
 
-            <div className={DIALOG_BODY_CLASS}>
+            <div ref={bodyRef} className={DIALOG_BODY_CLASS}>
               {loading && <p className="text-sm text-muted-foreground">読み込み中…</p>}
 
               {loadError && (
@@ -698,22 +703,13 @@ export function SettingsDialog({ client, onSettingsChange }: SettingsDialogProps
             )}
 
             <div className={DIALOG_FOOTER_CLASS}>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={saving}
-                onClick={requestClose}
-              >
-                閉じる
-              </Button>
               <Button type="submit" size="sm" disabled={settingsDisabled}>
                 保存
               </Button>
             </div>
           </div>
         </form>
-      </dialog>
+      </ModalDialog>
     </>
   );
 }

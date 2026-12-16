@@ -2,9 +2,9 @@ import { type CreatableArticleType, slugSchema } from "@cms/api-contract/schemas
 import { type FormEvent, type MouseEvent, useId, useRef, useState } from "react";
 import { SlugAndTitleFields } from "@/components/slug-and-title-fields";
 import { Button } from "@/components/ui/button";
+import { ModalDialog } from "@/components/ui/modal-dialog";
 import {
   DIALOG_BODY_CLASS,
-  DIALOG_CLASS,
   DIALOG_FOOTER_CLASS,
   DIALOG_FRAME_CLASS,
   DIALOG_TITLE_CLASS,
@@ -65,17 +65,16 @@ export function DuplicateArticleDialog({
 
   return (
     <>
-      <Button size="sm" variant="outline" className="h-6" disabled={disabled} onClick={open}>
+      <Button size="sm" variant="outline" disabled={disabled} onClick={open}>
         複製
       </Button>
 
-      <dialog
-        ref={dialogRef}
+      <ModalDialog
+        dialogRef={dialogRef}
         aria-labelledby={headingId}
         onClose={() => openerRef.current?.focus()}
         // Closing now would not stop the request, which then opens the copy unexpectedly.
-        onCancel={(event) => submitting && event.preventDefault()}
-        className={DIALOG_CLASS}
+        closeDisabled={submitting}
       >
         <form onSubmit={(event) => void handleSubmit(event)}>
           <div className={DIALOG_FRAME_CLASS}>
@@ -114,7 +113,7 @@ export function DuplicateArticleDialog({
             </div>
           </div>
         </form>
-      </dialog>
+      </ModalDialog>
     </>
   );
 }

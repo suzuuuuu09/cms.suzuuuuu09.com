@@ -129,7 +129,9 @@ describe("history view in the editor", () => {
     const region = host.querySelector('[role="region"][aria-label="変更履歴"]');
     expect(region?.textContent).toContain("編集中");
     expect(region?.textContent).toContain("破棄済み");
-    expect(host.querySelector(".cm-editor")?.closest("[hidden]")).not.toBeNull();
+    // The history sits in the side pane, so the body stays on screen (ADR-100).
+    expect(region?.closest('[aria-label="記事情報"]')).not.toBeNull();
+    expect(host.querySelector(".cm-editor")?.closest("[hidden]")).toBeNull();
     // Versions are fetched per lifecycle, only once it is opened.
     expect(server.requests.some((r) => r.includes("/versions"))).toBe(false);
 
@@ -149,9 +151,12 @@ describe("history view in the editor", () => {
     const sides = [...host.querySelectorAll("pre")].map((pre) => pre.textContent);
     expect(sides).toEqual(["古い本文\n", "本文\n追記"]);
 
-    await act(async () => button(host, "編集に戻る").click());
-    expect(host.querySelector('[role="region"][aria-label="変更履歴"]')).toBeNull();
-    expect(host.querySelector(".cm-editor")?.closest("[hidden]")).toBeNull();
+    // The editor can be typed into beside the history, so the diff follows.
+    await typeAtEnd(view, "さらに");
+    expect([...host.querySelectorAll("pre")].map((pre) => pre.textContent)).toEqual([
+      "古い本文\n",
+      "本文\n追記さらに",
+    ]);
   });
 
   it("asks for a discarded lifecycle's versions by its ID", async () => {
@@ -340,7 +345,9 @@ describe("restoring a version from the editor", () => {
     expect(patchCalls.map((call) => call.body)).toEqual(["# 見出し\n\n本文\n追記"]);
     expect(restoreCalls).toEqual([{ id: ID, revision: "rev-2", commit: COMMIT }]);
     expect(view.state.doc.toString()).toBe(VERSION.body);
-    expect(host.querySelector('[role="region"][aria-label="変更履歴"]')).toBeNull();
+    // The history starts over, since the restore added a version to it.
+    expect(host.querySelectorAll("pre")).toHaveLength(0);
+    expect(view.hasFocus).toBe(true);
     expect(host.textContent).toContain("GitHub と一致");
   });
 
@@ -385,6 +392,28 @@ describe("restoring a version from the editor", () => {
     expect([...host.querySelectorAll("pre")].map((pre) => pre.textContent)).toContain("同期済み\n");
   });
 
+  it("follows a conflict resolved in this tab in the open history's 現在 (ADR-100)", async () => {
+    const { host, rerender, props } = await mountWithVersion({}, "追記");
+    expect([...host.querySelectorAll("pre")].map((pre) => pre.textContent).join()).toContain(
+      "追記",
+    );
+
+    await rerender({
+      ...props,
+      remote: makeDoc({ id: ID, body: "# 見出し\n\n本文\n別端末\n", revision: "rev-2" }),
+    });
+    await settle();
+    const resolver = host.querySelector<HTMLElement>('[aria-label="競合の解決"]');
+    expect(resolver).not.toBeNull();
+    await act(async () => button(resolver!, "リモートを採用").click());
+    await act(async () => button(resolver!, "解決して保存").click());
+    await settle();
+
+    const sides = [...host.querySelectorAll("pre")].map((pre) => pre.textContent).join();
+    expect(sides).toContain("別端末");
+    expect(sides).not.toContain("追記");
+  });
+
   it("keeps a newer text that syncing brought while the restore was answering", async () => {
     let answer!: (res: Response) => void;
     const { host, view, rerender, props } = await mountWithVersion({
@@ -402,7 +431,6 @@ describe("restoring a version from the editor", () => {
     });
 
     expect(view.state.doc.toString()).toBe("さらに新しい\n");
-    expect(host.querySelector('[role="region"][aria-label="変更履歴"]')).toBeNull();
   });
 
   it("offers no restore of a version that is already the current text", async () => {

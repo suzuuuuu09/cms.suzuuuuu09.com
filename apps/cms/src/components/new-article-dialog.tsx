@@ -11,9 +11,9 @@ import { SLUG_FORMAT_MESSAGE, describeCreateError } from "@/lib/article-creation
 import { parseApiErrorResponse } from "@/lib/sync-polling";
 import { SlugAndTitleFields } from "@/components/slug-and-title-fields";
 import { Button } from "@/components/ui/button";
+import { ModalDialog } from "@/components/ui/modal-dialog";
 import {
   DIALOG_BODY_CLASS,
-  DIALOG_CLASS,
   DIALOG_FOOTER_CLASS,
   DIALOG_FRAME_CLASS,
   DIALOG_TITLE_CLASS,
@@ -79,22 +79,24 @@ export function NewArticleDialog({ client, onCreated }: NewArticleDialogProps) {
       <Button
         variant="ghost"
         size="sm"
+        title="新規作成"
+        className="max-lg:w-9 max-lg:px-0 pointer-coarse:max-lg:w-11"
         onClick={(event) => {
           openerRef.current = event.currentTarget;
           dialogRef.current?.showModal();
         }}
       >
         <Plus className="h-4 w-4" />
-        新規作成
+        {/* The phone drawer has no room for the words beside the heading and the other buttons. */}
+        <span className="max-lg:sr-only">新規作成</span>
       </Button>
 
-      <dialog
-        ref={dialogRef}
+      <ModalDialog
+        dialogRef={dialogRef}
         aria-labelledby="new-article-heading"
         onClose={() => openerRef.current?.focus()}
         // Closing now would not stop the request, which then opens the new article unexpectedly.
-        onCancel={(event) => submitting && event.preventDefault()}
-        className={DIALOG_CLASS}
+        closeDisabled={submitting}
       >
         <form onSubmit={(event) => void handleSubmit(event)}>
           <div className={DIALOG_FRAME_CLASS}>
@@ -153,7 +155,7 @@ export function NewArticleDialog({ client, onCreated }: NewArticleDialogProps) {
             </div>
           </div>
         </form>
-      </dialog>
+      </ModalDialog>
     </>
   );
 }

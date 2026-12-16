@@ -35,7 +35,6 @@ interface HistoryViewProps {
   /** Why a restore did not happen, or `null` once it did. The diff on screen is its confirmation. */
   onRestore: (version: ArticleVersion) => Promise<string | null>;
   restoreDisabled?: boolean;
-  onClose?: () => void;
 }
 
 type Load<T> =
@@ -193,8 +192,8 @@ function VersionDetail({
       <h3 className="text-sm font-semibold">
         変更 {index + 1}/{hunks.length}
       </h3>
-      {/* Side by side on wide screens; stacked on phones, as in the conflict view. */}
-      <div className="grid gap-2 md:grid-cols-2">
+      {/* Side by side only where this view itself is wide; stacked in the side pane. */}
+      <div className="grid gap-2 @2xl:grid-cols-2">
         <div>
           <p className="text-sm font-medium text-muted-foreground">選んだ版</p>
           <pre className="whitespace-pre-wrap break-words rounded-md bg-muted p-2 text-sm">
@@ -218,7 +217,6 @@ export function HistoryView({
   currentText,
   onRestore,
   restoreDisabled = false,
-  onClose,
 }: HistoryViewProps) {
   const [lifecycles, setLifecycles] = useState<Load<LifecycleSummary[]>>({ status: "loading" });
   // Bumped by the retry button so a failed read can be taken again in place.
@@ -339,17 +337,8 @@ export function HistoryView({
       aria-label="変更履歴"
       // Leaving for the editor now would let typing race the text being replaced.
       inert={restoring}
-      className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4"
+      className="@container flex flex-1 flex-col gap-3 p-4"
     >
-      <div className="flex items-center gap-2">
-        <h2 className="mr-auto text-base font-semibold">変更履歴</h2>
-        {onClose && (
-          <Button size="sm" variant="outline" onClick={onClose}>
-            編集に戻る
-          </Button>
-        )}
-      </div>
-
       {lifecycles.status === "loading" && (
         <p className="text-sm text-muted-foreground">読み込み中…</p>
       )}
@@ -405,7 +394,7 @@ export function HistoryView({
         </p>
       )}
       {version?.status === "ready" && (
-        <div ref={detailRef} className="flex flex-col gap-2">
+        <div ref={detailRef} className="flex scroll-mt-14 flex-col gap-2">
           {missingAssetKeys.length > 0 && (
             <div role="status" className="flex flex-col gap-2">
               <p className="text-sm">

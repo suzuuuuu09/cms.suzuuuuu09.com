@@ -189,13 +189,13 @@ export function ArticlePreview({ markdown, renderPreviewHtml }: ArticlePreviewPr
   }
 
   return (
-    <div className="h-full overflow-y-auto" aria-label="公開前プレビュー">
+    <div data-pane-flip-body className="h-full overflow-y-auto" aria-label="公開前プレビュー">
       {html === null ? (
         <p role="status" className="p-4 text-sm text-muted-foreground">
           プレビューを描画中…
         </p>
       ) : (
-        <div className="mx-auto w-full max-w-3xl px-4 py-6">
+        <div className="motion-view-enter mx-auto w-full max-w-3xl px-4 py-6">
           <div
             ref={contentRef}
             className="markdown-content"

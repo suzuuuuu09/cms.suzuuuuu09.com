@@ -252,7 +252,7 @@ describe("conflict resolution view", () => {
     );
   });
 
-  it("returns to the editor, not to a history opened before the conflict", async () => {
+  it("returns to the editor with a history left open before the conflict beside it", async () => {
     const id = "blog/resolve-history.md";
     await clearUnsyncedChange(id);
     const { client } = createFakeClient(
@@ -285,7 +285,6 @@ describe("conflict resolution view", () => {
     await clickButton(conflictView(editor.host)!, "解決して保存");
 
     expect(conflictView(editor.host)).toBeNull();
-    expect(editor.host.querySelector('[aria-label="変更履歴"]')).toBeNull();
     expect(editor.view.dom.closest("[hidden]")).toBeNull();
   });
 

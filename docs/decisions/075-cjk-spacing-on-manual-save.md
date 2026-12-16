@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Accepted（整形の件数表示は [ADR-100](100-quiet-single-screen-editor.md) Decision 6 で廃止）
 
 ## Date
 

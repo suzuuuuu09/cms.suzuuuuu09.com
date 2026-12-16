@@ -144,6 +144,22 @@ describe("editor body links (ADR-090 Decision 6)", () => {
   });
 });
 
+describe("pointer cursor on controls", () => {
+  it("shows the hand on enabled buttons and menu toggles", () => {
+    expect(blockOf(/button:not\(:disabled\),\s*summary,\s*\[role="button"\]\s*\{/)).toMatch(
+      /cursor:\s*pointer;/,
+    );
+  });
+});
+
+describe("H2 rule (ADR-100 Decision 8)", () => {
+  it("draws a full-width line in both the editor and the preview", () => {
+    expect(blockOf(/\.cm-line\.cm-atomic-h2,\s*\.markdown-content h2\s*\{/)).toMatch(
+      /border-bottom:\s*1px solid/,
+    );
+  });
+});
+
 describe("phone touch feel (ADR-099)", () => {
   it("suppresses the grey tap flash on html", () => {
     expect(blockOf(/html\s*\{/)).toMatch(/-webkit-tap-highlight-color:\s*transparent;/);

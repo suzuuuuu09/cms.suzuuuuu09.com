@@ -29,6 +29,7 @@ import { ResponsivePane, usePane } from "@/components/responsive-pane";
 import { SettingsDialog } from "@/components/settings-dialog";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Button } from "@/components/ui/button";
+import { IconSwap } from "@/components/ui/icon-swap";
 import { ACTION_LINK_CLASS } from "@/components/ui/styles";
 import { ApiErrorText } from "@/components/api-error-text";
 import {
@@ -40,6 +41,7 @@ import {
 } from "@/lib/api-error-display";
 import { listAllArticles } from "@/lib/list-all-articles";
 import { requestRestore } from "@/lib/restore-version";
+import { useQuietChrome } from "@/lib/use-quiet-chrome";
 import {
   ApiResponseError,
   BACKOFF_INITIAL_MS,
@@ -148,6 +150,8 @@ export default function EditPage({
   const [pollNotice, setPollNotice] = useState<PollNotice | null>(null);
   const [syncedSettings, setSyncedSettings] = useState<SyncedSettingsState>({ status: "loading" });
   const navPane = usePane("cms.pane.nav");
+  const pageRootRef = useRef<HTMLDivElement>(null);
+  useQuietChrome(pageRootRef);
   // Phone header hosts for the editor's save status and its "…" menu
   // (ADR-090 Decision 1): callback-ref state, because the editor portals
   // into elements this page owns and null only until the header mounts.
@@ -799,7 +803,9 @@ export default function EditPage({
   // one-row header into the article-list drawer heading (ADR-090 Decision 1);
   // the settings dialog must still exist exactly once, so one element is
   // rendered in one place or the other, never both.
-  const phoneWithArticle = navPane.isOverlay && openArticle.status === "ready";
+  // ADR-100 extends this to every width: while an article is open the header
+  // is one quiet row, and settings and theme live in the article list.
+  const articleOpen = openArticle.status === "ready";
   const headerSettingsAndTheme = (
     <>
       {client && <SettingsDialog client={client} onSettingsChange={handleSettingsChange} />}
@@ -809,6 +815,7 @@ export default function EditPage({
 
   return (
     <div
+      ref={pageRootRef}
       className="flex h-dvh"
       // ADR-086 Decision 3: article links (the list, and editor links handled
       // again inside ArticleEditor) ask before leaving while the device save
@@ -836,16 +843,18 @@ export default function EditPage({
         pane={navPane}
         side="left"
         label="記事一覧"
-        className="w-72 overflow-y-auto border-r border-border"
+        className="w-72 overflow-y-auto border-r border-border/60 bg-card/40"
         initialFocusSelector='input[type="search"][aria-label="記事を検索"]'
       >
         {/* The pane is an aside or a dialog, so the navigation landmark is kept inside it. */}
         <nav aria-label="記事一覧" className="flex flex-col">
           {/* The New Article button only renders once the client exists, so the row reserves its final height to keep the list from dropping. */}
-          <div className="flex min-h-12 items-center gap-1 border-b border-border px-4 py-2 pointer-coarse:min-h-15">
-            <span className="mr-auto text-base font-semibold">記事</span>
+          <div className="flex min-h-12 items-center gap-1 px-4 pt-3 pb-1 pointer-coarse:min-h-15">
+            <span className="mr-auto shrink-0 text-sm font-medium tracking-wide whitespace-nowrap text-muted-foreground">
+              記事
+            </span>
             {client && <NewArticleDialog client={client} onCreated={leaveForArticle} />}
-            {phoneWithArticle && headerSettingsAndTheme}
+            {articleOpen && headerSettingsAndTheme}
             <Button
               variant="ghost"
               size="icon"
@@ -884,11 +893,17 @@ export default function EditPage({
         </nav>
       </ResponsivePane>
 
-      <main className="flex min-w-0 flex-1 flex-col">
-        <header className="flex items-center gap-2 border-b border-border bg-background px-2 py-1">
+      {/* overflow-x-clip: the pane-toggle slide transforms the body column
+          sideways for 260ms; that must never widen the page into a scrollbar. */}
+      <main className="flex min-w-0 flex-1 flex-col overflow-x-clip">
+        {/* ADR-100: no rule under the header and no fill; while the body is
+            being typed into, the row fades away on a desktop and comes back
+            on the next pointer move or focus (useQuietChrome). */}
+        <header className="quiet-chrome flex items-center gap-1 px-2 py-1 lg:px-4 lg:py-2.5">
           <Button
             variant="ghost"
             size="icon"
+            className="rounded-full text-muted-foreground hover:text-foreground"
             onClick={navPane.toggle}
             aria-expanded={navPane.open}
             aria-label="記事一覧を開閉"
@@ -898,10 +913,10 @@ export default function EditPage({
           <span
             className={
               openArticle.status === "ready"
-                ? // ADR-090 Decision 1: the title leaves the phone header while an
-                  // article is open; at lg it keeps the old flex-1 span as-is.
-                  "hidden min-w-0 flex-1 truncate text-base font-semibold leading-tight text-foreground lg:block"
-                : "min-w-0 flex-1 truncate text-base font-semibold leading-tight text-foreground"
+                ? // ADR-090 Decision 1, widened by ADR-100: the title leaves the
+                  // header while an article is open, since it heads the body.
+                  "hidden min-w-0 flex-1 truncate text-base font-semibold leading-tight text-foreground"
+                : "min-w-0 flex-1 truncate text-sm leading-tight text-muted-foreground"
             }
           >
             {openArticle.status === "ready" ? openArticle.title || "（無題）" : "記事を選択"}
@@ -909,7 +924,7 @@ export default function EditPage({
           <div ref={setStatusSlot} className="contents" />
           {/* Pushes the preview and "…" to the right edge only where the title
               is hidden; the lg:hidden keeps the desktop header unchanged. */}
-          {openArticle.status === "ready" && <span className="flex-1 lg:hidden" />}
+          {openArticle.status === "ready" && <span className="flex-1" />}
           {openArticle.status === "ready" && (
             <Button
               size="icon"
@@ -919,27 +934,27 @@ export default function EditPage({
               // Below lg this is the icon-only ghost button of ADR-090
               // Decision 4 (the coarse-pointer rule gives it 44px); the lg
               // sizes restore the labelled sm button the desktop had.
-              className={`${previewOpen ? "bg-accent text-accent-foreground " : ""}pointer-coarse:w-11 lg:h-8 lg:w-auto lg:px-3`}
+              className={`${previewOpen ? "bg-accent text-accent-foreground " : "text-muted-foreground "}rounded-full pointer-coarse:w-11 lg:w-auto lg:px-3 lg:font-normal`}
               aria-label={previewOpen ? "編集" : "プレビュー"}
               aria-pressed={previewOpen}
               disabled={!editorReady && !previewOpen}
               onClick={togglePreview}
             >
-              {previewOpen ? <Pencil className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+              <IconSwap swapped={previewOpen} className="h-4 w-4">
+                <Eye className="h-4 w-4" />
+                <Pencil className="h-4 w-4" />
+              </IconSwap>
               <span className="sr-only lg:not-sr-only">{previewOpen ? "編集" : "プレビュー"}</span>
             </Button>
           )}
           <div ref={setMenuSlot} className="contents" />
-          {!phoneWithArticle && headerSettingsAndTheme}
+          {!articleOpen && headerSettingsAndTheme}
         </header>
 
         {/* While an article is open the editor shows the auth notice itself
             (ADR-086 Context), so the page banner would only duplicate it. */}
         {pollNotice && !(pollNotice.kind === "auth" && openArticle.status === "ready") && (
-          <div
-            role="alert"
-            className="border-b border-l-4 border-l-destructive border-border bg-muted px-4 py-2 text-sm text-destructive"
-          >
+          <div role="alert" className="mx-auto w-full max-w-3xl px-6 py-2 text-sm text-destructive">
             {pollNotice.kind === "fatal" ? (
               <ApiErrorText parts={pollNotice.parts} />
             ) : (
@@ -960,12 +975,13 @@ export default function EditPage({
 
         <div className="min-h-0 flex-1">
           {openArticle.status === "none" && (
-            <div className="flex flex-col items-start gap-2 px-4 py-6 text-sm text-muted-foreground">
+            <div className="quiet-enter mx-auto flex max-w-md flex-col items-center gap-4 px-6 pt-[22vh] text-center text-sm leading-relaxed text-muted-foreground">
               <p>記事一覧から記事を選んでください。</p>
               {/* On a phone the list is a closed drawer, so the hint alone leads nowhere. */}
               <Button
                 size="sm"
-                className="lg:hidden"
+                variant="outline"
+                className="rounded-full px-4 font-normal lg:hidden"
                 onClick={(event) => navPane.setOpen(true, event.currentTarget)}
               >
                 記事一覧を開く
@@ -973,10 +989,12 @@ export default function EditPage({
             </div>
           )}
           {openArticle.status === "loading" && (
-            <p className="p-4 text-sm text-muted-foreground">読み込み中…</p>
+            <p className="quiet-enter px-6 pt-[22vh] text-center text-sm text-muted-foreground">
+              読み込み中…
+            </p>
           )}
           {openArticle.status === "missing" && (
-            <div className="flex h-full flex-col">
+            <div className="flex h-full flex-col overflow-y-auto">
               <div
                 role="alert"
                 className="flex flex-wrap items-center gap-2 p-4 text-sm text-destructive"
@@ -995,6 +1013,7 @@ export default function EditPage({
                 </Button>
               </div>
               {/* A discarded or deleted article lives on only in its history (ADR-061). */}
+              {client && <h2 className="px-4 text-base font-semibold">変更履歴</h2>}
               {client && (
                 <HistoryView
                   client={client}

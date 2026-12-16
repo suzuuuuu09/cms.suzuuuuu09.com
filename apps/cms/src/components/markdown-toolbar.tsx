@@ -159,7 +159,7 @@ export function MarkdownToolbar({
     <div
       role="toolbar"
       aria-label="Markdown"
-      className="hidden flex-nowrap shrink-0 gap-1 overflow-x-auto border-t border-border bg-card py-1 pl-2 pr-8 [-webkit-mask-image:linear-gradient(to_right,black_calc(100%_-_2rem),transparent)] [mask-image:linear-gradient(to_right,black_calc(100%_-_2rem),transparent)] group-focus-within/editing:flex lg:hidden lg:group-focus-within/editing:hidden"
+      className="hidden flex-nowrap shrink-0 gap-1 overflow-x-auto border-t border-border/60 bg-background/95 py-1 pl-2 pr-8 [-webkit-mask-image:linear-gradient(to_right,black_calc(100%_-_2rem),transparent)] [mask-image:linear-gradient(to_right,black_calc(100%_-_2rem),transparent)] group-focus-within/editing:flex lg:hidden lg:group-focus-within/editing:hidden"
     >
       {buttons.map(({ label, Icon, action }) => (
         <button
@@ -170,7 +170,7 @@ export function MarkdownToolbar({
           // Taking focus would close the on-screen keyboard after every tap.
           onPointerDown={(event) => event.preventDefault()}
           onClick={action}
-          className="flex h-11 min-w-11 shrink-0 items-center justify-center rounded-md text-foreground transition-colors hover:bg-accent hover:text-accent-foreground active:bg-accent"
+          className="flex h-11 min-w-11 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground active:bg-accent"
         >
           <Icon className="h-5 w-5" />
         </button>
@@ -182,7 +182,7 @@ export function MarkdownToolbar({
           variant="ghost"
           size="icon"
           keepKeyboardOpen
-          className="h-11 min-w-11 shrink-0 text-foreground hover:bg-accent hover:text-accent-foreground active:bg-accent"
+          className="h-11 min-w-11 shrink-0 rounded-full text-muted-foreground hover:bg-accent hover:text-accent-foreground active:bg-accent"
         >
           <ImagePlus className="h-5 w-5" />
         </ImageUploadButton>
@@ -195,7 +195,7 @@ export function MarkdownToolbar({
           variant="ghost"
           size="icon"
           keepKeyboardOpen
-          className="h-11 min-w-11 shrink-0 text-foreground hover:bg-accent hover:text-accent-foreground active:bg-accent"
+          className="h-11 min-w-11 shrink-0 rounded-full text-muted-foreground hover:bg-accent hover:text-accent-foreground active:bg-accent"
         >
           <Video className="h-5 w-5" />
         </ImageUploadButton>

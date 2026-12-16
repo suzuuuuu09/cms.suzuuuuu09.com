@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Accepted（`theme-color` の値、シート・ダイアログの出入りの時間、一覧の順に出る動きは [ADR-100](100-quiet-single-screen-editor.md) Decision 1・10 で置き換え）
 
 ## Date
 

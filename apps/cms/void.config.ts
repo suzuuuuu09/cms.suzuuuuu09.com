@@ -39,7 +39,7 @@ export default defineConfig({
         name: "viewport",
         content: "width=device-width, initial-scale=1, interactive-widget=resizes-content",
       },
-      { name: "theme-color", content: "#f7f9fb" },
+      { name: "theme-color", content: "#fbfaf7" },
     ],
     script: [{ innerHTML: themeHeadScript }],
     htmlAttrs: { lang: "ja" },
