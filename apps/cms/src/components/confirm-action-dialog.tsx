@@ -1,10 +1,10 @@
-import { Check } from "lucide-react";
 import type { MouseEvent, ReactNode } from "react";
 import { useId, useRef, useState } from "react";
+import { AnimatedCheck } from "@/components/ui/animated-check";
 import { Button } from "@/components/ui/button";
+import { ModalDialog } from "@/components/ui/modal-dialog";
 import {
   DIALOG_BODY_CLASS,
-  DIALOG_CLASS,
   DIALOG_FOOTER_CLASS,
   DIALOG_FRAME_CLASS,
   DIALOG_TITLE_CLASS,
@@ -172,14 +172,13 @@ export function ConfirmActionDialog<T>({
         {triggerLabel}
       </Button>
 
-      <dialog
-        ref={dialogRef}
+      <ModalDialog
+        dialogRef={dialogRef}
         aria-labelledby={headingId}
         aria-describedby={descriptionId}
         onClose={() => openerRef.current?.focus()}
         // Closing now would not stop the preparation or the action request.
-        onCancel={(event) => busy && event.preventDefault()}
-        className={DIALOG_CLASS}
+        closeDisabled={busy}
       >
         <div className={DIALOG_FRAME_CLASS}>
           <h2 id={headingId} className={DIALOG_TITLE_CLASS}>
@@ -221,42 +220,34 @@ export function ConfirmActionDialog<T>({
 
             {successSha !== null && (
               <p role="status" className="inline-flex items-center gap-1 text-sm text-success">
-                <Check className="h-4 w-4" aria-hidden />
+                <AnimatedCheck className="h-4 w-4 shrink-0" />
                 {successLabel}（{successSha.slice(0, 7)}）
               </p>
             )}
           </div>
 
-          <div className={DIALOG_FOOTER_CLASS}>
-            {successSha !== null ? (
-              <Button onClick={() => dialogRef.current?.close()}>閉じる</Button>
-            ) : (
-              <>
-                <Button
-                  variant="outline"
-                  disabled={busy}
-                  onClick={() => dialogRef.current?.close()}
-                >
-                  キャンセル
+          {successSha === null && (
+            <div className={DIALOG_FOOTER_CLASS}>
+              <Button variant="outline" disabled={busy} onClick={() => dialogRef.current?.close()}>
+                キャンセル
+              </Button>
+              {/* In the footer, not the body: the footer is what stays in view (ADR-089 Decision 1). */}
+              {showRetry && (
+                <Button variant="outline" disabled={busy} onClick={() => void runPrepare()}>
+                  再試行
                 </Button>
-                {/* In the footer, not the body: the footer is what stays in view (ADR-089 Decision 1). */}
-                {showRetry && (
-                  <Button variant="outline" disabled={busy} onClick={() => void runPrepare()}>
-                    再試行
-                  </Button>
-                )}
-                <Button
-                  variant={confirmVariant}
-                  disabled={!canAct}
-                  onClick={() => void handleAction()}
-                >
-                  {submitting ? confirmingLabel : confirmLabel}
-                </Button>
-              </>
-            )}
-          </div>
+              )}
+              <Button
+                variant={confirmVariant}
+                disabled={!canAct}
+                onClick={() => void handleAction()}
+              >
+                {submitting ? confirmingLabel : confirmLabel}
+              </Button>
+            </div>
+          )}
         </div>
-      </dialog>
+      </ModalDialog>
     </>
   );
 }

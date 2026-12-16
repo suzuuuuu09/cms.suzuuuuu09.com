@@ -349,13 +349,15 @@ describe("editor top bar on a narrow screen (ADR-086 Decision 6)", () => {
     );
     expect(badge).toBeDefined();
 
+    // The dot sits inside an aria-hidden 8px box that also carries the
+    // matched-state pulse ring.
     const dot = Array.from(badge?.querySelectorAll("span") ?? []).find((span) =>
-      span.className.includes("rounded-full"),
+      span.className.includes("bg-success"),
     );
-    expect(dot?.getAttribute("aria-hidden")).toBe("true");
-    expect(dot?.className).toContain("h-2");
-    expect(dot?.className).toContain("w-2");
-    expect(dot?.className).toContain("bg-success");
+    expect(dot?.closest("[aria-hidden='true']")).not.toBeNull();
+    expect(dot?.parentElement?.className).toContain("h-2");
+    expect(dot?.parentElement?.className).toContain("w-2");
+    expect(dot?.className).toContain("rounded-full");
   });
 });
 
@@ -558,7 +560,12 @@ describe("phone header slots (ADR-090 Decisions 1-3)", () => {
     // The preview toggle is icon-only on the phone, labelled for AT.
     const previewToggle = header?.querySelector<HTMLButtonElement>("button[aria-pressed]");
     expect(previewToggle?.getAttribute("aria-label")).toBe("プレビュー");
-    expect(previewToggle?.querySelector("span")?.className).toContain("sr-only");
+    // The icon now swaps between two mounted faces; the text label is the
+    // span carrying the text.
+    const previewLabel = [...(previewToggle?.querySelectorAll("span") ?? [])].find(
+      (span) => span.textContent?.trim() === "プレビュー",
+    );
+    expect(previewLabel?.className).toContain("sr-only");
 
     // Settings and theme appear exactly once, inside the article-list drawer.
     expect(header?.querySelector('button[aria-label="設定"]')).toBeNull();
@@ -566,7 +573,7 @@ describe("phone header slots (ADR-090 Decisions 1-3)", () => {
     expect(settingsButtons).toHaveLength(1);
     expect(settingsButtons[0]?.closest("nav")).not.toBeNull();
     const themeButtons = [...host.querySelectorAll("button")].filter((button) =>
-      button.getAttribute("aria-label")?.startsWith("テーマ："),
+      button.getAttribute("aria-label")?.endsWith("モードにする"),
     );
     expect(themeButtons).toHaveLength(1);
     expect(themeButtons[0]?.closest("nav")).not.toBeNull();
@@ -664,7 +671,7 @@ describe("focus handoff around the side sheet and history", () => {
     );
   });
 
-  it("focuses the history view on open and the editor again on close", async () => {
+  it("opens the history in the side pane and leaves the editor on screen (ADR-100)", async () => {
     screenWide = true;
     const id = "blog/mobile-ux-history.md";
     await clearUnsyncedChange(id).catch(() => {});
@@ -691,14 +698,12 @@ describe("focus handoff around the side sheet and history", () => {
     }
     await clickButton(buttonByText(host, "変更履歴"));
 
-    const focused = document.activeElement as HTMLElement | null;
-    expect(focused?.tabIndex).toBe(-1);
-    expect(host.contains(focused)).toBe(true);
-    expect(focused?.textContent).toContain("変更履歴");
+    const region = host.querySelector('[role="region"][aria-label="変更履歴"]');
+    expect(region?.closest('aside[aria-label="記事情報"]')).not.toBeNull();
+    expect(view.dom.closest("[hidden]")).toBeNull();
 
-    await clickButton(buttonByText(host, "編集に戻る"));
-
-    expect(view.hasFocus).toBe(true);
+    await clickButton(buttonByText(host, "Frontmatter"));
+    expect(host.querySelector('[role="region"][aria-label="変更履歴"]')).toBeNull();
   });
 
   it("jumps to a heading without focusing the editor on a coarse pointer", async () => {

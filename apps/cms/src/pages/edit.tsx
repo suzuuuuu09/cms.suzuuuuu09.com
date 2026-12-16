@@ -29,6 +29,7 @@ import { ResponsivePane, usePane } from "@/components/responsive-pane";
 import { SettingsDialog } from "@/components/settings-dialog";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Button } from "@/components/ui/button";
+import { IconSwap } from "@/components/ui/icon-swap";
 import { ACTION_LINK_CLASS } from "@/components/ui/styles";
 import { ApiErrorText } from "@/components/api-error-text";
 import {
@@ -849,7 +850,7 @@ export default function EditPage({
         <nav aria-label="記事一覧" className="flex flex-col">
           {/* The New Article button only renders once the client exists, so the row reserves its final height to keep the list from dropping. */}
           <div className="flex min-h-12 items-center gap-1 px-4 pt-3 pb-1 pointer-coarse:min-h-15">
-            <span className="mr-auto text-sm font-medium tracking-wide text-muted-foreground">
+            <span className="mr-auto shrink-0 text-sm font-medium tracking-wide whitespace-nowrap text-muted-foreground">
               記事
             </span>
             {client && <NewArticleDialog client={client} onCreated={leaveForArticle} />}
@@ -892,7 +893,9 @@ export default function EditPage({
         </nav>
       </ResponsivePane>
 
-      <main className="flex min-w-0 flex-1 flex-col">
+      {/* overflow-x-clip: the pane-toggle slide transforms the body column
+          sideways for 260ms; that must never widen the page into a scrollbar. */}
+      <main className="flex min-w-0 flex-1 flex-col overflow-x-clip">
         {/* ADR-100: no rule under the header and no fill; while the body is
             being typed into, the row fades away on a desktop and comes back
             on the next pointer move or focus (useQuietChrome). */}
@@ -937,7 +940,10 @@ export default function EditPage({
               disabled={!editorReady && !previewOpen}
               onClick={togglePreview}
             >
-              {previewOpen ? <Pencil className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+              <IconSwap swapped={previewOpen} className="h-4 w-4">
+                <Eye className="h-4 w-4" />
+                <Pencil className="h-4 w-4" />
+              </IconSwap>
               <span className="sr-only lg:not-sr-only">{previewOpen ? "編集" : "プレビュー"}</span>
             </Button>
           )}
@@ -988,7 +994,7 @@ export default function EditPage({
             </p>
           )}
           {openArticle.status === "missing" && (
-            <div className="flex h-full flex-col">
+            <div className="flex h-full flex-col overflow-y-auto">
               <div
                 role="alert"
                 className="flex flex-wrap items-center gap-2 p-4 text-sm text-destructive"
@@ -1007,6 +1013,7 @@ export default function EditPage({
                 </Button>
               </div>
               {/* A discarded or deleted article lives on only in its history (ADR-061). */}
+              {client && <h2 className="px-4 text-base font-semibold">変更履歴</h2>}
               {client && (
                 <HistoryView
                   client={client}

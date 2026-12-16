@@ -41,6 +41,60 @@ function storeOpen(storageKey: string, open: boolean) {
   } catch {}
 }
 
+// Opening or closing a docked pane changes the body column's width in one
+// jump. The centre is captured while the old layout is still on screen (in
+// setOpen, before React commits) and the column is slid from there to its new
+// centre in a layout effect, i.e. before the next paint. The capture reads
+// the rendered box, so a toggle during an in-flight slide continues from the
+// position now visible instead of restarting. Restoring the stored state on
+// load never goes through setOpen, so it never animates; neither do phone
+// overlays, which do not resize the body.
+const FLIP_BODY_SELECTOR = "[data-pane-flip-body]";
+let activeFlipAnimation: Animation | null = null;
+
+function capturePaneFlipStart(): number | null {
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    return null;
+  }
+  const target = document.querySelector<HTMLElement>(FLIP_BODY_SELECTOR);
+  if (!target || typeof target.animate !== "function") {
+    return null;
+  }
+  const rect = target.getBoundingClientRect();
+  return rect.width === 0 ? null : rect.left + rect.width / 2;
+}
+
+function animatePaneBodyFlip(startCenter: number) {
+  const target = document.querySelector<HTMLElement>(FLIP_BODY_SELECTOR);
+  if (!target) {
+    return;
+  }
+  activeFlipAnimation?.cancel();
+  activeFlipAnimation = null;
+  const rect = target.getBoundingClientRect();
+  if (rect.width === 0) {
+    return;
+  }
+  const delta = startCenter - (rect.left + rect.width / 2);
+  if (Math.abs(delta) < 1) {
+    return;
+  }
+  const animation = target.animate(
+    [{ transform: `translateX(${delta}px)` }, { transform: "translateX(0px)" }],
+    { duration: 260, easing: "cubic-bezier(0.77, 0, 0.175, 1)" },
+  );
+  activeFlipAnimation = animation;
+  // A finished slide must not leave a transform behind: CodeMirror measures
+  // the editor through the box this transform would offset.
+  const clear = () => {
+    if (activeFlipAnimation === animation) {
+      activeFlipAnimation = null;
+    }
+    animation.cancel();
+  };
+  void animation.finished.then(clear).catch(clear);
+}
+
 /**
  * Desktop open/closed is remembered per device; the phone overlay always
  * starts closed so the body gets the whole screen.
@@ -57,6 +111,7 @@ export function usePane(
   // iOS Safari does not focus the tapped button, so it still points at the
   // body and the return focus would have nowhere to go.
   const openerRef = useRef<HTMLElement | null>(null);
+  const flipPendingRef = useRef<number | null>(null);
 
   // Layout effect: applied before the first paint, so a pane the user closed
   // does not flash open. Reading during render would mismatch the server HTML.
@@ -85,6 +140,9 @@ export function usePane(
       setOverlayOpen(next);
       return;
     }
+    // Captured only for a real change: a redundant setOpen must not leave a
+    // stale centre that a later, unrelated toggle would animate from.
+    flipPendingRef.current = next !== desktopOpen ? capturePaneFlipStart() : null;
     setDesktopOpen(next);
     storeOpen(storageKey, next);
   };
@@ -97,7 +155,7 @@ export function usePane(
     setOpen(!open, !open && target instanceof HTMLElement ? target : undefined);
   };
 
-  return { isOverlay, open, setOpen, toggle, openerRef };
+  return { isOverlay, open, setOpen, toggle, openerRef, flipPendingRef };
 }
 
 export type Pane = ReturnType<typeof usePane>;
@@ -138,6 +196,20 @@ export function ResponsivePane({
   // Captured before showModal so closing can put focus back on the button
   // that opened the pane, instead of dropping it on the body.
   const returnFocusRef = useRef<Element | null>(null);
+  const flipPendingRef = pane.flipPendingRef;
+
+  // Consumes the centre setOpen captured for this toggle. A layout effect, so
+  // the slide is in place before the resized body paints.
+  useLayoutEffect(() => {
+    const startCenter = flipPendingRef.current;
+    if (startCenter === null) {
+      return;
+    }
+    flipPendingRef.current = null;
+    if (!pane.isOverlay) {
+      animatePaneBodyFlip(startCenter);
+    }
+  }, [pane.open, pane.isOverlay, flipPendingRef]);
 
   // showModal gives focus trapping, Esc and the backdrop without a dialog library.
   // isOverlay is a dependency because the dialog element only exists once it is true.
@@ -177,6 +249,7 @@ export function ResponsivePane({
     return (
       <aside
         aria-label={label}
+        data-side={side === "left" ? "left" : "right"}
         hidden={!pane.open}
         className={cn("motion-pane hidden shrink-0 flex-col", pane.open && "lg:flex", className)}
       >

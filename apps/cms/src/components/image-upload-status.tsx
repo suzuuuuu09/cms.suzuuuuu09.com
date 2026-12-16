@@ -1,5 +1,5 @@
-import { Check } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { AnimatedCheck } from "@/components/ui/animated-check";
 import { FIELD_ERROR_CLASS } from "@/components/ui/styles";
 
 export type ImageUploadPhase =
@@ -67,7 +67,7 @@ export function ImageUploadStatus({
       className="flex max-h-40 flex-col gap-1 overflow-y-auto border-t border-border bg-background px-4 py-2 text-sm"
     >
       {jobs.map((job) => (
-        <div key={job.id} className="flex flex-col gap-1">
+        <div key={job.id} className="upload-row-enter flex flex-col gap-1">
           <div className="flex items-center gap-2">
             <span className="min-w-0 flex-1 truncate font-medium">{job.fileName}</span>
             {job.phase === "waiting" && (
@@ -85,19 +85,19 @@ export function ImageUploadStatus({
             )}
             {job.phase === "done" && job.inserted === true && (
               <span className="inline-flex shrink-0 items-center gap-1 text-success">
-                <Check aria-hidden className="h-4 w-4" />
+                <AnimatedCheck className="h-4 w-4 shrink-0" />
                 完了（本文に挿入済み）
               </span>
             )}
             {job.phase === "done" && job.inserted === false && (
               <span className="inline-flex shrink-0 items-center gap-1 text-success">
-                <Check aria-hidden className="h-4 w-4" />
+                <AnimatedCheck className="h-4 w-4 shrink-0" />
                 完了（保存済み・本文には未挿入）
               </span>
             )}
             {job.phase === "done" && job.inserted === undefined && (
               <span className="inline-flex shrink-0 items-center gap-1 text-success">
-                <Check aria-hidden className="h-4 w-4" />
+                <AnimatedCheck className="h-4 w-4 shrink-0" />
                 完了
               </span>
             )}
@@ -153,8 +153,8 @@ export function ImageUploadStatus({
                     className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted"
                   >
                     <span
-                      className="block h-full bg-primary"
-                      style={{ width: `${job.progressPercent}%` }}
+                      className="block h-full w-full origin-left bg-primary transition-transform duration-[250ms] ease-linear"
+                      style={{ transform: `scaleX(${job.progressPercent / 100})` }}
                     />
                   </span>
                 )}
@@ -180,8 +180,8 @@ export function ImageUploadStatus({
                     className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted"
                   >
                     <span
-                      className="block h-full bg-primary"
-                      style={{ width: `${job.progressPercent}%` }}
+                      className="block h-full w-full origin-left bg-primary transition-transform duration-[250ms] ease-linear"
+                      style={{ transform: `scaleX(${job.progressPercent / 100})` }}
                     />
                   </span>
                 )}

@@ -3,8 +3,8 @@ import {
   type FrontmatterIssueInput,
   type PublicationCheckResult,
 } from "@cms/api-contract/schemas";
-import { Check } from "lucide-react";
 import { useState, useSyncExternalStore } from "react";
+import { AnimatedCheck } from "@/components/ui/animated-check";
 import {
   ConfirmActionDialog,
   type ConfirmOutcome,
@@ -208,7 +208,7 @@ export function PublishArticleDialog({
                 )}
               {deployStatus?.status === "success" && (
                 <p role="status" className="inline-flex items-center gap-1 text-sm text-success">
-                  <Check className="h-4 w-4" aria-hidden />
+                  <AnimatedCheck className="h-4 w-4 shrink-0" />
                   デプロイが成功しました。
                 </p>
               )}

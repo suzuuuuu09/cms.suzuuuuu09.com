@@ -53,7 +53,7 @@ export function ArticleTitleField({
 
   return (
     <div
-      className="mx-auto w-full px-5 pt-8 lg:px-8 lg:pt-[12vh]"
+      className="article-enter-title mx-auto w-full px-5 pt-8 lg:px-8 lg:pt-[12vh]"
       style={{ maxWidth: "var(--atomic-editor-measure)" }}
     >
       <textarea

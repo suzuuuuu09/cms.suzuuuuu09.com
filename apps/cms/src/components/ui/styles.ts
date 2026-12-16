@@ -27,15 +27,20 @@ export function segmentClass(selected: boolean): string {
     : "rounded-sm px-3 text-sm text-muted-foreground hover:text-foreground";
 }
 
-/** A tab whose selection is the indigo band under it (ADR-088). */
-export function tabClass(selected: boolean): string {
+/**
+ * A tab whose selection is the indigo band under it (ADR-088). Both states
+ * share one weight so selecting a tab never shifts its neighbours; colour
+ * carries the selection. When a sliding band (SlidingTabBar) is measuring,
+ * it draws the band itself and the selected tab's own border stays clear.
+ */
+export function tabClass(selected: boolean, showOwnBand = true): string {
   return selected
-    ? "-mb-px h-10 shrink-0 rounded-none border-b-2 border-primary px-3 text-sm font-semibold text-primary"
-    : "-mb-px h-10 shrink-0 rounded-none border-b-2 border-transparent px-3 text-sm text-muted-foreground hover:text-foreground";
+    ? `-mb-px h-10 shrink-0 rounded-none border-b-2 ${showOwnBand ? "border-primary" : "border-transparent"} px-3 text-sm font-medium text-primary`
+    : "-mb-px h-10 shrink-0 rounded-none border-b-2 border-transparent px-3 text-sm font-medium text-muted-foreground hover:text-foreground";
 }
 
 /**
- * A modal <dialog>: a bottom sheet below sm, the centred box from sm up.
+ * A modal <dialog> (use ModalDialog): a bottom sheet below sm, the centred box from sm up.
  * Its single child should be DIALOG_FRAME_CLASS holding title, body, footer.
  */
 export const DIALOG_CLASS =
@@ -45,7 +50,7 @@ export const DIALOG_CLASS =
 export const DIALOG_FRAME_CLASS =
   "flex max-h-[90vh] flex-col supports-[height:100dvh]:max-h-[90dvh] sm:max-h-[85vh] sm:supports-[height:100dvh]:max-h-[85dvh]";
 
-export const DIALOG_TITLE_CLASS = "px-4 pt-4 pb-2 text-base font-semibold";
+export const DIALOG_TITLE_CLASS = "pr-14 pl-4 pt-4 pb-2 text-base font-semibold";
 
 export const DIALOG_BODY_CLASS =
   "flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-contain px-4 pb-4 text-sm";

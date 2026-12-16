@@ -31,9 +31,12 @@
   --input: oklch(0.89 0.008 80);
   --ring: oklch(0.5 0.13 262);
   --radius: 0.625rem;
-  /* Shared motion curves, so sheets, dialogs and presses move alike. */
+  /* Shared motion curves, so sheets, dialogs and presses move alike. The
+     in-out curve is for things travelling across the screen (tab band, the
+     body column when a pane opens, the theme reveal), not for entrances. */
   --ease-out-strong: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+  --ease-in-out-strong: cubic-bezier(0.77, 0, 0.175, 1);
   color-scheme: light;
 }
 
@@ -296,10 +299,11 @@
 }
 
 /* A border, not text-decoration, which would stop at the end of the text
-   instead of running the full width (ADR-100 Decision 8). */
+   instead of running the full width (ADR-100 Decision 8). Stronger than
+   --border, which is too faint to be noticed across the body. */
 .atomic-cm-editor .cm-line.cm-atomic-h2,
 .markdown-content h2 {
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid color-mix(in oklab, var(--foreground) 35%, transparent);
   padding-bottom: 0.2em;
 }
 
@@ -367,28 +371,29 @@
   outline-offset: 2px;
 }
 
-/* ADR-099: panes and dialogs enter slower than they leave, so closing never
-   holds the user up. display/overlay transition discretely so the exit can
-   play before the dialog leaves the top layer; Safari lacks the overlay
-   property, so there the exit is instant. */
+/* ADR-100 Decision 10 replaces ADR-099's timings: panes and dialogs enter
+   slower than they leave, so closing never holds the user up. The backdrop
+   and the discrete display/overlay transitions carry the same durations as
+   the surface they belong to. Safari lacks the overlay property, so there
+   the exit is instant. */
 .motion-sheet-bottom,
 .motion-sheet-left,
 .motion-dialog {
   transition:
-    transform 200ms var(--ease-out-strong),
-    opacity 200ms var(--ease-out-strong),
-    display 200ms allow-discrete,
-    overlay 200ms allow-discrete;
+    transform 240ms var(--ease-out-strong),
+    opacity 240ms var(--ease-out-strong),
+    display 240ms allow-discrete,
+    overlay 240ms allow-discrete;
 }
 
 .motion-sheet-bottom[open],
 .motion-sheet-left[open],
 .motion-dialog[open] {
   transition:
-    transform 300ms var(--ease-drawer),
-    opacity 300ms var(--ease-drawer),
-    display 300ms allow-discrete,
-    overlay 300ms allow-discrete;
+    transform 420ms var(--ease-drawer),
+    opacity 420ms var(--ease-drawer),
+    display 420ms allow-discrete,
+    overlay 420ms allow-discrete;
 }
 
 .motion-sheet-bottom,
@@ -418,32 +423,34 @@
 }
 
 /* At sm and up DIALOG_CLASS is a centred modal, not a sheet: it fades and
-   grows slightly from the centre instead of sliding from an edge. */
+   grows slightly from the centre instead of sliding from an edge. Closing
+   settles to scale(0.97) quickly; opening starts further out and rises, so
+   the two directions do not mirror each other. */
 @media (min-width: 40rem) {
   .motion-dialog {
     opacity: 0;
-    transform: scale(0.96);
+    transform: scale(0.97);
     transition:
-      transform 150ms var(--ease-out-strong),
-      opacity 150ms var(--ease-out-strong),
-      display 150ms allow-discrete,
-      overlay 150ms allow-discrete;
+      transform 160ms var(--ease-out-strong),
+      opacity 160ms var(--ease-out-strong),
+      display 160ms allow-discrete,
+      overlay 160ms allow-discrete;
   }
 
   .motion-dialog[open] {
     opacity: 1;
     transform: none;
     transition:
-      transform 200ms var(--ease-out-strong),
-      opacity 200ms var(--ease-out-strong),
-      display 200ms allow-discrete,
-      overlay 200ms allow-discrete;
+      transform 280ms var(--ease-out-strong),
+      opacity 280ms var(--ease-out-strong),
+      display 280ms allow-discrete,
+      overlay 280ms allow-discrete;
   }
 
   @starting-style {
     .motion-dialog[open] {
       opacity: 0;
-      transform: scale(0.96);
+      transform: scale(0.94) translateY(12px);
     }
   }
 }
@@ -455,9 +462,9 @@
 .motion-dialog::backdrop {
   opacity: 0;
   transition:
-    opacity 200ms var(--ease-out-strong),
-    display 200ms allow-discrete,
-    overlay 200ms allow-discrete;
+    opacity 240ms var(--ease-out-strong),
+    display 240ms allow-discrete,
+    overlay 240ms allow-discrete;
 }
 
 .motion-sheet-bottom[open]::backdrop,
@@ -465,9 +472,27 @@
 .motion-dialog[open]::backdrop {
   opacity: 1;
   transition:
-    opacity 300ms var(--ease-out-strong),
-    display 300ms allow-discrete,
-    overlay 300ms allow-discrete;
+    opacity 420ms var(--ease-out-strong),
+    display 420ms allow-discrete,
+    overlay 420ms allow-discrete;
+}
+
+/* A desktop dialog's backdrop follows the dialog (280ms in, 160ms out), not
+   the phone sheet timings above. */
+@media (min-width: 40rem) {
+  .motion-dialog::backdrop {
+    transition:
+      opacity 160ms var(--ease-out-strong),
+      display 160ms allow-discrete,
+      overlay 160ms allow-discrete;
+  }
+
+  .motion-dialog[open]::backdrop {
+    transition:
+      opacity 280ms var(--ease-out-strong),
+      display 280ms allow-discrete,
+      overlay 280ms allow-discrete;
+  }
 }
 
 @starting-style {
@@ -478,49 +503,363 @@
   }
 }
 
-/* ADR-100: quiet motion, checked against the animation standards the user
-   pointed to (emilkowalski/skills). Rare screens (the empty and loading
-   states) settle in with a short fade and a 2px rise; opening an article is
-   done tens of times a day, so it is not animated (ADR-099). The docked
-   記事情報 pane and the "…" menu use interruptible transitions with
-   @starting-style, ease-out and under 300ms. All of it is cancelled by the
-   reduced-motion rule below. */
+/* ADR-100 Decision 10: motion the user can actually see, checked against the
+   animation standards they pointed to (emilkowalski/skills). Only transform,
+   opacity and a short blur move; typing, keyboard shortcuts and live search
+   filtering never animate. Things switched back and forth use interruptible
+   transitions with @starting-style; one-off entrances use keyframes with a
+   backwards fill only, so no transform is left behind for CodeMirror's
+   coordinates. Everything is cancelled by the reduced-motion rule below. */
 @keyframes quiet-enter {
   from {
     opacity: 0;
-    transform: translateY(2px);
+    transform: translateY(8px);
   }
 }
 
-.quiet-enter {
-  animation: quiet-enter 280ms var(--ease-out-strong) both;
+.quiet-enter:not(:has(> *)) {
+  animation: quiet-enter 420ms var(--ease-out-strong) backwards;
 }
 
+/* The empty state's lines follow one another instead of arriving as a block. */
+.quiet-enter > * {
+  animation: quiet-enter 420ms var(--ease-out-strong) backwards;
+}
+
+.quiet-enter > *:nth-child(2) {
+  animation-delay: 80ms;
+}
+
+/* Docked panes slide in from their own side. There is no closing transition:
+   the pane leaves the layout at once and the body column FLIPs to its new
+   width instead (the WAAPI half lives in responsive-pane.tsx), so the body
+   does not jump after a delay. */
 .motion-pane {
   transition:
-    opacity 240ms var(--ease-out-strong),
-    transform 240ms var(--ease-out-strong),
-    display 240ms allow-discrete;
+    opacity 260ms var(--ease-out-strong),
+    transform 260ms var(--ease-out-strong);
 }
 
 @starting-style {
-  .motion-pane {
+  .motion-pane[data-side="left"] {
     opacity: 0;
-    transform: translateX(8px);
+    transform: translateX(-24px);
+  }
+
+  .motion-pane[data-side="right"] {
+    opacity: 0;
+    transform: translateX(24px);
   }
 }
 
+/* The "…" menu grows out of its summary (top right). Closing is shorter than
+   opening; the details-content transition below keeps the panel rendered for
+   that long, and pointer-events die with the open state so a fading item
+   cannot be clicked. Browsers without ::details-content close instantly. */
 .motion-popover {
   transform-origin: top right;
+  transition:
+    opacity 220ms var(--ease-out-strong),
+    transform 220ms var(--ease-out-strong);
+}
+
+details:not([open]) .motion-popover {
+  opacity: 0;
+  transform: scale(0.96);
+  transition-duration: 140ms;
+  pointer-events: none;
+}
+
+@starting-style {
+  details[open] .motion-popover {
+    opacity: 0;
+    transform: scale(0.92) translateY(-6px);
+  }
+
+  .motion-popover > * {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
+.motion-popover > * {
   transition:
     opacity 180ms var(--ease-out-strong),
     transform 180ms var(--ease-out-strong);
 }
 
+details:not([open]) .motion-popover > * {
+  opacity: 0;
+  transform: translateY(4px);
+  transition-duration: 140ms;
+}
+
+/* Items follow each other top to bottom. The delays apply only while open, so
+   closing stays snappy. */
+details[open] .motion-popover > *:nth-child(2) {
+  transition-delay: 20ms;
+}
+
+details[open] .motion-popover > *:nth-child(3) {
+  transition-delay: 35ms;
+}
+
+details[open] .motion-popover > *:nth-child(4) {
+  transition-delay: 50ms;
+}
+
+details[open] .motion-popover > *:nth-child(5) {
+  transition-delay: 60ms;
+}
+
+details[open] .motion-popover > *:nth-child(n + 6) {
+  transition-delay: 70ms;
+}
+
+.motion-details::details-content {
+  content-visibility: hidden;
+  transition: content-visibility 140ms allow-discrete;
+}
+
+.motion-details[open]::details-content {
+  content-visibility: visible;
+}
+
+/* The sliding tab band: one element travelling between tabs. Its width is
+   carried by scaleX from a 1px base, so both edges animate with the same
+   transform transition. */
+.tab-indicator {
+  position: absolute;
+  bottom: -1px;
+  left: 0;
+  width: 1px;
+  height: 2px;
+  background: var(--primary);
+  transform-origin: left center;
+  pointer-events: none;
+  transition: transform 260ms var(--ease-in-out-strong);
+}
+
+/* A tab panel reappears when its hidden attribute is removed; the starting
+   style turns that into a short rise instead of a teleport. Panels stay
+   mounted so half-typed input survives switching away and back. */
+.tab-panel {
+  transition:
+    opacity 200ms var(--ease-out-strong),
+    transform 200ms var(--ease-out-strong);
+}
+
 @starting-style {
-  .motion-popover {
+  .tab-panel {
     opacity: 0;
-    transform: translateY(-4px) scale(0.98);
+    transform: translateY(6px);
+  }
+}
+
+/* Two stacked faces crossfading and turning into each other (theme, and the
+   preview/edit toggle). Both faces stay in the DOM so rapid toggles retarget
+   the transition instead of restarting it. */
+.icon-swap {
+  position: relative;
+  display: inline-block;
+  flex: none;
+}
+
+.icon-swap-face {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition:
+    opacity 180ms var(--ease-out-strong),
+    transform 180ms var(--ease-out-strong),
+    filter 180ms var(--ease-out-strong);
+}
+
+.icon-swap[data-variant="rotate"] .icon-swap-face {
+  transition-duration: 250ms;
+}
+
+.icon-swap-face:first-child {
+  opacity: 1;
+  transform: scale(1);
+  filter: blur(0px);
+}
+
+.icon-swap-face:last-child {
+  opacity: 0;
+  transform: scale(0.6);
+  filter: blur(2px);
+}
+
+.icon-swap[data-variant="rotate"] .icon-swap-face:first-child {
+  transform: rotate(0deg) scale(1);
+}
+
+.icon-swap[data-variant="rotate"] .icon-swap-face:last-child {
+  opacity: 0;
+  transform: rotate(90deg) scale(0.5);
+}
+
+.icon-swap[data-swapped] .icon-swap-face:first-child {
+  opacity: 0;
+  transform: scale(0.6);
+  filter: blur(2px);
+}
+
+.icon-swap[data-variant="rotate"][data-swapped] .icon-swap-face:first-child {
+  transform: rotate(-90deg) scale(0.5);
+}
+
+.icon-swap[data-swapped] .icon-swap-face:last-child {
+  opacity: 1;
+  transform: scale(1);
+  filter: blur(0px);
+}
+
+.icon-swap[data-variant="rotate"][data-swapped] .icon-swap-face:last-child {
+  transform: rotate(0deg) scale(1);
+}
+
+/* The theme change is a circle expanding from the toggle button. The class is
+   on <html> only for that one change so the default snapshot crossfade is
+   replaced just there; theme-toggle.tsx removes it when the transition ends
+   or is interrupted. */
+html[data-theme-transition]::view-transition-old(root),
+html[data-theme-transition]::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+/* The preview rises in when its HTML arrives, not while it is still rendering.
+   Going back, the editor is shown again from display: none, which replays its
+   own entrance below. */
+.motion-view-enter {
+  transition:
+    opacity 260ms var(--ease-out-strong),
+    transform 260ms var(--ease-out-strong);
+}
+
+@starting-style {
+  .motion-view-enter {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+/* A freshly opened article: title first, then the body a beat later. The
+   mounted editor is kept when the same article is fetched again, so that
+   never replays this. */
+@keyframes article-enter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+.article-enter-title {
+  animation: article-enter 320ms var(--ease-out-strong) backwards;
+}
+
+.article-enter-body {
+  animation: article-enter 320ms var(--ease-out-strong) backwards;
+  animation-delay: 60ms;
+}
+
+/* The first rows of the article list stagger in when the list first arrives
+   or the type tab changes. The component only lends these classes to that
+   one generation, so search, filters and sync updates never replay them. */
+@keyframes list-row-enter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+.list-row-enter {
+  animation: list-row-enter 260ms var(--ease-out-strong) backwards;
+}
+
+@keyframes list-row-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+.list-row-fade {
+  animation: list-row-fade 160ms var(--ease-out-strong) backwards;
+}
+
+/* New status words blur in instead of swapping; the dot itself only changes
+   colour (its transition is on the dot element). */
+@keyframes quiet-status-enter {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+    filter: blur(2px);
+  }
+}
+
+.quiet-status-text {
+  animation: quiet-status-enter 200ms var(--ease-out-strong) backwards;
+}
+
+@keyframes sync-match-pulse {
+  from {
+    opacity: 0.9;
+    transform: scale(1);
+  }
+
+  to {
+    opacity: 0;
+    transform: scale(2.6);
+  }
+}
+
+.sync-match-pulse {
+  animation: sync-match-pulse 600ms var(--ease-out-strong) both;
+}
+
+/* Situational notices drop in from above the body. */
+@keyframes notice-enter {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+
+.notice-enter {
+  animation: notice-enter 240ms var(--ease-out-strong) backwards;
+}
+
+.quiet-notices > div > * {
+  animation: notice-enter 240ms var(--ease-out-strong) backwards;
+}
+
+/* Upload rows rise in, including rows added later. */
+@keyframes upload-row-enter {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+}
+
+.upload-row-enter {
+  animation: upload-row-enter 300ms var(--ease-out-strong) backwards;
+}
+
+/* The completion check draws itself. The path is about 23 units long, so a
+   24-unit dash covers it and the gap only closes once the check has drawn. */
+.animated-check-path {
+  stroke-dasharray: 24;
+  stroke-dashoffset: 24;
+  animation: check-draw 360ms var(--ease-out-strong) forwards;
+}
+
+@keyframes check-draw {
+  to {
+    stroke-dashoffset: 0;
   }
 }
 
@@ -552,15 +891,26 @@
 }
 
 /* Users who asked the OS for less motion get no animated transitions;
-   sheets, dialogs and button presses then appear instantly. */
+   sheets, dialogs and button presses then appear instantly. Delays go too,
+   so a staggered entrance cannot hold its first frame, and view-transition
+   snapshots (which CSS durations do not reach) are stopped outright. The
+   WAAPI-driven moves check the same media query in JS and switch instead. */
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
   *::after {
     animation-duration: 0.01ms !important;
+    animation-delay: 0ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+    transition-delay: 0ms !important;
     scroll-behavior: auto !important;
+  }
+
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
   }
 }
 

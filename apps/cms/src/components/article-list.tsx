@@ -8,9 +8,11 @@ import {
   compareByRecentUpdate,
   matchesArticleFilter,
 } from "@cms/api-contract/schemas";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { SlidingTabBar } from "@/components/ui/sliding-tab-bar";
+import { cn } from "@/lib/utils";
 import { ApiErrorText } from "@/components/api-error-text";
 import {
   DEPLOY_STATUS_UNKNOWN_REASON,
@@ -150,6 +152,12 @@ function deployBadge(deploy: RecentDeployStatus): {
   return { label: "デプロイ状態不明", variant: "outline" };
 }
 
+// Entrance delays for the first rows when the list arrives or the type tab
+// changes: shrinking steps, so the whole stagger stays near 100ms.
+const LIST_ENTER_DELAYS = [0, 30, 55, 75, 90, 100, 110, 115];
+// Longer than the last delayed row takes to finish.
+const LIST_ENTER_WINDOW_MS = 600;
+
 // Fixed pages are never unpublished (only collection articles are, see GLOSSARY.md).
 function statusOptionsFor(type: ArticleType) {
   return type === "page"
@@ -186,8 +194,13 @@ export function ArticleList({
   // null until the URL is read after mount: the page is server-rendered, and
   // reading the URL during render would not match the server HTML.
   const [loadedView, setLoadedView] = useState<ListView | null>(null);
+  // Whether the page was opened with an article in the URL. The article's
+  // document can arrive after the list, so currentId alone would miss that
+  // case when the first list paints.
+  const openedWithArticleRef = useRef(false);
 
   useEffect(() => {
+    openedWithArticleRef.current = new URLSearchParams(window.location.search).has("id");
     setLoadedView(readView(window.location.search));
   }, []);
 
@@ -263,34 +276,46 @@ export function ArticleList({
     .filter((article) => matchesArticleFilter(article, view))
     .sort(SORT_ORDERS[view.sort].compare);
 
+  // Rows rise in only when the list first arrives and when the type tab
+  // changes. The class is lent out briefly, so rows mounted later by search,
+  // filters, sorting or sync updates appear at once.
+  const [entrance, setEntrance] = useState<{ fadeOnly: boolean } | null>(null);
+  const firstEntranceDoneRef = useRef(false);
+
+  useEffect(() => {
+    if (!entrance) {
+      return;
+    }
+    const timer = setTimeout(() => setEntrance(null), LIST_ENTER_WINDOW_MS);
+    return () => clearTimeout(timer);
+  }, [entrance]);
+
+  // A layout effect, so the rows are not painted once before they enter. With
+  // an article open they only fade: that page load happens many times a day.
+  useLayoutEffect(() => {
+    if (firstEntranceDoneRef.current || loading || sourceArticles.length === 0) {
+      return;
+    }
+    firstEntranceDoneRef.current = true;
+    setEntrance({ fadeOnly: currentId !== null || openedWithArticleRef.current });
+  }, [loading, sourceArticles.length, currentId]);
+
   const selectClass =
     "h-9 min-w-0 rounded-lg border border-transparent bg-muted/70 px-3 text-sm text-foreground placeholder:text-muted-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
   return (
     <>
-      <div role="group" aria-label="種別" className="flex gap-1 border-b border-border/60 px-2">
-        {TYPE_TABS.map(({ type, label }) => (
-          <Button
-            key={type}
-            size="sm"
-            // Ghost for both: a secondary fill on the chosen tab would add a
-            // second cue on top of the band (ADR-088).
-            variant="ghost"
-            aria-pressed={view.type === type}
-            // ADR-088: the band sits on the row's bottom border (-mb-px), so
-            // the row carries no bottom padding for it to overlap. Every tab
-            // keeps the same-width band so selecting one does not shift the row.
-            className={
-              view.type === type
-                ? "-mb-px h-10 rounded-none border-b-2 border-primary px-3 text-sm font-semibold text-primary"
-                : "-mb-px h-10 rounded-none border-b-2 border-transparent px-3 text-sm text-muted-foreground hover:text-foreground"
-            }
-            onClick={() => update({ type })}
-          >
-            {label}
-          </Button>
-        ))}
-      </div>
+      <SlidingTabBar
+        ariaLabel="種別"
+        tabs={TYPE_TABS.map(({ type, label }) => ({ value: type, label }))}
+        value={view.type}
+        onChange={(type) => {
+          update({ type: type as ArticleType });
+          setEntrance({ fadeOnly: false });
+        }}
+        containerClassName="border-b border-border/60 px-2"
+        innerClassName="gap-1"
+      />
 
       <div className="flex flex-col gap-2 px-3 py-3">
         <input
@@ -407,7 +432,9 @@ export function ArticleList({
       )}
 
       <ul className="flex flex-col gap-0.5 px-2 pb-4">
-        {visibleArticles.map((article) => {
+        {visibleArticles.map((article, index) => {
+          const staggerDelay =
+            entrance && !entrance.fadeOnly ? LIST_ENTER_DELAYS[index] : undefined;
           const deploy = view.removed ? undefined : deploySnapshot.get(article.id);
           const badge = deploy ? deployBadge(deploy) : null;
           // Only a failure carries a run to link to; `unknown` stops
@@ -415,7 +442,17 @@ export function ArticleList({
           const runUrl = deploy?.status?.status === "failure" ? deploy.status.runUrl : null;
           const deployUnknown = deploy?.status?.status === "unknown";
           return (
-            <li key={article.id} className="flex items-start">
+            <li
+              key={article.id}
+              className={cn(
+                "flex items-start",
+                entrance?.fadeOnly && "list-row-fade",
+                staggerDelay !== undefined && "list-row-enter",
+              )}
+              style={
+                staggerDelay !== undefined ? { animationDelay: `${staggerDelay}ms` } : undefined
+              }
+            >
               {/* The transparent 3px band on every row keeps titles aligned when
                   the open article swaps it for the indigo one (ADR-088). */}
               <a
@@ -432,17 +469,18 @@ export function ArticleList({
                 >
                   {article.title || "（無題）"}
                 </span>
-                <span className="flex flex-wrap items-center gap-1 text-xs tabular-nums text-muted-foreground">
-                  <code>{article.id}</code>
+                {/* Shown above the title, whose length varies, so the state is at the
+                    same spot in every row; the title still comes first when read aloud. */}
+                <span className="order-first flex flex-wrap items-center gap-1 empty:hidden">
                   {/* Removed articles carry no main state, so their rows get no publication badge. */}
                   {!view.removed && (
-                    <Badge variant={STATUS_BADGES[article.status].variant}>
+                    <Badge
+                      variant={STATUS_BADGES[article.status].variant}
+                      // The widest label's width, so the badges after it line up too.
+                      className="min-w-17 justify-center"
+                    >
                       {STATUS_BADGES[article.status].label}
                     </Badge>
-                  )}
-                  {badge && <Badge variant={badge.variant}>{badge.label}</Badge>}
-                  {deployUnknown && (
-                    <span className="basis-full">{DEPLOY_STATUS_UNKNOWN_REASON}</span>
                   )}
                   {/* A draft is always being edited, so only an edit to a released article is worth flagging. */}
                   {article.status !== "draft" && article.hasDraft && (
@@ -454,8 +492,22 @@ export function ArticleList({
                       未同期
                     </Badge>
                   )}
-                  <span>更新 {formatUpdatedAt(article.updatedAt)}</span>
+                  {badge && <Badge variant={badge.variant}>{badge.label}</Badge>}
                 </span>
+                <span className="flex items-center gap-2 text-xs tabular-nums text-muted-foreground">
+                  <code className="min-w-0 flex-1 truncate" title={article.id}>
+                    {article.id}
+                  </code>
+                  <span className="shrink-0">
+                    <span className="sr-only">更新 </span>
+                    {formatUpdatedAt(article.updatedAt)}
+                  </span>
+                </span>
+                {deployUnknown && (
+                  <span className="text-xs text-muted-foreground">
+                    {DEPLOY_STATUS_UNKNOWN_REASON}
+                  </span>
+                )}
               </a>
               {/* Outside the row link: an anchor inside an anchor would not nest. */}
               {runUrl && (

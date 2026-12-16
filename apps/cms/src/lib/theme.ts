@@ -1,3 +1,4 @@
+/** "system" is only the state before a choice is made; the toggle offers light and dark. */
 export type ThemePreference = "system" | "light" | "dark";
 
 export const THEME_STORAGE_KEY = "cms.theme";
@@ -35,13 +36,9 @@ export function readThemePreference(): ThemePreference {
 }
 
 // ponytail: per-device until CMS settings sync (R-24, Phase 3) can carry it.
-export function saveThemePreference(preference: ThemePreference): void {
+export function saveThemePreference(preference: Exclude<ThemePreference, "system">): void {
   try {
-    if (preference === "system") {
-      localStorage.removeItem(THEME_STORAGE_KEY);
-    } else {
-      localStorage.setItem(THEME_STORAGE_KEY, preference);
-    }
+    localStorage.setItem(THEME_STORAGE_KEY, preference);
   } catch {
     // Blocked storage only means the choice lasts until the page is reloaded.
   }

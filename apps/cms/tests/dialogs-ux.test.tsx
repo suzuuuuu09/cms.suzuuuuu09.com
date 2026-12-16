@@ -597,6 +597,48 @@ describe("dialogs returning focus to their opener", () => {
   });
 });
 
+describe("closing a modal (ADR-100)", () => {
+  async function press(target: Element, releaseOn = target) {
+    await act(async () => {
+      target.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+      releaseOn.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+  }
+
+  function mountDuplicate() {
+    return mount(
+      createElement(DuplicateArticleDialog, {
+        type: "blog",
+        disabled: false,
+        readSourceTitle: () => "元の題",
+        onDuplicate: async () => null,
+      }),
+    );
+  }
+
+  it("closes on a click outside, but not inside", async () => {
+    const host = mountDuplicate();
+    await click(buttonNamed(host, "複製"));
+    const dialog = dialogOf(host);
+
+    await press(dialog.querySelector("h2")!);
+    expect(dialog.open).toBe(true);
+
+    await press(dialog);
+    expect(dialog.open).toBe(false);
+  });
+
+  it("stays open when a drag that began in a field ends outside", async () => {
+    const host = mountDuplicate();
+    await click(buttonNamed(host, "複製"));
+    const dialog = dialogOf(host);
+
+    await press(dialog.querySelector("input")!, dialog);
+
+    expect(dialog.open).toBe(true);
+  });
+});
+
 describe("confirm dialog frame (ADR-089)", () => {
   it("keeps the footer outside the scrolling body, directly under the frame", async () => {
     const host = mount(
@@ -650,7 +692,9 @@ describe("selected states in the indigo accent (ADR-088)", () => {
     const chosenTab = buttonNamed(host, "ブログ");
     expect(chosenTab?.getAttribute("aria-pressed")).toBe("true");
     expect(chosenTab?.className).toContain("text-primary");
-    expect(chosenTab?.className).toContain("font-semibold");
+    // Both tab states share one weight so selection never shifts neighbours;
+    // colour and the band carry the selection.
+    expect(chosenTab?.className).toContain("font-medium");
     expect(chosenTab?.className).toContain("border-b-2");
     expect(chosenTab?.className).toContain("-mb-px");
     expect(chosenTab?.className).toContain("border-primary");

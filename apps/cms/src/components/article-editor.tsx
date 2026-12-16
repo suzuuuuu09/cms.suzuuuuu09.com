@@ -70,7 +70,7 @@ import {
 } from "@/components/text-count-status";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { tabClass } from "@/components/ui/styles";
+import { SlidingTabBar } from "@/components/ui/sliding-tab-bar";
 import { ApiErrorText } from "@/components/api-error-text";
 import {
   NETWORK_ERROR_MESSAGE,
@@ -302,8 +302,17 @@ const SIDE_TABS = [
   { tab: "outline", label: "アウトライン" },
   { tab: "backlinks", label: "バックリンク" },
 ] as const;
-// "assets" is rendered only with a client, like the history button below (ADR-072).
-type SideTab = (typeof SIDE_TABS)[number]["tab"] | "assets";
+// These two are rendered only with a client (ADR-072, ADR-061).
+const CLIENT_SIDE_TABS = [
+  { tab: "assets", label: "画像" },
+  { tab: "history", label: "変更履歴" },
+] as const;
+type SideTab = (typeof SIDE_TABS | typeof CLIENT_SIDE_TABS)[number]["tab"];
+
+// Plain text rows in the "…" menu: the triggers are outline buttons elsewhere,
+// and a box around each one made the menu look like a stack of wide buttons.
+const MENU_ITEM_CLASS =
+  "[&>button]:w-full [&>button]:justify-start [&>button]:border-transparent [&>button]:bg-transparent [&>button]:font-normal [&>button]:hover:bg-accent";
 
 interface ArticleEditorProps {
   articleId: string;
@@ -634,6 +643,21 @@ export function ArticleEditor({
     setSyncBlockState(next);
   }, []);
 
+  // The moment the status becomes "GitHub と一致" gets one pulse from the dot.
+  // Tracking the transition (rather than rendering on the state) keeps the
+  // first paint pulse-free: the ref starts at the first render's own state.
+  const matchedSync =
+    !saving && !hasUnsyncedChange && !remoteMissing && syncBlock?.kind !== "missing";
+  const prevMatchedRef = useRef(matchedSync);
+  const [syncPulseKey, setSyncPulseKey] = useState(0);
+  useEffect(() => {
+    const wasMatched = prevMatchedRef.current;
+    prevMatchedRef.current = matchedSync;
+    if (matchedSync && !wasMatched) {
+      setSyncPulseKey((key) => key + 1);
+    }
+  }, [matchedSync]);
+
   // The revision each open confirm dialog is prepared against, captured
   // before its preparation fetch starts. Polling can move remoteRef while
   // a dialog is open or preparing; confirming must send the checked
@@ -724,7 +748,11 @@ export function ArticleEditor({
   // Bumped after each successful upload so an open asset panel reloads (ADR-072).
   const [assetRefreshToken, setAssetRefreshToken] = useState(0);
   // The text compared with each version, fixed when the history opens; the editor is hidden meanwhile.
-  const [historyText, setHistoryText] = useState<string | null>(null);
+  // What the history tab compares versions with: the text when the tab was
+  // opened, kept in step with typing (see handleContentChange).
+  const [historyText, setHistoryText] = useState("");
+  // Bumped after a restore so the history starts over with the new version.
+  const [historyKey, setHistoryKey] = useState(0);
   const [restoring, setRestoring] = useState(false);
   // ADR-086 Decision 6: on narrow screens the publish/discard/delete actions
   // live in this menu instead of beside Save. On desktop the menu is always
@@ -770,11 +798,11 @@ export function ArticleEditor({
       suppressSheetFocusRef.current = false;
       return;
     }
-    if (conflict !== null || historyText !== null) {
+    if (conflict !== null) {
       return;
     }
     focusEditor();
-  }, [sidePane.open, sidePane.isOverlay, conflict, historyText, focusEditor]);
+  }, [sidePane.open, sidePane.isOverlay, conflict, focusEditor]);
 
   // The その他 menu is a disclosure, not a modal: a tap outside it closes
   // it, so it never stays covering the body after its dialog is cancelled.
@@ -840,23 +868,20 @@ export function ArticleEditor({
     wasConflictRef.current = conflict !== null;
     if (conflict !== null && !hadConflict) {
       conflictRegionRef.current?.focus({ preventScroll: true });
-    } else if (conflict === null && hadConflict && historyText === null) {
+    } else if (conflict === null && hadConflict) {
       focusEditor();
     }
-  }, [conflict, historyText, focusEditor]);
+  }, [conflict, focusEditor]);
 
-  const historyRegionRef = useRef<HTMLDivElement>(null);
-  const wasHistoryRef = useRef(false);
-  // Same handoff for the history view: focus it on open, the editor on close.
+  const restoredRef = useRef(false);
+  // A restore replaces the body, and its button is gone afterwards. The focus
+  // waits for the render that lifts the editor's inert.
   useEffect(() => {
-    const hadHistory = wasHistoryRef.current;
-    wasHistoryRef.current = historyText !== null;
-    if (historyText !== null && !hadHistory) {
-      historyRegionRef.current?.focus({ preventScroll: true });
-    } else if (historyText === null && hadHistory && conflict === null) {
+    if (!restoring && restoredRef.current) {
+      restoredRef.current = false;
       focusEditor();
     }
-  }, [historyText, conflict, focusEditor]);
+  }, [restoring, focusEditor]);
   const { remoteSyncExtension, applyRemoteBody, applyingRemoteRef, runWhenNotComposing } =
     useRemoteEditorSync();
 
@@ -1387,8 +1412,6 @@ export function ArticleEditor({
       clearRemoteTimers();
       updateConflict(pending);
       setConflictError(null);
-      // An open history compares with the text from before the conflict, so it must not come back.
-      setHistoryText(null);
       updateSyncBlock({ kind: "conflict" });
       // Losing the stored progress only costs re-choosing; the unsynced
       // change itself is kept in its own record.
@@ -1969,6 +1992,9 @@ export function ArticleEditor({
 
     const content = { ...latestContent.current, ...change };
     latestContent.current = content;
+    if (sideTab === "history") {
+      setHistoryText(fileText(content));
+    }
 
     const currentRemote = remoteRef.current;
     const base = baseRef.current;
@@ -3060,7 +3086,7 @@ export function ArticleEditor({
     try {
       // Edits that never reached GitHub would not be in the history, so they go first (ADR-061).
       if (differsFromRemote(latestContent.current, remoteRef.current)) {
-        // Checked before saving: a refused save opens the side sheet, which is hidden behind the history.
+        // Checked before saving: a refused save switches the side pane away from the history.
         const issue = formatFrontmatterIssue(
           articleType,
           latestContent.current.frontmatterRaw,
@@ -3112,7 +3138,12 @@ export function ArticleEditor({
         tabSyncRef.current?.postSynced(doc);
         onRemoteSynced?.(doc);
       }
-      setHistoryText(null);
+      setHistoryText(fileText(latestContent.current));
+      setHistoryKey((key) => key + 1);
+      restoredRef.current = true;
+      if (sidePane.isOverlay) {
+        sidePane.setOpen(false);
+      }
       return null;
     } finally {
       setRestoring(false);
@@ -3120,10 +3151,10 @@ export function ArticleEditor({
   };
 
   // Reusing a stored asset inserts at the cursor (ADR-072). While the text
-  // on screen is not the editable draft (discarded, conflict, history), the
+  // on screen is not the editable draft (discarded, conflict), the
   // panel reports the insert as refused instead of writing into it.
   const handleInsertAsset = (key: string): boolean => {
-    if (discarded || conflict !== null || historyText !== null || otherTabEditingRef.current) {
+    if (discarded || conflict !== null || otherTabEditingRef.current) {
       return false;
     }
     const view = getEditorView();
@@ -3302,17 +3333,29 @@ export function ArticleEditor({
   // The sr-only long form stays readable inside the save button too: the
   // button's aria-label overrides its contents for its own name, while the
   // live region around it announces state changes from this text.
+  // Only the words are keyed, so new ones blur in while the dot stays mounted
+  // and recolors. The short form stays aria-hidden, so each change is
+  // announced once.
   const renderSyncStatusContent = () => (
     <>
-      <span
-        aria-hidden="true"
-        className={`h-2 w-2 shrink-0 rounded-full ${syncStatus.tone}${saving ? " motion-safe:animate-pulse" : ""}`}
-      />
-      <span aria-hidden="true" title={syncStatus.long} className="truncate lg:hidden">
-        {syncStatus.short}
+      <span aria-hidden="true" className="relative h-2 w-2 shrink-0">
+        <span
+          className={`block h-full w-full rounded-full transition-colors duration-200 ${syncStatus.tone}${saving ? " motion-safe:animate-pulse" : ""}`}
+        />
+        {matchedSync && syncPulseKey > 0 && (
+          <span
+            key={syncPulseKey}
+            className="sync-match-pulse pointer-events-none absolute inset-0 rounded-full border-2 border-success"
+          />
+        )}
       </span>
-      <span className="hidden lg:inline">{syncStatus.long}</span>
-      <span className="sr-only lg:hidden">{syncStatus.long}</span>
+      <span key={syncStatus.long} className="quiet-status-text inline-flex min-w-0">
+        <span aria-hidden="true" title={syncStatus.long} className="truncate lg:hidden">
+          {syncStatus.short}
+        </span>
+        <span className="hidden lg:inline">{syncStatus.long}</span>
+        <span className="sr-only lg:hidden">{syncStatus.long}</span>
+      </span>
     </>
   );
 
@@ -3348,13 +3391,7 @@ export function ArticleEditor({
 
   const duplicateAction =
     client && articleType !== "page" && !effectiveMissing ? (
-      <span
-        className={
-          usePhoneHeader
-            ? "[&>button]:w-full [&>button]:justify-start"
-            : "contents lg:flex lg:order-7"
-        }
-      >
+      <span className={usePhoneHeader ? MENU_ITEM_CLASS : "contents lg:flex lg:order-7"}>
         <DuplicateArticleDialog
           type={articleType}
           disabled={discarding || discarded || saveDisabled}
@@ -3369,7 +3406,7 @@ export function ArticleEditor({
         inHeaderRow
           ? "inline-flex [&>button]:h-9 [&>button]:rounded-full [&>button]:border-foreground/15 [&>button]:bg-transparent [&>button]:px-4 [&>button]:font-normal [&>button]:hover:bg-accent"
           : usePhoneHeader
-            ? "[&>button]:w-full [&>button]:justify-start"
+            ? MENU_ITEM_CLASS
             : "contents lg:flex lg:order-8"
       }
     >
@@ -3389,7 +3426,7 @@ export function ArticleEditor({
       <span
         className={
           usePhoneHeader
-            ? "[&>button]:w-full [&>button]:justify-start [&>button]:text-destructive"
+            ? `${MENU_ITEM_CLASS} [&>button]:text-destructive`
             : "contents lg:flex lg:order-9 [&>button]:text-destructive"
         }
       >
@@ -3407,7 +3444,7 @@ export function ArticleEditor({
       <span
         className={
           usePhoneHeader
-            ? "[&>button]:w-full [&>button]:justify-start [&>button]:text-destructive"
+            ? `${MENU_ITEM_CLASS} [&>button]:text-destructive`
             : "contents lg:flex lg:order-10 [&>button]:text-destructive"
         }
       >
@@ -3423,9 +3460,11 @@ export function ArticleEditor({
   const discardAction = hasDraft ? (
     <Button
       size="sm"
-      variant="outline"
+      variant={usePhoneHeader ? "ghost" : "outline"}
       className={
-        usePhoneHeader ? "w-full justify-start text-destructive" : "lg:order-11 text-destructive"
+        usePhoneHeader
+          ? "w-full justify-start font-normal text-destructive"
+          : "lg:order-11 text-destructive"
       }
       disabled={discarding || discarded || saveDisabled}
       onClick={() => void handleDiscardDraft()}
@@ -3441,7 +3480,7 @@ export function ArticleEditor({
         inHeaderRow
           ? `h-9 rounded-full px-3 font-normal ${sidePane.open ? "bg-accent text-accent-foreground" : "text-muted-foreground"}`
           : usePhoneHeader
-            ? "w-full justify-start"
+            ? "w-full justify-start font-normal"
             : "ml-auto lg:order-13"
       }
       // On a phone the sheet is a modal dialog in the top layer, out of reach of inert.
@@ -3471,7 +3510,7 @@ export function ArticleEditor({
       {inHeaderRow && articleInfoAction}
       <details
         ref={dangerousMenuRef}
-        className="relative"
+        className="motion-details relative"
         open={dangerousOpen}
         onToggle={handleDangerousToggle}
         onKeyDown={handleDangerousKeyDown}
@@ -3485,7 +3524,7 @@ export function ArticleEditor({
           <span className="sr-only">その他</span>
         </summary>
         <div
-          className="motion-popover absolute right-0 top-full z-30 mt-2 flex w-64 flex-col gap-1 rounded-xl border border-border/60 bg-popover p-2 shadow-[0_12px_40px_-12px_rgb(0_0_0/0.18)]"
+          className="motion-popover absolute right-0 top-full z-30 mt-2 flex w-max min-w-44 flex-col gap-1 rounded-xl border border-border/60 bg-popover p-2 shadow-[0_12px_40px_-12px_rgb(0_0_0/0.18)]"
           onClickCapture={handleDangerousMenuClickCapture}
         >
           {!inHeaderRow && articleInfoAction}
@@ -3498,7 +3537,6 @@ export function ArticleEditor({
                 className="w-full justify-start font-normal"
                 onImagesSelected={(files) => enqueueImageFilesRef.current(files)}
               >
-                <ImagePlus aria-hidden="true" className="h-4 w-4" />
                 画像をアップロード
               </ImageUploadButton>
               <ImageUploadButton
@@ -3509,7 +3547,6 @@ export function ArticleEditor({
                 className="w-full justify-start font-normal"
                 onImagesSelected={(files) => enqueueImageFilesRef.current(files)}
               >
-                <Video aria-hidden="true" className="h-4 w-4" />
                 動画をアップロード
               </ImageUploadButton>
             </>
@@ -3804,29 +3841,11 @@ export function ArticleEditor({
         </div>
       )}
 
-      {client && historyText !== null && !conflict && (
-        <div
-          ref={historyRegionRef}
-          tabIndex={-1}
-          className="flex min-h-0 flex-1 flex-col outline-none"
-        >
-          <HistoryView
-            client={client}
-            articleId={articleId}
-            currentText={historyText}
-            onRestore={handleRestoreVersion}
-            // Another tab's unsynced edits are not in the text this tab would replace.
-            restoreDisabled={saveDisabled || discarding || discarded || otherTabEditing}
-            onClose={() => setHistoryText(null)}
-          />
-        </div>
-      )}
-
       {/* ADR-086 Decision 2: the reason this tab cannot edit, directly above the body. */}
       {otherTabEditing && (
         <div
           role="alert"
-          className="border-b border-destructive/40 bg-destructive/10 px-4 py-2 text-sm font-medium text-destructive"
+          className="notice-enter border-b border-destructive/40 bg-destructive/10 px-4 py-2 text-sm font-medium text-destructive"
         >
           別タブで同じ記事を編集中のため、このタブでは編集できません。編集するには、もう一方のタブを閉じるか、編集中扱いが解除されるのを待ってください。
           {/* ADR-086 Decision 2 (review amendment): input typed before this tab
@@ -3855,17 +3874,21 @@ export function ArticleEditor({
 
       {/* Hidden rather than unmounted so the editor keeps its state and receives the resolution. */}
       {/* inert while discarding: text typed now would be cleared without reaching the history ref. */}
+      {/* inert while restoring: typing would race the text being replaced (ADR-061). */}
       {/* inert while another tab edits: frontmatter and the side panes accept no input either (ADR-086 Decision 2). */}
       <div
         className="flex min-h-0 flex-1"
-        hidden={conflict !== null || historyText !== null}
-        inert={discarding || discarded || otherTabEditing}
+        hidden={conflict !== null}
+        inert={discarding || discarded || restoring || otherTabEditing}
       >
         {/* The editing group is scoped to this cell — the body and the toolbar
             inside it — so focus in the header row or the side sheet does not
-            reveal the phone toolbar (ADR-090 Decision 5). */}
-        <div className="group/editing flex min-h-0 min-w-0 flex-1 flex-col">
-          <div className="article-scroll min-h-0 flex-1 overflow-y-auto">
+            reveal the phone toolbar (ADR-090 Decision 5). Clipped so the body
+            never slides over the side pane while it opens. */}
+        <div className="group/editing flex min-h-0 min-w-0 flex-1 flex-col overflow-x-clip">
+          {/* The FLIP target for docked pane toggles (responsive-pane.tsx):
+              title and body together, never the header or toolbar. */}
+          <div data-pane-flip-body className="article-scroll min-h-0 flex-1 overflow-y-auto">
             <ArticleTitleField
               frontmatterRaw={frontmatterRaw}
               readOnly={otherTabEditing}
@@ -3875,15 +3898,17 @@ export function ArticleEditor({
               }}
               onEnter={() => handleRef.current?.focus()}
             />
-            <AtomicCodeMirrorEditor
-              key={articleId}
-              documentId={articleId}
-              markdownSource={resumed.body}
-              readOnly={otherTabEditing}
-              onMarkdownChange={(body) => handleContentChange({ body })}
-              editorHandleRef={handleRef}
-              extensions={editorExtensions}
-            />
+            <div className="article-enter-body">
+              <AtomicCodeMirrorEditor
+                key={articleId}
+                documentId={articleId}
+                markdownSource={resumed.body}
+                readOnly={otherTabEditing}
+                onMarkdownChange={(body) => handleContentChange({ body })}
+                editorHandleRef={handleRef}
+                extensions={editorExtensions}
+              />
+            </div>
           </div>
           <MarkdownToolbar
             editorHandleRef={handleRef}
@@ -3900,58 +3925,30 @@ export function ArticleEditor({
           className="w-80 overflow-y-auto border-l border-border/60 bg-card/40"
         >
           <div
-            role="group"
-            aria-label="表示する情報"
             // Stays reachable while a long outline or Frontmatter scrolls beneath it;
             // no vertical padding so the tab band lands on the bottom border.
             className="sticky top-0 z-10 flex items-end border-b border-border/60 bg-card px-2"
           >
             {/* Fades the right edge so tabs cut off there signal that more tabs lie off-screen. */}
-            <div className="flex min-w-0 flex-1 flex-nowrap overflow-x-auto pr-8 [mask-image:linear-gradient(to_right,black_calc(100%-2rem),transparent)]">
-              {SIDE_TABS.map(({ tab, label }) => (
-                <Button
-                  key={tab}
-                  size="sm"
-                  variant="ghost"
-                  aria-pressed={sideTab === tab}
-                  className={tabClass(sideTab === tab)}
-                  onClick={() => {
-                    setSideTab(tab);
-                    if (tab === "backlinks") {
-                      onRefreshBacklinks?.();
-                    }
-                  }}
-                >
-                  {label}
-                </Button>
-              ))}
-              {client && (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  aria-pressed={sideTab === "assets"}
-                  className={tabClass(sideTab === "assets")}
-                  onClick={() => setSideTab("assets")}
-                >
-                  画像
-                </Button>
-              )}
-              {client && (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  className={tabClass(false)}
-                  onClick={() => {
-                    setHistoryText(fileText(latestContent.current));
-                    if (sidePane.isOverlay) {
-                      sidePane.setOpen(false);
-                    }
-                  }}
-                >
-                  変更履歴
-                </Button>
-              )}
-            </div>
+            <SlidingTabBar
+              ariaLabel="表示する情報"
+              tabs={[...SIDE_TABS, ...(client ? CLIENT_SIDE_TABS : [])].map(({ tab, label }) => ({
+                value: tab,
+                label,
+              }))}
+              value={sideTab}
+              onChange={(value) => {
+                const tab = value as SideTab;
+                setSideTab(tab);
+                if (tab === "backlinks") {
+                  onRefreshBacklinks?.();
+                }
+                if (tab === "history") {
+                  setHistoryText(fileText(latestContent.current));
+                }
+              }}
+              containerClassName="min-w-0 flex-1 overflow-x-auto pr-8 [mask-image:linear-gradient(to_right,black_calc(100%-2rem),transparent)]"
+            />
             {/* Tapping above the sheet closes it too, but nothing on screen says so. */}
             {sidePane.isOverlay && (
               <Button
@@ -3967,7 +3964,7 @@ export function ArticleEditor({
           </div>
 
           {/* Hidden rather than unmounted, so a half-typed YAML edit survives a look at the outline. */}
-          <div hidden={sideTab !== "frontmatter"}>
+          <div className="tab-panel" hidden={sideTab !== "frontmatter"}>
             <FrontmatterPanel
               articleType={articleType}
               frontmatterRaw={frontmatterRaw}
@@ -3980,7 +3977,7 @@ export function ArticleEditor({
               }}
             />
           </div>
-          <div hidden={sideTab !== "outline"}>
+          <div className="tab-panel" hidden={sideTab !== "outline"}>
             <OutlinePanel
               headings={outline.headings}
               onSelect={(heading) => {
@@ -3997,14 +3994,28 @@ export function ArticleEditor({
               }}
             />
           </div>
-          <div hidden={sideTab !== "backlinks"}>
+          <div className="tab-panel" hidden={sideTab !== "backlinks"}>
             <BacklinksPanel
               backlinks={backlinks.articles}
               failed={backlinks.failed}
               onRetry={onRefreshBacklinks}
             />
           </div>
-          <div hidden={sideTab !== "assets"}>
+          {/* Mounted on demand: its list is fetched when the tab is opened. */}
+          {client && sideTab === "history" && (
+            <div className="tab-panel">
+              <HistoryView
+                key={historyKey}
+                client={client}
+                articleId={articleId}
+                currentText={historyText}
+                onRestore={handleRestoreVersion}
+                // Another tab's unsynced edits are not in the text this tab would replace.
+                restoreDisabled={saveDisabled || discarding || discarded || otherTabEditing}
+              />
+            </div>
+          )}
+          <div className="tab-panel" hidden={sideTab !== "assets"}>
             {client && (
               <AssetPanel
                 client={client}
