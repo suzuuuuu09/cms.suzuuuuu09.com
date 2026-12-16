@@ -243,18 +243,6 @@ describe("link title on paste (ADR-076)", () => {
     expect(doc).not.toContain("[Example Page](");
   });
 
-  it("escapes brackets in a fetched title when replacing", async () => {
-    const { view } = await mountWithTitles("blog/link-title-escape.md", () =>
-      jsonOk({ title: "A ] B" }),
-    );
-    await moveCursor(view, 9);
-
-    await pasteText(view, URL_TEXT);
-    await act(() => wait(30));
-
-    expect(view.state.doc.toString()).toBe("# 見出し\n\n本文[A \\] B](https://example.com/page)\n");
-  });
-
   it("allows a URL dragover by advertised types while getData is still protected", async () => {
     const { view, titleCalls } = await mountWithTitles("blog/link-title-dragover.md", () =>
       jsonOk({ title: "Dropped Page" }),

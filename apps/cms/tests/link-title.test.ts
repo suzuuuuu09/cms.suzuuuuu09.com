@@ -77,15 +77,6 @@ describe("link title fetching (ADR-076)", () => {
     expect(title).not.toContain("\u0001");
   });
 
-  it("reads an uppercase title element with attributes", async () => {
-    const { impl } = fakeFetch(() =>
-      htmlResponse(`<HTML><HEAD><TITLE lang="en">Upper Case</TITLE></HEAD></HTML>`),
-    );
-    const fetchTitle = createLinkTitleFetcher(impl);
-
-    await expect(fetchTitle("https://example.com/")).resolves.toBe("Upper Case");
-  });
-
   it("reads an uppercase TITLE element with lang and a spaced closing tag", async () => {
     const { impl } = fakeFetch(() => htmlResponse(`<TITLE lang="ja">日本語のタイトル</TITLE >`));
     const fetchTitle = createLinkTitleFetcher(impl);

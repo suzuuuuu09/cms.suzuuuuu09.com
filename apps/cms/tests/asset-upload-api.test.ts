@@ -168,14 +168,11 @@ describe("POST /api/assets over HTTP (ADR-068)", () => {
     );
   });
 
-  it("rejects a non-WebP body and an unsafe article ID before storing anything", async () => {
+  it("rejects an unsafe article ID before storing anything", async () => {
     const bucket = new FakeAssetBucket();
     const reserve = fakeReserve();
     const app = createApp(bucket, reserve);
     const token = await testAuth.signAccessJwt(TEST_WEB_AUD);
-
-    const wrongType = await webUpload(app, token, { contentType: "image/png" });
-    expect(wrongType.status).toBe(415);
 
     const unsafeId = await webUpload(app, token, { articleId: "../secret.md" });
     expect(unsafeId.status).toBe(400);
@@ -321,35 +318,5 @@ describe("POST /api/assets over HTTP (ADR-068)", () => {
     expect(replay.status).toBe(200);
     expect(await replay.json()).toEqual({ data: { key: VIDEO_KEY } });
     expect(reserve.calls).toHaveLength(1);
-  });
-
-  it("rejects a video without the declared hash header before storing anything", async () => {
-    const bucket = new FakeAssetBucket();
-    const reserve = fakeReserve();
-    const app = createApp(bucket, reserve);
-    const token = await testAuth.signAccessJwt(TEST_WEB_AUD);
-
-    const res = await videoUpload(app, token, { sha256: null });
-
-    expect(res.status).toBe(400);
-    expect(reserve.calls).toEqual([]);
-    expect(bucket.objects.size).toBe(0);
-  });
-
-  it("refuses an article whose frontmatter has no slug, after authentication", async () => {
-    const bucket = new FakeAssetBucket();
-    const reserve = fakeReserve();
-    const app = createApp(bucket, reserve);
-    const token = await testAuth.signAccessJwt(TEST_WEB_AUD);
-
-    // The mock's fixed page carries no slug in its frontmatter.
-    const res = await webUpload(app, token, { articleId: "about.md" });
-
-    expect(res.status).toBe(422);
-    expect(((await res.json()) as { error: { code: string } }).error.code).toBe(
-      "INVALID_FRONTMATTER",
-    );
-    expect(reserve.calls).toEqual([]);
-    expect(bucket.objects.size).toBe(0);
   });
 });

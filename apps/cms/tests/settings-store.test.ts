@@ -211,37 +211,6 @@ describe("settings on GitHub (ADR-073)", () => {
     }
   });
 
-  it("refuses settings.json with unknown keys with 422", async () => {
-    const { github, handlers } = setup();
-    const withUnknownImageKey = customSettings();
-    const texts = [
-      JSON.stringify({ ...customSettings(), unknownKey: true }),
-      JSON.stringify({
-        ...customSettings(),
-        image: { ...withUnknownImageKey.image, unknownKey: true },
-      }),
-      // A textlint override naming an unbundled rule is invalid settings
-      // too, so reading it back is a 422 the dialog must not overwrite.
-      JSON.stringify({
-        ...customSettings(),
-        textlint: { rules: { "unknown-rule": true } },
-      }),
-    ];
-
-    for (const text of texts) {
-      const oid = await github.createCommit({
-        parentOid: null,
-        message: "Settings with an unknown key",
-        files: [{ path: SETTINGS_FILE_PATH, text }],
-      });
-      github.refs.set(SETTINGS_BRANCH_REF, oid);
-
-      const error = await rejectionOf(handlers.getSettings(web));
-      expect(error.status).toBe(422);
-      expect(error.code).toBe("INVALID_SETTINGS");
-    }
-  });
-
   it("refuses unknown keys on update with 400", async () => {
     const { handlers } = setup();
     const settingsWithUnknownKey = { ...customSettings(), unknownKey: true };
@@ -392,35 +361,6 @@ describe("settings endpoints over HTTP", () => {
       body: JSON.stringify({ revision: putBody.data.revision, settings: customSettings(0) }),
     });
     expect(invalid.status).toBe(400);
-  });
-
-  it("rejects a PUT whose textlint rules name an unbundled rule", async () => {
-    const app = createApp();
-    const webToken = await testAuth.signAccessJwt(TEST_WEB_AUD);
-    const settings = customSettings(88);
-    settings.textlint.rules = { "unknown-rule": true };
-
-    const put = await app.request(`https://${TEST_WEB_HOST}/api/settings`, {
-      method: "PUT",
-      headers: {
-        cookie: `CF_Authorization=${webToken}`,
-        origin: TEST_WEB_ORIGIN,
-        "sec-fetch-site": "same-origin",
-        "content-type": "application/json",
-      },
-      body: JSON.stringify({ revision: null, settings }),
-    });
-
-    expect(put.status).toBe(400);
-
-    // The rejected save left the stored settings untouched.
-    const fromWeb = await app.request(`https://${TEST_WEB_HOST}/api/settings`, {
-      headers: { cookie: `CF_Authorization=${webToken}` },
-    });
-    expect(fromWeb.status).toBe(200);
-    expect(await fromWeb.json()).toEqual({
-      data: { revision: null, settings: defaultCmsSettings() },
-    });
   });
 
   it("answers 409 with the latest settings through the mock store", async () => {

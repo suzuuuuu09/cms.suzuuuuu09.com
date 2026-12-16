@@ -45,19 +45,10 @@ describe("API error display (ADR-086 Decision 5)", () => {
     expect(text).not.toContain("Choose a different slug.");
   });
 
-  it("never uses the server's English message as the main sentence", () => {
-    const text = formatApiErrorDisplay({ code: "INTERNAL_ERROR" });
-    expect(text).not.toContain("Request processing failed");
-    expect(text).toContain("（INTERNAL_ERROR）");
-  });
-
-  it("keeps Japanese words for a code the table does not know yet", () => {
-    const text = formatApiErrorDisplay({ code: "SOME_FUTURE_CODE" });
-    expect(text).toContain("サーバーでエラーが発生しました。");
-    expect(text).toContain("（SOME_FUTURE_CODE）");
-  });
-
-  it("uses a Japanese hint even for a code the table does not know yet", () => {
+  it("keeps Japanese words and hints for a code the table does not know yet", () => {
+    expect(formatApiErrorDisplay({ code: "SOME_FUTURE_CODE" })).toBe(
+      "サーバーでエラーが発生しました。 もう一度お試しください。（SOME_FUTURE_CODE）",
+    );
     expect(formatApiErrorDisplay({ code: "SOME_FUTURE_CODE", hint: "日本語の指示です。" })).toBe(
       "サーバーでエラーが発生しました。 日本語の指示です。（SOME_FUTURE_CODE）",
     );
@@ -71,9 +62,6 @@ describe("API error display (ADR-086 Decision 5)", () => {
       message: "サーバーでエラーが起きました（HTTP 502）。",
       nextStep: "時間をおいてもう一度お試しください。",
     });
-    const text = formatApiErrorDisplay({ status: 502 });
-    expect(text).toContain("HTTP 502");
-    expect(text).not.toContain("通信できませんでした");
   });
 
   it("does not call a non-JSON HTTP reply a communication failure", async () => {

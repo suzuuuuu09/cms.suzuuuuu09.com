@@ -25,9 +25,6 @@ describe("article outline", () => {
     ]);
   });
 
-  it("includes underlined headings", () => {
-    expect(outlineOf("見出し\n===\n")).toEqual([{ level: 1, text: "見出し" }]);
-  });
   it("joins the lines of an underlined heading and keeps a # in its text", () => {
     expect(outlineOf("長い\n見出し\n---\n\nIssue #\n===\n")).toEqual([
       { level: 2, text: "長い 見出し" },

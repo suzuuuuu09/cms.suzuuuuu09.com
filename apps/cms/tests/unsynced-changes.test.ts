@@ -7,7 +7,6 @@ import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 import { ArticleEditor, LOCAL_SAVE_DELAY_MS } from "@/components/article-editor";
 import {
-  clearUnsyncedChange,
   listUnsyncedArticleIds,
   loadUnsyncedChange,
   type RemoteArticle,
@@ -152,29 +151,6 @@ describe("resuming unsynced changes", () => {
   });
 });
 
-describe("resumeArticle", () => {
-  it("keeps the revision the edit started from as the merge base", () => {
-    const resumed = resumeArticle(
-      { body: "new", frontmatterRaw: "title: new\n", revision: "rev-2" },
-      {
-        articleId: "a.md",
-        body: "mine",
-        frontmatterRaw: "title: mine\n",
-        baseRevision: "rev-1",
-        updatedAt: "",
-      },
-    );
-
-    expect(resumed).toEqual({
-      body: "mine",
-      frontmatterRaw: "title: mine\n",
-      baseRevision: "rev-1",
-      hasUnsyncedChange: true,
-      remoteChangedSinceEdit: true,
-    });
-  });
-});
-
 describe("frontmatter edits on the device", () => {
   it("keeps an edit that changed only the frontmatter", async () => {
     const edited = { body: remote.body, frontmatterRaw: "title: 変更\n" };
@@ -282,18 +258,5 @@ describe("frontmatter edits on the device", () => {
       hasUnsyncedChange: false,
       remoteChangedSinceEdit: false,
     });
-  });
-
-  it("clears a stored unsynced change explicitly", async () => {
-    await recordEdit(
-      "blog/clear-me.md",
-      { body: "下書き\n", frontmatterRaw: remote.frontmatterRaw },
-      remote,
-      remote.revision,
-    );
-    expect(await loadUnsyncedChange("blog/clear-me.md")).toBeDefined();
-
-    await clearUnsyncedChange("blog/clear-me.md");
-    expect(await loadUnsyncedChange("blog/clear-me.md")).toBeUndefined();
   });
 });

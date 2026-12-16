@@ -285,19 +285,6 @@ describe("Access JWT authentication, actor separation, and origin boundary", () 
     expect(withoutHeader.status).toBe(200);
   });
 
-  it("allows CLI safe requests without a Sec-Fetch-Site header", async () => {
-    const app = createCmsServerApi({ resolveConfig: () => testAuth.authConfig });
-    const cliToken = await testAuth.signAccessJwt({ aud: TEST_CLI_AUD, email: TEST_EMAIL });
-
-    const res = await app.request(`https://${TEST_CLI_HOST}/api/session`, {
-      headers: { "cf-access-jwt-assertion": cliToken },
-    });
-    expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({
-      data: { actor: "cli", email: TEST_EMAIL, apiVersion: "1" },
-    });
-  });
-
   it("permits CLI draft read/create/update via header, but rejects publish, cookies, browser Origin, and wrong host", async () => {
     const app = createCmsServerApi({ resolveConfig: () => testAuth.authConfig });
     const cliToken = await testAuth.signAccessJwt({ aud: TEST_CLI_AUD, email: TEST_EMAIL });

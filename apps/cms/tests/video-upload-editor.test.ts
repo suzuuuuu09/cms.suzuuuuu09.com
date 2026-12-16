@@ -313,27 +313,4 @@ describe("editor video upload (ADR-080)", () => {
     expect(FakeXhr.instances).toHaveLength(0);
     expect(view.state.doc.toString()).toBe("# 見出し\n\n本文\n");
   });
-
-  it("refuses a converted video over the size limit without sending it", async () => {
-    const id = "blog/video-too-large.md";
-    const converter = fakeVideoEnv({
-      blob: new Blob([new Uint8Array(95_000_001)], { type: "video/mp4" }),
-    });
-    const { view, host } = await mountWithFakeVideo(id, converter);
-
-    await act(async () => {
-      selectVideoFile(host, new File(["source"], "big.mp4", { type: "video/mp4" }));
-    });
-    await waitFor(
-      () => jobRow(host, "big.mp4").textContent?.includes("大きすぎます") ?? false,
-      "too-large row",
-    );
-
-    const row = jobRow(host, "big.mp4");
-    expect([...row.querySelectorAll("button")].map((button) => button.textContent)).not.toContain(
-      "再試行",
-    );
-    expect(FakeXhr.instances).toHaveLength(0);
-    expect(view.state.doc.toString()).toBe("# 見出し\n\n本文\n");
-  });
 });

@@ -176,8 +176,10 @@ describe("overlay focus", () => {
   });
 
   function renderFocusPage() {
+    let setOpenFromOutside: ((next: boolean) => void) | null = null;
     function PaneWithFocus() {
       const pane = usePane("test.focuspane");
+      setOpenFromOutside = (next) => pane.setOpen(next);
       return createElement(
         Fragment,
         null,
@@ -213,7 +215,7 @@ describe("overlay focus", () => {
     });
     const button = (text: string) =>
       Array.from(host.querySelectorAll("button")).find((b) => b.textContent === text);
-    return { host, button };
+    return { host, button, openProgrammatically: () => act(() => setOpenFromOutside?.(true)) };
   }
 
   it("puts the first focus on the requested element, not the first button", () => {
@@ -225,11 +227,11 @@ describe("overlay focus", () => {
     expect(document.activeElement).toBe(host.querySelector('input[type="search"]'));
   });
 
-  it("returns focus to the button that opened the pane when it closes", () => {
-    const { button } = renderFocusPage();
+  it("returns focus to document.activeElement when opened programmatically without an opener element", () => {
+    const { button, openProgrammatically } = renderFocusPage();
     const opener = button("開くボタン");
     act(() => opener?.focus());
-    act(() => opener?.click());
+    openProgrammatically();
     act(() => button("閉じるボタン")?.click());
 
     expect(document.activeElement).toBe(opener);

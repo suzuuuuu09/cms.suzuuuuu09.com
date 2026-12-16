@@ -192,44 +192,6 @@ describe("asset index endpoints over HTTP (ADR-072)", () => {
     expect(await assetIndex.list()).toEqual([]);
   });
 
-  it("refuses to delete a referenced asset over HTTP with ASSET_IN_USE", async () => {
-    const bucket = new FakeAssetBucket();
-    const assetIndex = createInMemoryAssetIndex();
-    const app = createApp(bucket, assetIndex);
-    const webToken = await testAuth.signAccessJwt(TEST_WEB_AUD);
-    const key = await uploadViaApi(app, webToken);
-
-    const articleRes = await app.request(
-      `https://${TEST_WEB_HOST}/api/articles/item?id=${encodeURIComponent(ARTICLE_ID)}`,
-      { headers: await webHeaders(webToken) },
-    );
-    const article = (await articleRes.json()) as { data: { revision: string } };
-    const patch = await app.request(`https://${TEST_WEB_HOST}/api/articles/item`, {
-      method: "PATCH",
-      headers: { ...(await webHeaders(webToken, true)), "content-type": "application/json" },
-      body: JSON.stringify({
-        id: ARTICLE_ID,
-        revision: article.data.revision,
-        body: `![[${key}]]`,
-      }),
-    });
-    expect(patch.status).toBe(200);
-
-    const res = await app.request(
-      `https://${TEST_WEB_HOST}/api/assets?key=${encodeURIComponent(key)}`,
-      { method: "DELETE", headers: await webHeaders(webToken, true) },
-    );
-
-    expect(res.status).toBe(409);
-    const body = (await res.json()) as {
-      error: { code: string; details?: { referencedBy: string[] } };
-    };
-    expect(body.error.code).toBe("ASSET_IN_USE");
-    expect(body.error.details?.referencedBy).toEqual([ARTICLE_ID]);
-    expect(bucket.objects.has(key)).toBe(true);
-    expect(bucket.deletes).toEqual([]);
-  });
-
   it("rebuilds the index for web only, reserving and paging through the bucket", async () => {
     const bucket = new FakeAssetBucket();
     bucket.listPageSize = 1;

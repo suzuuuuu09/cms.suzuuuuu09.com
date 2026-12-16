@@ -58,14 +58,9 @@ async function openEditor(body: string) {
 }
 
 describe("character and word count in the editor", () => {
-  it("shows the count of the opened body", async () => {
-    const { shown } = await openEditor("日本語の文章です。");
-
-    expect(shown()).toBe("9 文字 8 語");
-  });
-
-  it("follows typing", async () => {
+  it("shows the count of the opened body and follows typing", async () => {
     const { view, shown } = await openEditor("本文");
+    expect(shown()).toBe("2 文字 2 語");
 
     await act(async () => {
       view.dispatch({ selection: { anchor: view.state.doc.length } });

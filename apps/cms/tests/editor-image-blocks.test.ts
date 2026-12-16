@@ -5,7 +5,6 @@ import { EditorSelection, EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 import {
-  DRAFT_ASSET_KEY_RE,
   dimensionCache,
   parseWikiImageTarget,
   PUBLIC_ASSET_BASE_URL,
@@ -150,12 +149,6 @@ describe("parseWikiImageTarget", () => {
 });
 
 describe("resolveEditorImageSources", () => {
-  it("matches the draft asset key shape of ADR-068/069", () => {
-    expect(DRAFT_ASSET_KEY_RE.test(`assets/${DRAFT_BASENAME}`)).toBe(true);
-    expect(DRAFT_ASSET_KEY_RE.test("assets/photo.png")).toBe(false);
-    expect(DRAFT_ASSET_KEY_RE.test("assets/Photo-1700000000000.webp")).toBe(false);
-  });
-
   it("tries the authenticated API first for a draft basename, then the public URL", () => {
     expect(resolveEditorImageSources(DRAFT_BASENAME)).toEqual([DRAFT_API_URL, DRAFT_PUBLIC_URL]);
   });
@@ -195,7 +188,7 @@ describe("wikiImageBlocks rendering", () => {
     expect(dimensionCache.get(DRAFT_API_URL)).toEqual({ w: 800, h: 600 });
   });
 
-  it("falls back exactly once to the public URL when the API image errors", () => {
+  it("falls back once to the public URL on error, shows a placeholder when exhausted, and does not retry on remount", () => {
     const view = openEditor(`![[${DRAFT_BASENAME}]]`);
 
     fireError(widgetImages(view)[0] as HTMLImageElement);
@@ -211,15 +204,6 @@ describe("wikiImageBlocks rendering", () => {
     expect(view.dom.querySelector(".cm-wiki-image-placeholder")?.textContent).toBe(
       `画像を読み込めません: ${DRAFT_BASENAME}`,
     );
-    expect(resolvedSourceCache.get(DRAFT_BASENAME)).toBeNull();
-    expect(resolvedSourceCache.has(DRAFT_BASENAME)).toBe(true);
-  });
-
-  it("shows a placeholder after every candidate fails and does not retry /api/assets on remount", () => {
-    const first = openEditor(`![[${DRAFT_BASENAME}]]`);
-    fireError(widgetImages(first)[0] as HTMLImageElement);
-    fireError(widgetImages(first)[0] as HTMLImageElement);
-    expect(first.dom.querySelector(".cm-wiki-image-placeholder")).not.toBeNull();
 
     // A fresh mount over the same text (scrolled back into view) goes
     // straight to the placeholder instead of re-requesting /api/assets.

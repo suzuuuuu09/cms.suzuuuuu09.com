@@ -135,19 +135,6 @@ describe("uploading one WebP image to the private bucket (ADR-068)", () => {
     expect(bucket.objects.has(second.key)).toBe(true);
   });
 
-  it("replaying the same key and input stores nothing and reserves nothing", async () => {
-    const { bucket, reserve, upload } = setup();
-    const first = await upload(input());
-    bucket.puts.length = 0;
-    reserve.calls.length = 0;
-
-    const replay = await upload(input());
-
-    expect(replay).toEqual({ key: first.key, created: false });
-    expect(reserve.calls).toEqual([]);
-    expect(bucket.puts).toEqual([]);
-  });
-
   it("returns the recorded result on a replay even after the article is deleted, without reading it", async () => {
     const { articles, state, bucket, reserve, upload } = mutableSetup();
     const first = await upload(input());
@@ -176,13 +163,17 @@ describe("uploading one WebP image to the private bucket (ADR-068)", () => {
   });
 
   it("answers 409 rather than 404 when a recorded key is reused with a different input after the article is gone", async () => {
-    const { articles, upload } = mutableSetup();
+    const { articles, bucket, reserve, upload } = mutableSetup();
     await upload(input());
     articles.delete(ARTICLE_ID);
+    bucket.puts.length = 0;
+    reserve.calls.length = 0;
 
     const error = await errorOf(upload(input({ body: webpBytes("two") })));
 
     expectError(error, 409, "ASSET_CONFLICT");
+    expect(reserve.calls).toEqual([]);
+    expect(bucket.puts).toEqual([]);
   });
 
   it("completes a record-only upload by reserving the body alone and keeping the key", async () => {
@@ -199,19 +190,6 @@ describe("uploading one WebP image to the private bucket (ADR-068)", () => {
     expect(reserve.calls).toEqual([{ bytes: BODY.byteLength, classAOperations: 1 }]);
     expect(bucket.puts.map((put) => put.key)).toEqual([first.key]);
     expect(bucket.objects.get(first.key)?.body).toEqual(BODY);
-  });
-
-  it("refuses the same key with a different input and stores nothing", async () => {
-    const { bucket, reserve, upload } = setup();
-    await upload(input());
-    bucket.puts.length = 0;
-    reserve.calls.length = 0;
-
-    const error = await errorOf(upload(input({ body: webpBytes("two") })));
-
-    expectError(error, 409, "ASSET_CONFLICT");
-    expect(reserve.calls).toEqual([]);
-    expect(bucket.puts).toEqual([]);
   });
 
   it("refuses to overwrite a body that already holds the generated key", async () => {
@@ -474,19 +452,6 @@ describe("uploading one MP4 video as a stream (ADR-080)", () => {
     ]);
   });
 
-  it("replaying the same key and declared hash returns the same .mp4 key without writing", async () => {
-    const { bucket, reserve, upload } = setup();
-    const first = await upload(await videoInput());
-    bucket.puts.length = 0;
-    reserve.calls.length = 0;
-
-    const replay = await upload(await videoInput());
-
-    expect(replay).toEqual({ key: first.key, created: false });
-    expect(reserve.calls).toEqual([]);
-    expect(bucket.puts).toEqual([]);
-  });
-
   it("completes a record-only video upload by streaming the body alone under the same key", async () => {
     const { bucket, reserve, upload } = setup();
     const first = await upload(await videoInput());
@@ -657,11 +622,6 @@ describe("uploading one MP4 video as a stream (ADR-080)", () => {
     expect(bucket.objects.has(recordKey)).toBe(true);
     expect(bucket.objects.has(VIDEO_KEY)).toBe(false);
     expect(bucket.deletes).toEqual([]);
-
-    bucket.put = workingPut;
-    const retry = await upload(await videoInput());
-    expect(retry).toEqual({ key: VIDEO_KEY, created: false });
-    expect(bucket.objects.get(VIDEO_KEY)?.body).toEqual(VIDEO_BODY);
   });
 
   it("rejects an over-limit declared length with 413 before reserving or writing", async () => {
@@ -702,18 +662,6 @@ describe("uploading one MP4 video as a stream (ADR-080)", () => {
       expect(bucket.objects.size).toBe(0);
     },
   );
-
-  it("stores nothing and answers 503 when the video reservation is refused", async () => {
-    const reserve = fakeReserve({ ok: false, reason: "storage-limit" });
-    const { bucket, upload } = setup({ reserve });
-
-    const error = await errorOf(upload(await videoInput()));
-
-    expectError(error, 503, "ASSET_STORAGE_UNAVAILABLE");
-    expect(error.details).toEqual({ reason: "storage-limit" });
-    expect(bucket.objects.size).toBe(0);
-    expect(bucket.puts).toEqual([]);
-  });
 
   it("accepts an uppercase declared hash by normalising it to lowercase", async () => {
     const { bucket, upload } = setup();

@@ -15,13 +15,16 @@ function runHeadScript() {
 }
 
 describe("theme before the first paint", () => {
-  it("applies a stored dark choice to the page and the editor", () => {
+  it("applies a stored dark choice to the page, editor, and theme-color", () => {
     localStorage.setItem(THEME_STORAGE_KEY, "dark");
 
     runHeadScript();
 
     expect(document.documentElement.classList.contains("dark")).toBe(true);
     expect(document.documentElement.dataset.theme).toBe("dark");
+    expect(document.querySelector('meta[name="theme-color"]')?.getAttribute("content")).toBe(
+      "#181613",
+    );
   });
 
   it("applies a stored light choice even when the device prefers dark", () => {
@@ -40,23 +43,6 @@ describe("theme before the first paint", () => {
 
     expect(document.documentElement.classList.contains("dark")).toBe(false);
     expect(document.documentElement.dataset.theme).toBe("light");
-  });
-
-  it("sets theme-color to the dark background after a dark choice", () => {
-    localStorage.setItem(THEME_STORAGE_KEY, "dark");
-
-    runHeadScript();
-
-    expect(document.querySelector('meta[name="theme-color"]')?.getAttribute("content")).toBe(
-      "#181613",
-    );
-  });
-
-  it("sets theme-color to the light background after a light choice", () => {
-    localStorage.setItem(THEME_STORAGE_KEY, "light");
-
-    runHeadScript();
-
     expect(document.querySelector('meta[name="theme-color"]')?.getAttribute("content")).toBe(
       "#fbfaf7",
     );

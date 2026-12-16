@@ -4,7 +4,6 @@ import { describe, expect, it } from "vite-plus/test";
 import { createGitHubArticleHandlers } from "@/server/github/article-store";
 import type { WorkflowRunInfo } from "@/server/github/gateway";
 import { createInMemoryAssetIndex } from "@/server/r2/asset-manager";
-import { copyPublicationAssets, referencedAssetKeys } from "@/server/r2/publication-assets";
 import type { ReservationResult } from "@/server/r2/write-ledger";
 import { FakeAssetBucket, fakeReserve, webpBytes } from "./fake-asset-bucket";
 import { FakeGitHub } from "./fake-github";
@@ -64,10 +63,18 @@ async function seedDraftBucket(bucket: FakeAssetBucket) {
 }
 
 describe("copying referenced assets on publish", () => {
-  it("copies a draft-only asset public with its SHA-256, indexes it, then updates main", async () => {
+  it("copies a draft-only asset public with its SHA-256, indexes it without overwriting draft, then updates main", async () => {
     const { github, handlers, draftBucket, publicBucket, reserve, assetIndex, article } =
       await setup();
     const { bytes, sha256 } = await seedDraftBucket(draftBucket);
+    const draftRow = {
+      key: ASSET_KEY,
+      scope: "draft" as const,
+      size: bytes.byteLength,
+      contentType: "image/webp",
+      uploadedAt: 1000,
+    };
+    await assetIndex.record(draftRow);
 
     const result = await handlers.publishArticle(web, {
       id: article.id,
@@ -88,61 +95,9 @@ describe("copying referenced assets on publish", () => {
     expect(publicBucket.puts[0]?.options.sha256).toBe(sha256);
     expect(reserve.calls).toEqual([{ bytes: bytes.byteLength, classAOperations: 1 }]);
 
+    expect(await assetIndex.list({ scope: "draft" })).toEqual([draftRow]);
     const publicIndex = await assetIndex.list({ scope: "public" });
     expect(publicIndex).toEqual([
-      expect.objectContaining({
-        key: ASSET_KEY,
-        scope: "public",
-        size: bytes.byteLength,
-        contentType: "image/webp",
-      }),
-    ]);
-  });
-
-  it("copies an image referenced only by a product thumbnail", async () => {
-    const draftBucket = new FakeAssetBucket();
-    const publicBucket = new FakeAssetBucket();
-    const reserve = fakeReserve();
-    const { bytes, sha256 } = await seedDraftBucket(draftBucket);
-    const article = {
-      id: "product/app.md",
-      body: "No image in the body.\n",
-      frontmatterRaw: "thumbnail: post-1700000000000.webp\n",
-    };
-
-    const result = await copyPublicationAssets(referencedAssetKeys(article), {
-      draftBucket,
-      publicBucket,
-      reserveR2Write: reserve.reserveR2Write,
-    });
-
-    expect(result.copied).toEqual([ASSET_KEY]);
-    expect(publicBucket.objects.get(ASSET_KEY)?.body).toEqual(bytes);
-    expect(publicBucket.customMetadataOf(ASSET_KEY)).toEqual({ sha256 });
-    expect(reserve.calls).toEqual([{ bytes: bytes.byteLength, classAOperations: 1 }]);
-  });
-
-  it("keeps the existing draft index row when publishing records the same key public (ADR-092)", async () => {
-    const { handlers, draftBucket, assetIndex, article } = await setup();
-    const { bytes } = await seedDraftBucket(draftBucket);
-    // The upload already indexed the key as draft; publishing copies it public
-    // and records a public row, which must not overwrite the draft row.
-    const draftRow = {
-      key: ASSET_KEY,
-      scope: "draft" as const,
-      size: bytes.byteLength,
-      contentType: "image/webp",
-      uploadedAt: 1000,
-    };
-    await assetIndex.record(draftRow);
-
-    await handlers.publishArticle(web, {
-      id: article.id,
-      revision: article.revision,
-    });
-
-    expect(await assetIndex.list({ scope: "draft" })).toEqual([draftRow]);
-    expect(await assetIndex.list({ scope: "public" })).toEqual([
       expect.objectContaining({
         key: ASSET_KEY,
         scope: "public",

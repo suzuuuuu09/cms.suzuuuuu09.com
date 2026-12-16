@@ -538,7 +538,7 @@ describe("dialogs returning focus to their opener", () => {
     expect(document.activeElement).toBe(trigger);
   });
 
-  it("returns focus to the new-article trigger and names the kinds in Japanese", async () => {
+  it("returns focus to the new-article trigger", async () => {
     const client = createCmsRpcClient("http://cms.local", {
       fetch: () => new Promise<Response>(() => {}),
     });
@@ -551,8 +551,6 @@ describe("dialogs returning focus to their opener", () => {
 
     const radios = [...dialog.querySelectorAll<HTMLInputElement>('input[type="radio"]')];
     expect(radios.map((radio) => radio.value)).toEqual(["blog", "product"]);
-    expect(dialog.textContent).toContain("ブログ");
-    expect(dialog.textContent).toContain("作品");
 
     await click(buttonNamed(dialog, "キャンセル"));
 

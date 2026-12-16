@@ -177,7 +177,7 @@ describe("AssetUploader", () => {
       status: 409,
       code: "ASSET_CONFLICT",
       canRetry: false,
-      message: expect.stringContaining("このまま再試行しても完了しません"),
+      message: expect.stringMatching(/競合しました.*このまま再試行しても完了しません/),
     });
     const messageCheck = (async () => {
       await assertion;
@@ -222,7 +222,6 @@ describe("server error reasons in Japanese (ADR-070)", () => {
       code: "INVALID_FRONTMATTER",
       message: "slug が設定されていないためアップロードできません",
     },
-    { status: 409, code: "ASSET_CONFLICT", message: "競合しました" },
     {
       status: 503,
       code: "ASSET_STORAGE_UNAVAILABLE",

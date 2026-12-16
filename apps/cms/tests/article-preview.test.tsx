@@ -216,45 +216,25 @@ beforeEach(async () => {
 
 describe("pre-publication preview in the editor (ADR-074)", () => {
   it(
-    "renders the editor body in .markdown-content when toggled on",
+    "renders the editor body without Frontmatter in .markdown-content when toggled on",
     { timeout: 30_000 },
     async () => {
       const { host } = await mountEditPage("# 見出し\n\n本文の段落です。\n");
 
       const content = await openPreview(host);
+      const text = content.textContent ?? "";
 
       expect(previewToggle(host).getAttribute("aria-pressed")).toBe("true");
       expect(content.querySelector("h1")?.textContent).toContain("見出し");
-      expect(content.textContent).toContain("本文の段落です。");
-    },
-  );
-
-  it("does not render Frontmatter", { timeout: 30_000 }, async () => {
-    const { host } = await mountEditPage("# 本文の見出し\n\n本文です。\n");
-
-    const text = (await openPreview(host)).textContent ?? "";
-
-    expect(text).toContain("本文の見出し");
-    expect(text).not.toContain("フロントマターのタイトル");
-    expect(text).not.toContain("フロントマターだけの文字列");
-    expect(text).not.toContain("preview-frontmatter-slug");
-  });
-
-  it(
-    "resolves a wiki image embed through the authenticated asset API",
-    { timeout: 30_000 },
-    async () => {
-      const { host } = await mountEditPage("![[a.webp]]\n");
-
-      const content = await openPreview(host);
-      const img = content.querySelector("img");
-
-      expect(img?.getAttribute("src")).toBe("/api/assets?key=assets%2Fa.webp");
+      expect(text).toContain("本文の段落です。");
+      expect(text).not.toContain("フロントマターのタイトル");
+      expect(text).not.toContain("フロントマターだけの文字列");
+      expect(text).not.toContain("preview-frontmatter-slug");
     },
   );
 
   it(
-    "falls back exactly once to the public URL when the preview image fails to load",
+    "resolves a wiki image embed through the authenticated asset API and falls back once to the public URL",
     { timeout: 30_000 },
     async () => {
       const { host } = await mountEditPage("![[a.webp]]\n");
@@ -263,6 +243,7 @@ describe("pre-publication preview in the editor (ADR-074)", () => {
       if (!img) {
         throw new Error("preview image not found");
       }
+      expect(img.getAttribute("src")).toBe("/api/assets?key=assets%2Fa.webp");
 
       await act(async () => {
         img.dispatchEvent(new Event("error"));

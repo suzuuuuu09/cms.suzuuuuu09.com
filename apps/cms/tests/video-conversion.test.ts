@@ -114,21 +114,19 @@ describe("isVideoFile (ADR-080)", () => {
 });
 
 describe("assertVideoUploadSize", () => {
-  it("rejects only what the server would refuse as too large", () => {
+  it("rejects only what the server would refuse as too large, as a deterministic failure", () => {
     expect(() => assertVideoUploadSize(MAX_VIDEO_UPLOAD_BYTES)).not.toThrow();
-    expect(() => assertVideoUploadSize(MAX_VIDEO_UPLOAD_BYTES + 1)).toThrow(VideoConversionError);
-    expect(() => assertVideoUploadSize(MAX_VIDEO_UPLOAD_BYTES + 1)).toThrow(/大きすぎます/);
-  });
 
-  it("marks an oversized result as a deterministic failure", () => {
     let caught: unknown;
     try {
       assertVideoUploadSize(MAX_VIDEO_UPLOAD_BYTES + 1);
     } catch (error) {
       caught = error;
     }
+
     expect(caught).toBeInstanceOf(VideoConversionError);
     expect((caught as VideoConversionError).kind).toBe("too-large");
+    expect((caught as Error).message).toMatch(/大きすぎます/);
     expect((caught as Error).message).toMatch(/元の動画を短くするか画質を下げて/);
     expect(isDeterministicVideoConversionError(caught)).toBe(true);
   });

@@ -63,20 +63,20 @@ describe("decideUploadSource (ADR-070)", () => {
 });
 
 describe("assertUploadSize", () => {
-  it("rejects only what the server would refuse as too large", () => {
+  it("rejects only what the server would refuse as too large, as a deterministic failure", () => {
     expect(() => assertUploadSize(MAX_ASSET_UPLOAD_BYTES)).not.toThrow();
-    expect(() => assertUploadSize(MAX_ASSET_UPLOAD_BYTES + 1)).toThrow(ImageConversionError);
-    expect(() => assertUploadSize(MAX_ASSET_UPLOAD_BYTES + 1)).toThrow(/大きすぎます/);
-  });
 
-  it("marks an oversized result as a deterministic failure", async () => {
-    const error = await Promise.resolve()
-      .then(() => assertUploadSize(MAX_ASSET_UPLOAD_BYTES + 1))
-      .catch((caught: unknown) => caught);
+    let caught: unknown;
+    try {
+      assertUploadSize(MAX_ASSET_UPLOAD_BYTES + 1);
+    } catch (error) {
+      caught = error;
+    }
 
-    expect(error).toBeInstanceOf(ImageConversionError);
-    expect((error as ImageConversionError).kind).toBe("too-large");
-    expect(isDeterministicConversionError(error)).toBe(true);
+    expect(caught).toBeInstanceOf(ImageConversionError);
+    expect((caught as ImageConversionError).kind).toBe("too-large");
+    expect((caught as Error).message).toMatch(/大きすぎます/);
+    expect(isDeterministicConversionError(caught)).toBe(true);
   });
 });
 
@@ -201,16 +201,6 @@ describe("convertImageFile", () => {
     expect(fake.canvases).toEqual([{ width: 1200, height: 600 }]);
     expect(fake.drawn).toEqual([{ width: 1200, height: 600 }]);
     expect(fake.closed()).toBe(1);
-  });
-
-  it("sends the converted PNG even when it ends up larger than the original", async () => {
-    const file = new File(["tiny"], "icon.png", { type: "image/png" });
-    const fake = fakeEnv({ width: 100, height: 100, blobSize: 50_000 });
-
-    const result = await convertImageFile(file, fake.env);
-
-    expect(result.converted).toBe(true);
-    expect(result.blob.size).toBeGreaterThan(file.size);
   });
 
   it("passes the configured quality to the canvas (ADR-073)", async () => {

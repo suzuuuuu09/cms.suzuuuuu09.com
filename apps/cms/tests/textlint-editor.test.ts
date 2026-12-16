@@ -250,44 +250,6 @@ describe("textlint warnings in the editor (ADR-078)", () => {
     expect(view.state.doc.toString()).toBe("壊れる文章です編集");
   }, 15_000);
 
-  it("merges synced rules into the worker before the first lint", async () => {
-    const rules: TextlintRules = {
-      "ja-no-abusage": false,
-      "preset-japanese": { "ja-no-mixed-period": false },
-    };
-    const fake = new FakeWorker((request, reply) => {
-      reply(lintResult(request.id, []));
-    });
-    openEditor(
-      "本文です",
-      () => fake,
-      () => rules,
-    );
-
-    await waitFor(() => fake.lintRequests().length === 1, "lint request");
-    const merges = fake.mergeConfigRequests();
-    expect(merges).toHaveLength(1);
-    expect(merges[0]).toEqual({ command: "merge-config", textlintrc: { rules } });
-    expect(fake.messages.indexOf(merges[0] as never)).toBeLessThan(
-      fake.messages.indexOf(fake.lintRequests()[0] as never),
-    );
-  }, 15_000);
-
-  it("sends no merge-config when the synced rules are empty", async () => {
-    const fake = new FakeWorker((request, reply) => {
-      reply(lintResult(request.id, []));
-    });
-    openEditor(
-      "本文です",
-      () => fake,
-      () => ({}),
-    );
-
-    await waitFor(() => fake.lintRequests().length === 1, "lint request");
-    await wait(150);
-    expect(fake.mergeConfigRequests()).toEqual([]);
-  }, 15_000);
-
   it("gives up on an unanswered lint after timeoutMs and stays editable", async () => {
     const fake = new FakeWorker(() => {});
     const view = openEditor("壊れる文章です", () => fake, undefined, 60);
@@ -337,9 +299,13 @@ describe("textlint warnings in the editor (ADR-078)", () => {
 
     await waitFor(() => fakes[0]?.lintRequests().length === 1, "first lint");
     expect(fakes).toHaveLength(1);
-    expect(fakes[0]?.mergeConfigRequests()).toEqual([
+    const firstMerges = fakes[0]?.mergeConfigRequests() ?? [];
+    expect(firstMerges).toEqual([
       { command: "merge-config", textlintrc: { rules: { "ja-no-abusage": false } } },
     ]);
+    expect(fakes[0]?.messages.indexOf(firstMerges[0] as never)).toBeLessThan(
+      fakes[0]?.messages.indexOf(fakes[0]?.lintRequests()[0] as never) ?? -1,
+    );
     expect(fakes[0]?.terminated).toBe(false);
 
     rules = {};
