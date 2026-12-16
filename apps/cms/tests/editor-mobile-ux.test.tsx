@@ -252,42 +252,46 @@ describe("editor top bar on a narrow screen (ADR-086 Decision 6)", () => {
     expect(document.activeElement).toBe(summary);
   });
 
-  it("restores the single-row original order at lg", async () => {
+  it("puts the desktop bar in the page header's one quiet row too (ADR-100)", async () => {
     screenWide = true;
-    const { host } = await mountPublishedEditor("blog/mobile-ux-pc-order.md");
+    const { host, statusSlot, menuSlot } = await mountPublishedEditor("blog/mobile-ux-pc-row.md");
 
-    const badge = Array.from(host.querySelectorAll('[role="status"]')).find((element) =>
-      element.textContent?.includes("GitHub と一致"),
+    // The status is quiet text in the header, and there is no 保存 button:
+    // autosave runs, and the status itself pushes while a change waits.
+    const status = statusSlot.querySelector('[role="status"]');
+    expect(status?.textContent).toContain("GitHub と一致");
+    expect(buttonByText(host, "保存")).toBeUndefined();
+
+    // 公開 and 記事情報 sit in the row itself, outside the "…" menu.
+    const details = menuSlot.querySelector("details");
+    expect(details).not.toBeNull();
+    const publishTrigger = buttonByText(menuSlot, "更新を公開");
+    expect(publishTrigger).toBeDefined();
+    expect(details?.contains(publishTrigger ?? null)).toBe(false);
+    const articleInfo = buttonByText(menuSlot, "記事情報");
+    expect(articleInfo).toBeDefined();
+    expect(details?.contains(articleInfo ?? null)).toBe(false);
+    expect(articleInfo?.getAttribute("aria-expanded")).toBe("false");
+
+    // The rarer actions, and image/video upload, stay behind "…".
+    const grouped = Array.from(details?.querySelectorAll("button") ?? []).map(
+      (button) => button.textContent,
     );
-    const saveButton = buttonByText(host, "保存");
-    const statusRow = badge?.parentElement;
-    const headerBlock = statusRow?.parentElement;
-
-    expect(headerBlock?.className).toContain("lg:flex");
-    expect(saveButton?.parentElement?.className).toContain("lg:contents");
-    expect(statusRow?.className).toContain("lg:contents");
-
-    expect(badge?.className).toContain("lg:order-1");
-    expect(saveButton?.className).toContain("lg:order-2");
-    // Chromium does not apply display:contents to <details>, so the group
-    // itself carries the order after 動画 instead of flattening into the row.
-    // Inside the group at lg the menu div is a real flex row (not contents),
-    // so its gap separates the buttons; the spans are flex items too.
-    expect(detailsHost(host).className).toContain("lg:order-8");
-    const menuDiv = detailsHost(host).querySelector("div");
-    expect(menuDiv?.className).toContain("lg:gap-2");
-    expect(menuDiv?.className).not.toContain("lg:contents");
-    expect(buttonByText(host, "下書きを破棄")?.className).toContain("lg:order-11");
-    expect(buttonByText(host, "画像")?.className).toContain("lg:order-5");
-    expect(buttonByText(host, "画像")?.className).toContain("min-w-11");
-    expect(buttonByText(host, "動画")?.className).toContain("lg:order-6");
-    expect(buttonByText(host, "動画")?.className).toContain("min-w-11");
-    expect(buttonByText(host, "記事情報")?.className).toContain("lg:order-13");
-
-    const duplicateTrigger = buttonByText(detailsHost(host), "複製");
-    expect(duplicateTrigger?.parentElement?.className).toContain("lg:order-7");
-    const publishTrigger = buttonByText(detailsHost(host), "更新を公開");
-    expect(publishTrigger?.parentElement?.className).toContain("lg:order-8");
+    expect(grouped).toEqual(
+      expect.arrayContaining([
+        "画像をアップロード",
+        "動画をアップロード",
+        "複製",
+        "非公開にする",
+        "削除",
+        "下書きを破棄",
+      ]),
+    );
+    expect(grouped).not.toContain("更新を公開");
+    expect(grouped).not.toContain("記事情報");
+    expect(details?.open).toBe(false);
+    await clickButton(details?.querySelector("summary") ?? undefined);
+    expect(details?.open).toBe(true);
   });
 
   it("hides the top image/video buttons below lg and gives the badge short and long forms", async () => {
@@ -544,12 +548,13 @@ describe("phone header slots (ADR-090 Decisions 1-3)", () => {
         (button) => button.textContent?.trim() === "保存",
       ),
     ).toBe(false);
-    // The title span is hidden below lg while an article is open.
+    // The title span is hidden while an article is open, at every width
+    // since ADR-100: the title heads the body instead.
     const titleSpan = [...(header?.querySelectorAll("span") ?? [])].find(
       (span) => span.textContent === "スマホの記事",
     );
     expect(titleSpan?.className).toContain("hidden");
-    expect(titleSpan?.className).toContain("lg:block");
+    expect(titleSpan?.className).not.toContain("lg:block");
     // The preview toggle is icon-only on the phone, labelled for AT.
     const previewToggle = header?.querySelector<HTMLButtonElement>("button[aria-pressed]");
     expect(previewToggle?.getAttribute("aria-label")).toBe("プレビュー");
@@ -567,10 +572,6 @@ describe("phone header slots (ADR-090 Decisions 1-3)", () => {
     expect(themeButtons[0]?.closest("nav")).not.toBeNull();
   });
 });
-
-function detailsHost(host: HTMLElement): HTMLElement {
-  return host.querySelector("details") as HTMLElement;
-}
 
 describe("phone Markdown toolbar", () => {
   it("scrolls in one row instead of wrapping, and labels every icon button", async () => {

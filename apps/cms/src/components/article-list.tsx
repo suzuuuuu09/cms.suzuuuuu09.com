@@ -264,11 +264,11 @@ export function ArticleList({
     .sort(SORT_ORDERS[view.sort].compare);
 
   const selectClass =
-    "h-9 min-w-0 rounded-md border border-input bg-card px-3 text-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+    "h-9 min-w-0 rounded-lg border border-transparent bg-muted/70 px-3 text-sm text-foreground placeholder:text-muted-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
   return (
     <>
-      <div role="group" aria-label="種別" className="flex gap-1 border-b border-border px-2">
+      <div role="group" aria-label="種別" className="flex gap-1 border-b border-border/60 px-2">
         {TYPE_TABS.map(({ type, label }) => (
           <Button
             key={type}
@@ -292,14 +292,14 @@ export function ArticleList({
         ))}
       </div>
 
-      <div className="flex flex-col gap-2 border-b border-border px-2 py-2">
+      <div className="flex flex-col gap-2 px-3 py-3">
         <input
           type="search"
           aria-label="記事を検索"
           placeholder="タイトル・スラッグ・IDで検索"
           value={view.query}
           onChange={(event) => update({ query: event.target.value })}
-          className="h-9 rounded-md border border-input bg-card px-3 text-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="h-9 rounded-full border border-transparent bg-muted/70 px-4 text-sm text-foreground placeholder:text-muted-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         />
         {/* Two per row: three side by side in the 288px pane cut every label short. */}
         <div className="grid grid-cols-2 gap-1">
@@ -406,7 +406,7 @@ export function ArticleList({
         </div>
       )}
 
-      <ul className="flex flex-col">
+      <ul className="flex flex-col gap-0.5 px-2 pb-4">
         {visibleArticles.map((article) => {
           const deploy = view.removed ? undefined : deploySnapshot.get(article.id);
           const badge = deploy ? deployBadge(deploy) : null;
@@ -421,13 +421,13 @@ export function ArticleList({
               <a
                 href={articleHref(view, article.id)}
                 aria-current={article.id === currentId ? "page" : undefined}
-                className="flex min-w-0 flex-1 flex-col gap-1 border-b border-b-border/60 border-l-[3px] border-l-transparent px-4 py-3 not-aria-[current=page]:hover:bg-muted aria-[current=page]:border-l-primary aria-[current=page]:bg-accent"
+                className="flex min-w-0 flex-1 flex-col gap-1 rounded-lg border-l-[3px] border-l-transparent px-3 py-2.5 transition-colors duration-200 not-aria-[current=page]:hover:bg-muted/70 aria-[current=page]:border-l-primary aria-[current=page]:bg-accent"
               >
                 <span
                   className={`text-[15px] leading-snug line-clamp-2 wrap-anywhere ${
                     article.id === currentId
-                      ? "font-semibold text-accent-foreground"
-                      : "font-medium text-foreground"
+                      ? "font-medium text-accent-foreground"
+                      : "text-foreground"
                   }`}
                 >
                   {article.title || "（無題）"}

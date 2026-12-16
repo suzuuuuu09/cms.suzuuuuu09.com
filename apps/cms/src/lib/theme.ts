@@ -22,7 +22,7 @@ export function applyTheme(preference: string | null): void {
     themeColor.setAttribute("name", "theme-color");
     document.head.appendChild(themeColor);
   }
-  themeColor.setAttribute("content", dark ? "#111419" : "#f7f9fb");
+  themeColor.setAttribute("content", dark ? "#181613" : "#fbfaf7");
 }
 
 export function readThemePreference(): ThemePreference {

@@ -23,12 +23,15 @@ function useIsDesktop(): boolean | null {
 }
 
 // Private windows and blocked site data throw here; the panes then simply
-// start open and forget the choice, which is harmless.
-function readStoredOpen(storageKey: string): boolean {
+// start in their default state and forget the choice, which is harmless.
+// A pane the user never toggled starts in its default state (ADR-100: the
+// 記事情報 pane starts closed so the body has the screen to itself).
+function readStoredOpen(storageKey: string, defaultOpen: boolean): boolean {
   try {
-    return localStorage.getItem(storageKey) !== "closed";
+    const stored = localStorage.getItem(storageKey);
+    return stored === null ? defaultOpen : stored !== "closed";
   } catch {
-    return true;
+    return defaultOpen;
   }
 }
 
@@ -42,9 +45,12 @@ function storeOpen(storageKey: string, open: boolean) {
  * Desktop open/closed is remembered per device; the phone overlay always
  * starts closed so the body gets the whole screen.
  */
-export function usePane(storageKey: string) {
+export function usePane(
+  storageKey: string,
+  { defaultOpen = true }: { defaultOpen?: boolean } = {},
+) {
   const isDesktop = useIsDesktop();
-  const [desktopOpen, setDesktopOpen] = useState(true);
+  const [desktopOpen, setDesktopOpen] = useState(defaultOpen);
   const [overlayOpen, setOverlayOpen] = useState(false);
   // The element that opened the pane, recorded at click time. Reading
   // document.activeElement when the overlay opens is not enough: a tap on
@@ -54,7 +60,10 @@ export function usePane(storageKey: string) {
 
   // Layout effect: applied before the first paint, so a pane the user closed
   // does not flash open. Reading during render would mismatch the server HTML.
-  useLayoutEffect(() => setDesktopOpen(readStoredOpen(storageKey)), [storageKey]);
+  useLayoutEffect(
+    () => setDesktopOpen(readStoredOpen(storageKey, defaultOpen)),
+    [storageKey, defaultOpen],
+  );
 
   const isOverlay = isDesktop === false;
 
@@ -169,7 +178,7 @@ export function ResponsivePane({
       <aside
         aria-label={label}
         hidden={!pane.open}
-        className={cn("hidden shrink-0 flex-col", pane.open && "lg:flex", className)}
+        className={cn("motion-pane hidden shrink-0 flex-col", pane.open && "lg:flex", className)}
       >
         {children}
       </aside>

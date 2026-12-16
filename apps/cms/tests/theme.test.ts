@@ -48,7 +48,7 @@ describe("theme before the first paint", () => {
     runHeadScript();
 
     expect(document.querySelector('meta[name="theme-color"]')?.getAttribute("content")).toBe(
-      "#111419",
+      "#181613",
     );
   });
 
@@ -58,7 +58,7 @@ describe("theme before the first paint", () => {
     runHeadScript();
 
     expect(document.querySelector('meta[name="theme-color"]')?.getAttribute("content")).toBe(
-      "#f7f9fb",
+      "#fbfaf7",
     );
   });
 

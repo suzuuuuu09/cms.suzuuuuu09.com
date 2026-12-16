@@ -2,32 +2,33 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
-/* ADR-088 （藍と墨）: slightly blue-tinted paper white and ink text, with a
-   single indigo accent. Text, the focus ring, and the status colours are
+/* ADR-100 (静かな紙): warm paper white and warm ink, a little quieter than
+   ADR-088's blue-tinted 藍と墨. The single indigo accent stays for links, the
+   caret and the focus ring. Text, the focus ring, and the status colours are
    checked against WCAG AA in tests/a11y-css.test.ts. */
 :root {
-  --background: oklch(0.98 0.004 255);
-  --foreground: oklch(0.25 0.025 265);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.25 0.025 265);
+  --background: oklch(0.985 0.004 85);
+  --foreground: oklch(0.27 0.012 65);
+  --card: oklch(0.995 0.003 85);
+  --card-foreground: oklch(0.27 0.012 65);
   --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.25 0.025 265);
-  --primary: oklch(0.4 0.11 262);
-  --primary-foreground: oklch(0.985 0.003 255);
-  --secondary: oklch(0.955 0.008 255);
-  --secondary-foreground: oklch(0.25 0.025 265);
-  --muted: oklch(0.955 0.008 255);
-  --muted-foreground: oklch(0.5 0.02 260);
-  --accent: oklch(0.94 0.02 262);
-  --accent-foreground: oklch(0.33 0.1 262);
+  --popover-foreground: oklch(0.27 0.012 65);
+  --primary: oklch(0.42 0.09 262);
+  --primary-foreground: oklch(0.985 0.003 85);
+  --secondary: oklch(0.96 0.005 85);
+  --secondary-foreground: oklch(0.27 0.012 65);
+  --muted: oklch(0.96 0.005 85);
+  --muted-foreground: oklch(0.49 0.012 70);
+  --accent: oklch(0.945 0.008 80);
+  --accent-foreground: oklch(0.3 0.015 65);
   /* Darker than the previous 0.577 so destructive text reaches WCAG AA (4.5:1)
      on the background, on muted surfaces, and under its own foreground. */
   --destructive: oklch(0.52 0.2 27.325);
   --destructive-foreground: oklch(0.985 0 0);
   --success: oklch(0.5 0.12 150);
   --warning: oklch(0.55 0.12 70);
-  --border: oklch(0.9 0.01 255);
-  --input: oklch(0.9 0.01 255);
+  --border: oklch(0.91 0.006 80);
+  --input: oklch(0.89 0.008 80);
   --ring: oklch(0.5 0.13 262);
   --radius: 0.625rem;
   /* Shared motion curves, so sheets, dialogs and presses move alike. */
@@ -37,20 +38,20 @@
 }
 
 .dark {
-  --background: oklch(0.19 0.012 265);
-  --foreground: oklch(0.94 0.008 255);
-  --card: oklch(0.225 0.014 265);
-  --card-foreground: oklch(0.94 0.008 255);
-  --popover: oklch(0.225 0.014 265);
-  --popover-foreground: oklch(0.94 0.008 255);
+  --background: oklch(0.2 0.006 70);
+  --foreground: oklch(0.92 0.008 85);
+  --card: oklch(0.225 0.006 70);
+  --card-foreground: oklch(0.92 0.008 85);
+  --popover: oklch(0.235 0.006 70);
+  --popover-foreground: oklch(0.92 0.008 85);
   --primary: oklch(0.76 0.09 262);
   --primary-foreground: oklch(0.2 0.02 265);
-  --secondary: oklch(0.27 0.015 265);
-  --secondary-foreground: oklch(0.94 0.008 255);
-  --muted: oklch(0.27 0.015 265);
-  --muted-foreground: oklch(0.72 0.015 260);
-  --accent: oklch(0.3 0.04 262);
-  --accent-foreground: oklch(0.9 0.04 262);
+  --secondary: oklch(0.27 0.006 70);
+  --secondary-foreground: oklch(0.92 0.008 85);
+  --muted: oklch(0.27 0.006 70);
+  --muted-foreground: oklch(0.72 0.01 80);
+  --accent: oklch(0.29 0.008 70);
+  --accent-foreground: oklch(0.92 0.01 85);
   --destructive: oklch(0.704 0.191 22.216);
   /* Near-white text on this light red was only about 2.8:1; dark text on it
      keeps destructive buttons and badges readable while the red itself stays
@@ -147,7 +148,7 @@
     ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
     "Hiragino Sans", "Noto Sans JP", sans-serif;
   --atomic-editor-body-size: 1rem;
-  --atomic-editor-body-leading: 1.8;
+  --atomic-editor-body-leading: 1.9;
   --atomic-editor-measure: none;
   --atomic-editor-fg: var(--foreground);
   --atomic-editor-fg-muted: var(--muted-foreground);
@@ -461,6 +462,74 @@
   .motion-dialog[open]::backdrop {
     opacity: 0;
   }
+}
+
+/* ADR-100: quiet motion. Content settles in with a short fade and a 2px
+   rise; the docked 記事情報 pane and the "…" menu ease in the same way, so
+   nothing on the page snaps into place. All of it is cancelled by the
+   reduced-motion rule below. */
+@keyframes quiet-enter {
+  from {
+    opacity: 0;
+    transform: translateY(2px);
+  }
+}
+
+/* Short on purpose: an article opens many times a day (ADR-099), so the
+   fade only softens the swap and never holds the caret back. */
+.quiet-enter {
+  animation: quiet-enter 280ms var(--ease-out-strong) both;
+}
+
+.motion-pane {
+  transition:
+    opacity 320ms var(--ease-drawer),
+    transform 320ms var(--ease-drawer),
+    display 320ms allow-discrete;
+}
+
+@starting-style {
+  .motion-pane {
+    opacity: 0;
+    transform: translateX(8px);
+  }
+}
+
+.motion-popover {
+  transform-origin: top right;
+  transition:
+    opacity 180ms var(--ease-out-strong),
+    transform 180ms var(--ease-out-strong);
+}
+
+@starting-style {
+  .motion-popover {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+}
+
+/* The page chrome steps back while the body is typed into, on screens with a
+   mouse or trackpad only (useQuietChrome sets the attribute). Hover or focus
+   inside the chrome keeps it fully visible, so a keyboard user tabbing into
+   the header always sees where focus is. */
+.quiet-chrome {
+  transition: opacity 600ms var(--ease-out-strong);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  [data-quiet-typing] .quiet-chrome:not(:hover):not(:focus-within) {
+    opacity: 0;
+    transition-duration: 900ms;
+  }
+}
+
+/* The status changes its words in place; a soft fade marks the change
+   without drawing the eye the way a jump would. */
+.quiet-status {
+  transition:
+    background-color 240ms var(--ease-out-strong),
+    color 240ms var(--ease-out-strong);
 }
 
 /* Users who asked the OS for less motion get no animated transitions;

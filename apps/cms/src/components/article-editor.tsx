@@ -553,7 +553,7 @@ export function ArticleEditor({
   const [resumed, setResumed] = useState<ResumedArticle | null>(null);
   const [frontmatterRaw, setFrontmatterRaw] = useState("");
   const [remoteFrontmatterRaw, setRemoteFrontmatterRaw] = useState(remote.frontmatterRaw);
-  const sidePane = usePane("cms.pane.frontmatter");
+  const sidePane = usePane("cms.pane.frontmatter", { defaultOpen: false });
 
   // The sheet is a <dialog> in this subtree, which the page hides under the
   // preview (ADR-074) while the header portals stay live (ADR-090). Calling
@@ -735,6 +735,11 @@ export function ArticleEditor({
   // live in this menu instead of beside Save. On desktop the menu is always
   // expanded (see the header render), so this only answers for the overlay.
   const [dangerousOpen, setDangerousOpen] = useState(false);
+  // ADR-100: with the page's header slots the status and the "…" menu live in
+  // that one row at every width, so the menu is a real disclosure there too,
+  // not only on a phone.
+  const headerSlots = statusSlot !== null && menuSlot !== null;
+  const menuControlled = sidePane.isOverlay || headerSlots;
   const dangerousMenuRef = useRef<HTMLDetailsElement>(null);
   const dangerousSummaryRef = useRef<HTMLElement>(null);
   // A Frontmatter field (or "__yaml") the editor should focus once the side
@@ -781,7 +786,7 @@ export function ArticleEditor({
   // (Starting a dialog from the menu closes it in the panel's onClickCapture,
   // and Esc is handled on the details element itself.)
   useEffect(() => {
-    if (!dangerousOpen || !sidePane.isOverlay) {
+    if (!dangerousOpen || !menuControlled) {
       return;
     }
     const closeOnOutsidePointerDown = (event: PointerEvent) => {
@@ -792,7 +797,7 @@ export function ArticleEditor({
     };
     document.addEventListener("pointerdown", closeOnOutsidePointerDown, true);
     return () => document.removeEventListener("pointerdown", closeOnOutsidePointerDown, true);
-  }, [dangerousOpen, sidePane.isOverlay]);
+  }, [dangerousOpen, menuControlled]);
 
   // A dialog started from the menu kept the menu open under it; when the
   // dialog closes, the menu closes too. The dialog then refocuses its own
@@ -803,7 +808,7 @@ export function ArticleEditor({
     const closeMenuOnDialogClose = (event: Event) => {
       const menu = dangerousMenuRef.current;
       if (
-        sidePane.isOverlay &&
+        menuControlled &&
         menu &&
         event.target instanceof HTMLDialogElement &&
         menu.contains(event.target)
@@ -814,7 +819,7 @@ export function ArticleEditor({
     };
     document.addEventListener("close", closeMenuOnDialogClose, true);
     return () => document.removeEventListener("close", closeMenuOnDialogClose, true);
-  }, [sidePane.isOverlay]);
+  }, [menuControlled]);
 
   useEffect(() => {
     if (!pendingFrontmatterFocus || !sidePane.open || sideTab !== "frontmatter") {
@@ -3263,18 +3268,20 @@ export function ArticleEditor({
   // save status and the "…" menu through the slots edit.tsx provides, and
   // the editor's own top row is not rendered there at all.
   // Without both slots the editor keeps its own row, so nothing goes missing.
-  const usePhoneHeader = sidePane.isOverlay && statusSlot !== null && menuSlot !== null;
+  // ADR-100 extends this to every width: the editor's own row is the
+  // fallback for an editor rendered without the page around it.
+  const usePhoneHeader = headerSlots;
   // The status doubles as the save button only while an unsynced change can
   // actually be pushed; saveDisabled already covers 保存中 (ADR-090 Decision 2).
   const statusActsAsSave = hasUnsyncedChange && Boolean(client) && !saveDisabled;
 
   const handleDangerousToggle = (event: FormEvent<HTMLDetailsElement>) => {
-    if (sidePane.isOverlay) {
+    if (menuControlled) {
       setDangerousOpen(event.currentTarget.open);
     }
   };
   const handleDangerousKeyDown = (event: ReactKeyboardEvent<HTMLDetailsElement>) => {
-    if (event.key !== "Escape" || !sidePane.isOverlay) {
+    if (event.key !== "Escape" || !menuControlled) {
       return;
     }
     // An open dialog handles its own Esc, and closing it closes the menu.
@@ -3285,7 +3292,7 @@ export function ArticleEditor({
     dangerousSummaryRef.current?.focus();
   };
   const handleDangerousMenuClickCapture = (event: ReactMouseEvent<HTMLDivElement>) => {
-    if (!sidePane.isOverlay || !(event.target as Element).closest?.("button")) {
+    if (!menuControlled || !(event.target as Element).closest?.("button")) {
       return;
     }
 
@@ -3318,11 +3325,15 @@ export function ArticleEditor({
     </>
   );
 
+  // ADR-100: the status is a quiet line of text in the page header at every
+  // width, with no box around it; it turns into the save button (a soft
+  // tint and an arrow) only while there is something to push (ADR-090
+  // Decision 2).
   const phoneStatus = statusActsAsSave ? (
-    <span role="status" aria-live="polite">
+    <span role="status" aria-live="polite" className="min-w-0">
       <button
         type="button"
-        className="inline-flex min-w-0 items-center gap-1.5 rounded-full bg-accent px-2 py-0.5 text-xs font-medium text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="quiet-status inline-flex min-w-0 items-center gap-1.5 rounded-full bg-accent px-2.5 py-1 text-xs font-medium text-accent-foreground transition-colors hover:bg-accent/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         aria-label={`今すぐ GitHub に保存（状態：${syncStatus.long}）`}
         onClick={() => void handleManualSave()}
       >
@@ -3331,20 +3342,19 @@ export function ArticleEditor({
       </button>
     </span>
   ) : (
-    <Badge
-      variant="outline"
-      className="inline-flex min-w-0 items-center gap-1.5 rounded-full bg-card font-medium text-foreground"
+    <span
+      className="quiet-status inline-flex min-w-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-xs text-muted-foreground"
       role="status"
       aria-live="polite"
     >
       {renderSyncStatusContent()}
-    </Badge>
+    </span>
   );
 
-  // The publish family is rendered once per pass — inline in the desktop row,
-  // or inside the phone "…" menu — so each action is built here with the
-  // wrapper classes of the place it lands in. The destructive red text is
-  // unchanged (ADR-086 Decision 6, ADR-089 Decision 3).
+  // On a desktop with the page header, 公開 and 記事情報 sit in that row as
+  // quiet text buttons, and only the rarer actions stay behind "…" (ADR-100).
+  const inHeaderRow = usePhoneHeader && !sidePane.isOverlay;
+
   const duplicateAction =
     client && articleType !== "page" && !effectiveMissing ? (
       <span
@@ -3365,9 +3375,11 @@ export function ArticleEditor({
   const publishAction = (
     <span
       className={
-        usePhoneHeader
-          ? "[&>button]:w-full [&>button]:justify-start"
-          : "contents lg:flex lg:order-8"
+        inHeaderRow
+          ? "inline-flex [&>button]:h-8 [&>button]:rounded-full [&>button]:border-foreground/15 [&>button]:bg-transparent [&>button]:px-4 [&>button]:font-normal [&>button]:hover:bg-accent"
+          : usePhoneHeader
+            ? "[&>button]:w-full [&>button]:justify-start"
+            : "contents lg:flex lg:order-8"
       }
     >
       <PublishArticleDialog
@@ -3434,7 +3446,13 @@ export function ArticleEditor({
     <Button
       size="sm"
       variant={usePhoneHeader ? "ghost" : "outline"}
-      className={usePhoneHeader ? "w-full justify-start" : "ml-auto lg:order-13"}
+      className={
+        inHeaderRow
+          ? `h-8 rounded-full px-3 font-normal ${sidePane.open ? "bg-accent text-accent-foreground" : "text-muted-foreground"}`
+          : usePhoneHeader
+            ? "w-full justify-start"
+            : "ml-auto lg:order-13"
+      }
       // On a phone the sheet is a modal dialog in the top layer, out of reach of inert.
       disabled={discarding || discarded}
       aria-expanded={sidePane.open}
@@ -3457,46 +3475,79 @@ export function ArticleEditor({
   // The details element is the positioning context (the page header is not
   // relative), so the menu box hangs from its right edge, under the header.
   const phoneMenu = (
-    <details
-      ref={dangerousMenuRef}
-      className="relative"
-      open={dangerousOpen}
-      onToggle={handleDangerousToggle}
-      onKeyDown={handleDangerousKeyDown}
-    >
-      <summary
-        ref={dangerousSummaryRef}
-        aria-label="その他の操作"
-        className="inline-flex h-9 w-9 pointer-coarse:w-11 cursor-pointer list-none items-center justify-center rounded-md hover:bg-accent [&::-webkit-details-marker]:hidden"
+    <>
+      {inHeaderRow && publishAction}
+      {inHeaderRow && articleInfoAction}
+      <details
+        ref={dangerousMenuRef}
+        className="relative"
+        open={dangerousOpen}
+        onToggle={handleDangerousToggle}
+        onKeyDown={handleDangerousKeyDown}
       >
-        <MoreHorizontal aria-hidden="true" className="h-5 w-5" />
-        <span className="sr-only">その他</span>
-      </summary>
-      <div
-        className="absolute right-0 top-full z-30 mt-1 flex w-64 flex-col gap-1 rounded-md border border-border bg-card p-2 shadow-lg"
-        onClickCapture={handleDangerousMenuClickCapture}
-      >
-        {articleInfoAction}
-        <span className="px-3 py-2 text-sm text-muted-foreground tabular-nums">
-          <DocumentCountShort count={count} />
-        </span>
-        {duplicateAction && (
-          <>
-            <hr className="border-border" />
-            {duplicateAction}
-          </>
-        )}
-        {hasPublicationActions && (
-          <>
-            <hr className="border-border" />
-            {publishAction}
-            {unpublishAction}
-            {deleteAction}
-            {discardAction}
-          </>
-        )}
-      </div>
-    </details>
+        <summary
+          ref={dangerousSummaryRef}
+          aria-label="その他の操作"
+          className="inline-flex h-9 w-9 pointer-coarse:w-11 cursor-pointer list-none items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground [&::-webkit-details-marker]:hidden"
+        >
+          <MoreHorizontal aria-hidden="true" className="h-5 w-5" />
+          <span className="sr-only">その他</span>
+        </summary>
+        <div
+          className="motion-popover absolute right-0 top-full z-30 mt-2 flex w-64 flex-col gap-1 rounded-xl border border-border/60 bg-popover p-2 shadow-[0_12px_40px_-12px_rgb(0_0_0/0.18)]"
+          onClickCapture={handleDangerousMenuClickCapture}
+        >
+          {!inHeaderRow && articleInfoAction}
+          {inHeaderRow && client && (
+            <>
+              <ImageUploadButton
+                ariaLabel="画像をアップロード"
+                variant="ghost"
+                size="sm"
+                className="w-full justify-start font-normal"
+                onImagesSelected={(files) => enqueueImageFilesRef.current(files)}
+              >
+                <ImagePlus aria-hidden="true" className="h-4 w-4" />
+                画像をアップロード
+              </ImageUploadButton>
+              <ImageUploadButton
+                ariaLabel="動画をアップロード"
+                accept={VIDEO_FILE_ACCEPT}
+                variant="ghost"
+                size="sm"
+                className="w-full justify-start font-normal"
+                onImagesSelected={(files) => enqueueImageFilesRef.current(files)}
+              >
+                <Video aria-hidden="true" className="h-4 w-4" />
+                動画をアップロード
+              </ImageUploadButton>
+            </>
+          )}
+          {!inHeaderRow && (
+            <span className="px-3 py-2 text-sm text-muted-foreground tabular-nums">
+              <DocumentCountShort count={count} />
+            </span>
+          )}
+          {duplicateAction && (
+            <>
+              <hr className="border-border/60" />
+              {duplicateAction}
+            </>
+          )}
+          {(inHeaderRow
+            ? Boolean(unpublishAction || deleteAction || discardAction)
+            : hasPublicationActions) && (
+            <>
+              <hr className="border-border/60" />
+              {!inHeaderRow && publishAction}
+              {unpublishAction}
+              {deleteAction}
+              {discardAction}
+            </>
+          )}
+        </div>
+      </details>
+    </>
   );
 
   return (
@@ -3534,10 +3585,13 @@ export function ArticleEditor({
           the desktop bar is unchanged (ADR-086 Decision 6). On a phone with
           header slots the first row is gone (the portals above replace it)
           and only the situational notices remain, directly above the body. */}
+      {/* ADR-100: with the page header in charge of the status and the menu,
+          what is left here is a quiet strip of situational notices above the
+          body, at every width, taking no height when nothing needs saying. */}
       <div
         className={
           usePhoneHeader
-            ? "relative text-xs lg:flex lg:flex-wrap lg:items-center lg:gap-2 lg:border-b lg:border-border lg:px-4 lg:py-2"
+            ? "quiet-notices relative text-xs empty:hidden"
             : "relative border-b border-border text-xs lg:flex lg:flex-wrap lg:items-center lg:gap-2 lg:px-4 lg:py-2"
         }
       >
@@ -3630,7 +3684,13 @@ export function ArticleEditor({
         )}
         {/* Situational notices only: empty below lg so this row takes no
             height when nothing needs saying (ADR-087). */}
-        <div className="flex min-h-6 flex-wrap items-center gap-x-3 gap-y-1 px-4 pb-2 empty:hidden lg:contents">
+        <div
+          className={
+            usePhoneHeader
+              ? "mx-auto flex w-full max-w-[var(--atomic-editor-measure)] flex-wrap items-center gap-x-3 gap-y-1 px-5 py-2 empty:hidden lg:px-8"
+              : "flex min-h-6 flex-wrap items-center gap-x-3 gap-y-1 px-4 pb-2 empty:hidden lg:contents"
+          }
+        >
           {formattedCount > 0 && (
             <span role="status" className="text-xs text-muted-foreground lg:order-3">
               整形 {formattedCount} か所（Ctrl+Z で戻せます）
@@ -3716,7 +3776,13 @@ export function ArticleEditor({
           )}
         </div>
         {effectiveMissing && (
-          <div className="w-full px-4 py-2 lg:order-22 lg:p-0">
+          <div
+            className={
+              usePhoneHeader
+                ? "mx-auto w-full max-w-[var(--atomic-editor-measure)] px-5 py-2 lg:px-8"
+                : "w-full px-4 py-2 lg:order-22 lg:p-0"
+            }
+          >
             <MissingArticleBanner
               articleType={articleType}
               hasUnsyncedChange={hasUnsyncedChange}
@@ -3813,7 +3879,7 @@ export function ArticleEditor({
             inside it — so focus in the header row or the side sheet does not
             reveal the phone toolbar (ADR-090 Decision 5). */}
         <div className="group/editing flex min-h-0 min-w-0 flex-1 flex-col">
-          <div className="article-scroll min-h-0 flex-1 overflow-y-auto">
+          <div className="article-scroll quiet-enter min-h-0 flex-1 overflow-y-auto">
             <ArticleTitleField
               frontmatterRaw={frontmatterRaw}
               readOnly={otherTabEditing}
@@ -3845,14 +3911,14 @@ export function ArticleEditor({
           pane={sidePane}
           side="bottom"
           label="記事情報"
-          className="w-80 overflow-y-auto border-l border-border"
+          className="w-80 overflow-y-auto border-l border-border/60 bg-card/40"
         >
           <div
             role="group"
             aria-label="表示する情報"
             // Stays reachable while a long outline or Frontmatter scrolls beneath it;
             // no vertical padding so the tab band lands on the bottom border.
-            className="sticky top-0 z-10 flex items-end border-b border-border bg-card px-2"
+            className="sticky top-0 z-10 flex items-end border-b border-border/60 bg-card px-2"
           >
             {/* Fades the right edge so tabs cut off there signal that more tabs lie off-screen. */}
             <div className="flex min-w-0 flex-1 flex-nowrap overflow-x-auto pr-8 [mask-image:linear-gradient(to_right,black_calc(100%-2rem),transparent)]">
@@ -3974,7 +4040,8 @@ export function ArticleEditor({
         onInsertAsset={handleInsertUploadedAsset}
       />
 
-      <div className="hidden justify-end border-t border-border px-4 py-1 text-xs text-muted-foreground lg:flex">
+      {/* ADR-100: the count stays on desktop, but as faint text with no rule above it. */}
+      <div className="quiet-chrome hidden justify-end px-6 py-2 text-xs text-muted-foreground lg:flex">
         <DocumentCountLong count={count} />
       </div>
     </div>

@@ -665,8 +665,9 @@ describe("selected states in the indigo accent (ADR-088)", () => {
     expect(currentRow?.className).toContain("aria-[current=page]:border-l-primary");
     const title = currentRow?.querySelector("span");
     expect(title?.className).toContain("text-[15px]");
-    // Weight marks the open article too, so the cue is not colour alone.
-    expect(title?.className).toContain("font-semibold");
+    // Weight marks the open article too, so the cue is not colour alone
+    // (ADR-100: a quieter step up, medium over the regular rows).
+    expect(title?.className).toContain("font-medium");
     expect(title?.className).toContain("line-clamp-2");
     expect(title?.className).toContain("text-accent-foreground");
     expect(title?.textContent).toContain("開いている記事");
