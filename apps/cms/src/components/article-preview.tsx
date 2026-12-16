@@ -189,7 +189,12 @@ export function ArticlePreview({ markdown, renderPreviewHtml }: ArticlePreviewPr
   }
 
   return (
-    <div data-pane-flip-body className="h-full overflow-y-auto" aria-label="公開前プレビュー">
+    // `relative` contains the sr-only footnote heading, which would otherwise extend the document.
+    <div
+      data-pane-flip-body
+      className="relative h-full overflow-y-auto"
+      aria-label="公開前プレビュー"
+    >
       {html === null ? (
         <p role="status" className="p-4 text-sm text-muted-foreground">
           プレビューを描画中…

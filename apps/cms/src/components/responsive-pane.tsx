@@ -246,12 +246,18 @@ export function ResponsivePane({
     // never flashes the phone layout and a phone never flashes the pane.
     // A collapsed pane is hidden rather than unmounted so its content keeps
     // local state such as the frontmatter panel's YAML mode.
+    // `relative` keeps absolute children (sr-only text) scrolling inside the pane;
+    // otherwise they extend the document and the whole page scrolls past its end.
     return (
       <aside
         aria-label={label}
         data-side={side === "left" ? "left" : "right"}
         hidden={!pane.open}
-        className={cn("motion-pane hidden shrink-0 flex-col", pane.open && "lg:flex", className)}
+        className={cn(
+          "motion-pane relative hidden shrink-0 flex-col",
+          pane.open && "lg:flex",
+          className,
+        )}
       >
         {children}
       </aside>
