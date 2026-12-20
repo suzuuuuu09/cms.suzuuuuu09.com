@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { ensureSyntaxTree } from "@codemirror/language";
-import { EditorSelection, EditorState } from "@codemirror/state";
-import { EditorView } from "@codemirror/view";
+import { Compartment, EditorSelection, EditorState } from "@codemirror/state";
+import { EditorView, runScopeHandlers } from "@codemirror/view";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 import {
   dimensionCache,
@@ -397,6 +397,42 @@ describe("image source lines", () => {
     view.dispatch({ selection: { anchor: 0 } });
 
     expect(view.hasFocus).toBe(false);
+    expect(hiddenLines(view)).toEqual(["![[photo.png]]"]);
+  });
+
+  it.each([
+    ["ArrowUp", "![[photo.png]]\nあと", "あと", 0],
+    ["ArrowDown", "まえ\n![[photo.png]]", "まえ", 1],
+  ])("stops %s on a hidden image line at the document's edge", (key, doc, from, line) => {
+    const view = openEditor(doc);
+    placeCaret(view, from);
+
+    runScopeHandlers(view, new KeyboardEvent("keydown", { key }), "editor");
+
+    const head = view.state.selection.main.head;
+    expect(head).toBe(view.state.doc.line(line + 1).to);
+    expect(hiddenLines(view)).toEqual([]);
+  });
+
+  it("hides the line under the caret as soon as the editor turns read-only", () => {
+    const readOnly = new Compartment();
+    const view = new EditorView({
+      state: EditorState.create({
+        doc: "![[photo.png]]\n\nあと\n",
+        extensions: [
+          markdown({ base: markdownLanguage }),
+          wikiImageBlocks(),
+          readOnly.of(EditorState.readOnly.of(false)),
+        ],
+      }),
+      parent: document.body,
+    });
+    views.push(view);
+    placeCaret(view, "![[photo.png]]");
+    expect(hiddenLines(view)).toEqual([]);
+
+    view.dispatch({ effects: readOnly.reconfigure(EditorState.readOnly.of(true)) });
+
     expect(hiddenLines(view)).toEqual(["![[photo.png]]"]);
   });
 });

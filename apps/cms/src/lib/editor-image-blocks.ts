@@ -464,6 +464,7 @@ const hiddenImageSourceLines = ViewPlugin.fromClass(
         update.selectionSet ||
         update.viewportChanged ||
         update.focusChanged ||
+        update.startState.readOnly !== update.state.readOnly ||
         treeChanged
       ) {
         this.decorations = buildHiddenImageSourceLines(update.view);
@@ -494,9 +495,16 @@ function stepOntoHiddenImageLine(forward: boolean) {
       return false;
     }
 
-    // The hidden line nearest the caret that the move would skip.
+    // The hidden line nearest the caret, up to and including where the move
+    // lands. At the document's edge the move cannot pass a hidden first or
+    // last line and stays put, so the line next to the caret is checked then.
     const step = forward ? 1 : -1;
-    for (let n = current + step; forward ? n < landed : n > landed; n += step) {
+    const stop = landed === current ? current + step : landed;
+    for (
+      let n = current + step;
+      (forward ? n <= stop : n >= stop) && n >= 1 && n <= doc.lines;
+      n += step
+    ) {
       const line = doc.line(n);
       let isHidden = false;
       hidden.between(line.from, line.from, () => {
