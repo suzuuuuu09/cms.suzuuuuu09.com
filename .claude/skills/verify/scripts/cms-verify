@@ -1,0 +1,127 @@
+#!/usr/bin/env bash
+# Runs a disposable CMS dev server on its own port and drives it with agent-browser.
+set -euo pipefail
+
+ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../.." && pwd)
+PORT=${CMS_VERIFY_PORT:-5199}
+URL="http://localhost:$PORT"
+BASE="/tmp/cms-verify-$PORT"
+STATE="$BASE/state"
+EVIDENCE="$BASE/evidence"
+export AGENT_BROWSER_SESSION="cms-verify-$PORT"
+
+die() {
+  echo "cms-verify: $*" >&2
+  exit 1
+}
+
+server_pid() {
+  [[ -f "$STATE/pid" ]] && kill -0 "$(cat "$STATE/pid")" 2>/dev/null && cat "$STATE/pid"
+}
+
+browser() {
+  [[ -d "$STATE" ]] || die "先に start を実行する"
+  if [[ -f "$STATE/chromium" ]]; then
+    export AGENT_BROWSER_EXECUTABLE_PATH=$(cat "$STATE/chromium")
+  fi
+  npx -y agent-browser@0.45.0 "$@"
+}
+
+login() {
+  curl -sf -o /dev/null -c "$STATE/cookies" "$URL/__dev/login"
+}
+
+start() {
+  [[ -f "$ROOT/.dev-keys/dev-auth.jwk.json" ]] ||
+    die "ローカル鍵がない。リポジトリ直下で pnpm dev:setup-auth を実行する"
+
+  # With GitHub variables set the server edits the real content repository instead of the mock.
+  if env | grep -q '^GITHUB_' || grep -qs '^GITHUB_' "$ROOT/apps/cms/.env"; then
+    die "GITHUB_* が設定されている。実リポジトリを操作するおそれがあるので起動しない"
+  fi
+
+  if curl -s -o /dev/null "$URL"; then
+    die "$URL は使用中。CMS_VERIFY_PORT で別のポートを選ぶ"
+  fi
+
+  # Two servers in one checkout share apps/cms/.void/v3 (local R2 and Durable Objects).
+  local cwd
+  for cwd in /proc/[0-9]*/cwd; do
+    if [[ "$(readlink "$cwd" 2>/dev/null)" == "$ROOT/apps/cms" ]] &&
+      tr '\0' ' ' <"${cwd%cwd}cmdline" 2>/dev/null | grep -q 'vp dev'; then
+      die "このチェックアウトの開発サーバーが既に動いている（PID $(basename "${cwd%/cwd}")）。止めずに、利用者へ確認する"
+    fi
+  done
+
+  rm -rf "$STATE"
+  mkdir -p "$STATE" "$EVIDENCE"
+  git -C "$ROOT" rev-parse HEAD >"$STATE/commit"
+
+  if command -v nix >/dev/null; then
+    echo "$(nix build --no-link --print-out-paths nixpkgs#chromium 2>/dev/null)/bin/chromium" >"$STATE/chromium"
+  fi
+
+  (
+    cd "$ROOT/apps/cms"
+    WEB_ORIGIN="$URL" setsid pnpm exec vp dev --port "$PORT" --strictPort >"$STATE/server.log" 2>&1 &
+    echo $! >"$STATE/pid"
+  )
+
+  for _ in $(seq 90); do
+    server_pid >/dev/null || { cat "$STATE/server.log" >&2; die "起動に失敗した"; }
+    if login && curl -sf -o /dev/null "$URL/edit"; then
+      doctor
+      return
+    fi
+    sleep 1
+  done
+  stop
+  die "90秒以内に使える状態にならなかった"
+}
+
+doctor() {
+  server_pid >/dev/null || die "cms-verify が起動したサーバーが動いていない。start を実行する"
+  login || die "/__dev/login に失敗した。$STATE/server.log を見る"
+
+  local articles
+  articles=$(curl -sf -b "$STATE/cookies" "$URL/api/articles") || die "記事一覧APIに失敗した"
+  [[ "$articles" == *'"revision":"mockrev:'* ]] || die "モックではない記事ストアにつながっている。操作しない"
+
+  [[ "$(git -C "$ROOT" rev-parse HEAD)" == "$(cat "$STATE/commit")" ]] ||
+    die "起動後に HEAD が変わった。stop してから start し直す"
+
+  echo "ok: $URL（PID $(server_pid)、$(cut -c1-7 "$STATE/commit")、モックの記事ストア）"
+  echo "evidence: $EVIDENCE"
+}
+
+api() {
+  [[ $# -eq 1 ]] || die "使い方: cms-verify api 'articles/item?id=blog/a.md'"
+  curl -sS -b "$STATE/cookies" "$URL/api/$1"
+  echo
+}
+
+capture() {
+  [[ $# -eq 1 ]] || die "使い方: cms-verify capture <名前>"
+  { browser get url; browser snapshot; } >"$EVIDENCE/$1.aria.txt"
+  browser screenshot "$EVIDENCE/$1.png"
+}
+
+stop() {
+  [[ -d "$STATE" ]] || { echo "起動中のものはない"; return; }
+  browser close >/dev/null 2>&1 || true
+  if server_pid >/dev/null; then
+    kill -- "-$(cat "$STATE/pid")"
+  fi
+  rm -rf "$STATE"
+  echo "stopped。証拠は残してある: $EVIDENCE"
+}
+
+command=${1:-}
+shift || true
+case "$command" in
+  start | doctor | stop) "$command" ;;
+  api | capture) "$command" "$@" ;;
+  browser) browser "$@" ;;
+  login) browser open "$URL/__dev/login" ;;
+  *) die "使い方: cms-verify start|doctor|login|browser <agent-browserの引数>|api <パス>|capture <名前>|stop" ;;
+esac
