@@ -1,7 +1,22 @@
 import { ASSET_KEY_RE as DRAFT_ASSET_KEY_RE } from "@cms/api-contract/assets";
 import { ensureSyntaxTree, syntaxTree } from "@codemirror/language";
-import { type EditorState, type Extension, RangeSetBuilder, StateField } from "@codemirror/state";
-import { Decoration, type DecorationSet, EditorView, WidgetType } from "@codemirror/view";
+import {
+  EditorSelection,
+  type EditorState,
+  type Extension,
+  Prec,
+  RangeSetBuilder,
+  StateField,
+} from "@codemirror/state";
+import {
+  Decoration,
+  type DecorationSet,
+  EditorView,
+  keymap,
+  ViewPlugin,
+  type ViewUpdate,
+  WidgetType,
+} from "@codemirror/view";
 import { isInCode } from "@/lib/markdown-commands";
 
 /**
@@ -363,7 +378,159 @@ const wikiImageBlocksField = StateField.define<DecorationSet>({
   provide: (field) => EditorView.decorations.from(field),
 });
 
-/** CodeMirror extension rendering wiki image embeds as block widgets. */
+// The shape Atomic Editor's `imageBlocks()` turns into a widget; a line
+// whose `![alt](url)` misses it has no image to stand in for it.
+const ATOMIC_IMAGE_SOURCE = /^!\[([^\]]*)\]\(([^\s)"']+)(?:\s+["'][^)]*["'])?\)$/;
+const WIKI_IMAGE_SOURCE = /^!\[\[([^\]\r\n]+)\]\]$/;
+
+const hiddenImageSourceLine = Decoration.line({ class: "cm-image-source-hidden" });
+
+function rendersAsImage(source: string): boolean {
+  if (ATOMIC_IMAGE_SOURCE.test(source)) {
+    return true;
+  }
+  const wiki = WIKI_IMAGE_SOURCE.exec(source);
+  return wiki !== null && parseWikiImageTarget(wiki[1] as string) !== null;
+}
+
+// Atomic Editor reveals source only on a focused, editable editor, so a
+// line it keeps blank must be hidden under the same rule.
+function caretLines(view: EditorView): Set<number> {
+  const { state } = view;
+  const lines = new Set<number>();
+  if (!view.hasFocus || state.readOnly) {
+    return lines;
+  }
+  for (const range of state.selection.ranges) {
+    const last = state.doc.lineAt(range.to).number;
+    for (let n = state.doc.lineAt(range.from).number; n <= last; n++) {
+      lines.add(n);
+    }
+  }
+  return lines;
+}
+
+/**
+ * Hides a line holding nothing but an image while the caret is elsewhere,
+ * so only the image shows, as in Obsidian's live preview (ADR-102).
+ * Atomic Editor already blanks the source text on such lines; this takes
+ * the blank line away too.
+ */
+function buildHiddenImageSourceLines(view: EditorView): DecorationSet {
+  const { state } = view;
+  const builder = new RangeSetBuilder<Decoration>();
+  const active = caretLines(view);
+  let lastLine = 0;
+
+  for (const { from, to } of view.visibleRanges) {
+    syntaxTree(state).iterate({
+      from,
+      to,
+      enter(node) {
+        if (node.name === "Table") {
+          // Images in a table belong to the table widget.
+          return false;
+        }
+        if (node.name !== "Image") {
+          return;
+        }
+
+        const line = state.doc.lineAt(node.from);
+        const source = state.doc.sliceString(node.from, node.to);
+        const imageOnly = line.text.trim() === source && rendersAsImage(source);
+        if (imageOnly && !active.has(line.number) && line.number > lastLine) {
+          builder.add(line.from, line.from, hiddenImageSourceLine);
+          lastLine = line.number;
+        }
+      },
+    });
+  }
+
+  return builder.finish();
+}
+
+const hiddenImageSourceLines = ViewPlugin.fromClass(
+  class {
+    decorations: DecorationSet;
+
+    constructor(view: EditorView) {
+      this.decorations = buildHiddenImageSourceLines(view);
+    }
+
+    update(update: ViewUpdate) {
+      const treeChanged = syntaxTree(update.startState) !== syntaxTree(update.state);
+      if (
+        update.docChanged ||
+        update.selectionSet ||
+        update.viewportChanged ||
+        update.focusChanged ||
+        update.startState.readOnly !== update.state.readOnly ||
+        treeChanged
+      ) {
+        this.decorations = buildHiddenImageSourceLines(update.view);
+      }
+    }
+  },
+  { decorations: (plugin) => plugin.decorations },
+);
+
+/**
+ * Stops ArrowUp/ArrowDown on a hidden image line instead of jumping over
+ * it: vertical motion goes by screen position, and a hidden line has none,
+ * so without this the keyboard could never reveal an image's source.
+ */
+function stepOntoHiddenImageLine(forward: boolean) {
+  return (view: EditorView): boolean => {
+    const { selection } = view.state;
+    const main = selection.main;
+    if (selection.ranges.length !== 1 || !main.empty) {
+      return false;
+    }
+
+    const doc = view.state.doc;
+    const current = doc.lineAt(main.head).number;
+    const landed = doc.lineAt(view.moveVertically(main, forward).head).number;
+    const hidden = view.plugin(hiddenImageSourceLines)?.decorations;
+    if (!hidden) {
+      return false;
+    }
+
+    // The hidden line nearest the caret, up to and including where the move
+    // lands. At the document's edge the move cannot pass a hidden first or
+    // last line and stays put, so the line next to the caret is checked then.
+    const step = forward ? 1 : -1;
+    const stop = landed === current ? current + step : landed;
+    for (
+      let n = current + step;
+      (forward ? n <= stop : n >= stop) && n >= 1 && n <= doc.lines;
+      n += step
+    ) {
+      const line = doc.line(n);
+      let isHidden = false;
+      hidden.between(line.from, line.from, () => {
+        isHidden = true;
+        return false;
+      });
+      if (isHidden) {
+        view.dispatch({ selection: EditorSelection.cursor(line.to), scrollIntoView: true });
+        return true;
+      }
+    }
+    return false;
+  };
+}
+
+const hiddenImageLineKeymap = Prec.high(
+  keymap.of([
+    { key: "ArrowUp", run: stepOntoHiddenImageLine(false) },
+    { key: "ArrowDown", run: stepOntoHiddenImageLine(true) },
+  ]),
+);
+
+/**
+ * CodeMirror extension rendering wiki image embeds as block widgets, and
+ * folding away the source line of any image while the caret is elsewhere.
+ */
 export function wikiImageBlocks(): Extension {
-  return wikiImageBlocksField;
+  return [wikiImageBlocksField, hiddenImageSourceLines, hiddenImageLineKeymap];
 }

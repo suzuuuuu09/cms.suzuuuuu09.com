@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { ensureSyntaxTree } from "@codemirror/language";
-import { EditorSelection, EditorState } from "@codemirror/state";
-import { EditorView } from "@codemirror/view";
+import { Compartment, EditorSelection, EditorState } from "@codemirror/state";
+import { EditorView, runScopeHandlers } from "@codemirror/view";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 import {
   dimensionCache,
@@ -348,5 +348,91 @@ describe("wikiImageBlocks rendering", () => {
     expect(head).toBeLessThanOrEqual(line.to);
     expect(view.state.doc.toString()).toBe(doc);
     expect(wrap).toBeTruthy();
+  });
+});
+
+describe("image source lines", () => {
+  function hiddenLines(view: EditorView): string[] {
+    return [...view.dom.querySelectorAll(".cm-line.cm-image-source-hidden")].map(
+      (line) => line.textContent ?? "",
+    );
+  }
+
+  function placeCaret(view: EditorView, text: string) {
+    // happy-dom re-enters CodeMirror's update when a focused view writes its
+    // DOM selection, so focus is stated rather than moved.
+    Object.defineProperty(view, "hasFocus", { get: () => true, configurable: true });
+    view.dispatch({ selection: { anchor: view.state.doc.toString().indexOf(text) } });
+  }
+
+  it.each([
+    ["an Obsidian embed", "![[photo.png]]"],
+    ["a Markdown image", "![写真](https://example.com/photo.png)"],
+  ])(
+    "hides %s's line while the caret is elsewhere and shows it under the caret",
+    (_form, image) => {
+      const view = openEditor(`本文\n\n${image}\n\nあと\n`);
+
+      placeCaret(view, "あと");
+      expect(hiddenLines(view)).toEqual([image]);
+
+      placeCaret(view, image);
+      expect(hiddenLines(view)).toEqual([]);
+    },
+  );
+
+  it("keeps lines where the image shares the line or renders no image", () => {
+    const view = openEditor(
+      "前 ![[photo.png]] 後\n\n![[note.md]]\n\n`![[photo.png]]`\n\n- ![[photo.png]]\n\nあと\n",
+    );
+
+    placeCaret(view, "あと");
+
+    expect(hiddenLines(view)).toEqual([]);
+  });
+
+  it("hides the line under the caret too while the editor is unfocused", () => {
+    const view = openEditor("![[photo.png]]\n\nあと\n");
+
+    view.dispatch({ selection: { anchor: 0 } });
+
+    expect(view.hasFocus).toBe(false);
+    expect(hiddenLines(view)).toEqual(["![[photo.png]]"]);
+  });
+
+  it.each([
+    ["ArrowUp", "![[photo.png]]\nあと", "あと", 0],
+    ["ArrowDown", "まえ\n![[photo.png]]", "まえ", 1],
+  ])("stops %s on a hidden image line at the document's edge", (key, doc, from, line) => {
+    const view = openEditor(doc);
+    placeCaret(view, from);
+
+    runScopeHandlers(view, new KeyboardEvent("keydown", { key }), "editor");
+
+    const head = view.state.selection.main.head;
+    expect(head).toBe(view.state.doc.line(line + 1).to);
+    expect(hiddenLines(view)).toEqual([]);
+  });
+
+  it("hides the line under the caret as soon as the editor turns read-only", () => {
+    const readOnly = new Compartment();
+    const view = new EditorView({
+      state: EditorState.create({
+        doc: "![[photo.png]]\n\nあと\n",
+        extensions: [
+          markdown({ base: markdownLanguage }),
+          wikiImageBlocks(),
+          readOnly.of(EditorState.readOnly.of(false)),
+        ],
+      }),
+      parent: document.body,
+    });
+    views.push(view);
+    placeCaret(view, "![[photo.png]]");
+    expect(hiddenLines(view)).toEqual([]);
+
+    view.dispatch({ effects: readOnly.reconfigure(EditorState.readOnly.of(true)) });
+
+    expect(hiddenLines(view)).toEqual(["![[photo.png]]"]);
   });
 });
