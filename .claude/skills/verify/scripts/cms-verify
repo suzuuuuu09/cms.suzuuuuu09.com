@@ -36,7 +36,7 @@ start() {
     die "ローカル鍵がない。リポジトリ直下で pnpm dev:setup-auth を実行する"
 
   # With GitHub variables set the server edits the real content repository instead of the mock.
-  if env | grep -q '^GITHUB_' || grep -qs '^GITHUB_' "$ROOT/apps/cms/.env"; then
+  if compgen -v GITHUB_ >/dev/null || grep -qs '^GITHUB_' "$ROOT/apps/cms/.env"; then
     die "GITHUB_* が設定されている。実リポジトリを操作するおそれがあるので起動しない"
   fi
 
@@ -57,8 +57,11 @@ start() {
   mkdir -p "$STATE" "$EVIDENCE"
   git -C "$ROOT" rev-parse HEAD >"$STATE/commit"
 
-  if command -v nix >/dev/null; then
-    echo "$(nix build --no-link --print-out-paths nixpkgs#chromium 2>/dev/null)/bin/chromium" >"$STATE/chromium"
+  local chromium_out
+  if command -v nix >/dev/null &&
+    chromium_out=$(nix build --no-link --print-out-paths nixpkgs#chromium 2>/dev/null) &&
+    [[ -n "$chromium_out" ]]; then
+    echo "$chromium_out/bin/chromium" >"$STATE/chromium"
   fi
 
   (
@@ -110,7 +113,7 @@ stop() {
   [[ -d "$STATE" ]] || { echo "起動中のものはない"; return; }
   browser close >/dev/null 2>&1 || true
   if server_pid >/dev/null; then
-    kill -- "-$(cat "$STATE/pid")"
+    kill -- "-$(cat "$STATE/pid")" 2>/dev/null || true
   fi
   rm -rf "$STATE"
   echo "stopped。証拠は残してある: $EVIDENCE"
