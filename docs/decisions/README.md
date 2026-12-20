@@ -71,6 +71,7 @@
 | [100](100-quiet-single-screen-editor.md) | 静かな1画面の記事作成画面（紙白と墨色の配色、PC もヘッダー1行、記事情報は既定で閉じる、書いているあいだは周りが引く、はっきり分かる動き） | Accepted |
 | [101](101-first-save-race.md) | 下書きを作る保存は main を読み直し、再送ごとに新しいライフサイクルを開く（ADR-055 の再送の規則の例外） | Accepted |
 | [102](102-show-markdown-image-source.md) | 画像だけの行はカーソルがないとき畳み、Obsidian と同じく画像だけを表示する（`![[...]]` の括弧のため Atomic Editor へ1行パッチ） | Accepted |
+| [103](103-zen-theme-tokens.md) | 配色・角丸・影を Zen テーマの変数にそろえる（藍のアクセントは廃止、フォントは変えない、AA を満たさない値だけ変える。ADR-100 Decision 1 の配色を置き換え） | Accepted |
 
 ## 過去のADR（統合済み）
 

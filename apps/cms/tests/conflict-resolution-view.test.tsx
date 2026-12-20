@@ -164,7 +164,7 @@ describe("conflict resolution view (remaining hunks and reasons)", () => {
       );
       // The first hunk already has the local side chosen.
       expect(localButtons[0]?.getAttribute("aria-pressed")).toBe("true");
-      expect(localButtons[0]?.className).toContain("bg-accent");
+      expect(localButtons[0]?.className).toContain("bg-card");
       expect(localButtons[0]?.className).toContain("font-semibold");
       expect(localButtons[0]?.className).not.toContain("font-bold");
       expect(localButtons[0]?.className).not.toContain("underline");

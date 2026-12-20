@@ -147,18 +147,18 @@ describe("frontmatter panel", () => {
     expect(document.activeElement).toBe(input(host, "カテゴリー"));
   });
 
-  it("marks only the selected edit mode with the accent segment (ADR-089)", () => {
+  it("marks only the selected edit mode with the raised segment (ADR-089)", () => {
     const { host } = renderPanel("title: a\n");
     const modeButton = (name: string) =>
       Array.from(host.querySelectorAll("button")).find((b) => b.textContent === name);
 
-    expect(modeButton("フォーム")?.className).toContain("bg-accent");
-    expect(modeButton("YAML")?.className).not.toContain("bg-accent");
+    expect(modeButton("フォーム")?.className).toContain("bg-card");
+    expect(modeButton("YAML")?.className).not.toContain("bg-card");
 
     click(host, "YAML");
 
-    expect(modeButton("YAML")?.className).toContain("bg-accent");
-    expect(modeButton("フォーム")?.className).not.toContain("bg-accent");
+    expect(modeButton("YAML")?.className).toContain("bg-card");
+    expect(modeButton("フォーム")?.className).not.toContain("bg-card");
   });
 
   it("uses 16px text in its fields so phone browsers do not zoom on focus", () => {

@@ -843,7 +843,7 @@ export default function EditPage({
         pane={navPane}
         side="left"
         label="記事一覧"
-        className="w-72 overflow-y-auto border-r border-border/60 bg-card/40"
+        className="w-72 overflow-y-auto border-r border-sidebar-border bg-sidebar text-sidebar-foreground"
         initialFocusSelector='input[type="search"][aria-label="記事を検索"]'
       >
         {/* The pane is an aside or a dialog, so the navigation landmark is kept inside it. */}

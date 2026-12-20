@@ -23,7 +23,7 @@ describe("theme before the first paint", () => {
     expect(document.documentElement.classList.contains("dark")).toBe(true);
     expect(document.documentElement.dataset.theme).toBe("dark");
     expect(document.querySelector('meta[name="theme-color"]')?.getAttribute("content")).toBe(
-      "#181613",
+      "#141414",
     );
   });
 
@@ -44,7 +44,7 @@ describe("theme before the first paint", () => {
     expect(document.documentElement.classList.contains("dark")).toBe(false);
     expect(document.documentElement.dataset.theme).toBe("light");
     expect(document.querySelector('meta[name="theme-color"]')?.getAttribute("content")).toBe(
-      "#fbfaf7",
+      "#e9e4d8",
     );
   });
 

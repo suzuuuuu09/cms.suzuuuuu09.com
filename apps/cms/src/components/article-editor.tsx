@@ -3534,7 +3534,7 @@ export function ArticleEditor({
           <span className="sr-only">その他</span>
         </summary>
         <div
-          className="motion-popover absolute right-0 top-full z-30 mt-2 flex w-max min-w-44 flex-col gap-1 rounded-xl border border-border/60 bg-popover p-2 shadow-[0_12px_40px_-12px_rgb(0_0_0/0.18)]"
+          className="motion-popover absolute right-0 top-full z-30 mt-2 flex w-max min-w-44 flex-col gap-1 rounded-xl border border-border/60 bg-popover p-2 shadow-lg"
           onClickCapture={handleDangerousMenuClickCapture}
         >
           {!inHeaderRow && articleInfoAction}
@@ -3706,7 +3706,7 @@ export function ArticleEditor({
                     does not apply gap between boxes reached through
                     display:contents wrappers, so the group would touch. */}
                 <div
-                  className="absolute inset-x-4 top-full z-30 mt-1 flex flex-col items-stretch gap-2 rounded-md border border-border bg-background p-2 shadow-lg lg:static lg:mt-0 lg:flex-row lg:items-center lg:gap-2 lg:rounded-none lg:border-0 lg:bg-transparent lg:p-0 lg:shadow-none"
+                  className="absolute inset-x-4 top-full z-30 mt-1 flex flex-col items-stretch gap-2 rounded-md border border-border bg-popover p-2 shadow-lg lg:static lg:mt-0 lg:flex-row lg:items-center lg:gap-2 lg:rounded-none lg:border-0 lg:bg-transparent lg:p-0 lg:shadow-none"
                   onClickCapture={handleDangerousMenuClickCapture}
                 >
                   {duplicateAction}
