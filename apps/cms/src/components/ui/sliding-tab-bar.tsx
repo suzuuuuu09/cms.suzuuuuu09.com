@@ -19,7 +19,7 @@ interface SlidingTabBarProps {
 }
 
 /**
- * A tab row whose indigo band slides from the old tab to the new one instead
+ * A tab row whose band slides from the old tab to the new one instead
  * of jumping. The band is a single aria-hidden element moved with
  * translateX/scaleX; measuring happens in a layout effect so the move starts
  * from the previous tab's place in the same frame. First placement and

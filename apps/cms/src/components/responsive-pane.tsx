@@ -161,7 +161,7 @@ export function usePane(
 export type Pane = ReturnType<typeof usePane>;
 
 const OVERLAY_SIDE = {
-  left: "motion-sheet-left inset-y-0 right-auto left-0 h-dvh max-h-none w-72 max-w-[85vw] border-r",
+  left: "motion-sheet-left inset-y-0 right-auto left-0 h-dvh max-h-none w-72 max-w-[85vw] border-r border-sidebar-border bg-sidebar text-sidebar-foreground",
   // A fixed height, so the sheet does not jump in size between short and long
   // content (switching tabs, a two-heading outline).
   bottom:

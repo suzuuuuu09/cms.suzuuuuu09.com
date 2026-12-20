@@ -2,35 +2,54 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
-/* ADR-100 (静かな紙): warm paper white and warm ink, a little quieter than
-   ADR-088's blue-tinted 藍と墨. The single indigo accent stays for links, the
-   caret and the focus ring. Text, the focus ring, and the status colours are
-   checked against WCAG AA in tests/a11y-css.test.ts. */
+/* ADR-103 (Zen): the tweakcn "Zen Inspired" palette, warm washi paper with
+   ink-black controls, replacing ADR-100's paper white and indigo accent. Fonts
+   stay as they are (no --font-*). Text, the focus ring, and the status
+   colours are checked against WCAG AA in tests/a11y-css.test.ts, so a few
+   values are darker than the upstream theme (marked below). */
 :root {
-  --background: oklch(0.985 0.004 85);
-  --foreground: oklch(0.27 0.012 65);
-  --card: oklch(0.995 0.003 85);
-  --card-foreground: oklch(0.27 0.012 65);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.27 0.012 65);
-  --primary: oklch(0.42 0.09 262);
-  --primary-foreground: oklch(0.985 0.003 85);
-  --secondary: oklch(0.96 0.005 85);
-  --secondary-foreground: oklch(0.27 0.012 65);
-  --muted: oklch(0.96 0.005 85);
-  --muted-foreground: oklch(0.49 0.012 70);
-  --accent: oklch(0.945 0.008 80);
-  --accent-foreground: oklch(0.3 0.015 65);
-  /* Darker than the previous 0.577 so destructive text reaches WCAG AA (4.5:1)
-     on the background, on muted surfaces, and under its own foreground. */
-  --destructive: oklch(0.52 0.2 27.325);
-  --destructive-foreground: oklch(0.985 0 0);
+  --background: oklch(0.9195 0.0169 88.003);
+  --foreground: oklch(0.235 0 0);
+  --card: oklch(0.953 0.0156 86.4257);
+  --card-foreground: oklch(0.235 0 0);
+  --popover: oklch(0.953 0.0156 86.4257);
+  --popover-foreground: oklch(0.235 0 0);
+  --primary: oklch(0.3012 0 0);
+  --primary-foreground: oklch(0.9169 0.0175 99.616);
+  --secondary: oklch(0.8647 0.0201 87.5232);
+  --secondary-foreground: oklch(0.3012 0 0);
+  --muted: oklch(0.834 0.0232 87.163);
+  /* Upstream 0.4688: darkened to reach 4.5:1 on --muted. */
+  --muted-foreground: oklch(0.44 0.0136 84.5932);
+  /* Upstream 0.9169 is almost the paper itself, so hover and selected
+     fills on the page vanished; the secondary tone keeps them visible. */
+  --accent: oklch(0.8647 0.0201 87.5232);
+  --accent-foreground: oklch(0.3012 0 0);
+  /* Upstream 0.5771: darkened to reach 4.5:1 as text on the paper. */
+  --destructive: oklch(0.52 0.2152 27.325);
+  --destructive-foreground: oklch(1 0 0);
   --success: oklch(0.5 0.12 150);
   --warning: oklch(0.55 0.12 70);
-  --border: oklch(0.91 0.006 80);
-  --input: oklch(0.89 0.008 80);
-  --ring: oklch(0.5 0.13 262);
-  --radius: 0.625rem;
+  --border: oklch(0.8434 0.0231 87.1621);
+  --input: oklch(0.8434 0.0231 87.1621);
+  --ring: oklch(0.3012 0 0);
+  --sidebar: oklch(0.8985 0.0199 87.5195);
+  --sidebar-foreground: oklch(0.235 0 0);
+  --sidebar-primary: oklch(0.3012 0 0);
+  --sidebar-primary-foreground: oklch(0.9169 0.0175 99.616);
+  --sidebar-accent: oklch(0.9169 0.0175 99.616);
+  --sidebar-accent-foreground: oklch(0.3012 0 0);
+  --sidebar-border: oklch(0.8434 0.0231 87.1621);
+  --sidebar-ring: oklch(0.3012 0 0);
+  --radius: 0.5rem;
+  --shadow-2xs: 0px 4px 10px 0px hsl(0 0% 0% / 0.05);
+  --shadow-xs: 0px 4px 10px 0px hsl(0 0% 0% / 0.05);
+  --shadow-sm: 0px 4px 10px 0px hsl(0 0% 0% / 0.1), 0px 1px 2px -1px hsl(0 0% 0% / 0.1);
+  --shadow: 0px 4px 10px 0px hsl(0 0% 0% / 0.1), 0px 1px 2px -1px hsl(0 0% 0% / 0.1);
+  --shadow-md: 0px 4px 10px 0px hsl(0 0% 0% / 0.1), 0px 2px 4px -1px hsl(0 0% 0% / 0.1);
+  --shadow-lg: 0px 4px 10px 0px hsl(0 0% 0% / 0.1), 0px 4px 6px -1px hsl(0 0% 0% / 0.1);
+  --shadow-xl: 0px 4px 10px 0px hsl(0 0% 0% / 0.1), 0px 8px 10px -1px hsl(0 0% 0% / 0.1);
+  --shadow-2xl: 0px 4px 10px 0px hsl(0 0% 0% / 0.25);
   /* Shared motion curves, so sheets, dialogs and presses move alike. The
      in-out curve is for things travelling across the screen (tab band, the
      body column when a pane opens, the theme reveal), not for entrances. */
@@ -41,30 +60,45 @@
 }
 
 .dark {
-  --background: oklch(0.2 0.006 70);
-  --foreground: oklch(0.92 0.008 85);
-  --card: oklch(0.225 0.006 70);
-  --card-foreground: oklch(0.92 0.008 85);
-  --popover: oklch(0.235 0.006 70);
-  --popover-foreground: oklch(0.92 0.008 85);
-  --primary: oklch(0.76 0.09 262);
-  --primary-foreground: oklch(0.2 0.02 265);
-  --secondary: oklch(0.27 0.006 70);
-  --secondary-foreground: oklch(0.92 0.008 85);
-  --muted: oklch(0.27 0.006 70);
-  --muted-foreground: oklch(0.72 0.01 80);
-  --accent: oklch(0.29 0.008 70);
-  --accent-foreground: oklch(0.92 0.01 85);
-  --destructive: oklch(0.704 0.191 22.216);
-  /* Near-white text on this light red was only about 2.8:1; dark text on it
-     keeps destructive buttons and badges readable while the red itself stays
-     light enough to read as text on the dark background. */
-  --destructive-foreground: oklch(0.145 0 0);
+  --background: oklch(0.1913 0 0);
+  --foreground: oklch(0.9173 0.0133 82.4015);
+  --card: oklch(0.2264 0 0);
+  --card-foreground: oklch(0.9173 0.0133 82.4015);
+  --popover: oklch(0.2264 0 0);
+  --popover-foreground: oklch(0.9173 0.0133 82.4015);
+  --primary: oklch(0.852 0.0205 100.6306);
+  --primary-foreground: oklch(0.3329 0 0);
+  --secondary: oklch(0.252 0 0);
+  --secondary-foreground: oklch(0.852 0.0205 100.6306);
+  --muted: oklch(0.285 0 0);
+  /* Upstream 0.6348: lightened to reach 4.5:1 on --muted and --accent. */
+  --muted-foreground: oklch(0.71 0.0113 81.7875);
+  --accent: oklch(0.3329 0 0);
+  --accent-foreground: oklch(0.852 0.0205 100.6306);
+  --destructive: oklch(0.6368 0.2078 25.3313);
+  /* Upstream white is about 3.6:1 on this red; dark ink keeps it readable. */
+  --destructive-foreground: oklch(0.1913 0 0);
   --success: oklch(0.75 0.13 150);
   --warning: oklch(0.8 0.13 75);
-  --border: oklch(1 0 0 / 12%);
-  --input: oklch(1 0 0 / 16%);
-  --ring: oklch(0.7 0.1 262);
+  --border: oklch(0.2931 0 0);
+  --input: oklch(0.2931 0 0);
+  --ring: oklch(0.852 0.0205 100.6306);
+  --sidebar: oklch(0.173 0 0);
+  --sidebar-foreground: oklch(0.9173 0.0133 82.4015);
+  --sidebar-primary: oklch(0.852 0.0205 100.6306);
+  --sidebar-primary-foreground: oklch(0.3329 0 0);
+  --sidebar-accent: oklch(0.3329 0 0);
+  --sidebar-accent-foreground: oklch(0.852 0.0205 100.6306);
+  --sidebar-border: oklch(0.2931 0 0);
+  --sidebar-ring: oklch(0.852 0.0205 100.6306);
+  --shadow-2xs: 0px 6px 15px 0px hsl(0 0% 0% / 0.15);
+  --shadow-xs: 0px 6px 15px 0px hsl(0 0% 0% / 0.15);
+  --shadow-sm: 0px 6px 15px 0px hsl(0 0% 0% / 0.3), 0px 1px 2px -1px hsl(0 0% 0% / 0.3);
+  --shadow: 0px 6px 15px 0px hsl(0 0% 0% / 0.3), 0px 1px 2px -1px hsl(0 0% 0% / 0.3);
+  --shadow-md: 0px 6px 15px 0px hsl(0 0% 0% / 0.3), 0px 2px 4px -1px hsl(0 0% 0% / 0.3);
+  --shadow-lg: 0px 6px 15px 0px hsl(0 0% 0% / 0.3), 0px 4px 6px -1px hsl(0 0% 0% / 0.3);
+  --shadow-xl: 0px 6px 15px 0px hsl(0 0% 0% / 0.3), 0px 8px 10px -1px hsl(0 0% 0% / 0.3);
+  --shadow-2xl: 0px 6px 15px 0px hsl(0 0% 0% / 0.75);
   color-scheme: dark;
 }
 
@@ -90,10 +124,26 @@
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) + 4px);
+  --shadow-2xs: var(--shadow-2xs);
+  --shadow-xs: var(--shadow-xs);
+  --shadow-sm: var(--shadow-sm);
+  --shadow: var(--shadow);
+  --shadow-md: var(--shadow-md);
+  --shadow-lg: var(--shadow-lg);
+  --shadow-xl: var(--shadow-xl);
+  --shadow-2xl: var(--shadow-2xl);
 }
 
 @layer base {

@@ -84,7 +84,7 @@ const TEXT_PAIRS: ReadonlyArray<readonly [string, string]> = [
   ["accent-foreground", "accent"],
   ["destructive", "background"],
   ["destructive-foreground", "destructive"],
-  // Indigo is also text: the chosen type tab and links in the editor body.
+  // The primary ink is also text: the chosen type tab and links in the editor body.
   ["primary", "background"],
   // The open article's row: its meta line sits on the accent tint.
   ["muted-foreground", "accent"],

@@ -23,12 +23,12 @@ export const SEGMENT_GROUP_CLASS = "inline-flex gap-1 rounded-md bg-muted p-1";
 
 export function segmentClass(selected: boolean): string {
   return selected
-    ? "rounded-sm bg-accent px-3 text-sm font-semibold text-accent-foreground"
+    ? "rounded-sm bg-card px-3 text-sm font-semibold text-foreground shadow-xs hover:bg-card"
     : "rounded-sm px-3 text-sm text-muted-foreground hover:text-foreground";
 }
 
 /**
- * A tab whose selection is the indigo band under it (ADR-088). Both states
+ * A tab whose selection is the ink band under it (ADR-088). Both states
  * share one weight so selecting a tab never shifts its neighbours; colour
  * carries the selection. When a sliding band (SlidingTabBar) is measuring,
  * it draws the band itself and the selected tab's own border stays clear.
@@ -44,7 +44,7 @@ export function tabClass(selected: boolean, showOwnBand = true): string {
  * Its single child should be DIALOG_FRAME_CLASS holding title, body, footer.
  */
 export const DIALOG_CLASS =
-  "motion-dialog fixed inset-x-0 top-auto bottom-0 m-0 w-full max-w-none rounded-t-xl border-t border-border bg-card p-0 text-foreground backdrop:bg-black/40 sm:inset-0 sm:m-auto sm:w-[min(28rem,calc(100%-2rem))] sm:rounded-lg sm:border";
+  "motion-dialog fixed inset-x-0 top-auto bottom-0 m-0 w-full max-w-none rounded-t-xl border-t border-border bg-popover p-0 text-popover-foreground shadow-lg backdrop:bg-black/40 sm:inset-0 sm:m-auto sm:w-[min(28rem,calc(100%-2rem))] sm:rounded-xl sm:border";
 
 // vh first for browsers without dvh, which would drop the declaration and let the footer slide off-screen.
 export const DIALOG_FRAME_CLASS =
