@@ -172,6 +172,7 @@ overrides:
   vite: npm:@voidzero-dev/vite-plus-core@8.3.8001
 
 patchedDependencies:
+  '@atomic-editor/editor@0.6.2': 8328dbf4ea20accdd849c62ff4407410b1bf96db0922204019163c7a4d600d8f
   '@textlint/script-compiler@0.18.5': 680d8503c2d0193341d79dcd33f9bcc9dc9c47e2b1bca63cead57653f0957852
 
 importers:
@@ -195,7 +196,7 @@ importers:
     dependencies:
       '@atomic-editor/editor':
         specifier: 0.6.2
-        version: 0.6.2(@codemirror/autocomplete@6.20.4)(@codemirror/commands@6.11.2)(@codemirror/lang-css@6.3.1)(@codemirror/lang-html@6.4.12)(@codemirror/lang-javascript@6.2.5)(@codemirror/lang-markdown@6.5.3)(@codemirror/language@6.13.1)(@codemirror/search@6.7.3)(@codemirror/state@6.7.6)(@codemirror/view@6.44.2)(@lezer/common@1.5.7)(@lezer/highlight@1.2.5)(@lezer/markdown@1.8.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        version: 0.6.2(patch_hash=8328dbf4ea20accdd849c62ff4407410b1bf96db0922204019163c7a4d600d8f)(@codemirror/autocomplete@6.20.4)(@codemirror/commands@6.11.2)(@codemirror/lang-css@6.3.1)(@codemirror/lang-html@6.4.12)(@codemirror/lang-javascript@6.2.5)(@codemirror/lang-markdown@6.5.3)(@codemirror/language@6.13.1)(@codemirror/search@6.7.3)(@codemirror/state@6.7.6)(@codemirror/view@6.44.2)(@lezer/common@1.5.7)(@lezer/highlight@1.2.5)(@lezer/markdown@1.8.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@cms/api-contract':
         specifier: workspace:*
         version: link:../../packages/api-contract
@@ -5560,7 +5561,7 @@ snapshots:
 
   '@ark/util@0.56.9': {}
 
-  '@atomic-editor/editor@0.6.2(@codemirror/autocomplete@6.20.4)(@codemirror/commands@6.11.2)(@codemirror/lang-css@6.3.1)(@codemirror/lang-html@6.4.12)(@codemirror/lang-javascript@6.2.5)(@codemirror/lang-markdown@6.5.3)(@codemirror/language@6.13.1)(@codemirror/search@6.7.3)(@codemirror/state@6.7.6)(@codemirror/view@6.44.2)(@lezer/common@1.5.7)(@lezer/highlight@1.2.5)(@lezer/markdown@1.8.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
+  '@atomic-editor/editor@0.6.2(patch_hash=8328dbf4ea20accdd849c62ff4407410b1bf96db0922204019163c7a4d600d8f)(@codemirror/autocomplete@6.20.4)(@codemirror/commands@6.11.2)(@codemirror/lang-css@6.3.1)(@codemirror/lang-html@6.4.12)(@codemirror/lang-javascript@6.2.5)(@codemirror/lang-markdown@6.5.3)(@codemirror/language@6.13.1)(@codemirror/search@6.7.3)(@codemirror/state@6.7.6)(@codemirror/view@6.44.2)(@lezer/common@1.5.7)(@lezer/highlight@1.2.5)(@lezer/markdown@1.8.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     dependencies:
       '@codemirror/autocomplete': 6.20.4
       '@codemirror/commands': 6.11.2

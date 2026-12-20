@@ -1,0 +1,16 @@
+diff --git a/dist/inline-preview.js b/dist/inline-preview.js
+index 67f18b3d3f9856530dd5cda94bb18d900657c8ca..1949d3a039b402ae637516846629ee56426c5919 100644
+--- a/dist/inline-preview.js
++++ b/dist/inline-preview.js
+@@ -447,7 +447,10 @@ function buildInlineDecorations(view) {
+                     while (parent && parent.name !== 'Link' && parent.name !== 'Image') {
+                         parent = parent.parent;
+                     }
+-                    if (parent && parent.name === 'Link') {
++                    // cms.suzuuuuu09.com patch: `![[file]]` parses as an Image
++                    // around a Link; its brackets follow the image's line rule,
++                    // so the active line reads `![[file]]`, not `![file]`.
++                    if (parent && parent.name === 'Link' && parent.parent?.name !== 'Image') {
+                         shouldHide = !activeLinkStarts.has(parent.from);
+                     }
+                     else {

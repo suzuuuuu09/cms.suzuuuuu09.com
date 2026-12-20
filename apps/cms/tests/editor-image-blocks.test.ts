@@ -350,3 +350,53 @@ describe("wikiImageBlocks rendering", () => {
     expect(wrap).toBeTruthy();
   });
 });
+
+describe("image source lines", () => {
+  function hiddenLines(view: EditorView): string[] {
+    return [...view.dom.querySelectorAll(".cm-line.cm-image-source-hidden")].map(
+      (line) => line.textContent ?? "",
+    );
+  }
+
+  function placeCaret(view: EditorView, text: string) {
+    // happy-dom re-enters CodeMirror's update when a focused view writes its
+    // DOM selection, so focus is stated rather than moved.
+    Object.defineProperty(view, "hasFocus", { get: () => true, configurable: true });
+    view.dispatch({ selection: { anchor: view.state.doc.toString().indexOf(text) } });
+  }
+
+  it.each([
+    ["an Obsidian embed", "![[photo.png]]"],
+    ["a Markdown image", "![写真](https://example.com/photo.png)"],
+  ])(
+    "hides %s's line while the caret is elsewhere and shows it under the caret",
+    (_form, image) => {
+      const view = openEditor(`本文\n\n${image}\n\nあと\n`);
+
+      placeCaret(view, "あと");
+      expect(hiddenLines(view)).toEqual([image]);
+
+      placeCaret(view, image);
+      expect(hiddenLines(view)).toEqual([]);
+    },
+  );
+
+  it("keeps lines where the image shares the line or renders no image", () => {
+    const view = openEditor(
+      "前 ![[photo.png]] 後\n\n![[note.md]]\n\n`![[photo.png]]`\n\n- ![[photo.png]]\n\nあと\n",
+    );
+
+    placeCaret(view, "あと");
+
+    expect(hiddenLines(view)).toEqual([]);
+  });
+
+  it("hides the line under the caret too while the editor is unfocused", () => {
+    const view = openEditor("![[photo.png]]\n\nあと\n");
+
+    view.dispatch({ selection: { anchor: 0 } });
+
+    expect(view.hasFocus).toBe(false);
+    expect(hiddenLines(view)).toEqual(["![[photo.png]]"]);
+  });
+});

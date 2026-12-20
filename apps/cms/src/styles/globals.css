@@ -326,6 +326,12 @@
   padding: 0.35em 0;
 }
 
+/* ADR-102: an image's source line folds away while the caret is elsewhere,
+   leaving only the image, as in Obsidian. */
+.cm-line.cm-image-source-hidden {
+  display: none;
+}
+
 .cm-wiki-image img {
   display: block;
   max-width: 100%;

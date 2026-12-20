@@ -108,3 +108,19 @@ describe("Atomic Editor preserves the original Markdown", () => {
     expect(emittedChanges.at(-1)).toBe(edited);
   });
 });
+
+describe("Atomic Editor shows an Obsidian embed under the caret", () => {
+  it("reads as the whole `![[file]]` wherever the caret sits on its line", async () => {
+    const embed = "![[photo.png]]";
+    const { view } = await mountEditor(`${embed}\n\nあと\n`);
+
+    await act(async () => {
+      // happy-dom re-enters CodeMirror's update when a focused view writes
+      // its DOM selection, so focus is stated rather than moved.
+      Object.defineProperty(view, "hasFocus", { get: () => true, configurable: true });
+      view.dispatch({ selection: { anchor: embed.length } });
+    });
+
+    expect(view.contentDOM.querySelector(".cm-line")?.textContent).toBe(embed);
+  });
+});

@@ -15,7 +15,7 @@ Phase 4の4つ目のPRとして、画像アップロードUI（[ADR-070](070-bro
 前提と制約は次のとおりである。
 
 - 既存記事は画像をObsidian形式の `![[<ファイル名>]]` で参照している。エディターの原文は保持する（[ADR-043](043-editor-and-responsive-ui.md)、[ADR-050](050-editor-poc-atomic-editor.md)）。表示は原文を書き換えず、装飾で重ねる。
-- Atomic Editor内蔵の `imageBlocks()` は `![alt](url)` 形式専用で、Wiki形式の埋め込みには対応しないため、Wiki形式はCMS側で別に表示する。既存の `![alt](url)` の動作は変えない。
+- Atomic Editor内蔵の `imageBlocks()` は `![alt](url)` 形式専用で、Wiki形式の埋め込みには対応しないため、Wiki形式はCMS側で別に表示する。既存の `![alt](url)` の動作は変えない（原文の行の見え方は [ADR-102](102-show-markdown-image-source.md) で変更）。
 - 下書きアセットのキーは `assets/<slug>-<Unixミリ秒>.webp` だけが認証付き取得APIの対象である（[ADR-068](068-r2-image-upload.md)、[ADR-069](069-r2-asset-download.md)）。それ以外の既存アセットは公開URL `https://content.suzuuuuu09.com/assets/<ファイル名>` で配信される。
 - 新規依存は追加しない（[ADR-056](056-zero-cost-configuration.md)、追加固定費0円）。
 
