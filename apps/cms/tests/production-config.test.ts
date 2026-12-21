@@ -90,7 +90,7 @@ describe("production build configuration guards", () => {
     });
 
     it.each(Object.keys(GITHUB_ENV) as Array<keyof typeof GITHUB_ENV>)(
-      "fails with 500 UPSTREAM_MISCONFIGURED when %s is missing",
+      "fails with 500 UPSTREAM_MISCONFIGURED naming %s when it is missing",
       async (missingKey) => {
         vi.stubEnv("DEV", false);
         const handleCmsApiRequest = await loadApiHandler();
@@ -106,7 +106,6 @@ describe("production build configuration guards", () => {
 
         expect(res.status).toBe(500);
         expect(body.error?.code).toBe("UPSTREAM_MISCONFIGURED");
-        // GitHub rejecting the credentials answers the same code, so the name tells them apart.
         expect(body.error?.message).toContain(missingKey);
       },
     );
