@@ -5,8 +5,12 @@ import { join, resolve } from "node:path";
 import { convertV4MiniflareOptions, Miniflare, Response as WorkerResponse } from "miniflare";
 import { build } from "vite-plus";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import type { ProtectResult, SweepClaim, SweepResult } from "@/server/r2/public-copies";
-import { nextPublicCopySweepAt } from "@/server/r2/run-public-copy-sweep";
+import {
+  nextPublicCopySweepAt,
+  type ProtectResult,
+  type SweepClaim,
+  type SweepResult,
+} from "@/server/r2/public-copies";
 import type { R2Write, ReservationResult } from "@/server/r2/write-ledger";
 
 const HALF_THE_LIMIT = { bytes: 4_000_000_000, classAOperations: 1 };
@@ -66,7 +70,11 @@ beforeAll(async () => {
         entry: resolve(import.meta.dirname, "r2-write-coordinator.worker.ts"),
         formats: ["es"],
       },
-      rolldownOptions: { external: ["cloudflare:workers"] },
+      rolldownOptions: {
+        external: ["cloudflare:workers"],
+        // Miniflare is given a single script, so the lazily loaded sweep must be inside it.
+        output: { codeSplitting: false },
+      },
     },
   });
   const [bundle] = Array.isArray(output) ? output : [output];
