@@ -66,7 +66,7 @@ curl -sI https://cms-cli.suzuuuuu09.com/ | grep -iE '^(HTTP|location)'
 
 ## 4. 本番の値を設定する（約10分）
 
-Cloudflare の Workers & Pages > `cms-web` > Settings > Variables and Secrets で、次の11個を**すべて Secret として追加し、1回でまとめてデプロイする**。認証の値がそろうまで、API はすべての記事操作を拒否する。分けてデプロイすると、GitHub の値がないままモックにつながり、保存した内容が失われるおそれがある。
+Cloudflare の Workers & Pages > `cms-web` > Settings > Variables and Secrets で、次の11個を**すべて Secret として追加し、1回でまとめてデプロイする**。認証の値・ホスト変数・GitHub の値がそろうまで、API は500を返して記事操作や認証済み API を止める（本番ビルドではモックやホスト検査なしに切り替わらない。[ADR-107](decisions/107-fail-closed-production-config.md)）。
 
 | 名前 | 値 |
 | --- | --- |

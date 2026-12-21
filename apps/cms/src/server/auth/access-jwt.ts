@@ -122,12 +122,14 @@ export function loadAccessAuthConfigFromEnv(env: Record<string, unknown>): Acces
 
   const rawWebHost = getNonEmptyString(env, "WEB_ALLOWED_HOST");
   const rawCliHost = getNonEmptyString(env, "CLI_ALLOWED_HOST");
-  if ((rawWebHost && !rawCliHost) || (!rawWebHost && rawCliHost)) {
-    throw new CmsApiHttpError(
-      500,
-      "AUTH_CONFIG_INVALID",
-      "WEB_ALLOWED_HOST and CLI_ALLOWED_HOST must both be configured together or both omitted.",
-    );
+  if (!rawWebHost || !rawCliHost) {
+    if (rawWebHost || rawCliHost || !import.meta.env.DEV) {
+      throw new CmsApiHttpError(
+        500,
+        "AUTH_CONFIG_INVALID",
+        "WEB_ALLOWED_HOST and CLI_ALLOWED_HOST must both be configured. Only local development may omit both.",
+      );
+    }
   }
   const webAllowedHost = rawWebHost?.toLowerCase();
   const cliAllowedHost = rawCliHost?.toLowerCase();
