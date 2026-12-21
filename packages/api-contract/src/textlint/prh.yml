@@ -1,0 +1,64 @@
+# Spelling dictionary for textlint-rule-prh (ADR-106): technical names that
+# appear often in portfolio-content. The lookarounds skip names that are part
+# of a domain, path, package name, or hashtag, such as github.com/owner or
+# @astrojs/rss; textlint itself only skips links, not a bare "github.com".
+version: 1
+rules:
+  - expected: GitHub
+    pattern: /(?<![\w.\/@#-])github(?![\w\/-]|\.\w)/i
+  - expected: YouTube
+    pattern: /(?<![\w.\/@#-])youtube(?![\w\/-]|\.\w)/i
+  - expected: Google
+    pattern: /(?<![\w.\/@#-])google(?![\w\/-]|\.\w)/i
+  - expected: Cloudflare
+    pattern: /(?<![\w.\/@#-])cloudflare(?![\w\/-]|\.\w)/i
+  - expected: macOS
+    pattern: /(?<![\w.\/@#-])mac ?os(?![\w\/-]|\.\w)/i
+  - expected: MacBook
+    pattern: /(?<![\w.\/@#-])mac ?book(?![\w\/-]|\.\w)/i
+  - expected: Windows
+    pattern: /(?<![\w.\/@#-])windows(?![\w\/-]|\.\w)/i
+  - expected: NixOS
+    pattern: /(?<![\w.\/@#-])nix ?os(?![\w\/-]|\.\w)/i
+  - expected: Neovim
+    pattern: /(?<![\w.\/@#-])neovim(?![\w\/-]|\.\w)/i
+  - expected: VS Code
+    pattern: /(?<![\w.\/@#-])vs ?code(?![\w\/-]|\.\w)/i
+  - expected: Obsidian
+    pattern: /(?<![\w.\/@#-])obsidian(?![\w\/-]|\.\w)/i
+  - expected: WezTerm
+    pattern: /(?<![\w.\/@#-])wezterm(?![\w\/-]|\.\w)/i
+  - expected: Raycast
+    pattern: /(?<![\w.\/@#-])raycast(?![\w\/-]|\.\w)/i
+  - expected: Astro
+    pattern: /(?<![\w.\/@#-])astro(?![\w\/-]|\.\w)/i
+  - expected: React
+    pattern: /(?<![\w.\/@#-])react(?![\w\/-]|\.\w)/i
+  - expected: Next.js
+    pattern: /(?<![\w.\/@#-])next\.?js(?![\w\/-]|\.\w)/i
+  - expected: Svelte
+    pattern: /(?<![\w.\/@#-])svelte(?![\w\/-]|\.\w)/i
+  - expected: Three.js
+    pattern: /(?<![\w.\/@#-])three\.?js(?![\w\/-]|\.\w)/i
+  - expected: UnoCSS
+    pattern: /(?<![\w.\/@#-])uno ?css(?![\w\/-]|\.\w)/i
+  - expected: Tailwind CSS
+    pattern: /(?<![\w.\/@#-])tailwind ?css(?![\w\/-]|\.\w)/i
+  - expected: Panda CSS
+    pattern: /(?<![\w.\/@#-])panda ?css(?![\w\/-]|\.\w)/i
+  - expected: GSAP
+    pattern: /(?<![\w.\/@#-])gsap(?![\w\/-]|\.\w)/i
+  - expected: TypeScript
+    pattern: /(?<![\w.\/@#-])typescript(?![\w\/-]|\.\w)/i
+  - expected: Python
+    pattern: /(?<![\w.\/@#-])python(?![\w\/-]|\.\w)/i
+  - expected: Rust
+    pattern: /(?<![\w.\/@#-])rust(?![\w\/-]|\.\w)/i
+  - expected: Markdown
+    pattern: /(?<![\w.\/@#-])markdown(?![\w\/-]|\.\w)/i
+  - expected: Unity
+    pattern: /(?<![\w.\/@#-])unity(?![\w\/-]|\.\w)/i
+  - expected: Kinect
+    pattern: /(?<![\w.\/@#-])kinect(?![\w\/-]|\.\w)/i
+  - expected: MediaPipe
+    pattern: /(?<![\w.\/@#-])media ?pipe(?![\w\/-]|\.\w)/i

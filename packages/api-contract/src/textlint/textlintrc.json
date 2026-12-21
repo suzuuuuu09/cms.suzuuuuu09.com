@@ -14,7 +14,11 @@
       "ja-no-mixed-period": true
     },
     "ja-no-abusage": true,
-    "preset-ai-words-ja": true
+    "preset-ai-words-ja": true,
+    "ja-no-space-between-full-width": true,
+    "prh": {
+      "rulePaths": ["./prh.yml"]
+    }
   },
   "filters": {
     "allowlist": {

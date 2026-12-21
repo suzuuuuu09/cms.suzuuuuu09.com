@@ -18,7 +18,7 @@ Obsidianの文章校正、CJKスペース整形、URLタイトル取得を継承
 
 ブラウザWeb Workerで入力停止1秒後に実行しCodeMirrorに警告表示。自動修正や公開阻止はしない。校正目的で本文をサーバーに送らず、文書バージョンと結果を対応させ、失敗しても編集・保存を継続する。導入時の最新安定版を優先し旧版固定を強制しない。通常のバージョン範囲とpnpm-lock.yamlを使い、稼働中に未検証の最新版を動的取得しない。設定画面でバンドル済み対応ルール・オプションを変更できるが任意コードは実行しない。
 
-既存JSON（ZIP同梱設定と一致）を初期値とする。インストール済みだが無効の `@textlint-ja/textlint-rule-preset-ai-writing` は自動追加・有効化しない。全推移的パッケージを直接依存にしない。
+既存JSON（ZIP同梱設定と一致）を初期値とする（2026-12-21に [ADR-106](106-spacing-and-spelling-rules.md) で2つのルールを追加した。現行の値は `packages/api-contract/src/textlint/textlintrc.json`）。インストール済みだが無効の `@textlint-ja/textlint-rule-preset-ai-writing` は自動追加・有効化しない。全推移的パッケージを直接依存にしない。
 
 ```json
 {
