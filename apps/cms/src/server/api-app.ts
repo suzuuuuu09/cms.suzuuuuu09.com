@@ -156,7 +156,8 @@ function getWorkerApiApp(env: Record<string, unknown>) {
 }
 
 /**
- * Daily cron entry for removing unused CMS-owned public copies (ADR-108).
+ * Removes unused CMS-owned public copies (ADR-108). Nothing calls this in
+ * production yet: a Cron Trigger blocks the CI deploy (ADR-110).
  * Skips when GitHub is not configured, and throws when GitHub is configured
  * without both R2 bindings so a misconfiguration fails loudly.
  */
