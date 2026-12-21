@@ -1,6 +1,7 @@
 import { type CmsRpcClient, createCmsRpcClient } from "@cms/api-contract/client";
 import {
   type ArticleDocument,
+  type ArticleListItem,
   type ArticleStatus,
   type ArticleSummary,
   type ArticleSyncState,
@@ -107,21 +108,19 @@ function openArticlePage(articleId: string) {
   window.location.href = `/edit?id=${encodeURIComponent(articleId)}`;
 }
 
-function toSummary(doc: ArticleDocument): ArticleSummary {
-  const { body: _body, frontmatterRaw: _frontmatterRaw, ref: _ref, ...summary } = doc;
-  return summary;
+// Keeps the body: a just-saved article must stay findable by its text (ADR-109).
+function toListItem(doc: ArticleDocument): ArticleListItem {
+  const { frontmatterRaw: _frontmatterRaw, ref: _ref, ...item } = doc;
+  return item;
 }
 
-function upsertArticleSummary(
-  articles: ArticleSummary[],
-  summary: ArticleSummary,
-): ArticleSummary[] {
-  const index = articles.findIndex((item) => item.id === summary.id);
+function upsertListItem(articles: ArticleListItem[], saved: ArticleListItem): ArticleListItem[] {
+  const index = articles.findIndex((item) => item.id === saved.id);
   if (index === -1) {
-    return [summary, ...articles];
+    return [saved, ...articles];
   }
   const next = [...articles];
-  next[index] = summary;
+  next[index] = saved;
   return next;
 }
 
@@ -135,7 +134,7 @@ export default function EditPage({
   const backoffInitialMs = syncTimings?.backoffInitialMs ?? BACKOFF_INITIAL_MS;
   const backoffMaxMs = syncTimings?.backoffMaxMs ?? BACKOFF_MAX_MS;
 
-  const [articles, setArticles] = useState<ArticleSummary[]>([]);
+  const [articles, setArticles] = useState<ArticleListItem[]>([]);
   // True only until the first list answer arrives, so "no articles yet" is
   // not shown as an empty list; later refetches keep the list on screen.
   const [listLoading, setListLoading] = useState(true);
@@ -671,7 +670,7 @@ export default function EditPage({
         drafts: { ...lastSyncStateRef.current.drafts, [doc.id]: doc.revision },
       };
     }
-    setArticles((previous) => upsertArticleSummary(previous, toSummary(doc)));
+    setArticles((previous) => upsertListItem(previous, toListItem(doc)));
     setOpenArticle((previous) => {
       if (!forceReady && (previous.status !== "ready" || previous.id !== doc.id)) {
         return previous;

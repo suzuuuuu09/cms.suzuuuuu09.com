@@ -14,6 +14,7 @@ import {
 import { CmsApiHttpError, createApiErrorBody } from "./errors";
 import {
   type ArticleDocument,
+  type ArticleListItem,
   type ArticleSummary,
   type ArticleSyncState,
   type ArticleVersion,
@@ -129,7 +130,7 @@ export interface CmsApiHandlers {
   listArticles(
     principal: CmsApiPrincipal,
     query: ListArticlesQuery,
-  ): Promise<{ items: ArticleSummary[]; meta: ListArticlesMeta }>;
+  ): Promise<{ items: ArticleListItem[]; meta: ListArticlesMeta }>;
   getSyncState(principal: CmsApiPrincipal): Promise<ArticleSyncState>;
   getArticle(principal: CmsApiPrincipal, query: GetArticleQuery): Promise<ArticleDocument>;
   /** Articles whose body refers to the given one, in their current draft or published text. */

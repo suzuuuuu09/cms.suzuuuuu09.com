@@ -2,7 +2,7 @@
 import { CompletionContext } from "@codemirror/autocomplete";
 import { markdown } from "@codemirror/lang-markdown";
 import { ensureSyntaxTree } from "@codemirror/language";
-import type { ArticleSummary, ArticleType } from "@cms/api-contract/schemas";
+import type { ArticleListItem, ArticleType } from "@cms/api-contract/schemas";
 import { EditorSelection, EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { afterEach, describe, expect, it } from "vite-plus/test";
@@ -16,7 +16,7 @@ afterEach(() => {
   }
 });
 
-function article(id: string, type: ArticleType, slug: string, title: string): ArticleSummary {
+function article(id: string, type: ArticleType, slug: string, title: string): ArticleListItem {
   return {
     id,
     type,
@@ -39,7 +39,10 @@ const articles = [
     "exhibit-tgs-2025",
     "東京ゲームショウ2025に出展した",
   ),
-  article("product/ARM STRIKE.md", "product", "arm-strike", "ARM STRIKE"),
+  {
+    ...article("product/ARM STRIKE.md", "product", "arm-strike", "ARM STRIKE"),
+    body: "展示会のために作った。",
+  },
   article("profile.md", "page", "profile", "プロフィール"),
 ];
 
@@ -86,6 +89,10 @@ describe("article reference completion", () => {
     expect(complete("[[tgs|").result?.options.map((o) => o.label)).toEqual([
       "東京ゲームショウ2025に出展した",
     ]);
+  });
+
+  it("does not offer an article for a word only its body has", () => {
+    expect(complete("[[展示会|").result?.options).toEqual([]);
   });
 
   it("replaces [[ with the article's full URL, which the site shows as a link card", () => {

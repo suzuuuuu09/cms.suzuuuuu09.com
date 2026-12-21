@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import type { ArticleSummary, ArticleType } from "@cms/api-contract/schemas";
+import type { ArticleListItem, ArticleSummary, ArticleType } from "@cms/api-contract/schemas";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
@@ -20,8 +20,8 @@ function article(
   id: string,
   type: ArticleType,
   title: string,
-  extra: Partial<ArticleSummary> = {},
-): ArticleSummary {
+  extra: Partial<ArticleListItem> = {},
+): ArticleListItem {
   return {
     id,
     type,
@@ -164,6 +164,16 @@ describe("finding articles in the list", () => {
 
     list.search("blog/hidden");
     expect(list.titles()).toEqual(["かきく"]);
+  });
+
+  it("finds an article by a word only its body has", () => {
+    const list = renderList(null, [
+      ...blogPosts,
+      article("blog/body.md", "blog", "さしす", { body: "本文だけの合言葉" }),
+    ]);
+
+    list.search("合言葉");
+    expect(list.titles()).toEqual(["さしす"]);
   });
 
   it("narrows by publication status and tag", () => {

@@ -2,6 +2,7 @@
 // one draft lifecycle per article (ADR-055, ADR-059).
 import {
   type ArticleDocument,
+  type ArticleListItem,
   type ArticleSummary,
   type ArticleSyncState,
   type ArticleVersion,
@@ -673,7 +674,7 @@ export function createGitHubArticleHandlers(
     listArticles(
       _principal: CmsApiPrincipal,
       query: ListArticlesQuery,
-    ): Promise<{ items: ArticleSummary[]; meta: ListArticlesMeta }> {
+    ): Promise<{ items: ArticleListItem[]; meta: ListArticlesMeta }> {
       return translateErrors(async () => {
         if (query.removed) {
           // Status and tag describe live articles, so only keyword and type apply here.

@@ -371,6 +371,16 @@ describe("EditPage common polling and selective refetch", () => {
 
     expect(backend.counts.patch).toBe(1);
     expect(backend.counts.item).toBe(beforeItem);
+
+    // Nor the list, so what was just saved has to be searchable without it (ADR-109).
+    expect(backend.counts.list).toBe(1);
+    const search = host.querySelector<HTMLInputElement>('input[type="search"]')!;
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+      search,
+      "自タブ保存",
+    );
+    act(() => search.dispatchEvent(new Event("input", { bubbles: true })));
+    expect(host.querySelector('li a[href*="open.md"]')).not.toBeNull();
   });
 
   it("pauses polling while hidden and polls immediately when visible again", async () => {

@@ -1,5 +1,6 @@
 import {
   type ArticleDocument,
+  type ArticleListItem,
   type ArticleSummary,
   type ArticleSyncState,
   type ArticleVersion,
@@ -374,7 +375,7 @@ export function createMockArticleHandlers(options: MockArticleStoreOptions = {})
     async listArticles(
       _principal: CmsApiPrincipal,
       query: ListArticlesQuery,
-    ): Promise<{ items: ArticleSummary[]; meta: ListArticlesMeta }> {
+    ): Promise<{ items: ArticleListItem[]; meta: ListArticlesMeta }> {
       if (query.removed) {
         return listPage(removedDocuments(), { ...query, status: undefined, tag: undefined });
       }
