@@ -236,4 +236,43 @@ describe("CJK spacing on manual save (ADR-075)", () => {
     expect(patchCalls[0]?.body).toBe("日本語APIX");
     expect(host.textContent).not.toContain("整形");
   });
+
+  it("removes U+200B on manual save and restores it in one undo", async () => {
+    const id = "blog/zwsp-undo.md";
+    await clearUnsyncedChange(id);
+    const remote = makeDoc({ id, body: "日本語\u200bAPI" });
+    const { client, patchCalls } = createFakeClient(async (input) =>
+      jsonOk(
+        makeDoc({
+          id,
+          body: String(input.body),
+          frontmatterRaw: String(input.frontmatterRaw),
+          revision: "rev-2",
+        }),
+      ),
+    );
+
+    const { handle, host, view } = await mountEditor({
+      articleId: id,
+      articleType: "blog",
+      remote,
+      client,
+      syncTimings: { ...FAST_TIMINGS, remoteSaveDelayMs: 5_000, remoteSaveMaxWaitMs: 10_000 },
+    });
+
+    await typeAtEnd(view, "X");
+    await act(async () => {
+      findSaveButton(host)?.click();
+      await wait(40);
+    });
+
+    expect(patchCalls.at(-1)?.body).toBe("日本語 APIX");
+    expect(handle.getMarkdown()).toBe("日本語 APIX");
+
+    await act(async () => {
+      undo(view);
+    });
+
+    expect(handle.getMarkdown()).toBe("日本語\u200bAPIX");
+  });
 });

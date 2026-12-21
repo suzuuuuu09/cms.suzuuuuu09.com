@@ -43,7 +43,7 @@
 | [072](072-r2-asset-index-and-orphan-cleanup.md) | R2アセットの索引・一覧・孤立判定・削除・再構築（PR 1 は API、Web UI は PR 2） | Accepted |
 | [073](073-settings-schema-and-api.md) | 設定スキーマ・設定API・設定画面UI（専用ブランチへの条件付き保存、PR 2 で画像変換へ反映） | Accepted |
 | [074](074-preview-in-editor.md) | エディターへの公開前プレビュー組み込み（ヘッダーの切替でその時点の本文を1回だけ共有パッケージのブラウザ描画で表示する） | Accepted |
-| [075](075-cjk-spacing-on-manual-save.md) | 手動保存時のCJKスペース整形（「保存」ボタンでだけ本文を整形し、件数表示と1回の取り消しで差分確認に代える） | Accepted |
+| [075](075-cjk-spacing-on-manual-save.md) | 手動保存時のCJKスペース整形とゼロ幅スペースの削除（「保存」ボタンでだけ本文を整形し、件数表示と1回の取り消しで差分確認に代える） | Accepted |
 | [076](076-link-title-on-paste.md) | URL貼り付け・ドロップ時のリンクタイトル取得（Web限定の取得APIとSSRF・サイズ制限、エディターでのリンク置き換え） | Accepted |
 | [077](077-cli-image-upload.md) | CLIの画像アップロードとBunでの変換（`cms image upload` だけをBunで動かし、保存済みの画像設定で変換する） | Accepted |
 | [078](078-browser-textlint.md) | ブラウザでのtextlintの実行方式（script-compilerで生成したWeb Workerを入力停止1秒後に実行し、CodeMirrorに警告を表示する） | Accepted |

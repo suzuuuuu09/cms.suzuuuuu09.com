@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { parseArgs, type ParseArgsOptionsConfig } from "node:util";
 import { MAX_ASSET_UPLOAD_BYTES, imageReferenceForKey } from "@cms/api-contract/assets";
-import { formatCjkSpacing } from "@cms/api-contract/formatting";
+import { formatBody } from "@cms/api-contract/formatting";
 import {
   type ArticleDocument,
   type ArticleStatus,
@@ -240,7 +240,7 @@ async function readBody(
   }
 
   // Same rule as the Web's manual save (ADR-075); the saved body comes back in the output.
-  return formatCjkSpacing(body.replace(/\r\n/g, "\n")).text;
+  return formatBody(body.replace(/\r\n/g, "\n")).text;
 }
 
 // Picked field by field, so a field added to the API does not change the CLI's output.

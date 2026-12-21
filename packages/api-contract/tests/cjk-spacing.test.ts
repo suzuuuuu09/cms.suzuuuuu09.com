@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { formatCjkSpacing, type TextEdit } from "../src/formatting";
+import { formatBody, formatCjkSpacing, type TextEdit } from "../src/formatting";
 
 function applyEdits(body: string, edits: TextEdit[]): string {
   let result = "";
@@ -94,5 +94,75 @@ describe("formatCjkSpacing", () => {
       { from: 5, to: 5, insert: " " },
       { from: 12, to: 12, insert: " " },
     ]);
+  });
+});
+
+const formatBodyCases: Array<[input: string, expected: string]> = [
+  ["本文\u200bの中", "本文の中"],
+  ["## 見出し\u200bテスト", "## 見出しテスト"],
+  ["- 項目\u200b1\n- 項目\u200b2", "- 項目 1\n- 項目 2"],
+  ["- 親\n    - 子\u200b\n    続き\u200b", "- 親\n    - 子\n    続き"],
+  ["- 親\n\n    段落\u200b", "- 親\n\n    段落"],
+  ["1. 親\n    子\u200b\n\n1) 親\n    子\u200b", "1. 親\n    子\n\n1) 親\n    子"],
+  ["**太字\u200b**です", "**太字**です"],
+  ["あ\u200b\u200b\u200bい", "あい"],
+  ["日本\u200bAPI", "日本 API"],
+  ["日本 \u200b API", "日本 API"],
+  ["\u200b本文\u200b", "本文"],
+  ["\u200b", ""],
+  ["```\nコード\u200b\n```\n外\u200b", "```\nコード\u200b\n```\n外"],
+  ["~~~\nコード\u200b\n~~~\n外\u200b", "~~~\nコード\u200b\n~~~\n外"],
+  ["    コード\u200b\n    2行目\u200b\n\n外\u200b", "    コード\u200b\n    2 行目\u200b\n\n外"],
+  ["段落\n\n\tタブ\u200b", "段落\n\n\tタブ\u200b"],
+  ["- 親\n\n段落\n\n    コード\u200b", "- 親\n\n段落\n\n    コード\u200b"],
+  ["- 親\n\n```\n- 偽\n```\n\n    コード\u200b", "- 親\n\n```\n- 偽\n```\n\n    コード\u200b"],
+  ["`コード\u200b`と外\u200b", "`コード\u200b` と外"],
+  ["https://example.com/a\u200bb 外\u200b", "https://example.com/a\u200bb 外"],
+  ["[ラベル\u200b](https://example.com/a\u200bb)", "[ラベル](https://example.com/a\u200bb)"],
+  ["![代替\u200b](images/a\u200b.png)", "![代替](images/a\u200b.png)"],
+  [
+    "[`コード\u200b`とラベル\u200b](https://example.com/a\u200bb)",
+    "[`コード\u200b`とラベル](https://example.com/a\u200bb)",
+  ],
+  [
+    "[![内側\u200b](inner\u200b.png)](https://example.com/outer\u200b)",
+    "[![内側](inner\u200b.png)](https://example.com/outer\u200b)",
+  ],
+  ["![[画像\u200b.png]]", "![[画像\u200b.png]]"],
+  ["[[記事\u200b名]]", "[[記事\u200b名]]"],
+  [
+    "[リンク\u200b][ref]\n\n[ref]: https://example.com/\u200ba",
+    "[リンク][ref]\n\n[ref]: https://example.com/\u200ba",
+  ],
+  [
+    "[用語\u200b名][]と[用語\u200b名]\n\n[用語\u200b名]: https://example.com",
+    "[用語\u200b名][] と [用語\u200b名]\n\n[用語\u200b名]: https://example.com",
+  ],
+  ["本文[^1]\n\n[^1]: 脚注の\u200b本文", "本文[^1]\n\n[^1]: 脚注の本文"],
+  [
+    "[^1]: 脚注の\u200b[リンク\u200b](https://a\u200b.com)と`コード\u200b`",
+    "[^1]: 脚注の[リンク](https://a\u200b.com)と`コード\u200b`",
+  ],
+  ['<img src="a\u200b.png">外\u200b', '<img src="a\u200b.png">外'],
+  ["#タグ\u200b名", "#タグ名"],
+  ["\u{1f468}\u200d\u{1f469}\u200d\u{1f467}", "\u{1f468}\u200d\u{1f469}\u200d\u{1f467}"],
+];
+
+describe("formatBody", () => {
+  it.each(formatBodyCases)("%j -> %j", (input, expected) => {
+    const { text, edits } = formatBody(input);
+
+    expect(text).toBe(expected);
+    expect(applyEdits(input, edits)).toBe(text);
+    for (let i = 1; i < edits.length; i += 1) {
+      expect(edits[i]!.from).toBeGreaterThanOrEqual(edits[i - 1]!.to);
+    }
+    expect(formatBody(text)).toEqual({ text, edits: [] });
+  });
+
+  it("matches formatCjkSpacing when there is no U+200B", () => {
+    for (const [input] of cases) {
+      expect(formatBody(input)).toEqual(formatCjkSpacing(input));
+    }
   });
 });

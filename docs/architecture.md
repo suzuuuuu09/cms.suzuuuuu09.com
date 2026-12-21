@@ -29,7 +29,7 @@ flowchart TD
 | 公開 | 明示操作、PRなしSquash相当コミット、既存デプロイ経路、リンク整合。[ADR-040](decisions/040-publication-and-references.md) |
 | アセット | ブラウザ変換、非公開下書きR2と既存公開R2。アップロードAPI（Web・CLI共通）は、予約を通したうえで非公開下書きR2へ保存し冪等に記録する。取得APIも同じ認証境界を通して保存済みのアセットを返し、同一オリジンの画像参照でも読める。エディターからのアップロードUIは、選択・貼り付け・ドロップ、進捗・キャンセル・再試行、参照挿入を受け持つ。実装の進み具合は[実装計画](implementation-plan.md)を参照する。[ADR-041](decisions/041-media-storage-and-conversion.md)、[ADR-068](decisions/068-r2-image-upload.md)、[ADR-069](decisions/069-r2-asset-download.md)、[ADR-070](decisions/070-browser-image-upload-ui.md) |
 | 共通処理・プレビュー | ポートフォリオ側管理 `@suzuuuuu09/portfolio-core`（`Apache-2.0`、7 exports：`/schema`・`/assets`・`/publication`・`/markdown`・`/browser`・`/styles`・Node用 `/node`）、ブラウザ安全プレビュー。編集画面ヘッダーの切替でその時点の本文を1回だけ描画する公開前プレビューも組み込み済み（本番で表示を確認済み。スマホでのスクロール・KaTeXフォントの読み込み・端末負荷は未検証）。[ADR-042](decisions/042-shared-package-and-preview.md)、[ADR-049](decisions/049-phase1-portfolio-core-design.md)、[ADR-074](decisions/074-preview-in-editor.md) |
-| 校正・整形 | Web Worker textlint、保存時CJKスペース整形、URLタイトル取得。[ADR-044](decisions/044-lint-and-link-title.md) |
+| 校正・整形 | Web Worker textlint、保存時のCJKスペース整形とゼロ幅スペースの削除、URLタイトル取得。[ADR-044](decisions/044-lint-and-link-title.md)、[ADR-075](decisions/075-cjk-spacing-on-manual-save.md) |
 | 履歴・設定 | 差分閲覧・下書き復元、端末間同期。設定は専用ブランチに保存する。[ADR-045](decisions/045-history-and-settings.md)、[ADR-066](decisions/066-settings-storage.md) |
 
 CLIはTypeScript / Node.js 24 / Hono RPCで実装し（[ADR-064](decisions/064-cli-minimum.md)）、Web UIと共通のAPI（`@cms/api-contract`）を利用する。AccessアプリケーションとJWTのaudで権限を分離し、CLIは下書き編集・画像アップロード・読み取りに限定する。本文のローカル入出力・textlint・画像変換は端末側で行う。GitHubを正本とし、書き込み時のリビジョン不一致は拒否する。[ADR-047](decisions/047-cli-design.md)、[ADR-048](decisions/048-phase0-monorepo-and-api-boundary.md)。

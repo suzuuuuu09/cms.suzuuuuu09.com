@@ -546,3 +546,237 @@ export function formatCjkSpacing(body: string): { text: string; edits: TextEdit[
 
   return { text, edits: uniqueEdits };
 }
+
+function applyTextEdits(body: string, edits: TextEdit[]): string {
+  let text = "";
+  let cursor = 0;
+  for (const edit of edits) {
+    text += body.slice(cursor, edit.from);
+    text += edit.insert;
+    cursor = edit.to;
+  }
+  text += body.slice(cursor);
+  return text;
+}
+
+function mergeRanges(
+  ranges: ReadonlyArray<{ start: number; end: number }>,
+): Array<{ start: number; end: number }> {
+  const sorted = [...ranges].sort((a, b) => a.start - b.start || a.end - b.end);
+  const merged: Array<{ start: number; end: number }> = [];
+
+  for (const range of sorted) {
+    if (range.start >= range.end) {
+      continue;
+    }
+    const previous = merged.at(-1);
+    if (previous !== undefined && range.start <= previous.end) {
+      previous.end = Math.max(previous.end, range.end);
+    } else {
+      merged.push({ start: range.start, end: range.end });
+    }
+  }
+
+  return merged;
+}
+
+function collectIndentedCodeRanges(
+  body: string,
+  fencedRanges: ReadonlyArray<{ start: number; end: number }>,
+): Array<{ start: number; end: number }> {
+  const ranges: Array<{ start: number; end: number }> = [];
+  let inList = false;
+  let prevBlank = true;
+  let prevIndentedCode = false;
+  let fencedIndex = 0;
+
+  let lineStart = 0;
+  while (lineStart < body.length) {
+    const lineEndIndex = body.indexOf("\n", lineStart);
+    const lineEnd = lineEndIndex === -1 ? body.length : lineEndIndex;
+    const line = body.slice(lineStart, lineEnd);
+
+    while (fencedIndex < fencedRanges.length && fencedRanges[fencedIndex]!.end <= lineStart) {
+      fencedIndex += 1;
+    }
+    const currentFence = fencedRanges[fencedIndex];
+    if (
+      currentFence !== undefined &&
+      lineStart >= currentFence.start &&
+      lineStart < currentFence.end
+    ) {
+      // A top-level fence after a blank line exits a preceding list.
+      if (prevBlank && !/^[ \t]/.test(line)) {
+        inList = false;
+      }
+      prevBlank = false;
+      prevIndentedCode = false;
+      if (lineEndIndex === -1) {
+        break;
+      }
+      lineStart = lineEndIndex + 1;
+      continue;
+    }
+
+    const isBlank = /^[ \t\r]*$/.test(line);
+    const isIndented = /^(?: {4}|\t)/.test(line);
+    const isListItem = /^ {0,3}(?:[-*+]|\d+[.)])(?:[ \t]|$)/.test(line);
+
+    if (isBlank) {
+      prevBlank = true;
+      prevIndentedCode = false;
+    } else if (isIndented && !inList && (prevBlank || prevIndentedCode)) {
+      ranges.push({ start: lineStart, end: lineEnd });
+      prevBlank = false;
+      prevIndentedCode = true;
+    } else {
+      if (isListItem) {
+        inList = true;
+      } else if (prevBlank && !/^[ \t]/.test(line)) {
+        inList = false;
+      }
+      prevBlank = false;
+      prevIndentedCode = false;
+    }
+
+    if (lineEndIndex === -1) {
+      break;
+    }
+    lineStart = lineEndIndex + 1;
+  }
+
+  return ranges;
+}
+
+function collectZwspProtectedRanges(
+  body: string,
+  includeIndentedCode: boolean,
+): Array<{ start: number; end: number }> {
+  const protectedRanges = collectProtectedRanges(body);
+  const ranges: Array<{ start: number; end: number }> = [];
+
+  for (const range of protectedRanges) {
+    if (range.kind === "link" || range.kind === "image") {
+      const contentStart = range.start + (range.kind === "image" ? 2 : 1);
+      const bracketClose = findClosingBracket(body, contentStart);
+      if (bracketClose === -1) {
+        ranges.push({ start: range.start, end: range.end });
+        continue;
+      }
+
+      // Shortcut and collapsed references use the label itself as the definition's
+      // name, so changing it would break the link.
+      const destination = body.slice(bracketClose + 1, range.end);
+      if (destination === "" || destination === "[]") {
+        ranges.push({ start: range.start, end: range.end });
+        continue;
+      }
+
+      // Preserve the destination/reference side from the closing `]`, while
+      // letting prose inside the label/alt text be stripped (keeping nested constructs).
+      ranges.push({ start: bracketClose, end: range.end });
+      const nested = collectZwspProtectedRanges(body.slice(contentStart, bracketClose), false);
+      for (const subRange of nested) {
+        ranges.push({ start: contentStart + subRange.start, end: contentStart + subRange.end });
+      }
+    } else if (range.kind === "definition") {
+      const lineText = body.slice(range.start, range.end);
+      const match = /^ {0,3}\[([^\]\n]+)\]:/.exec(lineText);
+      if (match !== null && match[1]?.startsWith("^")) {
+        const prefixEnd = range.start + match[0].length;
+        ranges.push({ start: range.start, end: prefixEnd });
+        const nested = collectZwspProtectedRanges(body.slice(prefixEnd, range.end), false);
+        for (const subRange of nested) {
+          ranges.push({ start: prefixEnd + subRange.start, end: prefixEnd + subRange.end });
+        }
+      } else {
+        ranges.push({ start: range.start, end: range.end });
+      }
+    } else if (range.kind === "tag") {
+      const contentStart = range.start + 1;
+      const nested = collectZwspProtectedRanges(body.slice(contentStart, range.end), false);
+      for (const subRange of nested) {
+        ranges.push({ start: contentStart + subRange.start, end: contentStart + subRange.end });
+      }
+    } else {
+      ranges.push({ start: range.start, end: range.end });
+    }
+  }
+
+  // Indented code is preserved only for U+200B stripping; ADR-075 intentionally
+  // does not protect it during CJK spacing.
+  if (includeIndentedCode) {
+    const fencedRanges = protectedRanges.filter((range) => range.kind === "fencedCode");
+    ranges.push(...collectIndentedCodeRanges(body, fencedRanges));
+  }
+
+  return mergeRanges(ranges);
+}
+
+export function formatBody(body: string): { text: string; edits: TextEdit[] } {
+  const preservedRanges = collectZwspProtectedRanges(body, true);
+
+  let stripped = "";
+  const kept: number[] = [];
+  const removed = new Set<number>();
+  let rangeIndex = 0;
+
+  for (let i = 0; i < body.length; i += 1) {
+    while (rangeIndex < preservedRanges.length && preservedRanges[rangeIndex]!.end <= i) {
+      rangeIndex += 1;
+    }
+    const currentRange = preservedRanges[rangeIndex];
+    const inPreserved =
+      currentRange !== undefined && i >= currentRange.start && i < currentRange.end;
+
+    if (!inPreserved && body[i] === "\u200b") {
+      removed.add(i);
+      continue;
+    }
+
+    stripped += body[i];
+    kept.push(i);
+  }
+
+  const spacingResult = formatCjkSpacing(stripped);
+  if (removed.size === 0) {
+    return spacingResult;
+  }
+
+  // Map stripped edits back to original coordinates so removed U+200B characters
+  // touching an edit boundary are absorbed into that edit instead of colliding.
+  const mappedEdits: TextEdit[] = spacingResult.edits.map((edit) => ({
+    from: edit.from === 0 ? 0 : kept[edit.from - 1]! + 1,
+    to: edit.to === stripped.length ? body.length : kept[edit.to]!,
+    insert: edit.insert,
+  }));
+
+  const edits: TextEdit[] = [];
+  let editIndex = 0;
+  let i = 0;
+
+  while (i < body.length) {
+    const nextEdit = mappedEdits[editIndex];
+    if (nextEdit !== undefined && i === nextEdit.from) {
+      edits.push(nextEdit);
+      editIndex += 1;
+      if (nextEdit.to > i) {
+        i = nextEdit.to;
+      }
+      continue;
+    }
+
+    if (removed.has(i)) {
+      const start = i;
+      while (i < body.length && removed.has(i) && (nextEdit === undefined || i < nextEdit.from)) {
+        i += 1;
+      }
+      edits.push({ from: start, to: i, insert: "" });
+      continue;
+    }
+
+    i += 1;
+  }
+
+  return { text: applyTextEdits(body, edits), edits };
+}
