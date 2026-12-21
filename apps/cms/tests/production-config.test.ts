@@ -1,5 +1,6 @@
 import { generateKeyPairSync } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { createFakePublicCopies } from "./fake-public-copies";
 import {
   TEST_CLI_AUD,
   TEST_CLI_HOST,
@@ -21,8 +22,6 @@ vi.mock("../durable-objects/write-coordinator", () => ({
   replaceIndexedScopeAssets: async () => undefined,
   protectPublicCopies: async () => ({ ok: true as const }),
   trackPublicCopy: async () => undefined,
-  beginPublicCopySweep: async () => ({ tracked: [], claims: [] }),
-  finishPublicCopySweep: async () => undefined,
 }));
 
 const testAuth = useTestAuth();
@@ -197,8 +196,9 @@ describe("production build configuration guards", () => {
   describe("the scheduled public copy sweep", () => {
     async function loadSweep() {
       vi.resetModules();
-      const { runPublicCopySweep } = await import("../src/server/api-app");
-      return runPublicCopySweep;
+      const { runPublicCopySweep } = await import("../src/server/r2/run-public-copy-sweep");
+      return (env: Record<string, unknown>) =>
+        runPublicCopySweep(env, createFakePublicCopies().store);
     }
 
     it("fails in production when the GitHub variables are unset", async () => {

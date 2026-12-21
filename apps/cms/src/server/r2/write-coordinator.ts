@@ -1,4 +1,4 @@
-import { DurableObject } from "cloudflare:workers";
+import { DurableObject, type DurableObjectContext } from "cloudflare:workers";
 import { readR2Usage } from "./usage";
 import {
   assertValidR2Write,
@@ -18,6 +18,7 @@ import {
   type SweepClaim,
   type SweepResult,
 } from "./public-copies";
+import { nextPublicCopySweepAt, runPublicCopySweep } from "./run-public-copy-sweep";
 
 interface CoordinatorEnv {
   R2_USAGE_ACCOUNT_ID?: string;
@@ -42,6 +43,40 @@ export class WriteCoordinatorObject extends DurableObject<CoordinatorEnv> {
   private readonly publicCopies = createPublicCopies(this.ctx.storage.sql, (fn) =>
     this.ctx.storage.transactionSync(fn),
   );
+
+  constructor(ctx: DurableObjectContext, env: CoordinatorEnv) {
+    super(ctx, env);
+    void ctx.blockConcurrencyWhile(() => this.scheduleFirstSweep());
+  }
+
+  /** A throw here would block every upload and publish, so a failure waits for the next start. */
+  private async scheduleFirstSweep(): Promise<void> {
+    try {
+      if ((await this.ctx.storage.getAlarm()) === null) {
+        await this.ctx.storage.setAlarm(nextPublicCopySweepAt(Date.now()));
+      }
+    } catch (error) {
+      console.error("public-copy-sweep could not be scheduled.", error);
+    }
+  }
+
+  /**
+   * The daily public-copy sweep (ADR-108). A Cron Trigger would block the CI
+   * deploy (ADR-110). The next run is set first and a failure is not rethrown,
+   * because alarm retries stop for good after a few failures.
+   */
+  async alarm(): Promise<void> {
+    await this.ctx.storage.setAlarm(nextPublicCopySweepAt(Date.now()));
+
+    try {
+      await runPublicCopySweep(this.env as Record<string, unknown>, {
+        beginSweep: (limit) => this.beginPublicCopySweep(limit),
+        finishSweep: (results) => this.finishPublicCopySweep(results),
+      });
+    } catch (error) {
+      console.error("public-copy-sweep did not finish; it runs again tomorrow.", error);
+    }
+  }
 
   async reserve(write: R2Write): Promise<ReservationResult> {
     assertValidR2Write(write);

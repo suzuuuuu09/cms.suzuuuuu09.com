@@ -17,7 +17,7 @@ export interface SweepArticle {
 export interface PublicCopySweepDeps {
   publicBucket: AssetBucket;
   draftBucket: AssetBucket;
-  copies: PublicCopyStore;
+  copies: Pick<PublicCopyStore, "beginSweep" | "finishSweep">;
   /** Main and draft texts; must throw rather than return a partial list. */
   readArticles: () => Promise<SweepArticle[]>;
   now?: () => number;

@@ -22,7 +22,7 @@ export interface PublicationAssetPlan {
 /** Couples the public bucket with its copy tracker so writes cannot bypass sweep protection (ADR-108). */
 export interface PublicStorage {
   bucket: AssetBucket;
-  copies: PublicCopyStore;
+  copies: Pick<PublicCopyStore, "protect" | "track">;
 }
 
 export interface PublicationAssetBuckets {

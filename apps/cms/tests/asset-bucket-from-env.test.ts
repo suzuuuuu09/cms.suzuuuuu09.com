@@ -1,17 +1,6 @@
-import { describe, expect, it, vi } from "vite-plus/test";
-import { assetBucketFromEnv } from "../src/server/api-app";
+import { describe, expect, it } from "vite-plus/test";
+import { assetBucketFromEnv } from "../src/server/r2/buckets-from-env";
 import { FakeAssetBucket } from "./fake-asset-bucket";
-
-// The reservation binding exists only inside a Worker (ADR-067); these tests
-// only read the bucket binding out of the environment, so a permissive
-// stand-in is enough to load the module.
-vi.mock("../durable-objects/write-coordinator", () => ({
-  reserveR2Write: async () => ({ ok: true as const, reservationId: 1 }),
-  protectPublicCopies: async () => ({ ok: true as const }),
-  trackPublicCopy: async () => {},
-  beginPublicCopySweep: async () => ({ tracked: [], claims: [] }),
-  finishPublicCopySweep: async () => {},
-}));
 
 describe("the DRAFT_ASSETS binding read from the environment (ADR-068)", () => {
   it("stays unconfigured when DRAFT_ASSETS is absent", () => {

@@ -7,12 +7,15 @@ declare module "cloudflare:workers" {
     protected readonly env: Env;
   }
 
-  interface DurableObjectContext {
+  export interface DurableObjectContext {
+    blockConcurrencyWhile<T>(callback: () => Promise<T>): Promise<T>;
     storage: {
       sql: { exec(query: string, ...params: unknown[]): { toArray(): unknown[] } };
       // Mirrors DurableObjectStorage in @cloudflare/workers-types; the asset
       // index migration must run inside it to stay atomic (ADR-092).
       transactionSync<T>(closure: () => T): T;
+      getAlarm(): Promise<number | null>;
+      setAlarm(scheduledTime: number): Promise<void>;
     };
   }
 }
