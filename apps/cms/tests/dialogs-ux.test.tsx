@@ -481,6 +481,10 @@ describe("recent deploy status after the publish dialog closes (ADR-086 Decision
       });
       expect(loadDeployStatus).toHaveBeenCalledTimes(1);
       expect(list.textContent).toContain("デプロイ中");
+      // Routine states are plain words; only a failure gets a badge (ADR-105).
+      const badgeLabels = () =>
+        [...list.querySelectorAll(".rounded-sm.border")].map((badge) => badge.textContent);
+      expect(badgeLabels()).toEqual([]);
 
       await act(async () => {
         buttonNamed(dialog, "閉じる")?.click();
@@ -492,7 +496,8 @@ describe("recent deploy status after the publish dialog closes (ADR-086 Decision
       });
 
       expect(loadDeployStatus).toHaveBeenCalledTimes(2);
-      expect(list.textContent).toContain("デプロイ失敗");
+      expect(badgeLabels()).toEqual(["デプロイ失敗"]);
+      expect(list.querySelector(".rounded-sm.border")?.className).toContain("bg-destructive");
       const link = list.querySelector<HTMLAnchorElement>(`a[href="${RUN_URL}"]`);
       expect(link?.textContent).toContain("GitHub の実行を見る");
     } finally {

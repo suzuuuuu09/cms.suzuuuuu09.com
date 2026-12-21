@@ -130,11 +130,11 @@ function formatUpdatedAt(iso: string): string {
   return new Date(iso).toLocaleString("ja-JP", { dateStyle: "medium", timeStyle: "short" });
 }
 
-// The recent deploy result rides beside the publication badge (ADR-086
+// The recent deploy result rides beside the publication state (ADR-086
 // Decision 4), in the same four states ADR-083 settled on: checking,
 // success, failure with a link to the run, or unknown when GitHub's state
 // could not be read.
-function deployBadge(deploy: RecentDeployStatus): { label: string; failed: boolean } {
+function deployLabel(deploy: RecentDeployStatus): { label: string; failed: boolean } {
   const status = deploy.status?.status;
   if (status === undefined || status === "pending") {
     return { label: "デプロイ中", failed: false };
@@ -432,7 +432,7 @@ export function ArticleList({
           const staggerDelay =
             entrance && !entrance.fadeOnly ? LIST_ENTER_DELAYS[index] : undefined;
           const deploy = view.removed ? undefined : deploySnapshot.get(article.id);
-          const badge = deploy ? deployBadge(deploy) : null;
+          const deployState = deploy ? deployLabel(deploy) : null;
           // Only a failure carries a run to link to; `unknown` stops
           // polling without one (ADR-083), so its rows get no link.
           const runUrl = deploy?.status?.status === "failure" ? deploy.status.runUrl : null;
@@ -483,11 +483,11 @@ export function ArticleList({
                   )}
                   {/* A failed deploy keeps the filled red mark: it is the one state that asks for action,
                       and red text alone falls under 4.5:1 on the open row's fill. */}
-                  {badge &&
-                    (badge.failed ? (
-                      <Badge variant="destructive">{badge.label}</Badge>
+                  {deployState &&
+                    (deployState.failed ? (
+                      <Badge variant="destructive">{deployState.label}</Badge>
                     ) : (
-                      <span>{badge.label}</span>
+                      <span>{deployState.label}</span>
                     ))}
                 </span>
                 <span className="flex items-center gap-2 text-xs tabular-nums text-muted-foreground">
