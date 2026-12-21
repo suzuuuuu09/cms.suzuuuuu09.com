@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted（「実行」の Cron Trigger は [ADR-110](110-sweep-by-durable-object-alarm.md) で Durable Object のアラームに置き換えた。アラームは未実装で、それまで掃除は動かない）
+Accepted（「実行」の Cron Trigger は [ADR-110](110-sweep-by-durable-object-alarm.md) で Durable Object のアラームに置き換えた）
 
 ## Date
 
@@ -122,5 +122,5 @@ R2 から消しても、配信用 Worker のキャッシュが最長1年残る�
 
 - CI のトークン（Workers の Editor、`cms-web` のみ）で、Cron Trigger を含むデプロイが通ること。→ 通らなかった（[ADR-110](110-sweep-by-durable-object-alarm.md)）。
 - アカウント全体で、Cron Trigger が無料枠の5件に収まること。→ Cron Trigger を外したので不要。
-- 掃除1回の CPU 時間が、Workers Free の10ミリ秒に収まること。
+- 掃除1回の CPU 時間が、Workers Free の上限に収まること。
 - Cache API に入れたコピーが、指定した1日で切れること。

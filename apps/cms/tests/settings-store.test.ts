@@ -31,8 +31,6 @@ vi.mock("../durable-objects/write-coordinator", () => ({
   replaceIndexedScopeAssets: async () => {},
   protectPublicCopies: async () => ({ ok: true as const }),
   trackPublicCopy: async () => {},
-  beginPublicCopySweep: async () => ({ tracked: [], claims: [] }),
-  finishPublicCopySweep: async () => {},
 }));
 
 const web: CmsApiPrincipal = { actor: "web", email: "owner@example.com", aud: "web-aud" };

@@ -1,7 +1,24 @@
 import { WriteCoordinatorObject } from "../src/server/r2/write-coordinator";
 import type { SweepResult } from "../src/server/r2/public-copies";
 
-export { WriteCoordinatorObject };
+/** Adds only what a test cannot reach from outside: the alarm time and the tracking rows. */
+export class TestWriteCoordinator extends WriteCoordinatorObject {
+  async nextSweepAt(): Promise<number | null> {
+    return this.ctx.storage.getAlarm();
+  }
+
+  async sweepSoon(): Promise<void> {
+    await this.ctx.storage.setAlarm(Date.now() + 500);
+  }
+
+  async markUnusedSince(key: string, unusedSince: number): Promise<void> {
+    this.ctx.storage.sql.exec(
+      "UPDATE public_copies SET unused_since = ? WHERE key = ?",
+      unusedSince,
+      key,
+    );
+  }
+}
 
 interface Env {
   COORDINATOR: {
@@ -9,12 +26,15 @@ interface Env {
     get(
       id: unknown,
     ): Pick<
-      WriteCoordinatorObject,
+      TestWriteCoordinator,
       | "reserve"
       | "protectPublicCopies"
       | "trackPublicCopy"
       | "beginPublicCopySweep"
       | "finishPublicCopySweep"
+      | "nextSweepAt"
+      | "sweepSoon"
+      | "markUnusedSince"
     >;
   };
 }
@@ -29,7 +49,10 @@ export default {
         | { action: "protect"; keys: string[] }
         | { action: "track"; key: string }
         | { action: "beginSweep"; limit: number }
-        | { action: "finishSweep"; results: SweepResult[] };
+        | { action: "finishSweep"; results: SweepResult[] }
+        | { action: "nextSweepAt" }
+        | { action: "sweepSoon" }
+        | { action: "markUnusedSince"; key: string; unusedSince: number };
       switch (payload.action) {
         case "protect":
           return Response.json(await coordinator.protectPublicCopies(payload.keys));
@@ -40,6 +63,14 @@ export default {
           return Response.json(await coordinator.beginPublicCopySweep(payload.limit));
         case "finishSweep":
           await coordinator.finishPublicCopySweep(payload.results);
+          return Response.json({ ok: true });
+        case "nextSweepAt":
+          return Response.json(await coordinator.nextSweepAt());
+        case "sweepSoon":
+          await coordinator.sweepSoon();
+          return Response.json({ ok: true });
+        case "markUnusedSince":
+          await coordinator.markUnusedSince(payload.key, payload.unusedSince);
           return Response.json({ ok: true });
       }
     }

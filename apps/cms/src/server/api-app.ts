@@ -6,9 +6,8 @@ import {
 } from "./auth/access-jwt";
 import { createGitHubArticleHandlers } from "./github/article-store";
 import { createHttpGitHubGateway, loadGitHubAppConfigFromEnv } from "./github/http-gateway";
-import { readSweepArticles } from "./github/sweep-articles";
 import { createMockArticleHandlers } from "./mock/article-store";
-import type { AssetBucket } from "./r2/asset-upload";
+import { assetBucketFromEnv, publicAssetBucketFromEnv } from "./r2/buckets-from-env";
 // The one way to ask for an R2 write reservation (ADR-056, ADR-067). Node-side
 // tests mock this module, since its Durable Object binding only exists in a Worker.
 import {
@@ -20,13 +19,10 @@ import {
   replaceIndexedScopeAssets,
   protectPublicCopies,
   trackPublicCopy,
-  beginPublicCopySweep,
-  finishPublicCopySweep,
 } from "../../durable-objects/write-coordinator";
 import { createLinkTitleFetcher } from "./link-title";
 import type { AssetIndexStore } from "./r2/asset-manager";
-import type { PublicCopyStore } from "./r2/public-copies";
-import { sweepPublicCopies } from "./r2/public-copy-sweep";
+import type { PublicStorage } from "./r2/publication-assets";
 
 export interface CreateCmsServerApiOptions {
   resolveConfig: AccessAuthConfigResolver;
@@ -45,45 +41,9 @@ export function createCmsServerApi({ resolveConfig, handlers }: CreateCmsServerA
 
 let workerApiApp: ReturnType<typeof createCmsServerApi> | undefined;
 
-/**
- * The private draft-asset bucket (ADR-068), read by binding name.
- * An absent or misshapen binding stays undefined so uploads answer 503
- * instead of storing anywhere else; no bucket is created here.
- */
-function assetBucketNamedFromEnv(
-  env: Record<string, unknown>,
-  name: string,
-): AssetBucket | undefined {
-  const bucket = env[name];
-  if (typeof bucket !== "object" || bucket === null) {
-    return undefined;
-  }
-  const candidate = bucket as Partial<AssetBucket>;
-  return typeof candidate.put === "function" &&
-    typeof candidate.head === "function" &&
-    typeof candidate.get === "function"
-    ? (bucket as AssetBucket)
-    : undefined;
-}
-
-export function assetBucketFromEnv(env: Record<string, unknown>): AssetBucket | undefined {
-  return assetBucketNamedFromEnv(env, "DRAFT_ASSETS");
-}
-
-/**
- * The public bucket publishing copies into (ADR-083), read by binding name.
- * Tests may inject an env without the binding; an absent binding is not an
- * error by itself, only a publish that needs a copy answers 503.
- */
-export function publicAssetBucketFromEnv(env: Record<string, unknown>): AssetBucket | undefined {
-  return assetBucketNamedFromEnv(env, "PUBLIC_ASSETS");
-}
-
-const publicCopies: PublicCopyStore = {
+const publicCopies: PublicStorage["copies"] = {
   protect: protectPublicCopies,
   track: trackPublicCopy,
-  beginSweep: beginPublicCopySweep,
-  finishSweep: finishPublicCopySweep,
 };
 
 function createHandlersFromEnv(env: Record<string, unknown>): CmsApiHandlers {
@@ -153,31 +113,6 @@ function getWorkerApiApp(env: Record<string, unknown>) {
     });
   }
   return workerApiApp;
-}
-
-/**
- * Removes unused CMS-owned public copies (ADR-108). Nothing calls this in
- * production yet: a Cron Trigger blocks the CI deploy (ADR-110).
- * Skips when GitHub is not configured, and throws when GitHub is configured
- * without both R2 bindings so a misconfiguration fails loudly.
- */
-export async function runPublicCopySweep(env: Record<string, unknown>): Promise<void> {
-  const config = loadGitHubAppConfigFromEnv(env);
-  if (!config) {
-    return;
-  }
-  const draftBucket = assetBucketFromEnv(env);
-  const publicBucket = publicAssetBucketFromEnv(env);
-  if (!draftBucket || !publicBucket) {
-    throw new Error("DRAFT_ASSETS and PUBLIC_ASSETS bindings are required to sweep public copies.");
-  }
-  const gateway = createHttpGitHubGateway(config);
-  await sweepPublicCopies({
-    publicBucket,
-    draftBucket,
-    copies: publicCopies,
-    readArticles: () => readSweepArticles(gateway),
-  });
 }
 
 export function handleCmsApiRequest(

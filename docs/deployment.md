@@ -237,7 +237,14 @@ Cloudflare の Workers & Pages > `cms-web` > Settings > Variables and Secrets �
 
 ## 使われなくなった公開コピーの掃除
 
-使われなくなった公開コピーを自動で消す掃除（[ADR-108](decisions/108-sweep-unused-public-copies.md)）は、今は動いていない。Cron Trigger があると CI の `deploy` が止まるため外し、Durable Object のアラームに移す（[ADR-110](decisions/110-sweep-by-durable-object-alarm.md)）。それまでは、下の手順で手動で消す。
+`cms-web` は毎日 19:00 UTC（日本時間 4:00）に、CMS が追跡している公開コピーのうち、使われなくなったものを消す（[ADR-108](decisions/108-sweep-unused-public-copies.md)）。Durable Object のアラームで動く（[ADR-110](decisions/110-sweep-by-durable-object-alarm.md)）。
+
+初回のデプロイでは、次を確かめる。
+
+1. CMS で画像の一覧を一度開く。最初のアラームは、Durable Object が使われたときに入る。
+2. 翌日以降、`cms-web` のログか Durable Object のメトリクスで、19:00 UTC のアラームの実行が成功し、CPU 時間の上限で止まっていないこと。
+
+消したキー、消さずに残した理由、掃除の失敗は、`cms-web` のログに `public-copy-sweep` で始まる行として出る。失敗が続いても CMS の画面には出ない。
 
 `cms-web` に Cron Trigger・Queue の受信・Workflow を足さない。足すと、次の自動デプロイから失敗する。
 

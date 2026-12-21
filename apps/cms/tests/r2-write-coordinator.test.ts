@@ -1,10 +1,12 @@
+import { generateKeyPairSync } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { convertV4MiniflareOptions, Miniflare, Response as WorkerResponse } from "miniflare";
 import { build } from "vite-plus";
-import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vite-plus/test";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { ProtectResult, SweepClaim, SweepResult } from "@/server/r2/public-copies";
+import { nextPublicCopySweepAt } from "@/server/r2/run-public-copy-sweep";
 import type { R2Write, ReservationResult } from "@/server/r2/write-ledger";
 
 const HALF_THE_LIMIT = { bytes: 4_000_000_000, classAOperations: 1 };
@@ -18,6 +20,36 @@ const EMPTY_BUCKET = {
   },
   errors: null,
 };
+
+const GITHUB_ENV = {
+  GITHUB_APP_ID: "12345",
+  GITHUB_APP_PRIVATE_KEY: generateKeyPairSync("rsa", { modulusLength: 2048 })
+    .privateKey.export({ type: "pkcs8", format: "pem" })
+    .toString(),
+  GITHUB_CONTENT_OWNER: "owner",
+  GITHUB_CONTENT_REPO: "repo",
+};
+
+/** A content repository whose main has no articles, so every tracked copy is unused. */
+async function answerAsEmptyGitHub(request: { url: string; text(): Promise<string> }) {
+  const { pathname } = new URL(request.url);
+  if (pathname.endsWith("/installation")) {
+    return { id: 1 };
+  }
+  if (pathname.endsWith("/access_tokens")) {
+    return { token: "token", expires_at: "2099-01-01T00:00:00Z" };
+  }
+  if (pathname.includes("/git/matching-refs/")) {
+    return [];
+  }
+  return (await request.text()).includes("refs/heads/main")
+    ? {
+        data: {
+          repository: { ref: { target: { oid: "a", committedDate: "2026-01-01T00:00:00Z" } } },
+        },
+      }
+    : { data: { repository: { blog: { entries: [] }, product: { entries: [] } } } };
+}
 
 let script: string;
 let storageDir: string;
@@ -73,10 +105,14 @@ async function startObservedWorker(
       script,
       compatibilityDate: "2026-02-24",
       bindings,
-      durableObjects: { COORDINATOR: { className: "WriteCoordinatorObject", useSQLite: true } },
+      durableObjects: { COORDINATOR: { className: "TestWriteCoordinator", useSQLite: true } },
+      r2Buckets: ["DRAFT_ASSETS", "PUBLIC_ASSETS"],
       resourcePersistencePath: storageDir,
-      outboundService: () => {
+      outboundService: async (request) => {
         outboundCalls += 1;
+        if (new URL(request.url).pathname !== "/client/v4/graphql") {
+          return WorkerResponse.json(await answerAsEmptyGitHub(request));
+        }
         return WorkerResponse.json(EMPTY_BUCKET, { status: usageStatus });
       },
     }),
@@ -94,7 +130,10 @@ async function startObservedWorker(
         | { action: "protect"; keys: string[] }
         | { action: "track"; key: string }
         | { action: "beginSweep"; limit: number }
-        | { action: "finishSweep"; results: SweepResult[] },
+        | { action: "finishSweep"; results: SweepResult[] }
+        | { action: "nextSweepAt" }
+        | { action: "sweepSoon" }
+        | { action: "markUnusedSince"; key: string; unusedSince: number },
     ): Promise<T> => {
       const response = await started.dispatchFetch("http://localhost/public-copies", {
         method: "POST",
@@ -102,6 +141,7 @@ async function startObservedWorker(
       });
       return (await response.json()) as T;
     },
+    publicBucket: () => started.getR2Bucket("PUBLIC_ASSETS"),
     outboundCalls: () => outboundCalls,
   };
 }
@@ -212,5 +252,84 @@ describe("R2 write coordinator on workerd", () => {
         limit: 10,
       }),
     ).toEqual({ tracked: [key], claims: [] });
+  });
+});
+
+describe("the daily public copy sweep on workerd (ADR-110)", () => {
+  type Client = Awaited<ReturnType<typeof startObservedWorker>>;
+  const key = "assets/unused-1.webp";
+  const nextSweepAt = (client: Client) =>
+    client.publicCopies<number | null>({ action: "nextSweepAt" });
+
+  async function waitForSweep(client: Client) {
+    // The next run is scheduled only once the alarm has fired.
+    await vi.waitFor(
+      async () => {
+        expect(await nextSweepAt(client)).toBe(nextPublicCopySweepAt(Date.now()));
+      },
+      { timeout: 5000, interval: 50 },
+    );
+  }
+
+  async function trackUnusedCopy(client: Client) {
+    const bucket = await client.publicBucket();
+    await bucket.put(key, "body", { customMetadata: { sha256: "a".repeat(64) } });
+    await client.publicCopies({ action: "track", key });
+    await client.publicCopies({
+      action: "markUnusedSince",
+      key,
+      unusedSince: Date.now() - 2 * 24 * 60 * 60 * 1000,
+    });
+    return bucket;
+  }
+
+  it("is scheduled for 04:00 JST as soon as the coordinator is first used", async () => {
+    const client = await startObservedWorker();
+
+    expect(await nextSweepAt(client)).toBe(nextPublicCopySweepAt(Date.now()));
+  });
+
+  it("deletes a copy that stayed unused, then waits for the next day", async () => {
+    const client = await startObservedWorker({ ...CREDENTIALS, ...GITHUB_ENV });
+    const bucket = await trackUnusedCopy(client);
+
+    await client.publicCopies({ action: "sweepSoon" });
+
+    await vi.waitFor(async () => expect(await bucket.head(key)).toBeNull(), { timeout: 5000 });
+    await waitForSweep(client);
+  });
+
+  it("still runs a sweep that came due while the coordinator was stopped", async () => {
+    const before = await startObservedWorker({ ...CREDENTIALS, ...GITHUB_ENV });
+    await trackUnusedCopy(before);
+    await before.publicCopies({ action: "sweepSoon" });
+
+    const client = await startObservedWorker({ ...CREDENTIALS, ...GITHUB_ENV });
+    const bucket = await client.publicBucket();
+    await nextSweepAt(client);
+
+    await vi.waitFor(async () => expect(await bucket.head(key)).toBeNull(), { timeout: 5000 });
+    await waitForSweep(client);
+  });
+
+  it("stays scheduled and deletes nothing when a sweep fails", async () => {
+    // Without the GitHub settings, a production sweep throws.
+    const client = await startObservedWorker();
+    const bucket = await trackUnusedCopy(client);
+
+    await client.publicCopies({ action: "sweepSoon" });
+
+    await waitForSweep(client);
+    expect(await bucket.head(key)).not.toBeNull();
+  });
+});
+
+describe("the time of the next sweep", () => {
+  it.each([
+    ["2026-12-22T18:59:59.999Z", "2026-12-22T19:00:00.000Z"],
+    ["2026-12-22T19:00:00.000Z", "2026-12-23T19:00:00.000Z"],
+    ["2026-12-31T23:00:00.000Z", "2027-01-01T19:00:00.000Z"],
+  ])("after %s is %s", (now, next) => {
+    expect(new Date(nextPublicCopySweepAt(Date.parse(now))).toISOString()).toBe(next);
   });
 });
