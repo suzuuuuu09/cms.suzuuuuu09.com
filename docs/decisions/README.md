@@ -78,6 +78,7 @@
 | [107](107-fail-closed-production-config.md) | 本番ビルドで GitHub・ホスト変数が欠けたら 500 で止める（判定は `import.meta.env.DEV`。ADR-059 の「どれも未設定ならモック」を本番ビルドについて置き換え） | Accepted |
 | [108](108-sweep-unused-public-copies.md) | 使われなくなった公開コピーを1日1回の掃除で消す（CMSが追跡しているコピーだけを main と照合し、公開中は保護する。配信キャッシュの期限は1日。ADR-083 の「失敗しても削除しない」を置き換え） | Accepted |
 | [109](109-search-article-bodies.md) | 記事の検索で本文も対象にする（一覧APIが読み込み済みの本文を Web へ渡してブラウザ内で検索し、GitHub API の呼び出しは増やさない。本文だけの一致は後に並べる） | Accepted |
+| [110](110-sweep-by-durable-object-alarm.md) | 公開コピーの掃除を Cron Trigger ではなく Durable Object のアラームで実行する（Cron があると CI のデプロイが止まるため先に外した。アラームは未実装。ADR-108 の「実行」を置き換え） | Accepted |
 
 ## 過去のADR（統合済み）
 
@@ -124,6 +125,6 @@
 ## 運用
 
 - `Proposed`、`Accepted`、`Superseded by ADR-XXX`、`Deprecated` を使用する。
-- 判断を変更する場合は新ADRを作り、旧ADRに統合先を記す。削除・番号再利用はしない。次の番号は110。
+- 判断を変更する場合は新ADRを作り、旧ADRに統合先を記す。削除・番号再利用はしない。次の番号は111。
 - 仕様は要件、判断と理由はADR、実装順序は実装計画、未検証事項は未決定事項に記録する。Acceptedは実装済みを意味しない。
 - [テンプレート](template.md)

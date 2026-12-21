@@ -237,15 +237,9 @@ Cloudflare の Workers & Pages > `cms-web` > Settings > Variables and Secrets �
 
 ## 使われなくなった公開コピーの掃除
 
-`cms-web` は毎日 19:00 UTC（日本時間 4:00）に、CMS が追跡している公開コピーのうち、使われなくなったものを消す（[ADR-108](decisions/108-sweep-unused-public-copies.md)）。
+使われなくなった公開コピーを自動で消す掃除（[ADR-108](decisions/108-sweep-unused-public-copies.md)）は、今は動いていない。Cron Trigger があると CI の `deploy` が止まるため外し、Durable Object のアラームに移す（[ADR-110](decisions/110-sweep-by-durable-object-alarm.md)）。それまでは、下の手順で手動で消す。
 
-初回のデプロイでは、次を確かめる。
-
-1. アカウント全体の Cron Trigger が、`cms-web` の1件を足しても5件以内であること（Workers Free の上限）。
-2. CI の `deploy` が成功し、`cms-web` の設定の Cron Triggers に `0 19 * * *` があること。
-3. 翌日以降、Cron Trigger の実行が成功し、CPU 時間が10ミリ秒以内であること。
-
-消したキーと、消さずに残した理由は、`cms-web` のログに出る。失敗が続いても CMS の画面には出ない。
+`cms-web` に Cron Trigger・Queue の受信・Workflow を足さない。足すと、次の自動デプロイから失敗する。
 
 配信用 Worker のキャッシュの期限を変えるには、`pnpm --filter @cms/public-assets run deploy` を手元で実行する。既存サイトの画像も配信しているので、利用者の承認を得てから行う。それより前に入ったキャッシュは最長1年残るので、必要なら Cloudflare の画面で Purge Everything を一度だけ行う。
 
