@@ -30,7 +30,7 @@ Preconditions:
 - **タグと並び替え。** `$V browser select 'select[aria-label="タグ"]' cms` で `cms` の付いた記事だけが残る。空の値に戻し、`$V browser select 'select[aria-label="並び替え"]' title`。URL に `sort=title` が入る。
 - **テーマ。** `$V browser find role button click --name ダークモードにする --exact`。`$V browser eval 'document.documentElement.className'` に `dark` が入り、再読み込みでも残る。「ライトモードにする」で戻す。
 - **開く。** `$V browser click 'nav[aria-label="記事一覧"] a[href*="phase0-hello-world"]'`。URL に記事IDが入り、本文が出る。
-- **スマホ。** `set viewport 390 844` で開き直し、「記事一覧を開く」から同じ検索をする。
+- **スマホ。** `set viewport 390 844` のあと `$V browser open http://localhost:5199/edit` で記事を選んでいない画面に戻り、「記事一覧を開く」から同じ検索をする。
 
 ## Gotchas
 
