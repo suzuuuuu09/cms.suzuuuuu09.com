@@ -34,7 +34,7 @@ Preconditions:
 - **自動保存。** 追記して `wait 33000`。何も押さずに「GitHub と一致」になる。
 - **校正。** 本文の末尾で `press Enter` を2回、`$V browser keyboard inserttext "ピンを クリックします。githubを使います。"`、`wait 6000`。`$V browser eval '[...document.querySelectorAll(".cm-lintRange")].map(e => e.textContent)'` が空白と `g` の2件を返す。
 - **整形。** 続けて `$V browser keyboard inserttext $'日本\u200bAPI `co\u200bde`'`、`press Control+s`、`wait 1200`。`get text .cm-content` の `githubを` が `github を` に、`日本` と `API` の間が空白1つになる。`press Control+z` の1回で整形前に戻る。保存して `$V api` で読むと、コードの中の U+200B だけが残っている。
-- **プレビュー。** `$V browser find role button click --name プレビュー`、`wait 2500`。`snapshot -s '[aria-label="公開前プレビュー"]'` に見出しと本文が出る。
+- **プレビュー。** `$V browser find role button click --name プレビュー`、`wait 2500`。`snapshot -s '[aria-label="公開前プレビュー"]'` に見出しと本文が出る。`$V browser find role button click --name 編集 --exact` で編集に戻る。
 - **スマホ。** `set viewport 390 844` で追記し、`$V browser find role button click --name "今すぐ GitHub に保存"`。状態が「GitHub と一致」になる。
 
 ## Gotchas

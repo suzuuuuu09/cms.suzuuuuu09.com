@@ -26,7 +26,7 @@ Preconditions:
 - **検索。** `$V browser fill 'input[aria-label="記事を検索"]' sandbox`。`Phase 0 Sandbox Draft` だけが残る。
 - **0件。** 同じ欄に `zzz` を入れる。`$V browser get text 'nav[aria-label="記事一覧"]'` に「条件に合う記事はありません。」と「絞り込みをクリア」が出る。
 - **解除。** `$V browser find role button click --name 絞り込みをクリア`。種データの記事が戻る。
-- **破棄・削除済み。** `$V browser select 'select[aria-label="公開状態"]' removed`。ブログに `Discarded Idea` が出る。
+- **破棄・削除済み。** `$V browser select 'select[aria-label="公開状態"]' removed`。ブログに `Discarded Idea` が出る。`$V browser select 'select[aria-label="公開状態"]' ''` で「すべての状態」に戻す。
 - **タグと並び替え。** `$V browser select 'select[aria-label="タグ"]' cms` で `cms` の付いた記事だけが残る。空の値に戻し、`$V browser select 'select[aria-label="並び替え"]' title`。URL に `sort=title` が入る。
 - **テーマ。** `$V browser find role button click --name ダークモードにする --exact`。`$V browser eval 'document.documentElement.className'` に `dark` が入り、再読み込みでも残る。「ライトモードにする」で戻す。
 - **開く。** `$V browser click 'nav[aria-label="記事一覧"] a[href*="phase0-hello-world"]'`。URL に記事IDが入り、本文が出る。

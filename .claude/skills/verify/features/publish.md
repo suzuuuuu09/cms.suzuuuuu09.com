@@ -28,7 +28,7 @@ Preconditions:
 - **更新する。** `$V browser find role button click --name 閉じる --exact` のあと本文を追記し、`$V browser find role button click --name 更新を公開 --exact`、`wait 2500`、同じ名前の確定ボタンをもう一度押す。`publishDate` は変わらず `updateDate` が付く。
 - **非公開にする。** 「閉じる」のあと `$V browser click 'summary[aria-label="その他の操作"]'`、`$V browser find role button click --name 非公開にする --exact`、`wait 1200`、同じ名前の確定ボタンをもう一度押して `wait 1500`。main の版が `isPublish: false` になる。
 - **削除する。** `$V browser find role button click --name 削除 --exact`、`wait 1200`、`$V browser find role button click --name 削除する --exact`、`wait 2000`。一覧へ戻り、`$V api 'articles/item?id=blog/verify-run.md'` が `NOT_FOUND` を返す。
-- **スマホ。** `set viewport 390 844` で `$V browser click 'summary[aria-label="その他の操作"]'` を開き、「公開」から同じ手順で確定する。
+- **スマホ。** 公開できる下書き `blog/phase0-hello-world.md` を開き、`set viewport 390 844` で `$V browser click 'summary[aria-label="その他の操作"]'` を開き、「公開」から同じ手順で確定する。
 
 ## Gotchas
 

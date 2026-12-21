@@ -55,7 +55,7 @@ $V browser eval 'document.querySelector("main [role=status]").innerText' # 同�
 - 確認ダイアログの中は `dialog[open]` に絞る。確定ボタンも名前で選ぶ。`dialog[open] button:last-child` は、別のボタンに当たっても成功と表示される。
 - 画面は要素が増減するので、`@ref` は取り直した直後にだけ使う。
 - スマホが主な利用環境なので、画面の変更は `set viewport 390 844` でも確かめる。
-- 複製・非公開・削除・破棄は、どの幅でも `summary[aria-label="その他の操作"]` の中にある。公開と記事情報は、PC 幅では上の行、スマホ幅ではこの中にある。閉じたままでは `find role` で見つからない。
+- 複製・非公開・削除・破棄は、どの幅でも `summary[aria-label="その他の操作"]` の中にある。画像と動画のアップロードも、PC 幅ではこの中にある。公開と記事情報は、PC 幅では上の行、スマホ幅ではこの中にある。閉じたままでは `find role` で見つからない。
 
 機能ごとの手順は [features/README.md](features/README.md) にある。変更に関係する機能のファイルを読み、載っている入口をすべて通す。
 
