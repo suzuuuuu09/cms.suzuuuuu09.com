@@ -76,7 +76,7 @@ GitHub か Durable Object を読めなければ、何も消さずに終わり、
 
 ### 実行
 
-- Cron Trigger（Void の `src/crons/`）で、毎日 19:00 UTC（日本時間 4:00）に実行する。追跡中のコピーがなければ、GitHub も R2 も読まない。
+- Cron Trigger（Void の `src/crons/`）で、毎日 19:00 UTC（日本時間 4:00）に実行する。追跡中のコピーがなければ、GitHub も R2 も読まない。（Cron Trigger は [ADR-110](110-sweep-by-durable-object-alarm.md) で外し、Durable Object のアラームに置き換えた）
 - HTTP の API と画面は足さない。消したキーと、消さずに残した理由をログに出す。
 
 ### 配信キャッシュ
@@ -120,7 +120,7 @@ R2 から消しても、配信用 Worker のキャッシュが最長1年残る�
 
 ### 実装時に確かめること
 
-- CI のトークン（Workers の Editor、`cms-web` のみ）で、Cron Trigger を含むデプロイが通ること。
-- アカウント全体で、Cron Trigger が無料枠の5件に収まること。
+- CI のトークン（Workers の Editor、`cms-web` のみ）で、Cron Trigger を含むデプロイが通ること。→ 通らなかった（[ADR-110](110-sweep-by-durable-object-alarm.md)）。
+- アカウント全体で、Cron Trigger が無料枠の5件に収まること。→ Cron Trigger を外したので不要。
 - 掃除1回の CPU 時間が、Workers Free の10ミリ秒に収まること。
 - Cache API に入れたコピーが、指定した1日で切れること。
