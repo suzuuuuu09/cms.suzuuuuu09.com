@@ -4,9 +4,11 @@ import { describe, expect, it } from "vite-plus/test";
 import { createGitHubArticleHandlers } from "@/server/github/article-store";
 import type { WorkflowRunInfo } from "@/server/github/gateway";
 import { createInMemoryAssetIndex } from "@/server/r2/asset-manager";
+import { PUBLIC_COPY_GRACE_MS, PUBLICATION_DEADLINE_MS } from "@/server/r2/public-copies";
 import type { ReservationResult } from "@/server/r2/write-ledger";
 import { FakeAssetBucket, fakeReserve, webpBytes } from "./fake-asset-bucket";
 import { FakeGitHub } from "./fake-github";
+import { createFakePublicCopies } from "./fake-public-copies";
 import { sha256Hex } from "./test-utils";
 
 const web: CmsApiPrincipal = { actor: "web", email: "owner@example.com", aud: "web-aud" };
@@ -24,17 +26,23 @@ async function rejectionOf(promise: Promise<unknown>): Promise<CmsApiHttpError> 
  * draft and public buckets as fakes (ADR-083). `withPublic: false` leaves
  * the public bucket unconfigured, like a deployment before Phase 6.
  */
-async function setup(options: { withPublic?: boolean; reserve?: ReservationResult | Error } = {}) {
+async function setup(
+  options: { withPublic?: boolean; reserve?: ReservationResult | Error; now?: () => number } = {},
+) {
   const github = new FakeGitHub({});
   const draftBucket = new FakeAssetBucket();
   const publicBucket = new FakeAssetBucket();
   const reserve = fakeReserve(options.reserve ?? { ok: true, reservationId: 1 });
   const assetIndex = createInMemoryAssetIndex();
+  const nowFn = options.now;
+  const tracker = createFakePublicCopies(nowFn);
   const handlers = createGitHubArticleHandlers(github, {
+    now: nowFn ? () => new Date(nowFn()) : undefined,
     sleep: async () => {},
     assetUpload: {
       bucket: draftBucket,
-      publicBucket: options.withPublic === false ? undefined : publicBucket,
+      publicStorage:
+        options.withPublic === false ? undefined : { bucket: publicBucket, copies: tracker.store },
       reserveR2Write: reserve.reserveR2Write,
       assetIndex,
     },
@@ -52,7 +60,7 @@ async function setup(options: { withPublic?: boolean; reserve?: ReservationResul
     body: `![[${ASSET_KEY}]]\n`,
   });
 
-  return { github, handlers, draftBucket, publicBucket, reserve, assetIndex, article };
+  return { github, handlers, draftBucket, publicBucket, reserve, assetIndex, tracker, article };
 }
 
 async function seedDraftBucket(bucket: FakeAssetBucket) {
@@ -255,6 +263,75 @@ describe("copying referenced assets on publish", () => {
 
     expect(result.commitSha).toBe(github.refs.get("refs/heads/main"));
     expect(github.fileAt("refs/heads/main", article.id)).toContain(`![[${ASSET_KEY}]]`);
+  });
+
+  it("refuses with 503 asset-cleanup and leaves main unchanged when a referenced key is being swept", async () => {
+    const now = 1_700_000_000_000;
+    const { github, handlers, draftBucket, publicBucket, tracker, article } = await setup({
+      now: () => now,
+    });
+    await seedDraftBucket(draftBucket);
+    tracker.raw.track(ASSET_KEY);
+    tracker.raw.finishSweep([{ key: ASSET_KEY, outcome: "unused" }], now - PUBLIC_COPY_GRACE_MS);
+    expect(tracker.raw.beginSweep(1, now).claims).toHaveLength(1);
+    const mainBefore = github.refs.get("refs/heads/main");
+
+    const error = await rejectionOf(
+      handlers.publishArticle(web, { id: article.id, revision: article.revision }),
+    );
+
+    expect(error.status).toBe(503);
+    expect(error.code).toBe("ASSET_STORAGE_UNAVAILABLE");
+    expect(error.details).toEqual({ reason: "asset-cleanup" });
+    expect(publicBucket.puts).toHaveLength(0);
+    expect(github.refs.get("refs/heads/main")).toBe(mainBefore);
+  });
+
+  it("tracks the public copy before calling put on the public bucket", async () => {
+    const { handlers, draftBucket, publicBucket, tracker, article } = await setup();
+    await seedDraftBucket(draftBucket);
+    const events: string[] = [];
+
+    const originalTrack = tracker.store.track.bind(tracker.store);
+    tracker.store.track = async (key) => {
+      events.push(`track:${key}`);
+      await originalTrack(key);
+    };
+    const originalPut = publicBucket.put.bind(publicBucket);
+    publicBucket.put = async (key, value, options) => {
+      events.push(`put:${key}`);
+      return originalPut(key, value, options);
+    };
+
+    await handlers.publishArticle(web, { id: article.id, revision: article.revision });
+
+    expect(events).toEqual([`track:${ASSET_KEY}`, `put:${ASSET_KEY}`]);
+  });
+
+  it("refuses with 503 publication-timeout and leaves main unchanged when publishing exceeds the deadline", async () => {
+    let clock = 1_700_000_000_000;
+    const { github, handlers, draftBucket, publicBucket, article } = await setup({
+      now: () => clock,
+    });
+    await seedDraftBucket(draftBucket);
+    const mainBefore = github.refs.get("refs/heads/main");
+
+    const originalCreateCommit = github.createCommit.bind(github);
+    github.createCommit = async (input) => {
+      const oid = await originalCreateCommit(input);
+      clock += PUBLICATION_DEADLINE_MS;
+      return oid;
+    };
+
+    const error = await rejectionOf(
+      handlers.publishArticle(web, { id: article.id, revision: article.revision }),
+    );
+
+    expect(error.status).toBe(503);
+    expect(error.code).toBe("ASSET_STORAGE_UNAVAILABLE");
+    expect(error.details).toEqual({ reason: "publication-timeout" });
+    expect(publicBucket.puts).toHaveLength(1);
+    expect(github.refs.get("refs/heads/main")).toBe(mainBefore);
   });
 });
 

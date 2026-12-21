@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted（デプロイ状態の表示範囲は [ADR-086](086-ux-hardening-after-production.md) で、同じタブの記事一覧まで広げた）
+Accepted（デプロイ状態の表示範囲は [ADR-086](086-ux-hardening-after-production.md) で、同じタブの記事一覧まで広げた。公開に失敗したときのコピーの扱いは [ADR-108](108-sweep-unused-public-copies.md) で置き換えた）
 
 ## Date
 
@@ -36,7 +36,7 @@ Accepted（デプロイ状態の表示範囲は [ADR-086](086-ux-hardening-after
 - `PUBLIC_ASSETS` がない場合の扱いは次のとおり。
   - 非公開バケットにだけあるキーを参照する記事の公開は、`503 UPSTREAM_MISCONFIGURED` で拒否する（fail closed）。
   - 非公開バケットにないキーは、既存の公開アセットとみなして検査しない。既存の記事は、CMS が接続していない公開バケットの画像を参照しているためである。
-- コピーは main の更新の前に行う。コピーの後で公開が失敗しても、コピーしたアセットは削除しない。次の公開では、手順 1 で何もしない。
+- コピーは main の更新の前に行う。コピーの後で公開が失敗しても、コピーしたアセットは削除しない。次の公開では、手順 1 で何もしない。（使われないまま残ったコピーは、[ADR-108](108-sweep-unused-public-copies.md) の掃除で消す）
 - 予約が取れない場合や、予約の台帳を読めない場合は、書き込まずに `503` を返す（ADR-067 と同じ）。
 - 公開前の確認（`GET /api/articles/publication-check`）は、コピーが必要なキーと、見つからないキーも返す。書き込みはしない。
 

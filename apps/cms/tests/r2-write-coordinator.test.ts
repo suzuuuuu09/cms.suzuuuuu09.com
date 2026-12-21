@@ -4,6 +4,7 @@ import { join, resolve } from "node:path";
 import { convertV4MiniflareOptions, Miniflare, Response as WorkerResponse } from "miniflare";
 import { build } from "vite-plus";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vite-plus/test";
+import type { ProtectResult, SweepClaim, SweepResult } from "@/server/r2/public-copies";
 import type { R2Write, ReservationResult } from "@/server/r2/write-ledger";
 
 const HALF_THE_LIMIT = { bytes: 4_000_000_000, classAOperations: 1 };
@@ -88,6 +89,19 @@ async function startObservedWorker(
         method: "POST",
         body: encodeWriteBody(write),
       }),
+    publicCopies: async <T>(
+      payload:
+        | { action: "protect"; keys: string[] }
+        | { action: "track"; key: string }
+        | { action: "beginSweep"; limit: number }
+        | { action: "finishSweep"; results: SweepResult[] },
+    ): Promise<T> => {
+      const response = await started.dispatchFetch("http://localhost/public-copies", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+      return (await response.json()) as T;
+    },
     outboundCalls: () => outboundCalls,
   };
 }
@@ -154,5 +168,49 @@ describe("R2 write coordinator on workerd", () => {
       expect(body.error.message, label).toContain("Class A");
       expect(client.outboundCalls(), label).toBe(0);
     }
+  });
+
+  it("tracks public copies across restarts via all four sweep operations", async () => {
+    const key = "assets/do-copy-1.webp";
+    const client = await startObservedWorker();
+
+    await client.publicCopies({ action: "track", key });
+    expect(await client.publicCopies<ProtectResult>({ action: "protect", keys: [key] })).toEqual({
+      ok: true,
+    });
+    expect(
+      await client.publicCopies<{ tracked: string[]; claims: SweepClaim[] }>({
+        action: "beginSweep",
+        limit: 10,
+      }),
+    ).toEqual({ tracked: [key], claims: [] });
+    await client.publicCopies({
+      action: "finishSweep",
+      results: [{ key, outcome: "unused" }],
+    });
+
+    const afterRestart = await startObservedWorker();
+    expect(
+      await afterRestart.publicCopies<{ tracked: string[]; claims: SweepClaim[] }>({
+        action: "beginSweep",
+        limit: 10,
+      }),
+    ).toEqual({ tracked: [key], claims: [] });
+    await afterRestart.publicCopies({
+      action: "finishSweep",
+      results: [{ key, outcome: "in-use" }],
+    });
+    expect(
+      await afterRestart.publicCopies<ProtectResult>({
+        action: "protect",
+        keys: [key, "assets/untracked-1.webp"],
+      }),
+    ).toEqual({ ok: true });
+    expect(
+      await afterRestart.publicCopies<{ tracked: string[]; claims: SweepClaim[] }>({
+        action: "beginSweep",
+        limit: 10,
+      }),
+    ).toEqual({ tracked: [key], claims: [] });
   });
 });

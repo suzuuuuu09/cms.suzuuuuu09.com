@@ -19,6 +19,10 @@ vi.mock("../durable-objects/write-coordinator", () => ({
   deleteIndexedAsset: async () => undefined,
   listIndexedAssets: async () => [],
   replaceIndexedScopeAssets: async () => undefined,
+  protectPublicCopies: async () => ({ ok: true as const }),
+  trackPublicCopy: async () => undefined,
+  beginPublicCopySweep: async () => ({ tracked: [], claims: [] }),
+  finishPublicCopySweep: async () => undefined,
 }));
 
 const testAuth = useTestAuth();
@@ -187,6 +191,28 @@ describe("production build configuration guards", () => {
       const body = (await mismatched.json()) as { error?: { code?: string } };
       expect(mismatched.status).toBe(403);
       expect(body.error?.code).toBe("HOST_AUD_MISMATCH");
+    });
+  });
+
+  describe("the scheduled public copy sweep", () => {
+    async function loadSweep() {
+      vi.resetModules();
+      const { runPublicCopySweep } = await import("../src/server/api-app");
+      return runPublicCopySweep;
+    }
+
+    it("fails in production when the GitHub variables are unset", async () => {
+      vi.stubEnv("DEV", false);
+      const runPublicCopySweep = await loadSweep();
+
+      await expect(runPublicCopySweep({})).rejects.toThrow("GITHUB_APP_ID");
+    });
+
+    it("fails when GitHub is configured without the R2 bindings", async () => {
+      vi.stubEnv("DEV", false);
+      const runPublicCopySweep = await loadSweep();
+
+      await expect(runPublicCopySweep({ ...GITHUB_ENV })).rejects.toThrow("PUBLIC_ASSETS");
     });
   });
 

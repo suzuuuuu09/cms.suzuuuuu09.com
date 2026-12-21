@@ -12,6 +12,12 @@ import {
   type AssetScope,
   type IndexedAsset,
 } from "./asset-index";
+import {
+  createPublicCopies,
+  type ProtectResult,
+  type SweepClaim,
+  type SweepResult,
+} from "./public-copies";
 
 interface CoordinatorEnv {
   R2_USAGE_ACCOUNT_ID?: string;
@@ -30,6 +36,10 @@ export class WriteCoordinatorObject extends DurableObject<CoordinatorEnv> {
   // migration is needed. Rebuilding an old table with the composite
   // (key, scope) key (ADR-092) must be atomic, so it runs in transactionSync.
   private readonly assetIndex = createAssetIndex(this.ctx.storage.sql, (fn) =>
+    this.ctx.storage.transactionSync(fn),
+  );
+  // Must follow assetIndex so startup backfills existing `public` index rows (ADR-108).
+  private readonly publicCopies = createPublicCopies(this.ctx.storage.sql, (fn) =>
     this.ctx.storage.transactionSync(fn),
   );
 
@@ -72,5 +82,21 @@ export class WriteCoordinatorObject extends DurableObject<CoordinatorEnv> {
 
   async replaceIndexedScopeAssets(scope: AssetScope, entries: IndexedAsset[]): Promise<void> {
     this.assetIndex.replaceScope(scope, entries);
+  }
+
+  async protectPublicCopies(keys: readonly string[]): Promise<ProtectResult> {
+    return this.publicCopies.protect(keys, Date.now());
+  }
+
+  async trackPublicCopy(key: string): Promise<void> {
+    this.publicCopies.track(key);
+  }
+
+  async beginPublicCopySweep(limit: number): Promise<{ tracked: string[]; claims: SweepClaim[] }> {
+    return this.publicCopies.beginSweep(limit, Date.now());
+  }
+
+  async finishPublicCopySweep(results: readonly SweepResult[]): Promise<void> {
+    this.publicCopies.finishSweep(results, Date.now());
   }
 }

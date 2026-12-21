@@ -1,16 +1,49 @@
 import { WriteCoordinatorObject } from "../src/server/r2/write-coordinator";
+import type { SweepResult } from "../src/server/r2/public-copies";
 
 export { WriteCoordinatorObject };
 
 interface Env {
   COORDINATOR: {
     idFromName(name: string): unknown;
-    get(id: unknown): Pick<WriteCoordinatorObject, "reserve">;
+    get(
+      id: unknown,
+    ): Pick<
+      WriteCoordinatorObject,
+      | "reserve"
+      | "protectPublicCopies"
+      | "trackPublicCopy"
+      | "beginPublicCopySweep"
+      | "finishPublicCopySweep"
+    >;
   };
 }
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
+    const url = new URL(request.url);
+    const coordinator = env.COORDINATOR.get(env.COORDINATOR.idFromName("account"));
+
+    if (url.pathname === "/public-copies") {
+      const payload = (await request.json()) as
+        | { action: "protect"; keys: string[] }
+        | { action: "track"; key: string }
+        | { action: "beginSweep"; limit: number }
+        | { action: "finishSweep"; results: SweepResult[] };
+      switch (payload.action) {
+        case "protect":
+          return Response.json(await coordinator.protectPublicCopies(payload.keys));
+        case "track":
+          await coordinator.trackPublicCopy(payload.key);
+          return Response.json({ ok: true });
+        case "beginSweep":
+          return Response.json(await coordinator.beginPublicCopySweep(payload.limit));
+        case "finishSweep":
+          await coordinator.finishPublicCopySweep(payload.results);
+          return Response.json({ ok: true });
+      }
+    }
+
     const raw = (await request.json()) as {
       bytes: number | "NaN";
       classAOperations: number | "NaN";
@@ -19,7 +52,6 @@ export default {
       bytes: raw.bytes === "NaN" ? Number.NaN : raw.bytes,
       classAOperations: raw.classAOperations === "NaN" ? Number.NaN : raw.classAOperations,
     };
-    const coordinator = env.COORDINATOR.get(env.COORDINATOR.idFromName("account"));
     try {
       return Response.json(await coordinator.reserve(write));
     } catch (error) {

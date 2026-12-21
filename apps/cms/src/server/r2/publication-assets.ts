@@ -1,12 +1,13 @@
 // Copying a published article's assets from the draft bucket to the public
 // bucket (ADR-083). The copy runs before main moves, so a deploy never
 // starts against images that are not public yet; a copy left behind by a
-// failed publish is kept and the next publish finds it already public.
+// failed publish is removed later by the daily sweep (ADR-108).
 import { extractReferencedAssetKeys, type ReferencingArticle } from "@cms/api-contract/assets";
 import { CmsApiHttpError } from "@cms/api-contract/schemas";
 import type { AssetBucket } from "./asset-upload";
 import type { IndexedAsset } from "./asset-index";
 import { storageUnavailable } from "./asset-errors";
+import { PUBLICATION_DEADLINE_MS, type ProtectResult, type PublicCopyStore } from "./public-copies";
 import type { R2Write, ReservationResult } from "./write-ledger";
 
 const BODY_SHA256_METADATA_KEY = "sha256";
@@ -18,9 +19,15 @@ export interface PublicationAssetPlan {
   missingAssets: string[];
 }
 
+/** Couples the public bucket with its copy tracker so writes cannot bypass sweep protection (ADR-108). */
+export interface PublicStorage {
+  bucket: AssetBucket;
+  copies: PublicCopyStore;
+}
+
 export interface PublicationAssetBuckets {
   draftBucket?: AssetBucket;
-  publicBucket?: AssetBucket;
+  publicStorage?: PublicStorage;
 }
 
 export interface CopyPublicationAssetsDeps extends PublicationAssetBuckets {
@@ -55,14 +62,15 @@ export async function planPublicationAssets(
   const assetsToCopy: string[] = [];
   const missingAssets: string[] = [];
 
+  const publicBucket = buckets.publicStorage?.bucket;
   for (const key of keys) {
-    if (buckets.publicBucket && (await buckets.publicBucket.head(key))) {
+    if (publicBucket && (await publicBucket.head(key))) {
       continue;
     }
     const inDraft = buckets.draftBucket ? await buckets.draftBucket.head(key) : null;
     if (inDraft) {
       assetsToCopy.push(key);
-    } else if (buckets.publicBucket) {
+    } else if (publicBucket) {
       missingAssets.push(key);
     }
   }
@@ -95,26 +103,64 @@ async function reserveOrThrow(
   }
 }
 
+function noop(): void {}
+
 /**
- * Copies every draft-only referenced asset to the public bucket: stream the
- * draft body straight into a conditional put, reserve first, and let R2
- * check the body against the draft's stored SHA-256 (ADR-080, ADR-083) —
- * a video copy must not buffer its body in the Worker. Then an index row
- * under the `public` scope. Keys already public cost no reservation and
- * no write.
+ * Protects referenced keys against the daily sweep, copies every draft-only
+ * referenced asset to the public bucket, tracks it before `put`, and returns
+ * `assertStillProtected` for the caller to run right before moving `main`
+ * (ADR-080, ADR-083, ADR-108).
  */
 export async function copyPublicationAssets(
   keys: readonly string[],
   deps: CopyPublicationAssetsDeps,
-): Promise<{ copied: string[] }> {
+): Promise<{ copied: string[]; assertStillProtected: () => void }> {
+  if (keys.length === 0) {
+    return { copied: [], assertStillProtected: noop };
+  }
+
+  const now = deps.now ?? Date.now;
+  let assertStillProtected: () => void = noop;
+
+  if (deps.publicStorage) {
+    const startedAt = now();
+    let protectedResult: ProtectResult;
+    try {
+      protectedResult = await deps.publicStorage.copies.protect(keys);
+    } catch {
+      throw storageUnavailable(
+        "The public asset copy tracking could not be updated.",
+        "Retry later; nothing was copied.",
+        "asset-tracking-unavailable",
+      );
+    }
+    if (!protectedResult.ok) {
+      throw storageUnavailable(
+        "One or more referenced assets are being cleaned up.",
+        "Retry publishing in a few minutes; nothing was copied.",
+        "asset-cleanup",
+      );
+    }
+    // A publish that stalled this long could resume after its protection ended (ADR-108).
+    assertStillProtected = () => {
+      if (now() - startedAt >= PUBLICATION_DEADLINE_MS) {
+        throw storageUnavailable(
+          "The publication took longer than the asset protection window.",
+          "Retry publishing; main was not updated.",
+          "publication-timeout",
+        );
+      }
+    };
+  }
+
   const plan = await planPublicationAssets(keys, deps);
   if (plan.missingAssets.length > 0) {
     throw missingAssetsError(plan.missingAssets);
   }
   if (plan.assetsToCopy.length === 0) {
-    return { copied: [] };
+    return { copied: [], assertStillProtected };
   }
-  if (!deps.publicBucket) {
+  if (!deps.publicStorage) {
     // Fail closed: without a public bucket these images cannot be published,
     // and assuming they exist would ship a page with broken images (ADR-083).
     throw new CmsApiHttpError(
@@ -130,8 +176,8 @@ export async function copyPublicationAssets(
   if (!draftBucket) {
     throw missingAssetsError(plan.assetsToCopy);
   }
-  const publicBucket = deps.publicBucket;
-  const now = deps.now ?? Date.now;
+  const publicBucket = deps.publicStorage.bucket;
+  const copies = deps.publicStorage.copies;
 
   const copied: string[] = [];
   for (const key of plan.assetsToCopy) {
@@ -152,6 +198,21 @@ export async function copyPublicationAssets(
       object.httpMetadata?.contentType ?? (key.endsWith(".mp4") ? "video/mp4" : "image/webp");
 
     await reserveOrThrow(deps.reserveR2Write, { bytes: object.size, classAOperations: 1 });
+    // Checked before tracking too: a late `track` would clear a claim taken since.
+    assertStillProtected();
+    // Track before put so a crash right after R2 accepts the object still leaves
+    // it visible to the daily sweep (ADR-108).
+    try {
+      await copies.track(key);
+    } catch {
+      throw storageUnavailable(
+        "The public asset copy tracking could not be updated.",
+        "Retry later; nothing was copied.",
+        "asset-tracking-unavailable",
+      );
+    }
+    assertStillProtected();
+
     const stored = await publicBucket.put(key, object.body, {
       // "Write only if nothing is there", as uploads do (ADR-068). R2 checks
       // the streamed body against `sha256` itself and rejects a mismatch, so
@@ -191,5 +252,5 @@ export async function copyPublicationAssets(
     copied.push(key);
   }
 
-  return { copied };
+  return { copied, assertStillProtected };
 }
