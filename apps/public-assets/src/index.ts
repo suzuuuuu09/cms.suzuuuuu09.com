@@ -43,6 +43,9 @@ export interface PublicAssetsEnv {
 
 const ASSET_PATH_PREFIX = "/assets/";
 const PUBLIC_CACHE_CONTROL = "public, max-age=31536000, immutable";
+// The edge copy outlives a deleted object, and nothing here can purge it in
+// every data center, so it expires within a day (ADR-108).
+const EDGE_CACHE_CONTROL = "public, max-age=86400";
 const NOT_FOUND_CACHE_CONTROL = "public, max-age=60";
 
 // Objects that reached the public bucket before the CMS existed may carry
@@ -187,8 +190,21 @@ function addSecurityHeaders(headers: Headers): Headers {
   return headers;
 }
 
-function securityHeadersFor(status: number, headers: Headers): Headers {
-  return status >= 200 && status < 300 ? addSecurityHeaders(headers) : headers;
+/** The headers a client gets for a cached entry, whose own lifetime is the shorter edge one. */
+function clientHeadersFor(cached: Response): Headers {
+  const headers = new Headers(cached.headers);
+  if (!cached.ok) {
+    return headers;
+  }
+  headers.set("Cache-Control", PUBLIC_CACHE_CONTROL);
+  return addSecurityHeaders(headers);
+}
+
+/** The same response with the edge lifetime, for the Cache API only (ADR-108). */
+function forEdgeCache(response: Response): Response {
+  const headers = new Headers(response.headers);
+  headers.set("Cache-Control", EDGE_CACHE_CONTROL);
+  return new Response(response.body, { status: response.status, headers });
 }
 
 // A body read only to be thrown away (a HEAD answer, an unsatisfiable
@@ -201,7 +217,7 @@ async function withoutBody(response: Response): Promise<Response> {
   await cancelBody(response.body);
   return new Response(null, {
     status: response.status,
-    headers: securityHeadersFor(response.status, new Headers(response.headers)),
+    headers: clientHeadersFor(response),
   });
 }
 
@@ -281,7 +297,7 @@ async function sliceCachedBody(
   range: ByteRange,
   isHead: boolean,
 ): Promise<Response> {
-  const headers = addSecurityHeaders(new Headers(cached.headers));
+  const headers = clientHeadersFor(cached);
   headers.set("Accept-Ranges", "bytes");
   const lengthHeader = cached.headers.get("content-length")?.trim() ?? "";
   if (/^\d+$/.test(lengthHeader) && cached.body) {
@@ -365,7 +381,7 @@ export default {
       // at serve time, rather than waiting for their cache entry to expire.
       return new Response(cached.body, {
         status: cached.status,
-        headers: securityHeadersFor(cached.status, new Headers(cached.headers)),
+        headers: clientHeadersFor(cached),
       });
     }
 
@@ -441,12 +457,12 @@ export default {
       // the cache as a full GET entry, so the next request of either
       // method is served without touching the bucket.
       const forCache = new Response(object.body, { status: 200, headers });
-      await putInCache(ctx, cacheKey, forCache);
+      await putInCache(ctx, cacheKey, forEdgeCache(forCache));
       return new Response(null, { status: 200, headers });
     }
 
     const response = new Response(object.body, { status: 200, headers });
-    await putInCache(ctx, cacheKey, response.clone());
+    await putInCache(ctx, cacheKey, forEdgeCache(response.clone()));
     return response;
   },
 };
