@@ -916,7 +916,10 @@ export default function EditPage({
           </Button>
           {/* Holds the pinned toggle's place while the list is closed. */}
           {!navPane.open && (
-            <span aria-hidden="true" className="hidden h-9 w-9 shrink-0 lg:block" />
+            <span
+              aria-hidden="true"
+              className="hidden h-9 w-9 shrink-0 pointer-coarse:h-11 lg:block"
+            />
           )}
           <span
             className={
