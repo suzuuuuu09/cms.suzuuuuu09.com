@@ -1476,7 +1476,12 @@ export function ArticleEditor({
         setLocalSavePending(false);
         clearLocalTimers();
         clearRemoteTimers();
-        void enqueueClearUnsynced(articleId);
+        void enqueueClearUnsynced(articleId).then((cleared) => {
+          // Text typed while the clear was in flight is not on the device yet.
+          if (cleared && !differsFromRemote(latestContent.current, remoteRef.current)) {
+            clearSaveProblem();
+          }
+        });
         updateSyncBlock(null);
         updateHasUnsynced(false);
         onUnsyncedChange?.(articleId, false);
@@ -1512,6 +1517,7 @@ export function ArticleEditor({
       articleId,
       clearLocalTimers,
       clearRemoteTimers,
+      clearSaveProblem,
       enqueueClearUnsynced,
       onUnsyncedChange,
       updateHasUnsynced,
@@ -2560,7 +2566,8 @@ export function ArticleEditor({
       }
 
       const created = (await createRes.json()).data;
-      let nextFrontmatter = latestContent.current.frontmatterRaw;
+      const frontmatterToMove = latestContent.current.frontmatterRaw;
+      let nextFrontmatter = frontmatterToMove;
       if (defaultSlugOf(articleId, nextFrontmatter) !== recreateSlug) {
         try {
           nextFrontmatter = editFrontmatterField(nextFrontmatter, "slug", recreateSlug);
@@ -2598,9 +2605,10 @@ export function ArticleEditor({
           // The new draft already holds the slug, so recreating again would
           // fail. The edits move to it as unsynced changes that auto-save
           // retries there — on an HTTP error and on a thrown one alike.
+          const contentToRecord = latestContent.current;
           const recorded = await enqueueRecordEdit(
             created.id,
-            { body: latestContent.current.body, frontmatterRaw: nextFrontmatter },
+            { body: contentToRecord.body, frontmatterRaw: nextFrontmatter },
             {
               body: created.body,
               frontmatterRaw: created.frontmatterRaw,
@@ -2610,6 +2618,14 @@ export function ArticleEditor({
           );
           if (!recorded) {
             setStorageProblem("save");
+          } else if (
+            latestContent.current === contentToRecord &&
+            contentToRecord.frontmatterRaw === frontmatterToMove
+          ) {
+            // Edits made while sending or recording may be missing from the
+            // record, so they keep the warning.
+            clearSaveProblem();
+            setLocalSavePending(false);
           }
         }
       }
@@ -3039,7 +3055,10 @@ export function ArticleEditor({
         // Queued behind any write still in flight. The article is already
         // deleted on GitHub, so a failed local clear must not turn the
         // successful delete into a reported failure.
-        await enqueueClearUnsynced(articleId);
+        const cleared = await enqueueClearUnsynced(articleId);
+        if (cleared) {
+          clearSaveProblem();
+        }
         updateHasUnsynced(false);
         tabSyncRef.current?.postCleared(articleId);
         onUnsyncedChange?.(articleId, false);
