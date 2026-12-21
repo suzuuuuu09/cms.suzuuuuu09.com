@@ -677,7 +677,7 @@ describe("confirm dialog frame (ADR-089)", () => {
 });
 
 describe("selected states in the indigo accent (ADR-088)", () => {
-  it("marks the chosen kind tab and the open article with the accent band", () => {
+  it("marks the chosen kind tab with the band and the open article with a fill", () => {
     const host = mount(
       createElement(ArticleList, {
         articles: [article("blog/open.md", { title: "開いている記事" })],
@@ -703,8 +703,6 @@ describe("selected states in the indigo accent (ADR-088)", () => {
     const currentRow = host.querySelector('a[aria-current="page"]');
     expect(currentRow).not.toBeNull();
     expect(currentRow?.className).toContain("aria-[current=page]:bg-accent");
-    expect(currentRow?.className).toContain("border-l-[3px]");
-    expect(currentRow?.className).toContain("aria-[current=page]:border-l-primary");
     const title = currentRow?.querySelector("span");
     expect(title?.className).toContain("text-[15px]");
     // Weight marks the open article too, so the cue is not colour alone

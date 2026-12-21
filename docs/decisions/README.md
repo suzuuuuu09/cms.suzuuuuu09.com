@@ -73,6 +73,7 @@
 | [102](102-show-markdown-image-source.md) | 画像だけの行はカーソルがないとき畳み、Obsidian と同じく画像だけを表示する（`![[...]]` の括弧のため Atomic Editor へ1行パッチ） | Accepted |
 | [103](103-zen-theme-tokens.md) | 配色・角丸・影を Zen テーマの変数にそろえる（藍のアクセントは廃止、フォントは変えない、AA を満たさない値だけ変える。ADR-100 Decision 1 の配色を置き換え） | Accepted |
 | [104](104-coss-ui-primitives.md) | 共通 UI 部品の高さ・角丸・状態表現を coss ui にそろえる（無効は opacity-64、入力欄のフォーカスは枠とリング、バッジとカードの影をなくす、ダイアログの下端を面にする） | Accepted |
+| [105](105-quiet-article-list-rows.md) | 記事一覧の行から左の帯とピル型のバッジをなくす（開いている記事は塗りと太さ、状態は小さな文字、デプロイ失敗だけ赤いバッジ。ADR-100 Decision 9・14 の見た目を置き換え） | Accepted |
 
 ## 過去のADR（統合済み）
 
