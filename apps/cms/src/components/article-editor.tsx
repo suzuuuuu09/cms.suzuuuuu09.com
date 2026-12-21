@@ -1,7 +1,7 @@
 import { AtomicCodeMirrorEditor, type AtomicCodeMirrorEditorHandle } from "@atomic-editor/editor";
 import "@atomic-editor/editor/styles.css";
 import type { CmsRpcClient } from "@cms/api-contract/client";
-import { formatCjkSpacing } from "@cms/api-contract/formatting";
+import { formatBody } from "@cms/api-contract/formatting";
 import {
   type ArticleDocument,
   type ArticleStatus,
@@ -3206,16 +3206,16 @@ export function ArticleEditor({
     return read.ok && typeof read.fields.title === "string" ? read.fields.title : "";
   };
 
-  // ADR-075 formatting on an explicit save: it runs as its own history event,
-  // so one undo removes exactly the inserted spaces. Autosave and the
-  // pre-action saves call saveToRemoteRef directly and keep their text
-  // unformatted.
+  // ADR-075 formatting on an explicit save (CJK spacing and U+200B removal):
+  // it runs as its own history event, so one undo reverts the whole format.
+  // Autosave and the pre-action saves call saveToRemoteRef directly and keep
+  // their text unformatted.
   const formatBodyOnSave = () => {
     const view = getEditorView();
 
     // The editor document holds the body only; frontmatter is kept apart (ADR-053).
     if (view !== null && !view.composing) {
-      const { edits } = formatCjkSpacing(view.state.doc.toString());
+      const { edits } = formatBody(view.state.doc.toString());
 
       // Atomic Editor's update listener reports the change synchronously, so
       // a save right after this already reads the formatted body.

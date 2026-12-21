@@ -56,9 +56,11 @@
     "tailwindcss": "^4.3.5",
     "textlint-filter-rule-allowlist": "^4.0.0",
     "textlint-rule-ja-no-abusage": "^3.0.1",
+    "textlint-rule-ja-no-space-between-full-width": "^3.1.0",
     "textlint-rule-preset-ai-words-ja": "^1.2.1",
     "textlint-rule-preset-ja-technical-writing": "^12.1.0",
     "textlint-rule-preset-japanese": "^10.1.0",
+    "textlint-rule-prh": "^6.1.1",
     "typescript": "^5.9.3",
     "vite-plus": "^1.8.0",
     "void": "1.12.2"

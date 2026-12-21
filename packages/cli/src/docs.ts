@@ -137,7 +137,7 @@ A draft created by this procedure cannot be deleted from the CLI. When finished,
 
 ## Body formatting
 
-A body passed with \`--file\` / \`--stdin\` is formatted before saving. CRLF is normalized to LF, and spaces are inserted between Japanese text and alphanumerics, exactly as in a manual save on the Web. Text inside code spans is not formatted. In a partial update without a body, the body is unchanged.
+A body passed with \`--file\` / \`--stdin\` is formatted before saving. CRLF is normalized to LF, and spaces are inserted between Japanese text and alphanumerics, exactly as in a manual save on the Web. Zero-width spaces (U+200B) are also removed outside preserved ranges such as code blocks, inline code, URLs, and image paths, while joiners used in emoji (U+200D) are kept. Text inside code spans is not formatted. In a partial update without a body, the body is unchanged.
 
 The file given to \`--file\` is body-only Markdown, without Frontmatter. A non-UTF-8 body is rejected with \`INPUT_UNREADABLE\`. The formatted body can be checked in the output of a successful create or update.
 

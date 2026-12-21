@@ -23,7 +23,7 @@ ADR-044の設定に含まれる `textlint-rule-preset-ai-words-ja@1.2.1` は、�
 ### ワーカーの生成
 
 - `@textlint/script-compiler` でADR-044の設定からワーカー（`textlint-worker.js`）を生成し、辞書（`kuromoji-dict/kuromojin.dict`）はlockfile固定の kuromojin パッケージからコピーする。生成物はリポジトリに入れず、Viteのプラグインがビルド時（`vp build`、`void deploy` の内部ビルドを含む）には毎回、開発サーバー起動時には生成物がないときだけ作り、静的アセット `/textlint/` として配信する。ワーカー生成後と辞書コピー後に各ファイルの存在（辞書はコピー元とのサイズ一致）を検証し、欠けたらビルドを失敗させる。依存はpnpmの通常のバージョン範囲と `pnpm-lock.yaml` で固定し、実行時に外部から取得しない（ADR-044）。
-- `@textlint/script-compiler@0.18.5` には、pnpmの `patchedDependencies` で次の修正を当てる。プリセット内ルールを読む前に `__esModule` ならば `default` を取るアンラップ、辞書パス（`KUROMOJIN_DIC_PATH`）をCDN URLから同じオリジンの `/textlint/kuromoji-dict/kuromojin.dict` に変える指定、およびプリセット名への boolean 指定を配下の全ルールへ当てるよう `assignConfig` の照合を直す修正である。ADR-044の設定（ai-wordsを含む）はそのまま使う。上流で直ったら修正を外す。`@textlint/script-compiler` は、このpatchが当たる版であるため `0.18.5` に完全固定する（通常のバージョン範囲ではpatchが当たらない更新で生成物が壊れる）。
+- `@textlint/script-compiler@0.18.5` には、pnpmの `patchedDependencies` で次の修正を当てる。プリセット内ルールを読む前に `__esModule` ならば `default` を取るアンラップ、辞書パス（`KUROMOJIN_DIC_PATH`）をCDN URLから同じオリジンの `/textlint/kuromoji-dict/kuromojin.dict` に変える指定、およびプリセット名への boolean 指定を配下の全ルールへ当てるよう `assignConfig` の照合を直す修正である。2026-12-21に [ADR-106](106-spacing-and-spelling-rules.md) で、`prh` を上書きしても辞書を残す修正を加えた。ADR-044の設定（ai-wordsを含む）はそのまま使う。上流で直ったら修正を外す。`@textlint/script-compiler` は、このpatchが当たる版であるため `0.18.5` に完全固定する（通常のバージョン範囲ではpatchが当たらない更新で生成物が壊れる）。
 - 静的アセットはWorkersの静的アセット（1ファイル25MiBまで）として配信し、Cloudflare Accessの保護下に置く。追加の固定費は発生しない。
 
 ### 実行

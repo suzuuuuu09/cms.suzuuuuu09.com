@@ -173,7 +173,7 @@ overrides:
 
 patchedDependencies:
   '@atomic-editor/editor@0.6.2': 8328dbf4ea20accdd849c62ff4407410b1bf96db0922204019163c7a4d600d8f
-  '@textlint/script-compiler@0.18.5': 680d8503c2d0193341d79dcd33f9bcc9dc9c47e2b1bca63cead57653f0957852
+  '@textlint/script-compiler@0.18.5': 2e7652264264e2610647a15c557e39ae6eead1eb31ceb7666af60ef0a17f9253
 
 importers:
 
@@ -293,7 +293,7 @@ importers:
         version: 16.1.4
       '@textlint/script-compiler':
         specifier: 0.18.5
-        version: 0.18.5(patch_hash=680d8503c2d0193341d79dcd33f9bcc9dc9c47e2b1bca63cead57653f0957852)(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.34)(sharp@0.35.5(@types/node@24.19.4))(supports-color@10.2.2)
+        version: 0.18.5(patch_hash=2e7652264264e2610647a15c557e39ae6eead1eb31ceb7666af60ef0a17f9253)(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.34)(sharp@0.35.5(@types/node@24.19.4))(supports-color@10.2.2)
       '@textlint/textlint-plugin-markdown':
         specifier: ^16.1.4
         version: 16.1.4
@@ -330,6 +330,9 @@ importers:
       textlint-rule-ja-no-abusage:
         specifier: ^3.0.1
         version: 3.0.1
+      textlint-rule-ja-no-space-between-full-width:
+        specifier: ^3.1.0
+        version: 3.1.0
       textlint-rule-preset-ai-words-ja:
         specifier: ^1.2.1
         version: 1.2.1
@@ -339,6 +342,9 @@ importers:
       textlint-rule-preset-japanese:
         specifier: ^10.1.0
         version: 10.1.0
+      textlint-rule-prh:
+        specifier: ^6.1.1
+        version: 6.1.1
       typescript:
         specifier: ^5.9.3
         version: 5.9.3
@@ -2089,6 +2095,9 @@ packages:
   '@types/minimist@1.2.5':
     resolution: {integrity: sha512-hov8bUuiLiyFPGyFPE1lwWhmzYbirOXQNNo40+y3zow8aFVTeyn3VWL0VFFfdNddA8S4Vf0Tc062rzyNr7Paag==}
 
+  '@types/mocha@10.0.10':
+    resolution: {integrity: sha512-xPyYSz1cMPnJQhl0CLMH68j3gprKZaTjG3s5Vi+fDgx+uhG9NOXwbVt52eFS8ECyXhyKcjDLCBEqBExKuiZb7Q==}
+
   '@types/ms@2.1.0':
     resolution: {integrity: sha512-GsCCIZDE/p3i96vtEqx+7dBUGXrc7zeSK3wwPHIaRThS+9OhWIXRqzs4d6k1SVU8g91DrNRWxWUGhp5KXQb2VA==}
 
@@ -2830,6 +2839,10 @@ packages:
   comma-separated-tokens@2.0.3:
     resolution: {integrity: sha512-Fu4hJdvzeylCfQPp9SGWidpzrMs7tTrlu6Vb8XGaRGck8QSNZJJp538Wrb60Lax4fPwR64ViY468OIUTbRlGZg==}
 
+  commander@14.0.3:
+    resolution: {integrity: sha512-H+y0Jo/T1RZ9qPP4Eh1pkcQcLRglraJaSLoyOtHxu6AapkjWVCy2Sit1QQ4x3Dng8qDlSsZEet7g5Pq06MvTgw==}
+    engines: {node: '>=20'}
+
   commander@2.20.3:
     resolution: {integrity: sha512-GpVkmM8vF2vQUkj2LvZmD35JxeJOLCwJ9cUkugyk2nuhbv3+mJvpLYYt+0+USMxE+oj+ey/lJEnhZw75x/OMcQ==}
 
@@ -2960,6 +2973,10 @@ packages:
 
   diff@8.0.4:
     resolution: {integrity: sha512-DPi0FmjiSU5EvQV0++GFDOJ9ASQUVFh5kD+OzOnYdi7n3Wpm9hWWGfB/O2blfHcMVTL5WkQXSnRiK9makhrcnw==}
+    engines: {node: '>=0.3.1'}
+
+  diff@9.0.0:
+    resolution: {integrity: sha512-svtcdpS8CgJyqAjEQIXdb3OjhFVVYjzGAPO8WGCmRbrml64SPw/jJD4GoE98aR7r25A0XcgrK3F02yw9R/vhQw==}
     engines: {node: '>=0.3.1'}
 
   diffie-hellman@5.0.3:
@@ -4536,6 +4553,11 @@ packages:
     resolution: {integrity: sha512-UATF+R/2H8owxwPvF12Knihu9aYGTuZttGHrEEq5NBWz38mREh23+WvCVKX3fhnIZIMV7ye6E1fnqAl+V6WYEw==}
     hasBin: true
 
+  prh@6.1.0:
+    resolution: {integrity: sha512-FRJaF6DxCAhJwZZUkL20XmL+Fz2O79JFdcn35wdigm435A9G7WX9J5In6h6tCfmMzK/n4KVUjf68qmYMBHkqRQ==}
+    engines: {node: '>=22'}
+    hasBin: true
+
   process-nextick-args@2.0.1:
     resolution: {integrity: sha512-3ouUOpQhtgrbOa17J7+uxOTpITYWaGP7/AhoR3+A+/1e9skrzelGi/dXzEYyvbxubEF6Wn2ypscTKiKJFFn1ag==}
 
@@ -5027,6 +5049,9 @@ packages:
   textlint-rule-ja-no-redundant-expression@4.0.2:
     resolution: {integrity: sha512-x3F3aBIlUs24mxpWBfgEcMbgOyyeA/lPA2PwAw7b13Ss62Z2aY7T/j45RxCA0jnjRRF8STwB/wkijEZM2uOoPw==}
 
+  textlint-rule-ja-no-space-between-full-width@3.1.0:
+    resolution: {integrity: sha512-n3CJuWYuXOW9P40RbeFj8TGyKxzLZqItyfcSJ7tbrtVN0Kz7bncmsfq+1dxWdjghvJoQ4kyJEd+qKFKWWH+3tA==}
+
   textlint-rule-ja-no-successive-word@2.1.0:
     resolution: {integrity: sha512-c9DVpR6kk9DuVi8yysR/lay4wEwHisBoyR648fTbePb/NDpKjJo/XpltcjD73KgpJysZNt0SKBd6PZT12tB09Q==}
 
@@ -5092,6 +5117,9 @@ packages:
 
   textlint-rule-prh@5.3.0:
     resolution: {integrity: sha512-gdod+lL1SWUDyXs1ICEwvQawaSshT3mvPGufBIjF2R5WFPdKQDMsiuzsjkLm+aF+9d97dA6pFsiyC8gSW7mSgg==}
+
+  textlint-rule-prh@6.1.1:
+    resolution: {integrity: sha512-L4AEneZNVgYK6qB7SAzKiTDURC/GHrDNL2evoIeX/l/tSCQKP7z2llxNkPxuNUBlMPBnXH/azfZ2dVgouZlH8g==}
 
   textlint-rule-sentence-length@5.2.1:
     resolution: {integrity: sha512-z4HylabPy+e1I5DcuzDmcT65hvyytTlsD+uM49JkCBTSJBWqzQQ3kCGk4b1cF+kANS2HifWNnpTG/jfSOeavIw==}
@@ -6863,7 +6891,7 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@textlint/script-compiler@0.18.5(patch_hash=680d8503c2d0193341d79dcd33f9bcc9dc9c47e2b1bca63cead57653f0957852)(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.34)(sharp@0.35.5(@types/node@24.19.4))(supports-color@10.2.2)':
+  '@textlint/script-compiler@0.18.5(patch_hash=2e7652264264e2610647a15c557e39ae6eead1eb31ceb7666af60ef0a17f9253)(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.34)(sharp@0.35.5(@types/node@24.19.4))(supports-color@10.2.2)':
     dependencies:
       '@babel/core': 7.29.17(supports-color@10.2.2)
       '@textlint/config-inliner': 0.18.5(supports-color@10.2.2)
@@ -7051,6 +7079,8 @@ snapshots:
       '@types/unist': 3.0.3
 
   '@types/minimist@1.2.5': {}
+
+  '@types/mocha@10.0.10': {}
 
   '@types/ms@2.1.0': {}
 
@@ -7820,6 +7850,8 @@ snapshots:
 
   comma-separated-tokens@2.0.3: {}
 
+  commander@14.0.3: {}
+
   commander@2.20.3: {}
 
   commander@8.3.0: {}
@@ -7957,6 +7989,8 @@ snapshots:
   diff@4.0.4: {}
 
   diff@8.0.4: {}
+
+  diff@9.0.0: {}
 
   diffie-hellman@5.0.3:
     dependencies:
@@ -9802,6 +9836,12 @@ snapshots:
       diff: 4.0.4
       js-yaml: 3.15.2
 
+  prh@6.1.0:
+    dependencies:
+      commander: 14.0.3
+      diff: 9.0.0
+      js-yaml: 4.3.3
+
   process-nextick-args@2.0.1: {}
 
   process@0.11.10: {}
@@ -10409,6 +10449,11 @@ snapshots:
       textlint-rule-helper: 2.6.0
       textlint-util-to-string: 3.3.6
 
+  textlint-rule-ja-no-space-between-full-width@3.1.0:
+    dependencies:
+      regx: 1.0.4
+      textlint-rule-helper: 2.6.0
+
   textlint-rule-ja-no-successive-word@2.1.0:
     dependencies:
       '@textlint/regexp-string-matcher': 1.1.1
@@ -10566,6 +10611,14 @@ snapshots:
       prh: 5.4.4
       textlint-rule-helper: 2.6.0
       untildify: 3.0.3
+
+  textlint-rule-prh@6.1.1:
+    dependencies:
+      '@babel/parser': 7.29.18
+      '@types/mocha': 10.0.10
+      '@types/node': 24.19.4
+      prh: 6.1.0
+      textlint-rule-helper: 2.6.0
 
   textlint-rule-sentence-length@5.2.1:
     dependencies:

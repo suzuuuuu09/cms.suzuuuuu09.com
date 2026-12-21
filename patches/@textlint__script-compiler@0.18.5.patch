@@ -1,5 +1,5 @@
 diff --git a/lib/CodeGenerator/worker-codegen.js b/lib/CodeGenerator/worker-codegen.js
-index 830cf8b4b63b8d21c6480929a9be86d3664c3561..6afde543a1f674b1cfd94dc51c28936ed2b22bb4 100644
+index 830cf8b4b63b8d21c6480929a9be86d3664c3561..b588b20f76f450770e10399ef3356320f61ebf75 100644
 --- a/lib/CodeGenerator/worker-codegen.js
 +++ b/lib/CodeGenerator/worker-codegen.js
 @@ -37,7 +37,8 @@ const generateCode = (config) => __awaiter(void 0, void 0, void 0, function* ()
@@ -12,7 +12,7 @@ index 830cf8b4b63b8d21c6480929a9be86d3664c3561..6afde543a1f674b1cfd94dc51c28936e
          }
          else {
              throw new Error("Unknown type");
-@@ -93,8 +94,18 @@ const assignConfig = (textlintrc) => {
+@@ -93,8 +94,24 @@ const assignConfig = (textlintrc) => {
      const userDefinedConfig = parseOptionsFromConfig(textlintrc);
      if (userDefinedConfig.rules) {
          config.rules = config.rules.map(rule => {
@@ -28,6 +28,12 @@ index 830cf8b4b63b8d21c6480929a9be86d3664c3561..6afde543a1f674b1cfd94dc51c28936e
 +                    (o.ruleId === presetPrefix || o.ruleId === "preset-" + presetPrefix || o.ruleId === "textlint-rule-preset-" + presetPrefix)));
 +            if (!override) {
 +                return rule;
++            }
++            // prh throws without its dictionary, which would stop every rule. The override
++            // replaces options as a whole, so keep the inlined dictionary underneath it.
++            // rulePaths stays empty because a worker cannot read files.
++            if (rule.ruleId === "prh" && override.options !== false) {
++                return { ...rule, options: { ...rule.options, ...(override.options === true ? {} : override.options), rulePaths: [] } };
 +            }
 +            return override.ruleId === rule.ruleId ? { ...rule, ...override } : { ...rule, options: override.options };
          });
