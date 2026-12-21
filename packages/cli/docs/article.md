@@ -21,7 +21,7 @@ cms article get blog/example.md --raw
 cms article get blog/example.md --main
 ```
 
-- `list` searches titles, slugs, and article IDs (not the body). Filters: `--type` (`blog`, `product`, `page`), `--tag`, and `--status` (`draft`, `published`, `unpublished`). `--limit` ranges from 1 to 100 and defaults to 20. Use `--cursor` to continue.
+- `list` searches titles, slugs, article IDs, and bodies. Articles that match only in the body come last, and the body itself is not in the output. Filters: `--type` (`blog`, `product`, `page`), `--tag`, and `--status` (`draft`, `published`, `unpublished`). `--limit` ranges from 1 to 100 and defaults to 20. Use `--cursor` to continue.
 - By default, `get` returns the draft if one exists, otherwise the content on `main`. Add `--main` to explicitly get the content on `main`.
 - `--raw` outputs only the body. It cannot be combined with `--json`.
 - A retrieval result includes the `revision` used by an update.

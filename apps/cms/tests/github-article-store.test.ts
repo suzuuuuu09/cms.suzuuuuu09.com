@@ -45,6 +45,25 @@ async function rejectionOf(promise: Promise<unknown>): Promise<CmsApiHttpError> 
 }
 
 describe("articles on GitHub", () => {
+  it("searches bodies, and returns them only when asked", async () => {
+    const { handlers } = setup();
+    const current = await handlers.getArticle(web, { id: PUBLISHED_ID, ref: "draft" });
+    await handlers.updateArticle(web, {
+      id: PUBLISHED_ID,
+      revision: current.revision,
+      body: "Draft-only wording.",
+    });
+
+    const found = await handlers.listArticles(cli, { query: "draft-only", limit: 20 });
+    const replaced = await handlers.listArticles(cli, { query: "hello body", limit: 20 });
+    const withBody = await handlers.listArticles(web, { includeBody: true, limit: 20 });
+
+    expect(found.items.map((item) => item.id)).toEqual([PUBLISHED_ID]);
+    expect(found.items[0]).not.toHaveProperty("body");
+    expect(replaced.items).toEqual([]);
+    expect(withBody.items[0]?.body).toBe("Draft-only wording.");
+  });
+
   it("lists main articles with their publication state and leaves other files out", async () => {
     const { handlers } = setup();
 

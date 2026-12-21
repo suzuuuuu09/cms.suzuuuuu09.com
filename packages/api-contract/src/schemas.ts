@@ -82,6 +82,8 @@ export const listArticlesQuerySchema = z.object({
   status: articleStatusSchema.optional(),
   /** Lists removed articles instead: IDs with history but no draft or main file (ADR-061). Web only. */
   removed: z.stringbool().optional(),
+  /** Adds each article's body, so the web list can search it without another request (ADR-109). */
+  includeBody: z.stringbool().optional(),
   limit: z.coerce.number().int().min(1).max(100).default(20),
   cursor: z.string().optional(),
 });

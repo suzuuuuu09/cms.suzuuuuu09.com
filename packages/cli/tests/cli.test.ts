@@ -119,6 +119,7 @@ describe("editing articles", () => {
     expect(created.frontmatterRaw).toContain("isPublish: false\n");
 
     expect(await data("article", "list", "--query", "CLIの")).toMatchObject([{ id: created.id }]);
+    expect(await data("article", "list", "--query", "見出し")).toMatchObject([{ id: created.id }]);
     expect(await cms("article", "get", created.id, "--raw")).toEqual({
       exitCode: 0,
       stdout: "## 見出し\n\n本文",

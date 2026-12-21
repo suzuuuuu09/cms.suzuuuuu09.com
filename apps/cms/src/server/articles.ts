@@ -2,6 +2,7 @@
 // GitHub answer the same request the same way.
 import {
   type ArticleDocument,
+  type ArticleListItem,
   type ArticleStatus,
   type ArticleSummary,
   type ArticleType,
@@ -17,9 +18,9 @@ import {
   findReferencedPaths,
   type ListArticlesMeta,
   type ListArticlesQuery,
-  matchesArticleFilter,
   publicPathOf,
   readFrontmatter,
+  searchArticles,
   type UpdateArticleInput,
 } from "@cms/api-contract/schemas";
 
@@ -72,11 +73,13 @@ export function toSummary(doc: ArticleDocument): ArticleSummary {
 export function listPage(
   docs: ArticleDocument[],
   query: ListArticlesQuery,
-): { items: ArticleSummary[]; meta: ListArticlesMeta } {
-  const all = docs.filter((doc) => matchesArticleFilter(doc, query)).sort(compareByRecentUpdate);
+): { items: ArticleListItem[]; meta: ListArticlesMeta } {
+  const all = searchArticles(docs, query, compareByRecentUpdate);
 
   const offset = query.cursor ? Math.max(0, Number.parseInt(query.cursor, 10) || 0) : 0;
-  const items = all.slice(offset, offset + query.limit).map(toSummary);
+  const items = all
+    .slice(offset, offset + query.limit)
+    .map((doc) => (query.includeBody ? { ...toSummary(doc), body: doc.body } : toSummary(doc)));
   const nextOffset = offset + items.length;
 
   return {

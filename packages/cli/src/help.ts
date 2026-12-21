@@ -39,7 +39,7 @@ ${COMMON}
 
   "article list": `使い方: cms article list [オプション]
 
-  --query <文字>     タイトル・slug・記事IDを検索する（本文は対象外）
+  --query <文字>     タイトル・slug・記事ID・本文を検索する（本文だけの一致は後に並ぶ）
   --type <種別>      blog、product、page
   --tag <タグ>       このタグを持つ記事
   --status <状態>    draft、published、unpublished

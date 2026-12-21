@@ -1,5 +1,5 @@
 import type { CmsRpcClient } from "@cms/api-contract/client";
-import type { ArticleSummary } from "@cms/api-contract/schemas";
+import type { ArticleListItem } from "@cms/api-contract/schemas";
 import { formatApiErrorDisplay } from "./api-error-display";
 import { ApiResponseError, parseApiErrorResponse } from "./sync-polling";
 
@@ -8,13 +8,13 @@ import { ApiResponseError, parseApiErrorResponse } from "./sync-polling";
 export async function listAllArticles(
   client: CmsRpcClient,
   { removed = false } = {},
-): Promise<ArticleSummary[]> {
-  const articles: ArticleSummary[] = [];
+): Promise<ArticleListItem[]> {
+  const articles: ArticleListItem[] = [];
   let cursor: string | undefined;
 
   do {
     const res = await client.api.articles.$get({
-      query: { limit: "100", cursor, ...(removed ? { removed: "true" } : {}) },
+      query: { limit: "100", cursor, includeBody: "true", ...(removed ? { removed: "true" } : {}) },
     });
     if (!res.ok) {
       const parsed = await parseApiErrorResponse(res);

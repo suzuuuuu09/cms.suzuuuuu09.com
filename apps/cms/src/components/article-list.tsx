@@ -1,12 +1,13 @@
 import {
   type ArticleFilter,
+  type ArticleListItem,
   type ArticleStatus,
   type ArticleSummary,
   type ArticleType,
   articleStatusSchema,
   articleTypeSchema,
   compareByRecentUpdate,
-  matchesArticleFilter,
+  searchArticles,
 } from "@cms/api-contract/schemas";
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Badge } from "@/components/ui/badge";
@@ -162,14 +163,14 @@ function statusOptionsFor(type: ArticleType) {
 }
 
 interface ArticleListProps {
-  articles: ArticleSummary[];
+  articles: ArticleListItem[];
   currentId: string | null;
   currentType: ArticleType | null;
   unsyncedIds: ReadonlySet<string>;
   /** True while the list itself is still being fetched, so loading is not shown as empty. */
   loading?: boolean;
   /** Fetched only when the removed filter is chosen: it reads every history ref. */
-  loadRemovedArticles?: () => Promise<ArticleSummary[]>;
+  loadRemovedArticles?: () => Promise<ArticleListItem[]>;
 }
 
 export function ArticleList({
@@ -223,7 +224,7 @@ export function ArticleList({
   }, [loadedView]);
 
   const storedView = loadedView ?? DEFAULT_VIEW;
-  const [removedArticles, setRemovedArticles] = useState<ArticleSummary[] | null>(null);
+  const [removedArticles, setRemovedArticles] = useState<ArticleListItem[] | null>(null);
   const [removedError, setRemovedError] = useState<ApiErrorDisplayParts | null>(null);
   // Bumped by the retry button: after a failure removedArticles is still
   // null, so setting it again would not retrigger the fetch effect.
@@ -268,9 +269,7 @@ export function ArticleList({
 
   const update = (change: Partial<ListView>) => setLoadedView({ ...view, ...change });
 
-  const visibleArticles = sourceArticles
-    .filter((article) => matchesArticleFilter(article, view))
-    .sort(SORT_ORDERS[view.sort].compare);
+  const visibleArticles = searchArticles(sourceArticles, view, SORT_ORDERS[view.sort].compare);
 
   // Rows rise in only when the list first arrives and when the type tab
   // changes. The class is lent out briefly, so rows mounted later by search,
@@ -317,7 +316,7 @@ export function ArticleList({
         <input
           type="search"
           aria-label="記事を検索"
-          placeholder="タイトル・スラッグ・IDで検索"
+          placeholder="タイトル・本文などで検索"
           value={view.query}
           onChange={(event) => update({ query: event.target.value })}
           className="h-9 rounded-full border border-transparent bg-muted/70 px-4 text-sm text-foreground placeholder:text-muted-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"

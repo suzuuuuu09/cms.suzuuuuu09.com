@@ -5,7 +5,7 @@
 ## Sub-features
 
 - `find-type` は種別で一覧を切り替える。
-- `find-query` は題名や記事IDで絞り込む。
+- `find-query` は題名・スラッグ・記事ID・本文で絞り込む。
 - `find-empty` は一致がないことを示し、解除の手段を出す。
 - `find-sort` は一覧の並び順を変える。
 - `find-theme` は明暗の表示を切り替える。
@@ -23,7 +23,7 @@ Preconditions:
 - 種データのまま。`$V browser open http://localhost:5199/edit` を開いている。
 
 - **種別。** `$V browser find role button click --name 作品 --exact`。一覧が `Sample Portfolio Product` だけになる。「ブログ」に戻す。
-- **検索。** `$V browser fill 'input[aria-label="記事を検索"]' sandbox`。`Phase 0 Sandbox Draft` だけが残る。
+- **検索。** `$V browser fill 'input[aria-label="記事を検索"]' sandbox`。`Phase 0 Sandbox Draft` だけが残る。本文にしかない `optimistic` でも同じ記事が残る。
 - **0件。** 同じ欄に `zzz` を入れる。`$V browser get text 'nav[aria-label="記事一覧"]'` に「条件に合う記事はありません。」と「絞り込みをクリア」が出る。
 - **解除。** `$V browser find role button click --name 絞り込みをクリア`。種データの記事が戻る。
 - **破棄・削除済み。** `$V browser select 'select[aria-label="公開状態"]' removed`。ブログに `Discarded Idea` が出る。`$V browser select 'select[aria-label="公開状態"]' ''` で「すべての状態」に戻す。
