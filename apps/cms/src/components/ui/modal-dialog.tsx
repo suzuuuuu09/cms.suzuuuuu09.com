@@ -48,7 +48,7 @@ export function ModalDialog({
       <Button
         variant="ghost"
         size="icon"
-        className="absolute top-2 right-2 text-muted-foreground pointer-coarse:w-11"
+        className="absolute top-2 right-2 text-muted-foreground hover:text-foreground pointer-coarse:w-11"
         disabled={closeDisabled}
         onClick={onRequestClose}
       >

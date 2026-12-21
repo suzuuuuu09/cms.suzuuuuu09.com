@@ -420,11 +420,15 @@
 }
 
 /* ADR-089 Decision 7: only the shared Button had a focus ring, so raw links,
-   inputs and row buttons showed whatever the browser drew. :where() keeps this
-   at zero specificity, so a component's own focus style still wins. */
-:where(a, button, input, select, textarea, summary):focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: 2px;
+   inputs and row buttons showed whatever the browser drew. It sits in the base
+   layer because unlayered CSS beats every Tailwind utility whatever its
+   specificity, which drew this outline on top of the Button's and FIELD_CLASS's
+   own focus rings (ADR-104). */
+@layer base {
+  :where(a, button, input, select, textarea, summary):focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
 }
 
 /* ADR-100 Decision 10 replaces ADR-099's timings: panes and dialogs enter
