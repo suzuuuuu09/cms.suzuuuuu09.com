@@ -10,6 +10,15 @@ export const PUBLICATION_DEADLINE_MS = 10 * 60 * 1000;
 // Cap each run so R2 subrequests stay inside the Workers Free limit of 50.
 export const SWEEP_LIMIT = 10;
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+// 19:00 UTC is 04:00 JST.
+const SWEEP_TIME_OF_DAY_MS = 19 * 60 * 60 * 1000;
+
+export function nextPublicCopySweepAt(now: number): number {
+  const daysPassed = Math.floor((now - SWEEP_TIME_OF_DAY_MS) / DAY_MS);
+  return (daysPassed + 1) * DAY_MS + SWEEP_TIME_OF_DAY_MS;
+}
+
 export interface SweepClaim {
   key: string;
   until: number;

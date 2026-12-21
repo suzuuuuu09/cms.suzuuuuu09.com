@@ -14,11 +14,11 @@ import {
 } from "./asset-index";
 import {
   createPublicCopies,
+  nextPublicCopySweepAt,
   type ProtectResult,
   type SweepClaim,
   type SweepResult,
 } from "./public-copies";
-import { nextPublicCopySweepAt, runPublicCopySweep } from "./run-public-copy-sweep";
 
 interface CoordinatorEnv {
   R2_USAGE_ACCOUNT_ID?: string;
@@ -69,6 +69,8 @@ export class WriteCoordinatorObject extends DurableObject<CoordinatorEnv> {
     await this.ctx.storage.setAlarm(nextPublicCopySweepAt(Date.now()));
 
     try {
+      // A static import would load the GitHub client and the YAML parser on every Worker start.
+      const { runPublicCopySweep } = await import("./run-public-copy-sweep");
       await runPublicCopySweep(this.env as Record<string, unknown>, {
         beginSweep: (limit) => this.beginPublicCopySweep(limit),
         finishSweep: (results) => this.finishPublicCopySweep(results),
