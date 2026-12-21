@@ -6,6 +6,7 @@ import {
 } from "./auth/access-jwt";
 import { createGitHubArticleHandlers } from "./github/article-store";
 import { createHttpGitHubGateway, loadGitHubAppConfigFromEnv } from "./github/http-gateway";
+import { readSweepArticles } from "./github/sweep-articles";
 import { createMockArticleHandlers } from "./mock/article-store";
 import type { AssetBucket } from "./r2/asset-upload";
 // The one way to ask for an R2 write reservation (ADR-056, ADR-067). Node-side
@@ -17,9 +18,15 @@ import {
   deleteIndexedAsset,
   listIndexedAssets,
   replaceIndexedScopeAssets,
+  protectPublicCopies,
+  trackPublicCopy,
+  beginPublicCopySweep,
+  finishPublicCopySweep,
 } from "../../durable-objects/write-coordinator";
 import { createLinkTitleFetcher } from "./link-title";
 import type { AssetIndexStore } from "./r2/asset-manager";
+import type { PublicCopyStore } from "./r2/public-copies";
+import { sweepPublicCopies } from "./r2/public-copy-sweep";
 
 export interface CreateCmsServerApiOptions {
   resolveConfig: AccessAuthConfigResolver;
@@ -72,6 +79,13 @@ export function publicAssetBucketFromEnv(env: Record<string, unknown>): AssetBuc
   return assetBucketNamedFromEnv(env, "PUBLIC_ASSETS");
 }
 
+const publicCopies: PublicCopyStore = {
+  protect: protectPublicCopies,
+  track: trackPublicCopy,
+  beginSweep: beginPublicCopySweep,
+  finishSweep: finishPublicCopySweep,
+};
+
 function createHandlersFromEnv(env: Record<string, unknown>): CmsApiHandlers {
   let config: ReturnType<typeof loadGitHubAppConfigFromEnv>;
   try {
@@ -117,9 +131,10 @@ function createHandlersFromEnv(env: Record<string, unknown>): CmsApiHandlers {
     list: (filter) => listIndexedAssets(filter),
     replaceScope: (scope, entries) => replaceIndexedScopeAssets(scope, entries),
   };
+  const publicBucket = publicAssetBucketFromEnv(env);
   const assetUpload = {
     bucket: assetBucketFromEnv(env),
-    publicBucket: publicAssetBucketFromEnv(env),
+    publicStorage: publicBucket ? { bucket: publicBucket, copies: publicCopies } : undefined,
     reserveR2Write,
     releaseReservedBytes,
     recordAsset: recordIndexedAsset,
@@ -138,6 +153,30 @@ function getWorkerApiApp(env: Record<string, unknown>) {
     });
   }
   return workerApiApp;
+}
+
+/**
+ * Daily cron entry for removing unused CMS-owned public copies (ADR-108).
+ * Skips when GitHub is not configured, and throws when GitHub is configured
+ * without both R2 bindings so a misconfiguration fails loudly.
+ */
+export async function runPublicCopySweep(env: Record<string, unknown>): Promise<void> {
+  const config = loadGitHubAppConfigFromEnv(env);
+  if (!config) {
+    return;
+  }
+  const draftBucket = assetBucketFromEnv(env);
+  const publicBucket = publicAssetBucketFromEnv(env);
+  if (!draftBucket || !publicBucket) {
+    throw new Error("DRAFT_ASSETS and PUBLIC_ASSETS bindings are required to sweep public copies.");
+  }
+  const gateway = createHttpGitHubGateway(config);
+  await sweepPublicCopies({
+    publicBucket,
+    draftBucket,
+    copies: publicCopies,
+    readArticles: () => readSweepArticles(gateway),
+  });
 }
 
 export function handleCmsApiRequest(

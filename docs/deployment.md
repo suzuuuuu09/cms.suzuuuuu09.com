@@ -235,6 +235,22 @@ Cloudflare の Workers & Pages > `cms-web` > Settings > Variables and Secrets �
    - デプロイ状態が `success` になり、サイトの記事に画像が表示される。
    - 失敗した場合は、エラーの内容を記録し、記事を非公開化するか、画像を外して公開し直す。
 
+## 使われなくなった公開コピーの掃除
+
+`cms-web` は毎日 19:00 UTC（日本時間 4:00）に、CMS が追跡している公開コピーのうち、使われなくなったものを消す（[ADR-108](decisions/108-sweep-unused-public-copies.md)）。
+
+初回のデプロイでは、次を確かめる。
+
+1. アカウント全体の Cron Trigger が、`cms-web` の1件を足しても5件以内であること（Workers Free の上限）。
+2. CI の `deploy` が成功し、`cms-web` の設定の Cron Triggers に `0 19 * * *` があること。
+3. 翌日以降、Cron Trigger の実行が成功し、CPU 時間が10ミリ秒以内であること。
+
+消したキーと、消さずに残した理由は、`cms-web` のログに出る。失敗が続いても CMS の画面には出ない。
+
+配信用 Worker のキャッシュの期限を変えるには、`pnpm --filter @cms/public-assets run deploy` を手元で実行する。既存サイトの画像も配信しているので、利用者の承認を得てから行う。それより前に入ったキャッシュは最長1年残るので、必要なら Cloudflare の画面で Purge Everything を一度だけ行う。
+
+急いで画像を取り下げるときは、ほかの公開中の記事が使っていないことを確かめ、`portfolio-content` バケットから消して、Purge Everything を行う。
+
 ## 困ったとき
 
 - **自動デプロイを止める**：`DEPLOY_ENABLED` を `false` にする。公開中の CMS は止まらない。

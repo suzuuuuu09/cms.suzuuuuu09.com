@@ -3,6 +3,7 @@ import { defineDurableObject } from "void/durable";
 import { WriteCoordinatorObject } from "../src/server/r2/write-coordinator";
 import type { R2Write, ReservationResult } from "../src/server/r2/write-ledger";
 import type { AssetIndexListFilter, AssetScope, IndexedAsset } from "../src/server/r2/asset-index";
+import type { ProtectResult, SweepClaim, SweepResult } from "../src/server/r2/public-copies";
 
 const WriteCoordinator = defineDurableObject({
   // Fixes the stored data to this name even if the file moves.
@@ -44,6 +45,25 @@ export function replaceIndexedScopeAssets(
   entries: IndexedAsset[],
 ): Promise<void> {
   return WriteCoordinator.get("account").replaceIndexedScopeAssets(scope, entries);
+}
+
+/** Public-copy tracking for the daily sweep lives in the same Durable Object (ADR-108). */
+export function protectPublicCopies(keys: readonly string[]): Promise<ProtectResult> {
+  return WriteCoordinator.get("account").protectPublicCopies(keys);
+}
+
+export function trackPublicCopy(key: string): Promise<void> {
+  return WriteCoordinator.get("account").trackPublicCopy(key);
+}
+
+export function beginPublicCopySweep(
+  limit: number,
+): Promise<{ tracked: string[]; claims: SweepClaim[] }> {
+  return WriteCoordinator.get("account").beginPublicCopySweep(limit);
+}
+
+export function finishPublicCopySweep(results: readonly SweepResult[]): Promise<void> {
+  return WriteCoordinator.get("account").finishPublicCopySweep(results);
 }
 
 export default WriteCoordinator;

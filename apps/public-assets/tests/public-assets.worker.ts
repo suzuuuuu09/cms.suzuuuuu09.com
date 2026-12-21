@@ -55,6 +55,12 @@ export default {
       return Response.json({ ok: true });
     }
 
+    // What the Cache API holds, before the worker rewrites it for a client (ADR-108).
+    if (url.pathname === "/__cached") {
+      const cached = await caches.default.match(url.searchParams.get("url") ?? "");
+      return Response.json({ cacheControl: cached?.headers.get("cache-control") ?? null });
+    }
+
     if (url.pathname === "/__counts") {
       return Response.json({ gets: [...getCalls], heads: [...headCalls] });
     }

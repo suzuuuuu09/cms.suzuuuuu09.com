@@ -58,10 +58,10 @@ import {
   prepareUnpublish,
 } from "../publication";
 import { createLifecycleId, lifecycleStartedAt } from "../github/ref-names";
-import type { AssetBucket, AssetUploadDeps } from "../r2/asset-upload";
+import type { AssetUploadDeps } from "../r2/asset-upload";
 import { createInMemoryAssetIndex, type AssetIndexStore } from "../r2/asset-manager";
 import { createAssetStack } from "../r2/asset-stack";
-import { referencedAssetKeys } from "../r2/publication-assets";
+import { referencedAssetKeys, type PublicStorage } from "../r2/publication-assets";
 
 export { createInMemoryAssetIndex };
 
@@ -77,8 +77,8 @@ export interface MockArticleStoreOptions {
   > & {
     /** Index backing for list/orphan/delete/rebuild (ADR-072); in-memory when omitted. */
     assetIndex?: AssetIndexStore;
-    /** Where publishing copies referenced assets (ADR-083); absent stays unconfigured. */
-    publicBucket?: AssetBucket;
+    /** Public bucket and copy tracker for publishing (ADR-083, ADR-108); absent stays unconfigured. */
+    publicStorage?: PublicStorage;
   };
 }
 
@@ -356,7 +356,7 @@ export function createMockArticleHandlers(options: MockArticleStoreOptions = {})
   const { uploadAsset, getAsset, assetManager, planPublicationAssets, copyPublicationAssets } =
     createAssetStack({
       bucket: options.assetUpload?.bucket,
-      publicBucket: options.assetUpload?.publicBucket,
+      publicStorage: options.assetUpload?.publicStorage,
       reserveR2Write: options.assetUpload?.reserveR2Write,
       releaseReservedBytes: options.assetUpload?.releaseReservedBytes,
       recordAsset: options.assetUpload?.recordAsset,
@@ -663,7 +663,7 @@ export function createMockArticleHandlers(options: MockArticleStoreOptions = {})
       assertPublishable(preparation);
 
       // The same copy as the GitHub store, before main changes (ADR-083).
-      await copyPublicationAssets(
+      const { assertStillProtected } = await copyPublicationAssets(
         referencedAssetKeys({
           id: input.id,
           body: current.body,
@@ -671,6 +671,7 @@ export function createMockArticleHandlers(options: MockArticleStoreOptions = {})
         }),
       );
 
+      assertStillProtected();
       const nextVersion = entry.version + 1;
       const publishedDoc: ArticleDocument = {
         ...current,

@@ -93,10 +93,10 @@ import {
   prepareUnpublish,
 } from "../publication";
 import { createGitHubSettingsStore } from "./settings-store";
-import type { AssetBucket, AssetUploadDeps } from "../r2/asset-upload";
+import type { AssetUploadDeps } from "../r2/asset-upload";
 import type { AssetIndexStore } from "../r2/asset-manager";
 import { createAssetStack } from "../r2/asset-stack";
-import { referencedAssetKeys } from "../r2/publication-assets";
+import { referencedAssetKeys, type PublicStorage } from "../r2/publication-assets";
 
 const ACTOR_TRAILER = "CMS-Actor";
 
@@ -135,8 +135,8 @@ export interface GitHubArticleStoreOptions {
   > & {
     /** Index backing for list/orphan/delete/rebuild (ADR-072). */
     assetIndex?: AssetIndexStore;
-    /** Where publishing copies referenced assets (ADR-083); absent stays unconfigured. */
-    publicBucket?: AssetBucket;
+    /** Public bucket and copy tracker for publishing (ADR-083, ADR-108); absent stays unconfigured. */
+    publicStorage?: PublicStorage;
   };
 }
 
@@ -346,7 +346,7 @@ export function createGitHubArticleHandlers(
   const { uploadAsset, getAsset, assetManager, planPublicationAssets, copyPublicationAssets } =
     createAssetStack({
       bucket: options.assetUpload?.bucket,
-      publicBucket: options.assetUpload?.publicBucket,
+      publicStorage: options.assetUpload?.publicStorage,
       reserveR2Write: options.assetUpload?.reserveR2Write,
       releaseReservedBytes: options.assetUpload?.releaseReservedBytes,
       recordAsset: options.assetUpload?.recordAsset,
@@ -1029,7 +1029,7 @@ export function createGitHubArticleHandlers(
 
         // Referenced assets go public before main moves, so the deploy never
         // starts against images that are not public yet (ADR-083).
-        await copyPublicationAssets(
+        const { assertStillProtected } = await copyPublicationAssets(
           referencedAssetKeys({
             id: input.id,
             body: current.body,
@@ -1072,6 +1072,7 @@ export function createGitHubArticleHandlers(
             { name: draftRefName(input.id), beforeOid: stored.draft.headOid, afterOid: ZERO_OID },
           );
         }
+        assertStillProtected();
         await applyRefUpdates(input.id, updates);
 
         return {

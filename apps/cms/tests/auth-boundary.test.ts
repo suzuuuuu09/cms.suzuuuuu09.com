@@ -16,6 +16,10 @@ import {
 // never upload, so a permissive stand-in is enough to load the module.
 vi.mock("../durable-objects/write-coordinator", () => ({
   reserveR2Write: async () => ({ ok: true as const, reservationId: 1 }),
+  protectPublicCopies: async () => ({ ok: true as const }),
+  trackPublicCopy: async () => {},
+  beginPublicCopySweep: async () => ({ tracked: [], claims: [] }),
+  finishPublicCopySweep: async () => {},
 }));
 
 const testAuth = useTestAuth();

@@ -21,6 +21,10 @@ vi.mock("../durable-objects/write-coordinator", () => ({
   deleteIndexedAsset: async () => {},
   listIndexedAssets: async () => [],
   replaceIndexedScopeAssets: async () => {},
+  protectPublicCopies: async () => ({ ok: true as const }),
+  trackPublicCopy: async () => {},
+  beginPublicCopySweep: async () => ({ tracked: [], claims: [] }),
+  finishPublicCopySweep: async () => {},
 }));
 
 // The mock draft's frontmatter slug (apps/cms/src/server/mock/article-store.ts).

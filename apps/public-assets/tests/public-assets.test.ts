@@ -345,6 +345,29 @@ describe("public asset delivery worker (ADR-084)", () => {
     expect((await counts(started)).gets).toEqual([key]);
   });
 
+  it("keeps the edge copy for one day while every client answer stays immutable for a year (ADR-108)", async () => {
+    const started = await startWorker();
+
+    for (const method of ["GET", "HEAD"]) {
+      const filename = `edge-${method.toLowerCase()}-1700000000000.webp`;
+      await seed(started, `assets/${filename}`, "0123456789", "image/webp");
+      const first = await started.dispatchFetch(assetUrl(filename), { method });
+      await first.text();
+
+      const entry = await started.dispatchFetch(
+        `http://localhost/__cached?url=${encodeURIComponent(assetUrl(filename))}`,
+      );
+      expect(await entry.json(), method).toEqual({ cacheControl: "public, max-age=86400" });
+
+      const hits = [{}, { method: "HEAD" }, { headers: { Range: "bytes=2-4" } }];
+      for (const init of hits) {
+        const hit = await started.dispatchFetch(assetUrl(filename), init);
+        expect(hit.headers.get("cache-control"), method).toBe(PUBLIC_CACHE_CONTROL);
+        await hit.text();
+      }
+    }
+  });
+
   it("caches a missing key as 404 for 60 seconds without re-reading the bucket", async () => {
     const started = await startWorker();
     const filename = "missing-1700000000000.webp";

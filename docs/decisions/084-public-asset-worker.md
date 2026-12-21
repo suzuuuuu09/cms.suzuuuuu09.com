@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Accepted（Cache API に入れる期限は [ADR-108](108-sweep-unused-public-copies.md) で1日に置き換えた）
 
 ## Date
 

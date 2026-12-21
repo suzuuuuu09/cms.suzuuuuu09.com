@@ -7,13 +7,17 @@ import {
   type AssetIndexStore,
   type AssetManagerDeps,
 } from "./asset-manager";
-import { createAssetUploader, type AssetBucket, type AssetUploadDeps } from "./asset-upload";
-import { copyPublicationAssets, planPublicationAssets } from "./publication-assets";
+import { createAssetUploader, type AssetUploadDeps } from "./asset-upload";
+import {
+  copyPublicationAssets,
+  planPublicationAssets,
+  type PublicStorage,
+} from "./publication-assets";
 
 export interface AssetStackDeps {
   bucket?: AssetUploadDeps["bucket"];
-  /** The public bucket binding, when one is configured (ADR-083). */
-  publicBucket?: AssetBucket;
+  /** The public bucket paired with its sweep-protection tracker (ADR-083, ADR-108). */
+  publicStorage?: PublicStorage;
   reserveR2Write?: AssetUploadDeps["reserveR2Write"];
   releaseReservedBytes?: AssetUploadDeps["releaseReservedBytes"];
   recordAsset?: AssetUploadDeps["recordAsset"];
@@ -56,11 +60,11 @@ export function createAssetStack(deps: AssetStackDeps) {
   // Publication copies feed the same index under the `public` scope (ADR-083).
   const recordCopiedAsset = deps.recordAsset ?? (async (entry) => assetIndex.record(entry));
   const planPublication = (keys: readonly string[]) =>
-    planPublicationAssets(keys, { draftBucket: deps.bucket, publicBucket: deps.publicBucket });
+    planPublicationAssets(keys, { draftBucket: deps.bucket, publicStorage: deps.publicStorage });
   const copyPublication = (keys: readonly string[]) =>
     copyPublicationAssets(keys, {
       draftBucket: deps.bucket,
-      publicBucket: deps.publicBucket,
+      publicStorage: deps.publicStorage,
       reserveR2Write,
       recordAsset: recordCopiedAsset,
       now: deps.now,

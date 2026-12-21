@@ -7,6 +7,10 @@ import { FakeAssetBucket } from "./fake-asset-bucket";
 // stand-in is enough to load the module.
 vi.mock("../durable-objects/write-coordinator", () => ({
   reserveR2Write: async () => ({ ok: true as const, reservationId: 1 }),
+  protectPublicCopies: async () => ({ ok: true as const }),
+  trackPublicCopy: async () => {},
+  beginPublicCopySweep: async () => ({ tracked: [], claims: [] }),
+  finishPublicCopySweep: async () => {},
 }));
 
 describe("the DRAFT_ASSETS binding read from the environment (ADR-068)", () => {
