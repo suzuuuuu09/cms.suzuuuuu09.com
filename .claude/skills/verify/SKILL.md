@@ -36,6 +36,8 @@ $V doctor
 
 自分が起動したサーバーが生きていること、ログインできること、接続先がモックであること、起動後に HEAD が変わっていないことを調べる。表示がおかしいときは、操作を続ける前に実行する。ログインの有効期限は1時間。ブラウザの再ログインは `$V login`。
 
+`doctor` はブラウザの固着を見つけられない。`doctor` が `ok` なのに編集画面が「読み込み中…」のまま進まないときは、`$V browser close` のあと `$V login` でブラウザだけを開き直す。Chromium が IndexedDB を開けずに待ち続けることが、まれにある。
+
 ## Drive
 
 `$V browser <引数>` は、専用セッションの agent-browser に引数をそのまま渡す。
@@ -45,14 +47,15 @@ $V browser set viewport 1280 900                                        # PC 幅
 $V browser open 'http://localhost:5199/edit?id=blog/phase0-hello-world.md'
 $V browser wait 2500
 $V browser snapshot -i -s main                                          # ラベルと @ref を調べる
-$V browser find role button click --name 保存 --exact
+$V browser find role button click --name "今すぐ GitHub に保存"            # 未同期の変更があるときだけ出る
 $V browser eval 'document.querySelector("main [role=status]").innerText' # 同期状態
 ```
 
 - ボタンは名前（`--name … --exact`）で、入力欄は `aria-label` で選ぶ。`--exact` がないと「公開」が「更新を公開」などにも一致する。
-- 確認ダイアログの中は `dialog[open]` に絞る。確定ボタンは `dialog[open] button:last-child`。
+- 確認ダイアログの中は `dialog[open]` に絞る。確定ボタンも名前で選ぶ。`dialog[open] button:last-child` は、別のボタンに当たっても成功と表示される。
 - 画面は要素が増減するので、`@ref` は取り直した直後にだけ使う。
-- スマホが主な利用環境なので、画面の変更は `set viewport 390 844` でも確かめる。スマホ幅では、公開・破棄・記事情報が `summary[aria-label="その他の操作"]` の中に入る。
+- スマホが主な利用環境なので、画面の変更は `set viewport 390 844` でも確かめる。
+- 複製・非公開・削除・破棄は、どの幅でも `summary[aria-label="その他の操作"]` の中にある。画像と動画のアップロードも、PC 幅ではこの中にある。公開と記事情報は、PC 幅では上の行、スマホ幅ではこの中にある。閉じたままでは `find role` で見つからない。
 
 機能ごとの手順は [features/README.md](features/README.md) にある。変更に関係する機能のファイルを読み、載っている入口をすべて通す。
 

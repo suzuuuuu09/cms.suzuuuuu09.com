@@ -7,6 +7,7 @@
 - `$V start` と `$V login` が終わり、`$V doctor` が `ok` を返している（`V=.claude/skills/verify/scripts/cms-verify`）。
 - 記事は種データの3件だけ。違う場合は `stop` と `start` で戻す。
 - 各ファイルの `open` の URL はポート 5199 の場合。
+- 「記事情報」を押す手順は、パネルが閉じている状態から始める。PC 幅では開閉が記憶され、開いているときに押すと閉じる。`$V browser eval '!!document.querySelector("aside[aria-label=\"記事情報\"]")?.offsetParent'` が `true` なら押さない。
 - 特記がなければ PC 幅（`$V browser set viewport 1280 900`）で操作する。
 
 ## 記録
@@ -25,4 +26,6 @@
 - [編集して保存する](edit-and-save.md)：端末への保存、再開、GitHub への保存、プレビュー
 - [公開・非公開化・削除](publish.md)：公開前の検証、main への反映
 - [破棄と履歴からの復元](discard-and-history.md)：下書きの破棄、版の表示と復元
+- [記事情報パネル](article-info.md)：Frontmatter、アウトライン、バックリンク、画像の一覧
+- [設定ダイアログ](settings.md)：変換設定と校正ルールの保存、初期値へ戻す
 - [画像のアップロード](upload-image.md)：ローカルでは拒否表示まで

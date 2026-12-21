@@ -12,27 +12,29 @@
 
 ## How to get to it (user POV)
 
-- PC 幅では編集画面の上の行にある「公開」「更新を公開」「非公開にする」「削除」。
-- スマホ幅では「その他の操作」の中の同じ名前のボタン。
+- 「公開」「更新を公開」は、PC 幅では上の行、スマホ幅では「その他の操作」の中にある。
+- 「非公開にする」「削除」は、どの幅でも「その他の操作」の中にある。
 
 ## Driving it with cms-verify
 
 Preconditions:
 
-- [記事を作る](create-article.md) の手順で `blog/verify-run.md` を作り、開いている。
+- [記事を作る](create-article.md) の手順で `blog/verify-run.md` をタイトル付きで作り、開いている。
 
 - **止まる。** `$V browser find role button click --name 公開 --exact`、`wait 2000`。`snapshot -s 'dialog[open]'` に「公開できない理由」と category の指摘が出て、「公開する」が `disabled` になる。
-- **直す。** `$V browser find role button click --name '閉じて Frontmatter を直す'`、`$V browser select 'section[aria-label="Frontmatter"] select' tech`。
+- **直す。** `$V browser find role button click --name '閉じて Frontmatter を直す'`、`$V browser find role button click --name 記事情報 --exact`、`$V browser select 'section[aria-label="Frontmatter"] select' tech`。
 - **公開する。** `$V browser find role button click --name 公開 --exact`、`wait 2500`、`$V browser find role button click --name 公開する --exact`、`wait 1500`。「main に反映しました」が出る。
 - **main を確かめる。** `$V api 'articles/item?id=blog/verify-run.md&ref=main'` が `isPublish: true`、`publishedOnce: true`、今日の `publishDate`、`"hasDraft":false` を返す。
-- **更新する。** 「閉じる」のあと本文を追記し、「更新を公開」から同じ手順で確定する。`publishDate` は変わらず `updateDate` が付く。
-- **非公開にする。** `$V browser find role button click --name 非公開にする --exact`、`wait 1200`、`$V browser click 'dialog[open] button:last-child'`、`wait 1200`。main の版が `isPublish: false` になる。
-- **削除する。** `$V browser find role button click --name 削除 --exact`、`wait 1200`、`$V browser click 'dialog[open] button:last-child'`、`wait 2000`。一覧へ戻り、`$V api 'articles/item?id=blog/verify-run.md'` が `NOT_FOUND` を返す。
-- **スマホ。** `set viewport 390 844` で `$V browser click 'summary[aria-label="その他の操作"]'` を開き、公開のダイアログまで進む。
+- **更新する。** `$V browser find role button click --name 閉じる --exact` のあと本文を追記し、`$V browser find role button click --name 更新を公開 --exact`、`wait 2500`、同じ名前の確定ボタンをもう一度押す。`publishDate` は変わらず `updateDate` が付く。
+- **非公開にする。** 「閉じる」のあと `$V browser click 'summary[aria-label="その他の操作"]'`、`$V browser find role button click --name 非公開にする --exact`、`wait 1200`、同じ名前の確定ボタンをもう一度押して `wait 1500`。main の版が `isPublish: false` になる。
+- **削除する。** `$V browser find role button click --name 削除 --exact`、`wait 1200`、`$V browser find role button click --name 削除する --exact`、`wait 2000`。一覧へ戻り、`$V api 'articles/item?id=blog/verify-run.md'` が `NOT_FOUND` を返す。
+- **スマホ。** 公開できる下書き `blog/phase0-hello-world.md` を開き、`set viewport 390 844` で `$V browser click 'summary[aria-label="その他の操作"]'` を開き、「公開」から同じ手順で確定する。
 
 ## Gotchas
 
 - 「デプロイの状態は取得できませんでした」はモックでは正常。デプロイ状態の証明には使えない。
 - 非公開化に成功すると、成功表示を残さずにダイアログが閉じる。結果は main の版で確かめる。
-- 確定ボタンと画面のボタンが同じ名前（「非公開にする」「更新を公開」）になる。ダイアログ内は `dialog[open] button:last-child` で押す。
+- 確定ボタンと画面のボタンが同じ名前（「非公開にする」「更新を公開」）になる。ダイアログが開いている間は、名前で選ぶと確定ボタンだけに当たる。
+- 非公開化のあとは「その他の操作」が開いたまま残る。もう一度押すと閉じてしまい、次の「削除」が見つからない。
+- 種データの `product/sample-project.md` はサムネイルがないので公開できない。公開の確認には使わない。
 - 公開済みの画像は、非公開化や削除では消えない。仕様どおりである。
