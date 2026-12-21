@@ -848,11 +848,12 @@ export default function EditPage({
       >
         {/* The pane is an aside or a dialog, so the navigation landmark is kept inside it. */}
         <nav aria-label="記事一覧" className="flex flex-col">
-          {/* The New Article button only renders once the client exists, so the row reserves its final height to keep the list from dropping. */}
-          <div className="flex min-h-12 items-center gap-1 px-4 pt-3 pb-1 pointer-coarse:min-h-15">
-            <span className="mr-auto shrink-0 text-sm font-medium tracking-wide whitespace-nowrap text-muted-foreground">
-              記事
-            </span>
+          {/* The New Article button only renders once the client exists, so the
+              row reserves the desktop header's 56px height to keep the tab bar
+              from jumping and aligned with the right pane's tabs. sticky +
+              bg-sidebar stops scrolled rows passing under the fixed toggle.
+              lg:pl-15 leaves room for that toggle at the top-left corner. */}
+          <div className="sticky top-0 z-10 flex min-h-14 items-center justify-end gap-1 bg-sidebar px-4 py-2.5 pointer-coarse:min-h-15 lg:pl-15">
             {client && <NewArticleDialog client={client} onCreated={leaveForArticle} />}
             {articleOpen && headerSettingsAndTheme}
             <Button
@@ -900,16 +901,26 @@ export default function EditPage({
             being typed into, the row fades away on a desktop and comes back
             on the next pointer move or focus (useQuietChrome). */}
         <header className="quiet-chrome flex items-center gap-1 px-2 py-1 lg:px-4 lg:py-2.5">
+          {/* On a desktop the toggle is pinned to the window's top-left corner, so
+              opening or closing the list never moves it out from under the
+              pointer; it then sits over the list heading's reserved space. */}
           <Button
             variant="ghost"
             size="icon"
-            className="rounded-full text-muted-foreground hover:text-foreground"
+            className="rounded-full text-muted-foreground hover:text-foreground lg:fixed lg:top-2.5 lg:left-4 lg:z-30"
             onClick={navPane.toggle}
             aria-expanded={navPane.open}
             aria-label="記事一覧を開閉"
           >
             <Menu className="h-4 w-4" />
           </Button>
+          {/* Holds the pinned toggle's place while the list is closed. */}
+          {!navPane.open && (
+            <span
+              aria-hidden="true"
+              className="hidden h-9 w-9 shrink-0 pointer-coarse:h-11 lg:block"
+            />
+          )}
           <span
             className={
               openArticle.status === "ready"

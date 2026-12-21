@@ -39,14 +39,13 @@ const STATUS_OPTIONS: ReadonlyArray<{ status: ArticleStatus; label: string }> = 
 ];
 
 // Runs beside the title so a row's publication state reads at a glance (ADR-082).
-const STATUS_BADGES: Record<
-  ArticleStatus,
-  { label: string; variant: "default" | "secondary" | "outline" }
-> = {
-  draft: { label: "下書き", variant: "outline" },
+// Plain words rather than filled pills (ADR-105): a pill on every row made
+// the list read as a dashboard. Only the published state is set in ink.
+const STATUS_LABELS: Record<ArticleStatus, { label: string; className: string }> = {
+  draft: { label: "下書き", className: "text-muted-foreground" },
   // The glossary term, matching the status filter above, not a second wording.
-  published: { label: "公開済み", variant: "default" },
-  unpublished: { label: "非公開", variant: "secondary" },
+  published: { label: "公開済み", className: "font-medium text-foreground" },
+  unpublished: { label: "非公開", className: "text-muted-foreground" },
 };
 
 const SORT_ORDERS = {
@@ -131,25 +130,22 @@ function formatUpdatedAt(iso: string): string {
   return new Date(iso).toLocaleString("ja-JP", { dateStyle: "medium", timeStyle: "short" });
 }
 
-// The recent deploy result rides beside the publication badge (ADR-086
+// The recent deploy result rides beside the publication state (ADR-086
 // Decision 4), in the same four states ADR-083 settled on: checking,
 // success, failure with a link to the run, or unknown when GitHub's state
 // could not be read.
-function deployBadge(deploy: RecentDeployStatus): {
-  label: string;
-  variant: "default" | "secondary" | "outline" | "destructive";
-} {
+function deployLabel(deploy: RecentDeployStatus): { label: string; failed: boolean } {
   const status = deploy.status?.status;
   if (status === undefined || status === "pending") {
-    return { label: "デプロイ中", variant: "outline" };
+    return { label: "デプロイ中", failed: false };
   }
   if (status === "success") {
-    return { label: "デプロイ成功", variant: "default" };
+    return { label: "デプロイ成功", failed: false };
   }
   if (status === "failure") {
-    return { label: "デプロイ失敗", variant: "destructive" };
+    return { label: "デプロイ失敗", failed: true };
   }
-  return { label: "デプロイ状態不明", variant: "outline" };
+  return { label: "デプロイ状態不明", failed: false };
 }
 
 // Entrance delays for the first rows when the list arrives or the type tab
@@ -436,7 +432,7 @@ export function ArticleList({
           const staggerDelay =
             entrance && !entrance.fadeOnly ? LIST_ENTER_DELAYS[index] : undefined;
           const deploy = view.removed ? undefined : deploySnapshot.get(article.id);
-          const badge = deploy ? deployBadge(deploy) : null;
+          const deployState = deploy ? deployLabel(deploy) : null;
           // Only a failure carries a run to link to; `unknown` stops
           // polling without one (ADR-083), so its rows get no link.
           const runUrl = deploy?.status?.status === "failure" ? deploy.status.runUrl : null;
@@ -453,12 +449,10 @@ export function ArticleList({
                 staggerDelay !== undefined ? { animationDelay: `${staggerDelay}ms` } : undefined
               }
             >
-              {/* The transparent 3px band on every row keeps titles aligned when
-                  the open article swaps it for the indigo one (ADR-088). */}
               <a
                 href={articleHref(view, article.id)}
                 aria-current={article.id === currentId ? "page" : undefined}
-                className="flex min-w-0 flex-1 flex-col gap-1 rounded-lg border-l-[3px] border-l-transparent px-3 py-2.5 transition-colors duration-200 not-aria-[current=page]:hover:bg-muted/70 aria-[current=page]:border-l-primary aria-[current=page]:bg-accent"
+                className="flex min-w-0 flex-1 flex-col gap-1 rounded-md px-3 py-2.5 transition-colors duration-200 not-aria-[current=page]:hover:bg-accent/50 aria-[current=page]:bg-accent"
               >
                 <span
                   className={`text-[15px] leading-snug line-clamp-2 wrap-anywhere ${
@@ -471,28 +465,30 @@ export function ArticleList({
                 </span>
                 {/* Shown above the title, whose length varies, so the state is at the
                     same spot in every row; the title still comes first when read aloud. */}
-                <span className="order-first flex flex-wrap items-center gap-1 empty:hidden">
-                  {/* Removed articles carry no main state, so their rows get no publication badge. */}
+                <span className="order-first flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs text-muted-foreground empty:hidden">
+                  {/* Removed articles carry no main state, so their rows get no publication state. */}
                   {!view.removed && (
-                    <Badge
-                      variant={STATUS_BADGES[article.status].variant}
-                      // The widest label's width, so the badges after it line up too.
-                      className="min-w-17 justify-center"
-                    >
-                      {STATUS_BADGES[article.status].label}
-                    </Badge>
+                    // The widest label's width, so the states after it line up too.
+                    <span className={cn("min-w-12", STATUS_LABELS[article.status].className)}>
+                      {STATUS_LABELS[article.status].label}
+                    </span>
                   )}
                   {/* A draft is always being edited, so only an edit to a released article is worth flagging. */}
-                  {article.status !== "draft" && article.hasDraft && (
-                    <Badge variant="outline">編集中</Badge>
-                  )}
+                  {article.status !== "draft" && article.hasDraft && <span>編集中</span>}
                   {unsyncedIds.has(article.id) && (
-                    <Badge variant="secondary" className="gap-1">
+                    <span className="inline-flex items-center gap-1">
                       <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-warning" />
                       未同期
-                    </Badge>
+                    </span>
                   )}
-                  {badge && <Badge variant={badge.variant}>{badge.label}</Badge>}
+                  {/* A failed deploy keeps the filled red mark: it is the one state that asks for action,
+                      and red text alone falls under 4.5:1 on the open row's fill. */}
+                  {deployState &&
+                    (deployState.failed ? (
+                      <Badge variant="destructive">{deployState.label}</Badge>
+                    ) : (
+                      <span>{deployState.label}</span>
+                    ))}
                 </span>
                 <span className="flex items-center gap-2 text-xs tabular-nums text-muted-foreground">
                   <code className="min-w-0 flex-1 truncate" title={article.id}>

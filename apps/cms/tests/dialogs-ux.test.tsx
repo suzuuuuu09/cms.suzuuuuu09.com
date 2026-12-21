@@ -481,6 +481,10 @@ describe("recent deploy status after the publish dialog closes (ADR-086 Decision
       });
       expect(loadDeployStatus).toHaveBeenCalledTimes(1);
       expect(list.textContent).toContain("デプロイ中");
+      // Routine states are plain words; only a failure gets a badge (ADR-105).
+      const badgeLabels = () =>
+        [...list.querySelectorAll(".rounded-sm.border")].map((badge) => badge.textContent);
+      expect(badgeLabels()).toEqual([]);
 
       await act(async () => {
         buttonNamed(dialog, "閉じる")?.click();
@@ -492,7 +496,8 @@ describe("recent deploy status after the publish dialog closes (ADR-086 Decision
       });
 
       expect(loadDeployStatus).toHaveBeenCalledTimes(2);
-      expect(list.textContent).toContain("デプロイ失敗");
+      expect(badgeLabels()).toEqual(["デプロイ失敗"]);
+      expect(list.querySelector(".rounded-sm.border")?.className).toContain("bg-destructive");
       const link = list.querySelector<HTMLAnchorElement>(`a[href="${RUN_URL}"]`);
       expect(link?.textContent).toContain("GitHub の実行を見る");
     } finally {
@@ -677,7 +682,7 @@ describe("confirm dialog frame (ADR-089)", () => {
 });
 
 describe("selected states in the indigo accent (ADR-088)", () => {
-  it("marks the chosen kind tab and the open article with the accent band", () => {
+  it("marks the chosen kind tab with the band and the open article with a fill", () => {
     const host = mount(
       createElement(ArticleList, {
         articles: [article("blog/open.md", { title: "開いている記事" })],
@@ -703,8 +708,6 @@ describe("selected states in the indigo accent (ADR-088)", () => {
     const currentRow = host.querySelector('a[aria-current="page"]');
     expect(currentRow).not.toBeNull();
     expect(currentRow?.className).toContain("aria-[current=page]:bg-accent");
-    expect(currentRow?.className).toContain("border-l-[3px]");
-    expect(currentRow?.className).toContain("aria-[current=page]:border-l-primary");
     const title = currentRow?.querySelector("span");
     expect(title?.className).toContain("text-[15px]");
     // Weight marks the open article too, so the cue is not colour alone
