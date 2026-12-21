@@ -6,7 +6,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { ArticleEditor, LOCAL_SAVE_DELAY_MS } from "@/components/article-editor";
 import type { UnsyncedChange } from "@/lib/unsynced-changes";
-import { createFakeClient, jsonOk, makeDoc } from "./editor-harness";
+import { createFakeClient, jsonErr, jsonOk, makeDoc } from "./editor-harness";
 import { wait, waitFor } from "./test-utils";
 import { typeText } from "./type-text";
 
@@ -83,10 +83,12 @@ type EditorExtraProps = Pick<
   | "syncTimings"
   | "remoteMissing"
   | "hasDraft"
+  | "onMain"
   | "onUnsyncedChange"
   | "onStorageSaveProblemChange"
   | "onDraftDiscarded"
   | "onArticleRecreated"
+  | "onArticleDeleted"
 >;
 
 async function openEditor(extraProps: EditorExtraProps = {}) {
@@ -95,17 +97,20 @@ async function openEditor(extraProps: EditorExtraProps = {}) {
   const root = createRoot(host);
   const handleRef = { current: null as AtomicCodeMirrorEditorHandle | null };
 
-  await act(async () => {
-    root.render(
-      createElement(ArticleEditor, {
-        articleId: "blog/a.md",
-        articleType: "blog",
-        remote,
-        editorHandleRef: handleRef,
-        ...extraProps,
-      }),
-    );
-  });
+  const renderWithRemote = (nextRemote: typeof remote) =>
+    act(async () => {
+      root.render(
+        createElement(ArticleEditor, {
+          articleId: "blog/a.md",
+          articleType: "blog",
+          remote: nextRemote,
+          editorHandleRef: handleRef,
+          ...extraProps,
+        }),
+      );
+    });
+
+  await renderWithRemote(remote);
   for (let attempt = 0; attempt < 50 && !handleRef.current; attempt += 1) {
     await act(() => wait(10));
   }
@@ -121,7 +126,7 @@ async function openEditor(extraProps: EditorExtraProps = {}) {
     act(() => root.unmount());
     host.remove();
   });
-  return { handle, view, host };
+  return { handle, view, host, receiveRemote: renderWithRemote };
 }
 
 function alertText(host: HTMLElement) {
@@ -619,6 +624,92 @@ describe("when device storage fails", () => {
     expect(onStorageSaveProblemChange.mock.calls.at(-1)).toEqual([false]);
   });
 
+  it("clears the device-save warning when the same text arrives from the remote", async () => {
+    storage.writeFails = true;
+    const { view, host, receiveRemote } = await openEditor({
+      syncTimings: { localSaveDelayMs: 20, localSaveMaxWaitMs: 80 },
+    });
+
+    await act(async () => {
+      view.dispatch({ selection: { anchor: view.state.doc.length } });
+      typeText(view, "追記");
+    });
+    await waitFor(
+      () => alertText(host).includes("端末に保存できませんでした"),
+      "device-save warning",
+    );
+
+    await receiveRemote({ ...remote, body: `${remote.body}追記`, revision: "rev-2" });
+    await act(() => wait(20));
+
+    expect(host.textContent).toContain("GitHub と一致");
+    expect(alertText(host)).not.toContain("端末に保存できませんでした");
+    const leave = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(leave);
+    expect(leave.defaultPrevented).toBe(false);
+  });
+
+  it("keeps the device-save warning when the same text arrives but the old record cannot be deleted", async () => {
+    const { view, host, receiveRemote } = await openEditor({
+      syncTimings: { localSaveDelayMs: 20, localSaveMaxWaitMs: 80 },
+    });
+
+    await act(async () => {
+      view.dispatch({ selection: { anchor: view.state.doc.length } });
+      typeText(view, "古い");
+    });
+    await waitFor(() => storage.records.has("blog/a.md"), "first edit to be recorded");
+
+    storage.writeFails = true;
+    storage.deleteFails = true;
+    await act(async () => typeText(view, "新しい"));
+    await waitFor(
+      () => alertText(host).includes("端末に保存できませんでした"),
+      "device-save warning",
+    );
+
+    await receiveRemote({ ...remote, body: `${remote.body}古い新しい`, revision: "rev-2" });
+    await act(() => wait(20));
+
+    expect(host.textContent).toContain("GitHub と一致");
+    expect(storage.records.get("blog/a.md")?.body).toBe(`${remote.body}古い`);
+    expect(alertText(host)).toContain("端末に保存できませんでした");
+  });
+
+  it("keeps the device-save warning for text typed while the matched record is being deleted", async () => {
+    storage.writeFails = true;
+    const { view, host, receiveRemote } = await openEditor({
+      syncTimings: { localSaveDelayMs: 5_000, localSaveMaxWaitMs: 5_000 },
+    });
+    const typeAtEnd = (text: string) =>
+      act(async () => {
+        view.dispatch({ selection: { anchor: view.state.doc.length } });
+        typeText(view, text);
+      });
+
+    await typeAtEnd("追記");
+    window.dispatchEvent(new Event("pagehide"));
+    await waitFor(
+      () => alertText(host).includes("端末に保存できませんでした"),
+      "device-save warning",
+    );
+
+    storage.gateDelete = true;
+    await receiveRemote({ ...remote, body: `${remote.body}追記`, revision: "rev-2" });
+    await waitFor(() => storage.deleteResolvers.length === 1, "record delete to start");
+    await typeAtEnd("さらに入力");
+    storage.gateDelete = false;
+    await act(async () => {
+      storage.deleteResolvers.splice(0).forEach((resolve) => resolve());
+      await wait(20);
+    });
+
+    expect(alertText(host)).toContain("端末に保存できませんでした");
+    const leave = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(leave);
+    expect(leave.defaultPrevented).toBe(true);
+  });
+
   it("clears the device-save warning after discarding the local changes", async () => {
     storage.writeFails = true;
     const { view, host, handle } = await openEditor({
@@ -795,6 +886,146 @@ describe("when device storage fails", () => {
     });
     await waitFor(() => onDraftDiscarded.mock.calls.length === 1, "draft discard to hand back");
     await act(() => wait(20));
+
+    expect(alertText(host)).not.toContain("端末に保存できませんでした");
+  });
+
+  it("clears the device-save warning once a recreate that could not send the edits records them", async () => {
+    const onArticleRecreated = vi.fn();
+    const fake = createFakeClient(
+      async () => jsonErr(503, "UPSTREAM_UNAVAILABLE", "Down"),
+      async () =>
+        jsonOk(makeDoc({ id: "blog/a.md", body: "## 概要\n", revision: "rev-new-1" }), 201),
+    );
+    storage.writeFails = true;
+    const { view, host } = await openEditor({
+      remoteMissing: true,
+      client: fake.client,
+      syncTimings: { localSaveDelayMs: 20, localSaveMaxWaitMs: 80 },
+      onArticleRecreated,
+    });
+
+    await act(async () => {
+      view.dispatch({ selection: { anchor: view.state.doc.length } });
+      typeText(view, "送れなかった入力");
+    });
+    await waitFor(
+      () => alertText(host).includes("端末に保存できませんでした"),
+      "device-save warning",
+    );
+
+    storage.writeFails = false;
+    const recreateButton = [...host.querySelectorAll("button")].find((b) =>
+      b.textContent?.includes("新しい記事として再作成"),
+    );
+    await act(async () => recreateButton?.click());
+    await waitFor(() => onArticleRecreated.mock.calls.length === 1, "recreate to finish");
+
+    expect(storage.records.get("blog/a.md")?.body).toBe(`${remote.body}送れなかった入力`);
+    expect(alertText(host)).not.toContain("端末に保存できませんでした");
+    expect(host.textContent).toContain("端末に保存済み・GitHub 待ち");
+  });
+
+  it("keeps the device-save warning when a title edited during a failed recreate is not recorded", async () => {
+    const onArticleRecreated = vi.fn();
+    let answerPatch!: (response: Response) => void;
+    const patchGate = new Promise<Response>((resolve) => {
+      answerPatch = resolve;
+    });
+    const fake = createFakeClient(
+      () => patchGate,
+      async () =>
+        jsonOk(makeDoc({ id: "blog/a.md", body: "## 概要\n", revision: "rev-new-1" }), 201),
+    );
+    storage.writeFails = true;
+    const { view, host } = await openEditor({
+      remoteMissing: true,
+      client: fake.client,
+      syncTimings: { localSaveDelayMs: 5_000, localSaveMaxWaitMs: 5_000 },
+      onArticleRecreated,
+    });
+
+    await act(async () => {
+      view.dispatch({ selection: { anchor: view.state.doc.length } });
+      typeText(view, "送れなかった入力");
+    });
+    window.dispatchEvent(new Event("pagehide"));
+    await waitFor(
+      () => alertText(host).includes("端末に保存できませんでした"),
+      "device-save warning",
+    );
+
+    storage.writeFails = false;
+    const recreateButton = [...host.querySelectorAll("button")].find((b) =>
+      b.textContent?.includes("新しい記事として再作成"),
+    );
+    await act(async () => recreateButton?.click());
+    await waitFor(() => fake.patchCalls.length === 1, "edits to be sent");
+
+    const title = host.querySelector<HTMLTextAreaElement>('textarea[aria-label="タイトル"]');
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(
+        title,
+        "送信中に変えた題",
+      );
+      title?.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(title?.value).toBe("送信中に変えた題");
+    answerPatch(jsonErr(503, "UPSTREAM_UNAVAILABLE", "Down"));
+    await waitFor(() => onArticleRecreated.mock.calls.length === 1, "recreate to finish");
+
+    expect(storage.records.get("blog/a.md")?.frontmatterRaw).not.toContain("送信中に変えた題");
+    expect(alertText(host)).toContain("端末に保存できませんでした");
+  });
+
+  it("clears the device-save warning after deleting the article", async () => {
+    const onArticleDeleted = vi.fn();
+    const fake = createFakeClient(
+      async (input) =>
+        jsonOk(
+          makeDoc({
+            id: "blog/a.md",
+            body: String(input.body),
+            frontmatterRaw: String(input.frontmatterRaw),
+            revision: "rev-2",
+          }),
+        ),
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      async () => jsonOk({ id: "blog/a.md", commitSha: "0123456789abcdef" }),
+      undefined,
+      async () => jsonOk([]),
+    );
+    storage.writeFails = true;
+    storage.deleteFails = true;
+    const { view, host } = await openEditor({
+      client: fake.client,
+      onMain: true,
+      syncTimings: { localSaveDelayMs: 20, localSaveMaxWaitMs: 80, remoteSaveDelayMs: 40 },
+      onArticleDeleted,
+    });
+
+    await act(async () => {
+      view.dispatch({ selection: { anchor: view.state.doc.length } });
+      typeText(view, "追記");
+    });
+    await waitFor(() => host.textContent.includes("GitHub と一致"), "remote save to land");
+    expect(alertText(host)).toContain("端末に保存できませんでした");
+
+    storage.writeFails = false;
+    storage.deleteFails = false;
+    const buttonByName = (name: string) =>
+      [...host.querySelectorAll("button")].find((button) => button.textContent === name);
+    await act(async () => buttonByName("削除")?.click());
+    await waitFor(() => buttonByName("削除する")?.disabled === false, "delete confirm to be ready");
+    await act(async () => buttonByName("削除する")?.click());
+    await waitFor(() => onArticleDeleted.mock.calls.length === 1, "delete to finish");
 
     expect(alertText(host)).not.toContain("端末に保存できませんでした");
   });
