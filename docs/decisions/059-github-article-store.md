@@ -59,7 +59,7 @@ API 内の再送を少なくするのは、Workers のリクエストを長く�
 
 ### 認証情報と切り替え
 
-- `GITHUB_APP_ID`・`GITHUB_APP_PRIVATE_KEY`・`GITHUB_CONTENT_OWNER`・`GITHUB_CONTENT_REPO` がすべて設定されていれば GitHub のストアを使い、どれも設定されていなければモックを使う。一部だけ設定されている場合は、黙ってモックに切り替えず `UPSTREAM_MISCONFIGURED` を返す。
+- `GITHUB_APP_ID`・`GITHUB_APP_PRIVATE_KEY`・`GITHUB_CONTENT_OWNER`・`GITHUB_CONTENT_REPO` がすべて設定されていれば GitHub のストアを使い、どれも設定されていなければモックを使う。一部だけ設定されている場合は、黙ってモックに切り替えず `UPSTREAM_MISCONFIGURED` を返す。（本番ビルドではすべて必須で、どれも未設定の場合も 500 `UPSTREAM_MISCONFIGURED` で止めることを [ADR-107](107-fail-closed-production-config.md) で定めた）
 - 秘密鍵は PKCS#8 の PEM で渡す。GitHub が発行する PKCS#1 の鍵は Workers の WebCrypto で読めないため、登録前に1回変換する。
 - installation token は Worker インスタンスのメモリに、有効期限の5分前までキャッシュする。KV や Durable Object には保存しない（費用が増えず、トークンを永続化しない）。トークンの権限は ADR-038 の Contents write・Metadata read に絞って発行する。
 - 書き込み（tree・commit・`updateRefs`）は、GitHub の求める1秒以上の間隔を空けて1件ずつ送る。この間隔は Worker インスタンスの中でだけ守られる。

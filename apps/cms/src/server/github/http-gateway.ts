@@ -39,7 +39,10 @@ const ENV_KEYS = {
   repo: "GITHUB_CONTENT_REPO",
 } as const;
 
-/** `null` when none are set (local development uses the mock store). */
+/**
+ * Returns `null` only in local development (`import.meta.env.DEV`) when none are set,
+ * so the caller uses the mock store. Production builds fail closed with 500 (ADR-107).
+ */
 export function loadGitHubAppConfigFromEnv(env: Record<string, unknown>): GitHubAppConfig | null {
   const entries = Object.entries(ENV_KEYS).map(([field, key]) => {
     const value = env[key];
@@ -47,14 +50,14 @@ export function loadGitHubAppConfigFromEnv(env: Record<string, unknown>): GitHub
   });
 
   const missing = entries.filter(([, value]) => value === undefined);
-  if (missing.length === entries.length) {
+  if (missing.length === entries.length && import.meta.env.DEV) {
     return null;
   }
-  // A partial setup must not fall back to the mock, or saves would silently go nowhere.
+  // A partial setup (or any missing variable in production) must not fall back to the mock.
   if (missing.length > 0) {
     const names = missing.map(([field]) => ENV_KEYS[field as keyof typeof ENV_KEYS]);
     throw new CmsApiHttpError(500, "UPSTREAM_MISCONFIGURED", `Missing ${names.join(", ")}.`, {
-      hint: "Set all four GitHub variables, or none to use the mock store.",
+      hint: "Set all four GitHub variables. Only local development may omit all of them to use the mock store.",
     });
   }
 

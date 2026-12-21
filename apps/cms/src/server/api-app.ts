@@ -72,7 +72,7 @@ export function publicAssetBucketFromEnv(env: Record<string, unknown>): AssetBuc
   return assetBucketNamedFromEnv(env, "PUBLIC_ASSETS");
 }
 
-/** GitHub when its variables are set, the mock store when none are (ADR-059). */
+/** GitHub when its variables are set; the mock store only in local development when none are (ADR-059, ADR-107). */
 function createHandlersFromEnv(env: Record<string, unknown>): CmsApiHandlers {
   let config: ReturnType<typeof loadGitHubAppConfigFromEnv>;
   try {
