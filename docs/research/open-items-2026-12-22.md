@@ -119,7 +119,7 @@
 | --- | --- | --- | --- |
 | V-06-1 | 透過とアニメーション | 解決済み | 実測（Chromium 159 と Bun 1.4.5）：透過は残る。アニメ GIF は1コマになる。寸法内のアニメ WebP はそのまま |
 | V-06-2 | JPEG のメタデータ | 解決済み | 実測：EXIF は消え、向きは反映される |
-| V-06-3 | 元が WebP で縮小不要のときのメタデータ | **未解決（実装待ち）** ADR-113 | 実測：**撮影位置を含む EXIF が残ったまま保存・公開される**（`lib/image-conversion.ts:187,207`、`packages/cli/src/bun-image.ts:95,123`）。今の被害はない。公開記事の WebP 214件を全部調べ、EXIF も XMP も0件だった |
+| V-06-3 | 元が WebP で縮小不要のときのメタデータ | 解決済み（ADR-113） | 直す前の実測：撮影位置を含む EXIF が残ったまま保存・公開された。直した後は Chromium と Bun の両方で消える（`packages/api-contract/tests/webp.test.ts`、`tests/image-conversion.test.ts`）。それまでの被害はない。公開記事の WebP 214件を全部調べ、EXIF も XMP も0件だった |
 | V-06-4 | 音声のない動画の変換 | 解決済み | 実測：Chromium で H.264 に変換でき、再生できた |
 | V-06-5 | 音声つき・長い動画・入力形式・端末負荷 | 外部設定の確認待ち C-10 | Linux の Chromium は AAC を出力できず、ここでは試せない |
 | V-06-6 | 設定の許容値と上書きの要否 | 解決済み | ADR-073、`packages/api-contract/tests/settings.test.ts` |

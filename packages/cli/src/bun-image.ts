@@ -1,4 +1,4 @@
-import { decideUploadSource } from "@cms/api-contract/assets";
+import { decideUploadSource, stripWebpMetadata } from "@cms/api-contract/assets";
 import type { CmsSettings } from "@cms/api-contract/schemas";
 import { CliError } from "./errors";
 
@@ -27,7 +27,7 @@ export interface BunImageMetadata {
 }
 
 /**
- * Whether the original file goes up unchanged. Without `convertedBytes` this
+ * Whether the original goes up without re-encoding. Without `convertedBytes` this
  * is the pre-conversion decision (ADR-070): a WebP within the long-edge
  * limit stays original. With it, `allowLargerOutput: false` also keeps an
  * original WebP whose conversion would grow (ADR-073).
@@ -85,14 +85,17 @@ export function createBunImageConverter(): (
       });
     }
 
+    // Without EXIF and XMP; `null` when only a conversion is safe (ADR-113).
+    const original = metadata.format === "webp" ? stripWebpMetadata(new Uint8Array(bytes)) : null;
     if (
+      original &&
       decideBunConversion({
         ...metadata,
         image,
-        originalBytes: bytes.length,
+        originalBytes: original.length,
       }) === "original"
     ) {
-      return { bytes, converted: false };
+      return { bytes: original, converted: false };
     }
 
     let convertedBytes: Uint8Array;
@@ -113,14 +116,15 @@ export function createBunImageConverter(): (
     }
 
     if (
+      original &&
       decideBunConversion({
         ...metadata,
         image,
-        originalBytes: bytes.length,
+        originalBytes: original.length,
         convertedBytes: convertedBytes.length,
       }) === "original"
     ) {
-      return { bytes, converted: false };
+      return { bytes: original, converted: false };
     }
     return { bytes: convertedBytes, converted: true };
   };
