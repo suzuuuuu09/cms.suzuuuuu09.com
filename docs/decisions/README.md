@@ -1,6 +1,6 @@
 # Architecture Decision Records
 
-現行の設計判断は70件。旧ADR-001〜036・046は判断履歴として保持する。文書整理は機能変更・実装完了を意味しない。
+現行の設計判断は79件。旧ADR-001〜036・046は判断履歴として保持する。文書整理は機能変更・実装完了を意味しない。
 
 ## 現行ADR
 
@@ -79,12 +79,12 @@
 | [108](108-sweep-unused-public-copies.md) | 使われなくなった公開コピーを1日1回の掃除で消す（CMSが追跡しているコピーだけを main と照合し、公開中は保護する。配信キャッシュの期限は1日。ADR-083 の「失敗しても削除しない」を置き換え） | Accepted |
 | [109](109-search-article-bodies.md) | 記事の検索で本文も対象にする（一覧APIが読み込み済みの本文を Web へ渡してブラウザ内で検索し、GitHub API の呼び出しは増やさない。本文だけの一致は後に並べる） | Accepted |
 | [110](110-sweep-by-durable-object-alarm.md) | 公開コピーの掃除を Cron Trigger ではなく Durable Object のアラームで実行する（Cron があると CI のデプロイが止まるため。翌日の分を先に入れ、失敗しても止まらない。ADR-108 の「実行」を置き換え） | Accepted |
-| [112](112-keep-idempotency-records.md) | アップロードの冪等記録は期限を決めずに残す（ADR-068 の未決定事項） | Proposed |
-| [113](113-strip-webp-metadata.md) | 元の WebP をそのまま送るときも EXIF と XMP を取り除く（ADR-070・073・077 の一部を改める案） | Proposed |
-| [114](114-restore-version-before-first-publication.md) | 初回公開前の版は、公開情報と slug を今の値のまま復元する（ADR-061 の一部を置き換える案） | Proposed |
-| [115](115-images-on-fixed-pages.md) | 固定ページの画像は、ファイル名を slug の代わりに使って保存する（ADR-068 の未決定事項） | Proposed |
-| [116](116-unsynced-text-on-devices.md) | 端末に残る未同期の本文は暗号化せず、端末のロックで守る | Proposed |
-| [117](117-guard-first-save-with-main-condition.md) | 下書きを作るときに、main が動いていないことを同じ更新で確かめる（ADR-101 の一部を置き換える案） | Proposed |
+| [112](112-keep-idempotency-records.md) | アップロードの冪等記録は期限を決めずに残す（ADR-068 の未決定事項） | Accepted |
+| [113](113-strip-webp-metadata.md) | 元の WebP をそのまま送るときも EXIF と XMP を取り除く（ADR-070・073・077 の一部を改める。実装はこれから） | Accepted |
+| [114](114-restore-version-before-first-publication.md) | 初回公開前の版は、公開情報と slug を今の値のまま復元する（ADR-061 の一部を置き換え。実装はこれから） | Accepted |
+| [115](115-images-on-fixed-pages.md) | 固定ページの画像は、ファイル名を slug の代わりに使って保存する（ADR-068 の未決定事項。実装はこれから） | Accepted |
+| [116](116-unsynced-text-on-devices.md) | 端末に残る未同期の本文は暗号化せず、端末のロックで守る | Accepted |
+| [117](117-guard-first-save-with-main-condition.md) | 下書きを作るときに、main が動いていないことを同じ更新で確かめる（ADR-101 の一部を置き換え。実装はこれから） | Accepted |
 
 ## 過去のADR（統合済み）
 

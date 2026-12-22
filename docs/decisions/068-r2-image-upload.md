@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Accepted（未決定だった冪等記録の保持期限は [ADR-112](112-keep-idempotency-records.md) で、固定ページの識別子と slug の正規化は [ADR-115](115-images-on-fixed-pages.md) で決定。ADR-115 の実装はこれから）
 
 ## Date
 

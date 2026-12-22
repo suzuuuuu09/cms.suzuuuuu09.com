@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed
+Accepted（コードの実装はこれから。先に GitHub App のトークンで確かめる）
 
 ## Date
 
@@ -36,7 +36,7 @@ ADR-101 は、`beforeOid` と `afterOid` が同じ main の更新を同じ `upda
 - 再送の回数の上限は今と同じにし、超えたら `503` を返す。再送のたびに新しいライフサイクルを開く規則（ADR-101）は変えない。
 - 作成後に main を読み直す処理と、下書きを条件付きで消す処理は除く。
 
-承認されれば、ADR-101 の Decision の1つ目と2つ目をこの ADR で置き換える。
+ADR-101 の Decision の1つ目と2つ目をこの ADR で置き換える。
 
 ## Alternatives Considered
 

@@ -3,6 +3,7 @@
 - 対象：#128、#129、[未決定事項](../open-questions.md) の V-01〜V-11
 - 確認したコード：`origin/main` の `41f97fd` と、そこから作った修正ブランチ
 - 本番に対しては読み取りだけを行った。書き込みは、テスト用リポジトリの一時ブランチ（終了後に削除）だけ。
+- 2026-12-22 に、利用者が ADR-112〜117 を承認した。表の該当する行は承認後の状態にした。
 - 位置づけ：調査時点の記録。最新の残りは [未決定事項](../open-questions.md) を見る。
 
 ## 読み方
@@ -10,7 +11,7 @@
 | 状態 | 意味 |
 | --- | --- |
 | 解決済み | 実物（本番、実GitHub、実ブラウザ、実データ）か、その項目に十分なテストで確かめた |
-| 未解決 | まだ決まっていない。残っているのは設計判断だけで、右に承認待ちの ADR を書く |
+| 未解決 | 設計は決まったが、コードがまだない。右に ADR を書く |
 | 外部設定の確認待ち | 本番の画面・ダッシュボード・実機でしか確かめられない。右の `C-番号` の手順は後半にある |
 
 パスの省略：`tests/` は `apps/cms/tests/`、`server/` は `apps/cms/src/server/`、`lib/` は `apps/cms/src/lib/`。「実測」は 2026-12-22 に実行した結果。
@@ -42,7 +43,7 @@
 | 129-4b | `pullfrog.yml` にタイムアウトとブランチの制限がない | 外部設定の確認待ち C-14 | 直した（60分、main だけ）。main に入ってから有効になる。書き込み権限を持つ人が別ブランチでこのファイルを書き換えることまでは防げない |
 | 129-5 | プレビューが `data:`・`vbscript:` の href を取り除くか | 解決済み | 実測：`portfolio-core` 0.1.0 で危険な URL は残らない。`tests/preview-sanitizer.test.ts` で、更新時にも気づけるようにした |
 | 129-6 | `readR2Usage` がレート制限に当たらないか | 解決済み | 上限は5分300回（Cloudflare 公式資料）。1予約につき1回だけ呼ぶ（`server/r2/write-coordinator.ts:94`）ので、5分に画像約300件まで。失敗したら書かずに止まる（`tests/r2-write-coordinator.test.ts:194`）。実際に止まったことがないかは C-3 のログで一緒に見る |
-| 129-7 | `idempotency/assets/` がたまり続ける | **未解決（設計判断）** ADR-112 | 1件は約140バイトで、年1万件でも約1.4 MB。ライフサイクルルールは既定のものだけ（2026-12-11 に確認、ADR-056 の追記） |
+| 129-7 | `idempotency/assets/` がたまり続ける | 解決済み（消さないと決定） | ADR-112。1件は約140バイトで、年1万件でも約1.4 MB。ライフサイクルルールは既定のものだけ（2026-12-11 に確認、ADR-056 の追記） |
 | 129-8a | GitHub API のページ送り | 解決済み | ref は下書き3件・履歴2件で、上限には遠い（実測）。GraphQL のカーソルと REST の `Link` の両方にテストがある（`tests/github-article-store.test.ts` の `http gateway sync state`） |
 | 129-8b | 1リクエストのサブリクエスト数 | 解決済み | 実測（偽の R2 と GitHub で計数）：公開1回で R2 と Durable Object を「1 + 7 × 新しい画像の枚数」回呼ぶ。Workers Free の上限は外向き50回、内部サービス1,000回。R2 と Durable Object がどちらに入るかは公式資料に明記がない。50回に入る最悪の場合でも、止まるのは main を変える前で、もう一度公開すると続きから進む（画像10枚なら3回目で公開できた） |
 
@@ -63,7 +64,7 @@
 | V-02-4 | GitHub App の権限・鍵・トークン | 解決済み | 実測：公開情報の権限は `contents: write`・`metadata: read`・`actions: read` だけ。Actions 用トークンの分離は `tests/github-article-store.test.ts:1598` |
 | V-02-5 | R2 の最小権限 | 解決済み（制限として受容） | ADR-085 |
 | V-02-6 | バックアップ | 解決済み | `docs/deployment.md` 手順3 |
-| V-02-7 | 端末上のデータ保護 | **未解決（設計判断）** ADR-116 | 未同期の本文は端末の IndexedDB に平文で残る（ADR-060）。紛失時の手順はセッションを切るだけ |
+| V-02-7 | 端末上のデータ保護 | 解決済み（端末のロックで守ると決定） | ADR-116。未同期の本文は端末の IndexedDB に平文で残る（ADR-060）。紛失時に端末を消去する手順を `docs/deployment.md` に足した |
 
 ## V-03 Git 同期
 
@@ -74,7 +75,7 @@
 | V-03-3 | App のトークンにルールセットが適用されるか | 外部設定の確認待ち C-15 | 利用者のトークンでは、2回の PoC とも違反が拒否された（実測）。App の秘密鍵は手元で使えないので未確認。ルールを守る公開は App で成功し、バイパスの設定もない |
 | V-03-4 | 既定でないブランチの Restrict deletions | 解決済み（対象外） | ルールセットの対象は既定ブランチだけ（実測） |
 | V-03-5 | `portfolio-content` にルールセットを設定するか | 解決済み | 設定済みで有効（実測：`cms-main-protection`） |
-| V-03-6 | 値の変わらない ref 更新を main の条件に使えるか | **未解決（設計判断）** ADR-117 | 実測：使える。main が今の値なら成功し、進んでいれば全件が拒否される（`scripts/poc/noop-ref-update.mjs`、[4回目の PoC](github-graphql-update-refs.md)）。採用するかを ADR で決める |
+| V-03-6 | 値の変わらない ref 更新を main の条件に使えるか | **未解決（実装待ち）** ADR-117 | 実測：使える。main が今の値なら成功し、進んでいれば全件が拒否される（`scripts/poc/noop-ref-update.mjs`、[4回目の PoC](github-graphql-update-refs.md)）。採用を決めた。実装は C-15 の後 |
 | V-03-7 | ref 名の長さの上限 | 解決済み | 最長の slug でも確認済みの242バイト以内（`tests/ref-names.test.ts:70`）。実記事の最長は104バイト（実測） |
 | V-03-8 | Unicode 正規化が違う同名ファイル | 解決済み | 新規 slug は ASCII だけ（ADR-052）。実リポジトリ300パスに NFC でないものは0件（実測） |
 | V-03-9 | ポーリングの API 消費量 | 解決済み | 実測：1回1ポイント。1タブで最大360/時、上限は5000/時。非表示のタブは止まる（`apps/cms/src/pages/edit.tsx:474`） |
@@ -92,7 +93,7 @@
 | V-04-5 | 参照の解析と、複数ファイルの更新 | 解決済み | 解析は `tests/backlinks.test.ts:8`。参照元の自動書き換えはしないと決定済み（`docs/decisions/065-no-file-rename.md:27`） |
 | V-04-6 | 同時公開 | 解決済み | `tests/github-article-store.test.ts:453`、`tests/first-save-race.test.ts:70,85` |
 | V-04-7 | 削除の影響の表示と復元 | 解決済み | `apps/cms/src/components/delete-article-dialog.tsx:16-52`、`tests/github-article-store.test.ts:636,1169`、実 GitHub の結合テスト |
-| V-04-8 | 初回公開前の版を、公開済みの記事へ復元する | **未解決（設計判断）** ADR-114 | 今は拒否する（`tests/github-article-store.test.ts:1298`）。ADR-061 で先送りしたまま |
+| V-04-8 | 初回公開前の版を、公開済みの記事へ復元する | **未解決（実装待ち）** ADR-114 | 今は拒否する（`tests/github-article-store.test.ts:1298`）。公開情報と slug を引き継いで復元すると決めた |
 | V-04-9 | 公開確定前の並行編集の検出 | 解決済み | `tests/github-article-store.test.ts:325,517` |
 | V-04-10 | 履歴 ref の保持と安全なブランチ削除 | 解決済み | `tests/github-article-store.test.ts:400,700,789`。本番の公開で履歴 ref が2件残っている（実測） |
 | V-04-11 | デプロイ状態の画面表示 | 外部設定の確認待ち C-8 | 「Actions: Read」は付与済み（V-02-4）。画面で「デプロイ成功」と出るかは未確認 |
@@ -106,8 +107,8 @@
 | V-05-3 | アップロードのキャンセルと再試行 | 解決済み | 実測（Chromium、応答だけ差し替え）：送信中のキャンセル、503 のあとの再試行、成功後の挿入が動く。3回とも同じ冪等キーを送る |
 | V-05-4 | 実 R2 での条件付き書き込みの競合と冪等 | 外部設定の確認待ち C-9 | ローカルの workerd は合格（`tests/asset-upload-miniflare.test.ts:111,201`） |
 | V-05-5 | 実 R2 での索引の一覧・削除・再構築 | 解決済み | 本番の「画像」タブで確認済みと `docs/open-questions.md` V-05 に記録がある。テストは `tests/asset-manager.test.ts:203,242` |
-| V-05-6 | 固定ページへの画像追加と slug の正規化 | **未解決（設計判断）** ADR-115 | slug がないと 422（`server/r2/asset-upload.ts:189-202`、ADR-068） |
-| V-05-7 | 冪等記録の保持期限 | **未解決（設計判断）** ADR-112 | 129-7 と同じ |
+| V-05-6 | 固定ページへの画像追加と slug の正規化 | **未解決（実装待ち）** ADR-115 | slug がないと 422（`server/r2/asset-upload.ts:189-202`、ADR-068） |
+| V-05-7 | 冪等記録の保持期限 | 解決済み（消さないと決定） | 129-7 と同じ |
 | V-05-8 | 公開コピーの実 R2 での確認 | 解決済み | 実測：本番で公開した画像4件が `content.suzuuuuu09.com` で 200、公開サイトの記事も 200 |
 | V-05-9 | 複数記事で共有する未公開画像と孤立画像の整理 | 解決済み | `tests/asset-manager.test.ts:130,176`、`tests/public-copy-sweep.test.ts:239` |
 | V-05-10 | 動画の実 R2 での sha256 照合 | 外部設定の確認待ち C-10 | ローカルの workerd は合格（`tests/asset-upload-miniflare.test.ts:161,187`） |
@@ -118,7 +119,7 @@
 | --- | --- | --- | --- |
 | V-06-1 | 透過とアニメーション | 解決済み | 実測（Chromium 159 と Bun 1.4.5）：透過は残る。アニメ GIF は1コマになる。寸法内のアニメ WebP はそのまま |
 | V-06-2 | JPEG のメタデータ | 解決済み | 実測：EXIF は消え、向きは反映される |
-| V-06-3 | 元が WebP で縮小不要のときのメタデータ | **未解決（設計判断）** ADR-113 | 実測：**撮影位置を含む EXIF が残ったまま保存・公開される**（`lib/image-conversion.ts:187,207`、`packages/cli/src/bun-image.ts:95,123`）。今の被害はない。公開記事の WebP 214件を全部調べ、EXIF も XMP も0件だった |
+| V-06-3 | 元が WebP で縮小不要のときのメタデータ | **未解決（実装待ち）** ADR-113 | 実測：**撮影位置を含む EXIF が残ったまま保存・公開される**（`lib/image-conversion.ts:187,207`、`packages/cli/src/bun-image.ts:95,123`）。今の被害はない。公開記事の WebP 214件を全部調べ、EXIF も XMP も0件だった |
 | V-06-4 | 音声のない動画の変換 | 解決済み | 実測：Chromium で H.264 に変換でき、再生できた |
 | V-06-5 | 音声つき・長い動画・入力形式・端末負荷 | 外部設定の確認待ち C-10 | Linux の Chromium は AAC を出力できず、ここでは試せない |
 | V-06-6 | 設定の許容値と上書きの要否 | 解決済み | ADR-073、`packages/api-contract/tests/settings.test.ts` |

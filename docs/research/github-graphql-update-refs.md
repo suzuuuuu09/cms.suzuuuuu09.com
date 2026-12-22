@@ -368,4 +368,4 @@ ADR-039 が競合制御の第一候補とした「`updateRefs` と `beforeOid` �
 | main の force push | `type: "UNPROCESSABLE"`、`Cannot force-push to this branch` で拒否された（3 回目と同じ） |
 | 値の変わらない更新による Actions の起動 | 起動しなかった。約1分後の一覧にも、新しい実行はない |
 
-main が動いていないことを、下書きの作成と同じ更新の条件にできる。採用するかは [ADR-117](../decisions/117-guard-first-save-with-main-condition.md) で決める。値の変わらない更新の扱いは公式資料に書かれていないので、この結果は 2026-12-22 時点の動作である。
+main が動いていないことを、下書きの作成と同じ更新の条件にできる。[ADR-117](../decisions/117-guard-first-save-with-main-condition.md) で採用した。値の変わらない更新の扱いは公式資料に書かれていないので、この結果は 2026-12-22 時点の動作である。

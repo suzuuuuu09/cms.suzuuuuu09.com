@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed
+Accepted（コードの実装はこれから）
 
 ## Date
 
@@ -29,7 +29,7 @@ Proposed
 - 処理は `packages/api-contract` に1つだけ置き、ブラウザと CLI で共有する。新しい依存は足さない。
 - 保存済みの画像は変えない。調査で EXIF が見つかっていないため。
 
-承認されれば、ADR-070 の「元のファイルをそのまま送る」と、ADR-073・077 の同じ記述をこの ADR で改める。
+ADR-070 の「元のファイルをそのまま送る」と、ADR-073・077 の同じ記述をこの ADR で改める。
 
 ## Alternatives Considered
 

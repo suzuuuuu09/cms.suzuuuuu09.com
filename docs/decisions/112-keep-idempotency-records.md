@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed
+Accepted
 
 ## Date
 
@@ -25,7 +25,7 @@ Proposed
 - R2 の使用量は、今と同じく記録を含めたバケット全体で判定する（[ADR-067](067-r2-write-reservations.md)）。
 - 記録が無料枠の1%（100 MB、約70万件）に達するようなら、改めて決める。
 
-承認されれば、ADR-068 の「保持期限と削除は未決定」をこの ADR で置き換える。コードの変更はない。
+ADR-068 の「保持期限と削除は未決定」をこの ADR で置き換える。コードの変更はない。
 
 ## Alternatives Considered
 
