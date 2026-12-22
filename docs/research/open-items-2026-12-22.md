@@ -107,7 +107,7 @@
 | V-05-3 | アップロードのキャンセルと再試行 | 解決済み | 実測（Chromium、応答だけ差し替え）：送信中のキャンセル、503 のあとの再試行、成功後の挿入が動く。3回とも同じ冪等キーを送る |
 | V-05-4 | 実 R2 での条件付き書き込みの競合と冪等 | 外部設定の確認待ち C-9 | ローカルの workerd は合格（`tests/asset-upload-miniflare.test.ts:111,201`） |
 | V-05-5 | 実 R2 での索引の一覧・削除・再構築 | 解決済み | 本番の「画像」タブで確認済みと `docs/open-questions.md` V-05 に記録がある。テストは `tests/asset-manager.test.ts:203,242` |
-| V-05-6 | 固定ページへの画像追加と slug の正規化 | **未解決（実装待ち）** ADR-115 | slug がないと 422（`server/r2/asset-upload.ts:189-202`、ADR-068） |
+| V-05-6 | 固定ページへの画像追加と slug の正規化 | 解決済み（ADR-115） | 固定ページはファイル名でキーを作る（`tests/asset-upload.test.ts`、公開までは `tests/publication-assets.test.ts`）。slug の正規化は、該当する記事がないので行わない |
 | V-05-7 | 冪等記録の保持期限 | 解決済み（消さないと決定） | 129-7 と同じ |
 | V-05-8 | 公開コピーの実 R2 での確認 | 解決済み | 実測：本番で公開した画像4件が `content.suzuuuuu09.com` で 200、公開サイトの記事も 200 |
 | V-05-9 | 複数記事で共有する未公開画像と孤立画像の整理 | 解決済み | `tests/asset-manager.test.ts:130,176`、`tests/public-copy-sweep.test.ts:239` |

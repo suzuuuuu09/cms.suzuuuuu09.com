@@ -2,7 +2,7 @@
 // Every write is reserved through the write coordinator first, because R2
 // bills past the free tier instead of stopping (ADR-056, ADR-067).
 import { ASSET_KEY_RE, MAX_VIDEO_UPLOAD_BYTES } from "@cms/api-contract/assets";
-import { CmsApiHttpError, readFrontmatter } from "@cms/api-contract/schemas";
+import { CmsApiHttpError, getArticleTypeFromId, readFrontmatter } from "@cms/api-contract/schemas";
 import type { UploadAssetInput } from "@cms/api-contract/server";
 import type { R2Write, ReservationResult } from "./write-ledger";
 import type { IndexedAsset } from "./asset-index";
@@ -184,11 +184,13 @@ function parseRecord(text: string): IdempotencyRecord | null {
   return { inputSha256, assetKey };
 }
 
-function frontmatterSlug(frontmatterRaw: string, articleId: string): string {
+/** What names an asset: the article's slug, or a fixed page's file name, as it has no slug (ADR-115). */
+function assetName(frontmatterRaw: string, articleId: string): string {
   const read = readFrontmatter(frontmatterRaw);
-  const slug = read.ok ? read.fields.slug : undefined;
-  // The filename fallback the article list uses would invent a slug for fixed
-  // pages here, so only a real frontmatter slug may name an asset (ADR-068).
+  const frontmatterSlug = read.ok ? read.fields.slug : undefined;
+  // A blog or product file name is never used: it may differ from the slug (ADR-068).
+  const slug =
+    getArticleTypeFromId(articleId) === "page" ? articleId.replace(/\.md$/, "") : frontmatterSlug;
   if (typeof slug !== "string" || !SLUG_RE.test(slug)) {
     throw new CmsApiHttpError(
       422,
@@ -509,7 +511,7 @@ export function createAssetUploader(deps: AssetUploadDeps) {
       return { key: record.assetKey, created: false };
     }
 
-    // Only a new operation needs a slug to name its asset, so the article is
+    // Only a new operation needs a name for its asset, so the article is
     // read after the record miss: a retry must return its recorded result
     // even when the article was deleted or its slug changed meanwhile
     // (ADR-068 processing order, ADR-047).
@@ -517,9 +519,9 @@ export function createAssetUploader(deps: AssetUploadDeps) {
     if (frontmatterRaw === null) {
       throw new CmsApiHttpError(404, "NOT_FOUND", `Article '${articleId}' was not found.`);
     }
-    const slug = frontmatterSlug(frontmatterRaw, articleId);
+    const name = assetName(frontmatterRaw, articleId);
 
-    const assetKey = `assets/${slug}-${Math.trunc(now())}-${randomSuffix()}.${prepared.extension}`;
+    const assetKey = `assets/${name}-${Math.trunc(now())}-${randomSuffix()}.${prepared.extension}`;
     const recordText = JSON.stringify({ inputSha256, assetKey });
     const recordBytes = new TextEncoder().encode(recordText).byteLength;
 

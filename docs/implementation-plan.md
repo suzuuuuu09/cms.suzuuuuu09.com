@@ -64,7 +64,7 @@
 - Markdown整形（CJKと英数字の間のスペース）は[ADR-075](decisions/075-cjk-spacing-on-manual-save.md)で「保存」ボタンを押したときだけ実行すると決め、`@cms/api-contract/formatting`の純粋関数とエディターへの組み込みを単体/DOMテストまで実装した（実ブラウザ未検証、既存記事への適用結果は未確認）。
 - リンクタイトルの取得（[ADR-076](decisions/076-link-title-on-paste.md)）も、単体/DOMテストまで実装し、本番 `https://cms.suzuuuuu09.com/edit` でURL貼り付けのリンク化とCtrl+Shift+Vの素の貼り付け、`global_fetch_strictly_public` 追加後の保存・画像表示を確認済みである（2026-12-10。ドロップ・UTF-8以外のページ・同じゾーンのURLは未検証）。
 - 元の WebP をそのまま送るときも、撮影情報を取り除くようにした（[ADR-113](decisions/113-strip-webp-metadata.md)）。単体テストと、実 Chromium・Bun での変換まで確かめた。
-- 残る実装：固定ページへの画像の追加（[ADR-115](decisions/115-images-on-fixed-pages.md)。公開サイトの固定ページで `![[…]]` が表示されるかを先に確かめる）。
+- 固定ページにも画像と動画を追加できるようにした（[ADR-115](decisions/115-images-on-fixed-pages.md)）。偽R2・偽GitHubで、アップロードから公開コピーまで確かめた。
 - CLIの本文保存も同じ関数で整形するようにした（単体テストまで）。
 - CLIの画像アップロード（[ADR-077](decisions/077-cli-image-upload.md)）も、変換の部分を偽物に置き換えた単体テストまで実装した（Bunによる実際の変換は手元で確かめた範囲だけとし、本番では確認していない）。
 - CLIの同梱ドキュメント（`cms docs`）と共通Agent Skillも、単体テストまで実装した。
