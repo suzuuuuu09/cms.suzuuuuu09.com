@@ -242,7 +242,8 @@ Cloudflare の Workers & Pages > `cms-web` > Settings > Variables and Secrets �
 初回のデプロイでは、次を確かめる。
 
 1. CMS で画像の一覧を一度開く。最初のアラームは、Durable Object が使われたときに入る。
-2. 翌日以降、`cms-web` のログか Durable Object のメトリクスで、19:00 UTC のアラームの実行が成功し、CPU 時間の上限で止まっていないこと。
+2. `cms-web` の Observability で、Workers Logs が有効になっていること。掃除は失敗してもアラームの実行を成功として終えるので、ログがないと失敗に気づけない。
+3. 翌日以降、ログで 19:00 UTC のアラームの実行を見つけ、CPU 時間の上限で止まっていないことと、`public-copy-sweep did not finish`・`public-copy-sweep failed`・`public-copy-sweep could not be scheduled` がないこと。消す対象がない日は `public-copy-sweep` の行が出ない。
 
 消したキー、消さずに残した理由、掃除の失敗は、`cms-web` のログに `public-copy-sweep` で始まる行として出る。失敗が続いても CMS の画面には出ない。
 
@@ -263,6 +264,6 @@ Cloudflare の Workers & Pages > `cms-web` > Settings > Variables and Secrets �
   3. `pnpm exec void deploy` を実行し、既存の Worker へのリンクに「Yes」と答える。`last updated via the script API` で止まったら、次へ進む。
   4. `cf workers versions create --prebuilt` を実行し、最後の更新が自分のデプロイだと確かめてから続行する。Void は `preserve` を稼働中の**版**の `workers/message` から読むため、デプロイにだけ注釈をつけても足りない。2026-12-11 は、手順3の `void deploy` の代わりに次を行った（`void deploy` の役割は既存の Worker との対応づけで、`.void/project.json` を使わない CI のデプロイでは不要だった）。(1) Secret を変える前に `cf workers deployments list` で稼働中のデプロイの `workers/message`（`"preserve":true` を含む）を保存する。(2) Secret を変えた後、最新の main で `apps/cms` の `pnpm build` を行う。(3) `cf workers versions create --prebuilt --message "<保存した workers/message>"` を端末で実行し、script API による最後の更新が自分の Secret 変更だと確かめて続ける。Secret は `keep_bindings` で引き継がれる。(4) `cf workers deployments create` で、その版に100%、同じ注釈で切り替え、`cf workers secrets list` で Secret の名前が前と同じことを確かめる。(5) 次の手順5の代わりに、`DEPLOY_ENABLED` を `true` に戻して CI の `deploy` を再実行する。最新の main（`PUBLIC_ASSETS` を含む）は(2)の版で既に稼働している。
   5. `cf workers deployments create` でその版に100%切り替え、`pnpm exec void deploy --platform cloudflare` を実行する。
-- **端末をなくした**：Cloudflare のパスワードを変え、Zero Trust の Team & Resources > Users で自分のセッションを無効にする（Revoke）。
+- **端末をなくした**：Cloudflare のパスワードを変え、Zero Trust の Team & Resources > Users で自分のセッションを無効にする（Revoke）。セッションを切っても、GitHub へ送る前の本文は端末に残る。OS の機能（Android の「デバイスを探す」など）で端末を消去する（[ADR-116](decisions/116-unsynced-text-on-devices.md)）。
 - **認証アプリを使えなくなった**：Zero Trust の Team & Resources > Users で自分の MFA devices を消し、手順2の6で登録し直す。
 - **Service Token の期限が切れた**：デプロイの動作確認が失敗する。新しい Service Token を作り、Service Auth ポリシーと GitHub の Secrets を差し替える。

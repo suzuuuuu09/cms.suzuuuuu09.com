@@ -26,22 +26,13 @@ description: 複数の端末で保存・公開・破棄・削除が重なった�
 | 断られた保存は、下書きを残さない | 失敗と言われた本文が下書きになる | `refused-save-left-draft` |
 | 閉じた編集期間の下書きは生き返らない | 公開も破棄もできない下書きが残る | `closed-lifecycle-reopened/*` |
 
-保存の違反は、成功の応答を返した時点で数える。途中で作った下書きを自分で消して409を返す動作は、違反にしない。
-
 規則は `explore.ts` の `checkUpdate` と `checkState`、シナリオは `interleavings.test.ts` の `SCENARIOS` にある。
 
 ## 既知の違反
 
-コードに残っている限界。`SCENARIOS` の `known` に登録してある。検査を通すために規則を緩めたのではない。
+今はない。コードに残る限界を受け入れるときは、`SCENARIOS` の `known` に登録し、ここに手順と理由を書く。
 
-**取り消される前の古い下書きを、別の端末が使う（`unseen-text-replaced/publish`）**。シナリオ「公開後に開き直して再び公開」で起きる。
-
-1. 端末Aの最初の保存が main を読む。その間に、端末Bが保存して公開する。
-2. Aの保存が、古い main を元にした下書きを作る。`openDraft` は main を読み直して気づき、下書きを消そうとする。
-3. 消す前に、Bがその下書きを開いて保存し終える。下書きの先頭が変わったので、Aは消せない。
-4. Bが公開すると、手順1でBが公開した変更が main から消える。
-
-理由と、なくすために必要な PoC は ADR-101 にある。
+以前は、取り消される前の古い下書きを別の端末が公開すると、先の公開の変更が main から消えた（ADR-101）。下書きの作成に main の条件を付けて、なくした（ADR-117）。
 
 ## 結果の読み方
 
@@ -56,17 +47,17 @@ description: 複数の端末で保存・公開・破棄・削除が重なった�
 
 ## 対象と同期
 
-最後に、検証がコードと合っていることを確かめたコミット：`97ae0173607cc50ab5ff35de59b965f8ebe365d7` に ADR-101 の修正を加えた状態。修正がコミットされたら、そのコミットに書き換える。
+最後に、検証がコードと合っていることを確かめたコミット：`41f97fd728a2b7226b260bed7f946f64c10d1634` に ADR-114・117 の修正を加えた状態。修正がコミットされたら、そのコミットに書き換える。
 
 | ファイル | 対象 |
 | --- | --- |
-| `apps/cms/src/server/github/article-store.ts` | `loadOne`・`loadAll`・`startDraft`・`openDraft`・`currentMainRevision`・`saveDraft`・`ensureLifecycle`・`applyRefUpdates`、`updateArticle`・`publishArticle`・`discardDraft`・`deleteArticle`・`getArticle` |
+| `apps/cms/src/server/github/article-store.ts` | `loadOne`・`loadAll`・`startDraft`・`openDraft`・`readMainRevision`・`saveDraft`・`ensureLifecycle`・`applyRefUpdates`、`updateArticle`・`publishArticle`・`discardDraft`・`deleteArticle`・`getArticle` |
 | `apps/cms/src/server/github/ref-names.ts` | ref 名とライフサイクルID |
 | `apps/cms/src/server/github/http-gateway.ts` | 実行はしない。各メソッドが ref に触れるのは1回、という前提の根拠 |
 | `apps/cms/tests/fake-github.ts` | GitHub の代わり。`updateRefs` は全件が条件付きで、一括して反映される |
 
 ```bash
-git log --oneline 97ae0173607cc50ab5ff35de59b965f8ebe365d7..HEAD -- apps/cms/src/server/github apps/cms/tests/fake-github.ts
+git log --oneline 41f97fd728a2b7226b260bed7f946f64c10d1634..HEAD -- apps/cms/src/server/github apps/cms/tests/fake-github.ts
 ```
 
 何か出たら、次を確かめてから上のコミットを進める。検査が通っただけでは進めない。
@@ -77,9 +68,9 @@ git log --oneline 97ae0173607cc50ab5ff35de59b965f8ebe365d7..HEAD -- apps/cms/src
 
 ## 検査が失敗できることの確認
 
-規則や検査器を変えたら、壊したコードで失敗することを確かめ直す。次の変更は、どれも「新しい違反」になる（ADR-101 の修正を加えた状態で確認済み）。
+規則や検査器を変えたら、壊したコードで失敗することを確かめ直す。次の変更は、どれも「新しい違反」になる（ADR-117 の修正を加えた状態で確認済み）。
 
-- `openDraft` で、main を読み直さない、古い下書きを消さない、または同じライフサイクルで再送する
+- `openDraft` で、main の条件を外す、main の記事が変わっても再送する、または同じライフサイクルで再送する
 - `updateArticle` または `publishArticle` のリビジョン照合を外す
 - `saveDraft` または `publishArticle` の下書きの `beforeOid` を、更新直前に読み直した値にする
 - `publishArticle` で、履歴 ref を作らない、または下書き ref を消さない

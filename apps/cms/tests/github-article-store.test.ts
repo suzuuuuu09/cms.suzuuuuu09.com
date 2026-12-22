@@ -1295,25 +1295,59 @@ describe("restoring a version on GitHub", () => {
     expect([moved.code, gone.code]).toEqual(["REVISION_CONFLICT", "NOT_FOUND"]);
   });
 
-  it("refuses a version from before the first publication and commits nothing", async () => {
+  it("restores a version from before the first publication, keeping how it is published (ADR-114)", async () => {
     const { github, handlers } = setup();
     const main = await handlers.getArticle(web, { id: PUBLISHED_ID, ref: "draft" });
     const unpublished = await github.createCommit({
       parentOid: github.refs.get("refs/heads/main") ?? "",
       message: "Before publication\n",
-      files: [{ path: PUBLISHED_ID, text: "---\ntitle: Hello\nslug: hello\n---\nEarly.\n" }],
+      files: [
+        {
+          path: PUBLISHED_ID,
+          text: "---\ntitle: Early title\nslug: early\nisPublish: false\npublishDate:\nnote: kept\n---\nEarly.\n",
+        },
+      ],
+    });
+
+    const restored = await handlers.restoreVersion(web, {
+      id: PUBLISHED_ID,
+      revision: main.revision,
+      commit: unpublished,
+    });
+
+    expect(restored).toMatchObject({
+      title: "Early title",
+      slug: "hello",
+      status: "published",
+      hasDraft: true,
+      body: "Early.\n",
+      frontmatterRaw:
+        "title: Early title\nslug: hello\nisPublish: true\npublishDate: 2026-01-02\nnote: kept\npublishedOnce: true\n",
+    });
+    expect(github.fileAt("refs/heads/main", PUBLISHED_ID)).toBe(PUBLISHED_FILE);
+    expect(await handlers.getArticle(web, { id: PUBLISHED_ID, ref: "draft" })).toMatchObject({
+      revision: restored.revision,
+      frontmatterRaw: restored.frontmatterRaw,
+    });
+  });
+
+  it("commits nothing when only the publication fields set an early version apart (ADR-114)", async () => {
+    const { github, handlers } = setup();
+    const main = await handlers.getArticle(web, { id: PUBLISHED_ID, ref: "draft" });
+    const unpublished = await github.createCommit({
+      parentOid: github.refs.get("refs/heads/main") ?? "",
+      message: "Before publication\n",
+      files: [{ path: PUBLISHED_ID, text: PUBLISHED_FILE.replace("publishedOnce: true\n", "") }],
     });
     const before = github.createdCommits;
 
-    const error = await rejectionOf(
-      handlers.restoreVersion(web, {
-        id: PUBLISHED_ID,
-        revision: main.revision,
-        commit: unpublished,
-      }),
-    );
+    const same = await handlers.restoreVersion(web, {
+      id: PUBLISHED_ID,
+      revision: main.revision,
+      commit: unpublished,
+    });
 
-    expect(error.code).toBe("INVALID_FRONTMATTER");
+    expect(same.revision).toBe(main.revision);
     expect(github.createdCommits).toBe(before);
   });
 
@@ -1518,6 +1552,45 @@ describe("http gateway sync state", () => {
         { name: "refs/heads/draft/blog/b.md", oid: "draft-b" },
       ],
     });
+  });
+
+  it("collects refs from every page GitHub links to", async () => {
+    const { privateKey } = generateKeyPairSync("rsa", {
+      modulusLength: 2048,
+      privateKeyEncoding: { type: "pkcs8", format: "pem" },
+      publicKeyEncoding: { type: "spki", format: "pem" },
+    });
+    const secondPage = "https://api.github.com/repositories/1/git/matching-refs/history/?page=2";
+    const fetchMock: typeof fetch = async (input) => {
+      const url = String(input);
+      if (url.endsWith("/installation")) {
+        return Response.json({ id: 42 });
+      }
+      if (url.endsWith("/access_tokens")) {
+        return Response.json({ token: "inst-token", expires_at: "2099-01-01T00:00:00Z" });
+      }
+      if (url === secondPage) {
+        return Response.json([{ ref: "refs/history/b", object: { sha: "oid-b" } }], {
+          headers: { link: `<${secondPage}&first>; rel="first"` },
+        });
+      }
+      if (url.includes("/git/matching-refs/")) {
+        return Response.json([{ ref: "refs/history/a", object: { sha: "oid-a" } }], {
+          headers: { link: `<${secondPage}>; rel="next", <${secondPage}>; rel="last"` },
+        });
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    };
+
+    const gateway = createHttpGitHubGateway(
+      { appId: "1", privateKey, owner: "owner", repo: "repo" },
+      fetchMock,
+    );
+
+    expect(await gateway.listRefs("refs/history/")).toEqual([
+      { name: "refs/history/a", oid: "oid-a" },
+      { name: "refs/history/b", oid: "oid-b" },
+    ]);
   });
 });
 

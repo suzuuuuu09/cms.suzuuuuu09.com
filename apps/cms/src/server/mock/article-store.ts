@@ -49,6 +49,7 @@ import {
   statusFromMain,
   summaryFields,
   versionNotFound,
+  versionToRestore,
 } from "../articles";
 import {
   assertPublishable,
@@ -576,10 +577,11 @@ export function createMockArticleHandlers(options: MockArticleStoreOptions = {})
       principal: CmsApiPrincipal,
       input: RestoreVersionInput,
     ): Promise<ArticleDocument> {
-      const { frontmatterRaw, body, commit } = findVersion(input);
+      const version = findVersion(input);
       const entry = records.get(input.id) ?? { version: 0 };
       const current = entry.draft ?? entry.main;
       assertRestorable(input.id, current, input.revision);
+      const { frontmatterRaw, body, commit } = versionToRestore(version, current);
       if (current?.frontmatterRaw === frontmatterRaw && current.body === body) {
         return cloneDocument(current);
       }

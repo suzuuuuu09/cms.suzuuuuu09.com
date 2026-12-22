@@ -189,9 +189,10 @@ Conversion uses the image settings stored on the server, fetched on every run. I
 
 The rules are the same as the Web's:
 
-- A WebP whose long edge is at or below the configured limit is sent as is.
+- A WebP whose long edge is at or below the configured limit is sent without re-encoding, after its EXIF and XMP (place, time, and so on) are removed.
 - Otherwise, the long edge is shrunk to the configured limit (never enlarged) and converted to WebP at the configured quality.
-- If \`allowLargerOutput\` is \`false\` and converting the original WebP would make it larger, the original file is sent.
+- If \`allowLargerOutput\` is \`false\` and converting the original WebP would make it larger, the original is sent, also without its EXIF and XMP.
+- If EXIF may rotate a WebP, or its container cannot be read, the converted image is always sent.
 - JPEG EXIF orientation is applied by the \`Bun.Image\` default.
 - If the converted image exceeds 10 MB, it is not sent: \`PAYLOAD_TOO_LARGE\`.
 

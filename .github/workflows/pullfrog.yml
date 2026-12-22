@@ -16,7 +16,12 @@ permissions:
 
 jobs:
   pullfrog:
+    # Local addition (#129): stops an accidental dispatch on another branch. It cannot stop a branch
+    # that edits this file; only people with write access can push one.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    # Local addition (#129): the longest run so far took about 45 minutes.
+    timeout-minutes: 60
     permissions:
       id-token: write
       contents: read

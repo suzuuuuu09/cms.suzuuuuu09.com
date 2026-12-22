@@ -4,6 +4,8 @@
 import { readFrontmatter } from "./frontmatter";
 import { DEFAULT_CMS_SETTINGS } from "./settings";
 
+export { stripWebpMetadata } from "./webp";
+
 // Matches the server-side limit in ADR-068.
 export const MAX_ASSET_UPLOAD_BYTES = 10_000_000;
 
@@ -31,8 +33,8 @@ export function scaledSize(
 export type UploadSourceDecision = "original" | "convert";
 
 /**
- * ADR-070: an original WebP that needs no shrink goes up unchanged; every
- * other image is converted, even when the result would be larger than the
+ * ADR-070: an original WebP that needs no shrink goes up without re-encoding
+ * (less its metadata, `stripWebpMetadata`); every other image is converted, even when the result would be larger than the
  * original (the server accepts nothing but WebP). `allowLargerOutput` is
  * applied by the caller once the converted size is known (ADR-073).
  */

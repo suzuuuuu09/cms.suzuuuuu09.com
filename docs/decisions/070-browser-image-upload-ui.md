@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Accepted（元の WebP をそのまま送るときの扱いは [ADR-113](113-strip-webp-metadata.md) で変更）
 
 ## Date
 

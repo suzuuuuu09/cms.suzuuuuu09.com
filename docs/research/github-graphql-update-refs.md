@@ -350,3 +350,22 @@ ADR-039 が競合制御の第一候補とした「`updateRefs` と `beforeOid` �
 - **ルールセット違反は、条件不一致と区別できる。** 違反の拒否は `type: "UNPROCESSABLE"` と具体的な `message` を返した。1 回目で確かめた条件不一致（`type` なし、汎用文言）とは形が違う。ただし、公開の処理は 1 回目の結論どおり、エラーの形で分岐せず、ref を読み直して成否を判定する。
 - **App のトークンでの起動は、公式資料からの推論である。** GitHub は、`GITHUB_TOKEN` による push では workflow を起動しないとし、起動したい場合は「GitHub App installation access token または personal access token を `GITHUB_TOKEN` の代わりに使う」と案内している（[Triggering a workflow](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow)、2026-12-10 確認）。CMS は App の installation token で main を更新するので、起動すると見込む。App のトークンでの実際の起動は、Phase 5 の結合テストで確かめる。2026-12-11 の公開の結合テストで、App のトークンによる公開・非公開化・削除の main 更新の 3 回とも、`push` の workflow が起動して成功したことを確かめた（実行者は App のボット）。
 - `portfolio-content` は非公開で、2026-12-10 時点でルールセットはない。main への push で Workers Builds を呼ぶ workflow（`rebuild-portfolio.yml`）がある。本番にルールセットを設定するかは、Phase 6 で利用者が判断する。
+
+## PoC 結果（2026-12-22、4 回目：値の変わらない ref 更新）
+
+### 実施条件
+
+- 1 回目と同じ非公開のテストリポジトリで、`scripts/poc/noop-ref-update.mjs` を実行した。`portfolio-content` には触れていない。
+- PoC 用の GitHub App の秘密鍵を使えなかったため、利用者の `gh` のトークンで呼んだ。App のトークンでは確かめていない。
+- main のルールセットは 3 回目に設定したもの。一時ブランチは終了後に消し、main が実行前と同じ OID であることを確かめた。
+
+### 結果
+
+| 確かめたこと | 結果 |
+| --- | --- |
+| main の値の変わらない更新（`beforeOid` = `afterOid` = 今の OID）と、下書き ref の作成を 1 回で送る | 成功した。main は変わらず、下書き ref ができた |
+| main の `beforeOid` と `afterOid` に 1 つ前の OID を渡し、下書き ref の作成を 1 回で送る | 全件が拒否された。下書き ref はできず、main も変わらない。応答は条件不一致と同じ汎用エラー（`type` なし） |
+| main の force push | `type: "UNPROCESSABLE"`、`Cannot force-push to this branch` で拒否された（3 回目と同じ） |
+| 値の変わらない更新による Actions の起動 | 起動しなかった。約1分後の一覧にも、新しい実行はない |
+
+main が動いていないことを、下書きの作成と同じ更新の条件にできる。[ADR-117](../decisions/117-guard-first-save-with-main-condition.md) で採用した。値の変わらない更新の扱いは公式資料に書かれていないので、この結果は 2026-12-22 時点の動作である。

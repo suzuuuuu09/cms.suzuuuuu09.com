@@ -11,6 +11,11 @@ export default defineConfig({
     redirects: {
       "/": "/edit",
     },
+    // Not a CSP `frame-ancestors`: a header set here replaces the Worker's, and asset downloads
+    // answer with a stricter Content-Security-Policy of their own (ADR-069).
+    headers: {
+      "/*": ["X-Frame-Options: DENY"],
+    },
   },
   cloudflare: {
     name: "cms-web",
