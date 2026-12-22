@@ -95,11 +95,14 @@ function check(name, passed, detail) {
 
 async function cleanUp() {
   const mainNow = await readRef(MAIN);
-  if (mainNow !== head) {
+  if (mainNow === orphanOid) {
     const restored = await updateRefs([
       { name: MAIN, beforeOid: mainNow, afterOid: head, force: true },
     ]);
     check("main を元の OID に戻す", (await readRef(MAIN)) === head, restored);
+  } else if (mainNow !== head) {
+    // この PoC が作った値でなければ、戻すと他の人のコミットを捨ててしまう。
+    check("main を元の OID に戻す", false, "他の更新で main が進んだため、触らずに残した");
   }
 
   for (const name of [current, stale]) {
@@ -110,11 +113,18 @@ async function cleanUp() {
   }
 }
 
-const startedAt = new Date().toISOString();
+// 手元の時計がずれていても見落とさないよう、時刻ではなく最新の実行の ID で比べる。
+async function readLatestRunId() {
+  const { workflow_runs: runs } = await rest("GET", "/actions/runs?branch=main&per_page=1");
+  return runs[0]?.id ?? null;
+}
+
 const repositoryId = (await rest("GET", "")).node_id;
 const head = await readRef(MAIN);
 const headCommit = await rest("GET", `/git/commits/${head}`);
 const older = headCommit.parents[0].sha;
+const latestRunId = await readLatestRunId();
+let orphanOid;
 
 const current = `${prefix}/current`;
 const stale = `${prefix}/stale`;
@@ -145,8 +155,9 @@ try {
     tree: headCommit.tree.sha,
     parents: [],
   });
+  orphanOid = orphan.sha;
   const forced = await updateRefs([
-    { name: MAIN, beforeOid: head, afterOid: orphan.sha, force: true },
+    { name: MAIN, beforeOid: head, afterOid: orphanOid, force: true },
   ]);
   check(
     "main の force push はルールセットで拒否される",
@@ -155,14 +166,11 @@ try {
   );
 
   await sleep(ACTIONS_WAIT_MS);
-  const runs = await rest(
-    "GET",
-    `/actions/runs?branch=main&created=${encodeURIComponent(`>=${startedAt}`)}`,
-  );
+  const triggered = (await readLatestRunId()) !== latestRunId;
   check(
     "値の変わらない更新では Actions が動かない",
-    runs.total_count === 0,
-    `${runs.total_count} 件`,
+    !triggered,
+    triggered ? "新しい実行がある" : "新しい実行はない",
   );
 } finally {
   await cleanUp();
