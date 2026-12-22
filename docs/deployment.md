@@ -242,7 +242,8 @@ Cloudflare の Workers & Pages > `cms-web` > Settings > Variables and Secrets �
 初回のデプロイでは、次を確かめる。
 
 1. CMS で画像の一覧を一度開く。最初のアラームは、Durable Object が使われたときに入る。
-2. 翌日以降、`cms-web` のログか Durable Object のメトリクスで、19:00 UTC のアラームの実行が成功し、CPU 時間の上限で止まっていないこと。
+2. `cms-web` の Observability で、Workers Logs が有効になっていること。掃除は失敗してもアラームの実行を成功として終えるので、ログがないと失敗に気づけない。
+3. 翌日以降、ログで 19:00 UTC のアラームの実行を見つけ、CPU 時間の上限で止まっていないことと、`public-copy-sweep did not finish`・`public-copy-sweep failed`・`public-copy-sweep could not be scheduled` がないこと。消す対象がない日は `public-copy-sweep` の行が出ない。
 
 消したキー、消さずに残した理由、掃除の失敗は、`cms-web` のログに `public-copy-sweep` で始まる行として出る。失敗が続いても CMS の画面には出ない。
 
