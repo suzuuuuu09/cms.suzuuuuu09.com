@@ -1519,6 +1519,45 @@ describe("http gateway sync state", () => {
       ],
     });
   });
+
+  it("collects refs from every page GitHub links to", async () => {
+    const { privateKey } = generateKeyPairSync("rsa", {
+      modulusLength: 2048,
+      privateKeyEncoding: { type: "pkcs8", format: "pem" },
+      publicKeyEncoding: { type: "spki", format: "pem" },
+    });
+    const secondPage = "https://api.github.com/repositories/1/git/matching-refs/history/?page=2";
+    const fetchMock: typeof fetch = async (input) => {
+      const url = String(input);
+      if (url.endsWith("/installation")) {
+        return Response.json({ id: 42 });
+      }
+      if (url.endsWith("/access_tokens")) {
+        return Response.json({ token: "inst-token", expires_at: "2099-01-01T00:00:00Z" });
+      }
+      if (url === secondPage) {
+        return Response.json([{ ref: "refs/history/b", object: { sha: "oid-b" } }], {
+          headers: { link: `<${secondPage}&first>; rel="first"` },
+        });
+      }
+      if (url.includes("/git/matching-refs/")) {
+        return Response.json([{ ref: "refs/history/a", object: { sha: "oid-a" } }], {
+          headers: { link: `<${secondPage}>; rel="next", <${secondPage}>; rel="last"` },
+        });
+      }
+      throw new Error(`Unexpected URL: ${url}`);
+    };
+
+    const gateway = createHttpGitHubGateway(
+      { appId: "1", privateKey, owner: "owner", repo: "repo" },
+      fetchMock,
+    );
+
+    expect(await gateway.listRefs("refs/history/")).toEqual([
+      { name: "refs/history/a", oid: "oid-a" },
+      { name: "refs/history/b", oid: "oid-b" },
+    ]);
+  });
 });
 
 describe("http gateway workflow runs", () => {
