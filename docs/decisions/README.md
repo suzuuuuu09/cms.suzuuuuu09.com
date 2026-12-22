@@ -84,7 +84,7 @@
 | [114](114-restore-version-before-first-publication.md) | 初回公開前の版は、公開情報と slug を今の値のまま復元する（ADR-061 の一部を置き換え。実装はこれから） | Accepted |
 | [115](115-images-on-fixed-pages.md) | 固定ページの画像は、ファイル名を slug の代わりに使って保存する（ADR-068 の未決定事項。実装はこれから） | Accepted |
 | [116](116-unsynced-text-on-devices.md) | 端末に残る未同期の本文は暗号化せず、端末のロックで守る | Accepted |
-| [117](117-guard-first-save-with-main-condition.md) | 下書きを作るときに、main が動いていないことを同じ更新で確かめる（ADR-101 の一部を置き換え。実装はこれから） | Accepted |
+| [117](117-guard-first-save-with-main-condition.md) | 下書きを作るときに、main が動いていないことを同じ更新で確かめる（ADR-101 の一部を置き換え） | Accepted |
 
 ## 過去のADR（統合済み）
 

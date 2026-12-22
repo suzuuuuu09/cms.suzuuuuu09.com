@@ -44,12 +44,20 @@ class LosesFirstAnswer extends FakeGitHub {
 /** Runs `between` just before the first draft is written, as another device would. */
 class MovesBeforeFirstUpdate extends FakeGitHub {
   between: (() => Promise<void>) | null = null;
+  /** Every text a draft of `ID` held after `between`, even for a moment. */
+  readonly draftsSeen: Array<string | undefined> = [];
 
   override async updateRefs(updates: Parameters<FakeGitHub["updateRefs"]>[0]) {
     const between = this.between;
     this.between = null;
-    await between?.();
+    if (between) {
+      await between();
+      this.draftsSeen.length = 0;
+    }
     await super.updateRefs(updates);
+    if (this.refs.has(draftRefName(ID))) {
+      this.draftsSeen.push(this.fileAt(draftRefName(ID), ID));
+    }
   }
 }
 
@@ -66,7 +74,7 @@ async function codeOf(promise: Promise<unknown>): Promise<string> {
   );
 }
 
-describe("a first save racing another device (ADR-101)", () => {
+describe("a first save racing another device (ADR-101, ADR-117)", () => {
   it("conflicts and leaves no draft when the article was published meanwhile", async () => {
     const github = new MovesBeforeFirstUpdate({ [ID]: FILE });
     const handlers = createGitHubArticleHandlers(github);
@@ -78,6 +86,8 @@ describe("a first save racing another device (ADR-101)", () => {
     );
 
     expect(code).toBe("REVISION_CONFLICT");
+    // Not even for a moment: another device could open such a draft and publish it.
+    expect(github.draftsSeen).toEqual([]);
     expect(github.refs.has(draftRefName(ID))).toBe(false);
     expect(github.fileAt(MAIN_REF, ID)).toContain("Theirs.\n");
   });
@@ -102,13 +112,13 @@ describe("a first save racing another device (ADR-101)", () => {
     expect(github.refs.has(draftRefName(id))).toBe(false);
   });
 
-  it("saves when only another article moved main", async () => {
+  it("saves on top of the new main when only another article moved it", async () => {
     const otherId = "blog/other.md";
     const github = new MovesBeforeFirstUpdate({
       [ID]: FILE,
       [otherId]: FILE.replace("slug: hello", "slug: other"),
     });
-    const handlers = createGitHubArticleHandlers(github);
+    const handlers = createGitHubArticleHandlers(github, { sleep: async () => {} });
     const opened = await handlers.getArticle(web, { id: ID, ref: "draft" });
     github.between = () => saveAndPublish(handlers, otherId, "Other.\n");
 
@@ -119,26 +129,58 @@ describe("a first save racing another device (ADR-101)", () => {
     });
 
     expect(saved.revision).toBe(`v1:d:${github.refs.get(draftRefName(ID))}`);
+    expect(github.fileAt(draftRefName(ID), ID)).toContain("Mine.\n");
+    expect(github.fileAt(draftRefName(ID), otherId)).toContain("Other.\n");
   });
 
-  it("removes the draft when main cannot be read back", async () => {
-    const github = new FakeGitHub({ [ID]: FILE });
-    const handlers = createGitHubArticleHandlers(github);
-    const opened = await handlers.getArticle(web, { id: ID, ref: "draft" });
-    const readRef = github.readRef.bind(github);
-    github.readRef = async (name) => {
-      if (name === MAIN_REF && github.refs.has(draftRefName(ID))) {
-        throw new GitHubError("unavailable", "down");
+  it("gives up with 503 and no draft when main moves before every attempt", async () => {
+    const otherId = "blog/other.md";
+    const github = new FakeGitHub({
+      [ID]: FILE,
+      [otherId]: FILE.replace("slug: hello", "slug: other"),
+    });
+    const other = createGitHubArticleHandlers(github);
+    const updateRefs = github.updateRefs.bind(github);
+    let saves = 0;
+    let otherIsSaving = false;
+    github.updateRefs = async (updates) => {
+      if (!otherIsSaving) {
+        otherIsSaving = true;
+        saves += 1;
+        await saveAndPublish(other, otherId, `Other ${saves}.\n`);
+        otherIsSaving = false;
       }
-      return readRef(name);
+      await updateRefs(updates);
     };
+    const handlers = createGitHubArticleHandlers(github, { sleep: async () => {} });
+    const opened = await handlers.getArticle(web, { id: ID, ref: "draft" });
 
     const code = await codeOf(
       handlers.updateArticle(web, { id: ID, revision: opened.revision, body: "Mine.\n" }),
     );
 
     expect(code).toBe("UPSTREAM_UNAVAILABLE");
+    expect(saves).toBe(3);
     expect(github.refs.has(draftRefName(ID))).toBe(false);
+  });
+
+  it("saves when the answer was lost and main moved since", async () => {
+    const otherId = "blog/other.md";
+    const github = new LosesFirstAnswer({
+      [ID]: FILE,
+      [otherId]: FILE.replace("slug: hello", "slug: other"),
+    });
+    const handlers = createGitHubArticleHandlers(github, { sleep: async () => {} });
+    const opened = await handlers.getArticle(web, { id: ID, ref: "draft" });
+    github.between = () => saveAndPublish(handlers, otherId, "Other.\n");
+
+    const saved = await handlers.updateArticle(web, {
+      id: ID,
+      revision: opened.revision,
+      body: "Mine.\n",
+    });
+
+    expect(saved.revision).toBe(`v1:d:${github.refs.get(draftRefName(ID))}`);
   });
 
   it("keeps the draft closable when a lost save was discarded before its retry", async () => {

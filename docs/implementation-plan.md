@@ -41,7 +41,7 @@
 - ②の読み取りと③の書き込みのテストリポジトリでの確認は、結合テストを資格情報つきで実行するまで未確認。
 - 記事の複製（`POST /api/articles/duplicate`、Web限定。[ADR-063](decisions/063-duplicate-article.md)）も、偽GitHubの単体テスト・モックストア・DOMテスト上で実装済み。
 - 残りの推奨順序は、認証PoCと自動デプロイ（[ADR-062](decisions/062-early-access-and-deploy.md)）→ CLIの最小機能（[ADR-064](decisions/064-cli-minimum.md)）で、いずれも実装済み。
-- 残る実装：下書きを作る更新に main の条件を付ける（[ADR-117](decisions/117-guard-first-save-with-main-condition.md)。GitHub App のトークンでの確認の後）。
+- 下書きを作る更新に main の条件を付けた（[ADR-117](decisions/117-guard-first-save-with-main-condition.md)）。偽GitHubの単体テストと全インターリーブの検査まで確かめた。GitHub App のトークンでは未確認。
 - 改名時のリンク更新は[ADR-065](decisions/065-no-file-rename.md)で対象外とした。
 - 端末間設定同期（R-24）は同期対象が揃うPhase 4へ移し、テーマは既存の端末ローカル保存を維持する。
 - 認証PoC（実Access・`cloudflared`・Zero Trust Freeの申し込み承認）と自動デプロイは、CLIの最小機能の前に行う（ADR-062）。
