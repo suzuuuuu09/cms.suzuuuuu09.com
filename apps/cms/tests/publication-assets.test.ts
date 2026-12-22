@@ -115,6 +115,38 @@ describe("copying referenced assets on publish", () => {
     ]);
   });
 
+  it("publishes a fixed page with an image uploaded for it (ADR-115)", async () => {
+    const id = "about.md";
+    const github = new FakeGitHub({ [id]: "---\ntitle: About\n---\nHello.\n" });
+    const publicBucket = new FakeAssetBucket();
+    const handlers = createGitHubArticleHandlers(github, {
+      assetUpload: {
+        bucket: new FakeAssetBucket(),
+        publicStorage: { bucket: publicBucket, copies: createFakePublicCopies().store },
+        reserveR2Write: fakeReserve().reserveR2Write,
+        assetIndex: createInMemoryAssetIndex(),
+      },
+    });
+    const body = webpBytes("about");
+
+    const { key } = await handlers.uploadAsset(web, {
+      articleId: id,
+      contentType: "image/webp",
+      idempotencyKey: "about-1",
+      body,
+    });
+    const opened = await handlers.getArticle(web, { id, ref: "draft" });
+    const saved = await handlers.updateArticle(web, {
+      id,
+      revision: opened.revision,
+      body: `![[${key.replace("assets/", "")}]]\n`,
+    });
+    await handlers.publishArticle(web, { id, revision: saved.revision });
+
+    expect(github.fileAt("refs/heads/main", id)).toContain("![[about-");
+    expect(publicBucket.objects.get(key)?.body).toEqual(body);
+  });
+
   it("copies nothing and reserves nothing when the asset is already public", async () => {
     const { github, handlers, draftBucket, publicBucket, reserve, article } = await setup();
     await seedDraftBucket(draftBucket);

@@ -13,6 +13,15 @@ import {
   MAX_ASSET_UPLOAD_BYTES,
   scaledSize,
 } from "@/lib/image-conversion";
+import {
+  exif,
+  PIXELS,
+  vp8x,
+  VP8X_FLAGS,
+  webp as webpBytes,
+} from "../../../packages/api-contract/tests/webp-fixture";
+
+const PLAIN_WEBP = webpBytes(PIXELS);
 
 function imageSettings(overrides: Partial<CmsSettings["image"]> = {}): CmsSettings["image"] {
   return { ...DEFAULT_CMS_SETTINGS.image, ...overrides };
@@ -179,7 +188,7 @@ function fakeEnv(options: {
 
 describe("convertImageFile", () => {
   it("sends a fitting WebP original unchanged without touching a canvas", async () => {
-    const file = new File(["original"], "photo.webp", { type: "image/webp" });
+    const file = new File([PLAIN_WEBP], "photo.webp", { type: "image/webp" });
     const fake = fakeEnv({ width: 800, height: 600 });
 
     const result = await convertImageFile(file, fake.env);
@@ -190,8 +199,42 @@ describe("convertImageFile", () => {
     expect(fake.closed()).toBe(1);
   });
 
+  it("removes the place and time from a WebP that goes up as the original (ADR-113)", async () => {
+    const file = new File([webpBytes(vp8x(VP8X_FLAGS.exif), PIXELS, exif())], "photo.webp", {
+      type: "image/webp",
+    });
+
+    const fits = await convertImageFile(file, fakeEnv({ width: 800, height: 600 }).env);
+    const wouldGrow = await convertImageFile(
+      file,
+      fakeEnv({ width: 2400, height: 1200, blobSize: 50_000 }).env,
+      imageSettings({ allowLargerOutput: false }),
+    );
+
+    for (const { blob, converted } of [fits, wouldGrow]) {
+      expect(converted).toBe(false);
+      expect(blob.type).toBe("image/webp");
+      expect(new Uint8Array(await blob.arrayBuffer())).toEqual(webpBytes(vp8x(0), PIXELS));
+    }
+  });
+
+  it("converts a WebP whose metadata cannot be dropped, even if it grows (ADR-113)", async () => {
+    const rotated = webpBytes(vp8x(VP8X_FLAGS.exif), PIXELS, exif({ orientation: 6 }));
+    const settings = imageSettings({ allowLargerOutput: false });
+
+    for (const bytes of [rotated, new TextEncoder().encode("broken")]) {
+      const file = new File([bytes], "photo.webp", { type: "image/webp" });
+      const fake = fakeEnv({ width: 800, height: 600, blobSize: 50_000 });
+
+      const result = await convertImageFile(file, fake.env, settings);
+
+      expect(result.converted).toBe(true);
+      expect(result.blob.size).toBe(50_000);
+    }
+  });
+
   it("shrinks a large WebP on a canvas sized to the long edge", async () => {
-    const file = new File(["original"], "photo.webp", { type: "image/webp" });
+    const file = new File([PLAIN_WEBP], "photo.webp", { type: "image/webp" });
     const fake = fakeEnv({ width: 2400, height: 1200 });
 
     const result = await convertImageFile(file, fake.env);
@@ -213,7 +256,7 @@ describe("convertImageFile", () => {
   });
 
   it("shrinks and keeps originals according to the configured long edge (ADR-073)", async () => {
-    const webp = new File(["original"], "photo.webp", { type: "image/webp" });
+    const webp = new File([PLAIN_WEBP], "photo.webp", { type: "image/webp" });
 
     const shrinkFake = fakeEnv({ width: 1000, height: 500 });
     const shrunk = await convertImageFile(
@@ -232,7 +275,7 @@ describe("convertImageFile", () => {
   });
 
   it("sends the original WebP when conversion would grow it and larger output is disallowed (ADR-073)", async () => {
-    const file = new File(["tiny"], "photo.webp", { type: "image/webp" });
+    const file = new File([PLAIN_WEBP], "photo.webp", { type: "image/webp" });
     const fake = fakeEnv({ width: 2400, height: 1200, blobSize: 50_000 });
 
     const result = await convertImageFile(
@@ -261,7 +304,7 @@ describe("convertImageFile", () => {
   });
 
   it("sends the larger converted WebP when larger output is allowed, as before (ADR-073)", async () => {
-    const file = new File(["tiny"], "photo.webp", { type: "image/webp" });
+    const file = new File([PLAIN_WEBP], "photo.webp", { type: "image/webp" });
     const fake = fakeEnv({ width: 2400, height: 1200, blobSize: 50_000 });
 
     const result = await convertImageFile(

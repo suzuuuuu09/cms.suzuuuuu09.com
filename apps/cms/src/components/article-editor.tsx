@@ -4038,6 +4038,7 @@ export function ArticleEditor({
                 client={client}
                 articleId={articleId}
                 currentText={historyText}
+                publishedFrontmatterRaw={isPublishedOnMain ? frontmatterRaw : null}
                 onRestore={handleRestoreVersion}
                 // Another tab's unsynced edits are not in the text this tab would replace.
                 restoreDisabled={saveDisabled || discarding || discarded || otherTabEditing}

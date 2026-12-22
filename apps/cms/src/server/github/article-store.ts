@@ -59,6 +59,7 @@ import {
   statusFromMain,
   summaryFields,
   versionNotFound,
+  versionToRestore,
 } from "../articles";
 import {
   type ArticleFile,
@@ -418,51 +419,59 @@ export function createGitHubArticleHandlers(
    */
   async function openDraft(
     id: string,
-    { mainOid, mainRevision: readRevision }: { mainOid: string; mainRevision: string | undefined },
+    read: { mainOid: string; mainRevision: string | undefined },
     commit: DraftCommit,
   ) {
     const name = draftRefName(id);
-    let headOid = "";
-    const prepareUpdates = async () => {
-      headOid = await startDraft(id, mainOid, commit);
-      return [{ name, beforeOid: ZERO_OID, afterOid: headOid }];
-    };
+    let { mainOid } = read;
 
-    // An absent draft may also mean that the lost update landed and the draft was closed since.
-    // Re-sending the same commits would reopen that lifecycle, so each attempt opens its own (ADR-101).
-    await applyRefUpdates(id, await prepareUpdates(), prepareUpdates);
-
-    // "No draft" also holds after another device published and closed one, so main is read
-    // again. Not a no-op main update in the same call: GitHub is not known to accept one (ADR-101).
-    let failure: unknown = revisionConflict(id);
-    try {
-      if ((await currentMainRevision(id, mainOid, readRevision)) === readRevision) {
+    for (let attempt = 0; ; attempt += 1) {
+      // An absent draft may also mean that the lost update landed and the draft was closed since.
+      // Re-sending the same commits would reopen that lifecycle, so each attempt opens its own (ADR-101).
+      const headOid = await startDraft(id, mainOid, commit);
+      try {
+        // Main is not changed, only required to be where the save was based: a draft of an older
+        // main could be opened and published by another device, undoing a publication (ADR-117).
+        await gateway.updateRefs([
+          { name: MAIN_REF, beforeOid: mainOid, afterOid: mainOid },
+          { name, beforeOid: ZERO_OID, afterOid: headOid },
+        ]);
         return headOid;
-      }
-    } catch (error) {
-      failure = error;
-    }
+      } catch (error) {
+        if (!(error instanceof GitHubError) || error.kind === "misconfigured") {
+          throw error;
+        }
 
-    await applyRefUpdates(id, [{ name, beforeOid: headOid, afterOid: ZERO_OID }]);
-    throw failure;
+        const draftOid = await gateway.readRef(name);
+        if (draftOid === headOid) {
+          return headOid;
+        }
+        const main = await readMainRevision(id, { ...read, mainOid });
+        if (draftOid !== null || main.revision !== read.mainRevision) {
+          throw revisionConflict(id);
+        }
+
+        await waitBeforeResend(attempt, error);
+        mainOid = main.oid;
+      }
+    }
   }
 
-  /** The article's revision on main now; reads no file while main is still at `knownOid`. */
-  async function currentMainRevision(
+  /** Main and the article's revision on it now; reads no file while main is still at `mainOid`. */
+  async function readMainRevision(
     id: string,
-    knownOid: string,
-    knownRevision: string | undefined,
+    { mainOid, mainRevision: knownRevision }: { mainOid: string; mainRevision: string | undefined },
   ) {
-    const mainOid = await gateway.readRef(MAIN_REF);
-    if (!mainOid) {
+    const oid = await gateway.readRef(MAIN_REF);
+    if (!oid) {
       throw new GitHubError("misconfigured", "The content repository has no main branch.");
     }
-    if (mainOid === knownOid) {
-      return knownRevision;
+    if (oid === mainOid) {
+      return { oid, revision: knownRevision };
     }
 
-    const [read] = await gateway.readFiles([{ commitOid: mainOid, path: id }]);
-    return read?.file ? mainRevision(read.file.blobOid) : undefined;
+    const [read] = await gateway.readFiles([{ commitOid: oid, path: id }]);
+    return { oid, revision: read?.file ? mainRevision(read.file.blobOid) : undefined };
   }
 
   async function createDraft(
@@ -547,16 +556,17 @@ export function createGitHubArticleHandlers(
     };
   }
 
-  /**
-   * ADR-055: after any failure, re-read the refs instead of trusting the error.
-   * `prepareResend` replaces the updates before each re-send.
-   */
-  async function applyRefUpdates(
-    id: string,
-    firstUpdates: RefUpdate[],
-    prepareResend?: () => Promise<RefUpdate[]>,
-  ) {
-    let updates = firstUpdates;
+  /** Gives up once every re-send is used. */
+  async function waitBeforeResend(attempt: number, error: GitHubError) {
+    const delay = RETRY_DELAYS_MS[attempt];
+    if (delay === undefined) {
+      throw new GitHubError("unavailable", error.message, error.retryAfterSeconds);
+    }
+    await sleep(delay);
+  }
+
+  /** ADR-055: after any failure, re-read the refs instead of trusting the error. */
+  async function applyRefUpdates(id: string, updates: RefUpdate[]) {
     for (let attempt = 0; ; attempt += 1) {
       try {
         await gateway.updateRefs(updates);
@@ -576,12 +586,7 @@ export function createGitHubArticleHandlers(
           throw revisionConflict(id);
         }
 
-        const delay = RETRY_DELAYS_MS[attempt];
-        if (delay === undefined) {
-          throw new GitHubError("unavailable", error.message, error.retryAfterSeconds);
-        }
-        await sleep(delay);
-        updates = (await prepareResend?.()) ?? updates;
+        await waitBeforeResend(attempt, error);
       }
     }
   }
@@ -910,10 +915,11 @@ export function createGitHubArticleHandlers(
       input: RestoreVersionInput,
     ): Promise<ArticleDocument> {
       return translateErrors(async () => {
-        const [loaded, version] = await Promise.all([loadOne(input.id), readVersion(input)]);
+        const [loaded, stored] = await Promise.all([loadOne(input.id), readVersion(input)]);
         const { article } = loaded;
         const current = article.draft?.doc ?? article.main?.doc;
         assertRestorable(input.id, current, input.revision);
+        const version = versionToRestore(stored, current);
         if (current?.frontmatterRaw === version.frontmatterRaw && current.body === version.body) {
           return current;
         }

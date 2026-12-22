@@ -317,6 +317,18 @@ describe("uploading one WebP image to the private bucket (ADR-068)", () => {
     },
   );
 
+  it.each([
+    ["about.md", "title: About\n", "about"],
+    ["profile.md", "", "profile"],
+    ["privacy-policy.md", "title: Privacy\nslug: elsewhere\n", "privacy-policy"],
+  ])("names an image on the fixed page %s from its file name (ADR-115)", async (id, raw, name) => {
+    const { upload } = setup({ loadArticleFrontmatterRaw: async () => raw });
+
+    const result = await upload(input({ articleId: id }));
+
+    expect(result.key).toMatch(new RegExp(`^assets/${name}-${NOW}-[0-9a-f]{8}\\.webp$`));
+  });
+
   it("records the stored body in the asset index on a new upload (ADR-072)", async () => {
     const recorded: IndexedAsset[] = [];
     const { upload } = setup({

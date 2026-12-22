@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted（初回公開前の版の復元は [ADR-114](114-restore-version-before-first-publication.md) で変更。実装はこれから）
+Accepted（初回公開前の版の復元は [ADR-114](114-restore-version-before-first-publication.md) で変更）
 
 ## Date
 

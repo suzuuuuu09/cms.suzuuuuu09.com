@@ -41,7 +41,7 @@
 - ②の読み取りと③の書き込みのテストリポジトリでの確認は、結合テストを資格情報つきで実行するまで未確認。
 - 記事の複製（`POST /api/articles/duplicate`、Web限定。[ADR-063](decisions/063-duplicate-article.md)）も、偽GitHubの単体テスト・モックストア・DOMテスト上で実装済み。
 - 残りの推奨順序は、認証PoCと自動デプロイ（[ADR-062](decisions/062-early-access-and-deploy.md)）→ CLIの最小機能（[ADR-064](decisions/064-cli-minimum.md)）で、いずれも実装済み。
-- 残る実装：下書きを作る更新に main の条件を付ける（[ADR-117](decisions/117-guard-first-save-with-main-condition.md)。GitHub App のトークンでの確認の後）。
+- 下書きを作る更新に main の条件を付けた（[ADR-117](decisions/117-guard-first-save-with-main-condition.md)）。偽GitHubの単体テストと全インターリーブの検査まで確かめた。GitHub App のトークンでは未確認。
 - 改名時のリンク更新は[ADR-065](decisions/065-no-file-rename.md)で対象外とした。
 - 端末間設定同期（R-24）は同期対象が揃うPhase 4へ移し、テーマは既存の端末ローカル保存を維持する。
 - 認証PoC（実Access・`cloudflared`・Zero Trust Freeの申し込み承認）と自動デプロイは、CLIの最小機能の前に行う（ADR-062）。
@@ -63,7 +63,8 @@
 - 残る確認は、`cms/settings`ブランチのツリーが`settings.json`だけであることのGitHub上での目視確認、取得失敗（`422 INVALID_SETTINGS`）時の画面動作、`allowLargerOutput=false`の実ブラウザでの挙動、CLIからの`GET /api/settings`である。
 - Markdown整形（CJKと英数字の間のスペース）は[ADR-075](decisions/075-cjk-spacing-on-manual-save.md)で「保存」ボタンを押したときだけ実行すると決め、`@cms/api-contract/formatting`の純粋関数とエディターへの組み込みを単体/DOMテストまで実装した（実ブラウザ未検証、既存記事への適用結果は未確認）。
 - リンクタイトルの取得（[ADR-076](decisions/076-link-title-on-paste.md)）も、単体/DOMテストまで実装し、本番 `https://cms.suzuuuuu09.com/edit` でURL貼り付けのリンク化とCtrl+Shift+Vの素の貼り付け、`global_fetch_strictly_public` 追加後の保存・画像表示を確認済みである（2026-12-10。ドロップ・UTF-8以外のページ・同じゾーンのURLは未検証）。
-- 残る実装：元の WebP から撮影情報を取り除く（[ADR-113](decisions/113-strip-webp-metadata.md)）、固定ページへの画像の追加（[ADR-115](decisions/115-images-on-fixed-pages.md)。公開サイトの固定ページで `![[…]]` が表示されるかを先に確かめる）。
+- 元の WebP をそのまま送るときも、撮影情報を取り除くようにした（[ADR-113](decisions/113-strip-webp-metadata.md)）。単体テストと、実 Chromium・Bun での変換まで確かめた。
+- 固定ページにも画像と動画を追加できるようにした（[ADR-115](decisions/115-images-on-fixed-pages.md)）。偽R2・偽GitHubで、アップロードから公開コピーまで確かめた。
 - CLIの本文保存も同じ関数で整形するようにした（単体テストまで）。
 - CLIの画像アップロード（[ADR-077](decisions/077-cli-image-upload.md)）も、変換の部分を偽物に置き換えた単体テストまで実装した（Bunによる実際の変換は手元で確かめた範囲だけとし、本番では確認していない）。
 - CLIの同梱ドキュメント（`cms docs`）と共通Agent Skillも、単体テストまで実装した。
@@ -78,7 +79,7 @@
 - Phase 5のサーバーとAPI契約は、GitHubストアとモックストアの純粋関数・単体テスト・HTTP認証境界テストまで実装済み（[ADR-082](decisions/082-publication-on-github-store.md)）：`POST /api/articles/publish`（既存。main更新・履歴ref作成・下書きref削除を1回の`updateRefs`で行う）、`GET /api/articles/publication-check`、`POST /api/articles/unpublish`、`POST /api/articles/delete`（いずれもWeb限定）。公開時の検証（`422 INVALID_FRONTMATTER`）、非公開化の`409 NOT_PUBLISHED`、削除の`409 NOT_ON_MAIN`、削除後の「破棄・削除済み」一覧と復元を含む。
 - 公開時のアセットコピーとデプロイ状態の表示は[ADR-083](decisions/083-publication-assets-and-deploy-status.md)で決定し、偽R2・偽GitHub・DOMテストまで実装した。コピーは公開用バケット（`PUBLIC_ASSETS`、`void.config.ts`にPhase 6 の手順6-3で宣言済み）へ予約付きで main 更新の前に行い（`422 MISSING_ASSETS`、公開用バケット未設定や予約拒否のときは503）、公開前の確認にもコピー対象と見つからない画像を返す。デプロイ状態は `GET /api/articles/deploy-status`（Web限定）で GitHub Actions の実行を読み（403・404は `unknown`）、画面は10秒ごとに最大10分取得して、失敗時に GitHub の実行へのリンクを出す。再試行は GitHub の画面で行う。GitHub App への「Actions: Read」権限は2026-12-11に追加・承認した（権限がなければ状態は `unknown` になる。権限を足した後の実際の取得は未確認）。
 - 使われなくなった公開コピーの1日1回の掃除（[ADR-108](decisions/108-sweep-unused-public-copies.md)）は、偽R2・偽GitHubの単体テスト、公開と掃除が重なる順序の総当たりまで確かめた。実行は Durable Object のアラームで行い（[ADR-110](decisions/110-sweep-by-durable-object-alarm.md)）、ローカルの workerd で削除・停止後の実行・失敗後の再設定まで確かめた。本番のアラームと実R2での動作は未確認。配信用 Worker のキャッシュ短縮は、利用者の承認後に手動でデプロイする。
-- 残る実装：初回公開前の版の復元（[ADR-114](decisions/114-restore-version-before-first-publication.md)）。
+- 初回公開前の版も、公開日と slug を今の値のまま復元できるようにした（[ADR-114](decisions/114-restore-version-before-first-publication.md)）。偽GitHubの単体テストと、モックにつないだ実ブラウザでの操作まで確かめた。
 - Phase 5のWeb UI（エディターの「公開」・公開済み記事の「更新を公開」・「非公開にする」・「削除」の確認ダイアログ、公開前のFrontmatter違反と参照の警告の表示、記事一覧の公開状態バッジ）も、DOMテストまで実装した（実ブラウザ未検証）。旧PoC画面は削除し、`/`は`/edit`へリダイレクトする（ADR-086）。公開は、編集画面の確認ダイアログを通る経路だけになる。
 - Phase 5の完了条件（テスト環境で公開失敗・公開中のCLI編集・再試行・履歴ref保持・削除競合を検証し、既存の公開規則を維持できる）は、偽GitHubの単体テストと、テスト用リポジトリへの結合テスト（次の項目）で確認した。偽GitHubの単体テストで確認したのは次のとおりである。公開の失敗は `apps/cms/tests/github-article-store.test.ts` の「treats a publish whose answer was lost as published when GitHub applied it」（応答が失われたが実際には適用されていた場合は成功として扱う）と「reports 503 and changes no ref when GitHub keeps refusing a publish」（拒否が続いたときは503で、main・履歴ref・下書きrefがどれも変わらない）。公開中のCLI編集と再試行は同ファイルの「answers 409 when a CLI save lands during publishing, then publishes that text on retry」（公開は409でCLIの保存が残り、最新のリビジョンで公開し直すとCLIの編集内容がmainに入る）。履歴refの保持は「keeps the pre-publish draft head in history and serves its versions after publishing」（履歴refが公開前の下書きの先頭を指し、history APIで版が読める）。削除の競合は「answers 409 and keeps the file on main when the draft moves during deletion」（409でmainからファイルが消えない）。既存の公開規則は `apps/cms/tests/publication.test.ts` のpublication transitionsのテスト群（初回公開・更新・再公開・非公開化での `publishDate`／`updateDate`／`publishedOnce`）で確認済みである。
 - テスト用リポジトリへの公開の結合確認は、`apps/cms/tests/github-article-store.integration.test.ts` に下書きの作成→publication-check→公開→deploy-status→非公開化→削除→removed一覧のケースを追加し、2026-12-11に資格情報つきで手元実行して、既存の2件とあわせて3件とも通った（`op run --env-file=.env -- pnpm test github-article-store.integration`。資格情報がなければスキップされる）。公開・非公開化・削除のmain更新では、いずれもGitHub Appのトークンによるpushでworkflowが起動して成功した。デプロイ状態は、AppにActions: Readがないため `unknown` だった。

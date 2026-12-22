@@ -6,6 +6,7 @@ import {
   type ArticleStatus,
   type ArticleSummary,
   type ArticleType,
+  type ArticleVersion,
   checkDraftFrontmatter,
   CmsApiHttpError,
   compareByRecentUpdate,
@@ -16,6 +17,7 @@ import {
   editFrontmatterField,
   findCreateConflict,
   findReferencedPaths,
+  frontmatterForPublishedArticle,
   type ListArticlesMeta,
   type ListArticlesQuery,
   publicPathOf,
@@ -125,6 +127,24 @@ export function assertRestorable(
   if (current && current.revision !== revision) {
     throw revisionConflict(id);
   }
+}
+
+/** The version as a restore onto `current` saves it, which is also what the diff showed (ADR-114). */
+export function versionToRestore(
+  version: ArticleVersion,
+  current: ArticleDocument | undefined,
+): ArticleVersion {
+  if (!current || current.status === "draft") {
+    return version;
+  }
+  return {
+    ...version,
+    frontmatterRaw: frontmatterForPublishedArticle(
+      current.type,
+      version.frontmatterRaw,
+      current.frontmatterRaw,
+    ),
+  };
 }
 
 /** `existing` holds every article on main and in drafts. */

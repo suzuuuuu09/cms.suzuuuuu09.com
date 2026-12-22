@@ -1,9 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import { explore, type Scenario } from "./explore";
 
-// A limit of the current code, described in SKILL.md and ADR-101. Remove it when it is closed.
-const STALE_DRAFT_OPENED = "unseen-text-replaced/publish";
-
+// `known` lists limits of the current code, each described in SKILL.md; there are none now.
 const SCENARIOS: Array<Scenario & { known: string[] }> = [
   {
     name: "下書きなし：2台とも保存して公開",
@@ -51,7 +49,7 @@ const SCENARIOS: Array<Scenario & { known: string[] }> = [
     name: "下書きなし：保存、もう1台は公開後に開き直して再び公開",
     startsWithDraft: false,
     devices: { A: ["save"], B: ["save", "publish", "open", "save", "publish"] },
-    known: [STALE_DRAFT_OPENED],
+    known: [],
   },
 ];
 

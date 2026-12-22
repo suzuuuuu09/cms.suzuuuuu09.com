@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted（コードの実装はこれから）
+Accepted
 
 ## Date
 
@@ -39,4 +39,4 @@ ADR-061 の「初回公開前の版を復元できない」をこの ADR で置�
 - 履歴に見えている版は、公開前のものも戻せる。
 - 復元した内容は、選んだ版と完全には一致しない。差分の画面で、保存前に分かるようにする。
 - 記事ストア（GitHub とモック）と差分の画面の両方を変える。
-- 今の「拒否する」を確かめるテスト（`apps/cms/tests/github-article-store.test.ts` の `refuses a version from before the first publication`）は、期待する結果が変わる。
+- 規則は `packages/api-contract/src/frontmatter.ts` の1か所に置き、保存と差分の画面で共有する。単体テストと、モックにつないだ実ブラウザ（PC 幅とスマホ幅）での公開・編集・復元まで確かめた。
