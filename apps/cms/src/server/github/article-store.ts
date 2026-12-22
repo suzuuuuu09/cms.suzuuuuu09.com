@@ -59,6 +59,7 @@ import {
   statusFromMain,
   summaryFields,
   versionNotFound,
+  versionToRestore,
 } from "../articles";
 import {
   type ArticleFile,
@@ -914,10 +915,11 @@ export function createGitHubArticleHandlers(
       input: RestoreVersionInput,
     ): Promise<ArticleDocument> {
       return translateErrors(async () => {
-        const [loaded, version] = await Promise.all([loadOne(input.id), readVersion(input)]);
+        const [loaded, stored] = await Promise.all([loadOne(input.id), readVersion(input)]);
         const { article } = loaded;
         const current = article.draft?.doc ?? article.main?.doc;
         assertRestorable(input.id, current, input.revision);
+        const version = versionToRestore(stored, current);
         if (current?.frontmatterRaw === version.frontmatterRaw && current.body === version.body) {
           return current;
         }

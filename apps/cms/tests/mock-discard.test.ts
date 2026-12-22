@@ -159,6 +159,36 @@ describe("discarding a draft in the mock store", () => {
     expect(gone.code).toBe("NOT_FOUND");
   });
 
+  it("restores a version from before the first publication, keeping how it is published (ADR-114)", async () => {
+    const handlers = createMockArticleHandlers();
+    const created = await handlers.createArticle(web, {
+      type: "blog",
+      slug: "early",
+      title: "Early title",
+      category: "tech",
+      body: "Early.",
+    });
+    const [version] = await handlers.listVersions(web, { id: created.id });
+    await handlers.publishArticle(web, { id: created.id, revision: created.revision });
+    const published = await handlers.getArticle(web, { id: created.id, ref: "draft" });
+    const renamed = await handlers.updateArticle(web, {
+      id: created.id,
+      revision: published.revision,
+      title: "Later title",
+      body: "Later.",
+    });
+
+    const restored = await handlers.restoreVersion(web, {
+      id: created.id,
+      revision: renamed.revision,
+      commit: version?.commit ?? "",
+    });
+
+    expect(restored).toMatchObject({ title: "Early title", body: "Early.", status: "published" });
+    expect(restored.frontmatterRaw).toContain("publishedOnce: true\n");
+    expect(restored.frontmatterRaw).toContain("isPublish: true\n");
+  });
+
   it("restores a version without publishedOnce onto a draft-only article that carries it", async () => {
     const handlers = createMockArticleHandlers();
     const created = await handlers.createArticle(web, {

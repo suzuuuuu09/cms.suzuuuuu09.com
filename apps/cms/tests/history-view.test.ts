@@ -460,6 +460,33 @@ describe("restoring a version from the editor", () => {
     expect(alertText(host)).toContain("publishedOnce");
   });
 
+  it("compares and restores an early version of a published article with its date and slug kept (ADR-114)", async () => {
+    const current =
+      "title: Autosync Title\nslug: public\npublishDate: 2026-01-02\npublishedOnce: true\n";
+    const { host, restoreCalls, rerender, props } = await mountWithVersion({
+      restore: () => jsonOk(makeDoc({ id: ID, body: VERSION.body, revision: "rev-3" })),
+    });
+    const region = host.querySelector('[role="region"][aria-label="変更履歴"]');
+    expect(region?.textContent).not.toContain("公開日と slug は今の値のまま");
+
+    await rerender({
+      ...props,
+      isPublishedOnMain: true,
+      remote: makeDoc({ id: ID, frontmatterRaw: current, revision: "rev-5" }),
+    });
+    // The first press only brings the comparison up to date with the text synced meanwhile.
+    await clickRestore(host);
+
+    expect(region?.textContent).toContain("公開日と slug は今の値のまま");
+    const compared = [...(region?.querySelectorAll("pre") ?? [])].map((pre) => pre.textContent);
+    expect(compared.join("\n")).toContain("古い本文");
+    expect(compared.join("\n")).not.toContain("slug");
+
+    await clickRestore(host);
+
+    expect(restoreCalls).toEqual([{ id: ID, revision: "rev-5", commit: COMMIT }]);
+  });
+
   it("warns about draft images and videos the shown version references but the index no longer has", async () => {
     const { host, server } = await mountWithVersion({
       version: {

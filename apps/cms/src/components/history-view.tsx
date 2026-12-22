@@ -1,10 +1,12 @@
 import { ASSET_KEY_RE, extractReferencedAssetKeys } from "@cms/api-contract/assets";
 import type { CmsRpcClient } from "@cms/api-contract/client";
-import type {
-  ArticleVersion,
-  IndexedAsset,
-  LifecycleSummary,
-  VersionSummary,
+import {
+  type ArticleVersion,
+  frontmatterForPublishedArticle,
+  getArticleTypeFromId,
+  type IndexedAsset,
+  type LifecycleSummary,
+  type VersionSummary,
 } from "@cms/api-contract/schemas";
 import { useEffect, useRef, useState } from "react";
 import { ApiErrorText } from "@/components/api-error-text";
@@ -32,6 +34,8 @@ interface HistoryViewProps {
   articleId: string;
   /** What the editor shows now, as file text; `null` when there is nothing to compare with (ADR-061). */
   currentText: string | null;
+  /** The current frontmatter once the article has been published; a restore keeps its publication fields (ADR-114). */
+  publishedFrontmatterRaw?: string | null;
   /** Why a restore did not happen, or `null` once it did. The diff on screen is its confirmation. */
   onRestore: (version: ArticleVersion) => Promise<string | null>;
   restoreDisabled?: boolean;
@@ -215,6 +219,7 @@ export function HistoryView({
   client,
   articleId,
   currentText,
+  publishedFrontmatterRaw = null,
   onRestore,
   restoreDisabled = false,
 }: HistoryViewProps) {
@@ -319,6 +324,25 @@ export function HistoryView({
       .catch((error: unknown) => show({ status: "error", parts: describeThrownErrorParts(error) }));
   }
 
+  // Compared and restored as it would be saved, so the diff shows what the restore does.
+  function asSaved(chosen: ArticleVersion): ArticleVersion {
+    const type = getArticleTypeFromId(articleId);
+    if (publishedFrontmatterRaw === null || type === null) {
+      return chosen;
+    }
+    return {
+      ...chosen,
+      frontmatterRaw: frontmatterForPublishedArticle(
+        type,
+        chosen.frontmatterRaw,
+        publishedFrontmatterRaw,
+      ),
+    };
+  }
+  const restorable = version?.status === "ready" ? asSaved(version.data) : null;
+  const keepsPublication =
+    version?.status === "ready" && restorable?.frontmatterRaw !== version.data.frontmatterRaw;
+
   async function restore(chosen: ArticleVersion) {
     setRestoring(true);
     setRestoreError(null);
@@ -393,7 +417,7 @@ export function HistoryView({
           </Button>
         </p>
       )}
-      {version?.status === "ready" && (
+      {restorable && (
         <div ref={detailRef} className="flex scroll-mt-14 flex-col gap-2">
           {missingAssetKeys.length > 0 && (
             <div role="status" className="flex flex-col gap-2">
@@ -408,14 +432,17 @@ export function HistoryView({
             </div>
           )}
           <h3 ref={detailHeadingRef} tabIndex={-1} className="text-sm font-semibold">
-            {formatDate(version.data.committedDate)} の版
+            {formatDate(restorable.committedDate)} の版
             {currentText === null ? "" : "と現在の内容の差分"}
           </h3>
-          <VersionDetail version={version.data} currentText={currentText} />
+          {keepsPublication && (
+            <p className="text-sm text-muted-foreground">公開日と slug は今の値のままです。</p>
+          )}
+          <VersionDetail version={restorable} currentText={currentText} />
         </div>
       )}
       {/* At the bottom edge so restore is reachable without scrolling past the diff (ADR-089). */}
-      {version?.status === "ready" && (
+      {restorable && (
         <div className={cn(STICKY_ACTION_BAR_CLASS, "flex-wrap")}>
           {/* In the bar, not the scrolling diff, so a failed restore is seen where it was pressed. */}
           {restoreError && (
@@ -427,12 +454,9 @@ export function HistoryView({
             size="sm"
             variant="default"
             disabled={
-              restoring ||
-              restoreDisabled ||
-              checkingAssets ||
-              fileText(version.data) === currentText
+              restoring || restoreDisabled || checkingAssets || fileText(restorable) === currentText
             }
-            onClick={() => void restore(version.data)}
+            onClick={() => void restore(restorable)}
           >
             {restoring ? "復元中…" : "この版を復元"}
           </Button>

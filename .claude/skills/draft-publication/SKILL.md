@@ -47,7 +47,7 @@ description: 複数の端末で保存・公開・破棄・削除が重なった�
 
 ## 対象と同期
 
-最後に、検証がコードと合っていることを確かめたコミット：`2595ca5e1034bf5f83aa0e360dab4fba19a4b07f` に ADR-117 の修正を加えた状態。修正がコミットされたら、そのコミットに書き換える。
+最後に、検証がコードと合っていることを確かめたコミット：`41f97fd728a2b7226b260bed7f946f64c10d1634` に ADR-114・117 の修正を加えた状態。修正がコミットされたら、そのコミットに書き換える。
 
 | ファイル | 対象 |
 | --- | --- |
@@ -57,7 +57,7 @@ description: 複数の端末で保存・公開・破棄・削除が重なった�
 | `apps/cms/tests/fake-github.ts` | GitHub の代わり。`updateRefs` は全件が条件付きで、一括して反映される |
 
 ```bash
-git log --oneline 2595ca5e1034bf5f83aa0e360dab4fba19a4b07f..HEAD -- apps/cms/src/server/github apps/cms/tests/fake-github.ts
+git log --oneline 41f97fd728a2b7226b260bed7f946f64c10d1634..HEAD -- apps/cms/src/server/github apps/cms/tests/fake-github.ts
 ```
 
 何か出たら、次を確かめてから上のコミットを進める。検査が通っただけでは進めない。

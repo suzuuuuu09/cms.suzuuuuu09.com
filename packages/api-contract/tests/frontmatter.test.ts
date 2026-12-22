@@ -5,6 +5,7 @@ import {
   checkDraftFrontmatter,
   duplicateFrontmatter,
   editFrontmatterField,
+  frontmatterForPublishedArticle,
   InvalidFrontmatterError,
   readFrontmatter,
 } from "../src/frontmatter";
@@ -62,6 +63,64 @@ updateDate:
     expect(() =>
       duplicateFrontmatter("title: a\nbad: key: value\nslug: s\n", { slug: "copy" }),
     ).toThrow(InvalidFrontmatterError);
+  });
+});
+
+describe("frontmatterForPublishedArticle (ADR-114)", () => {
+  const early = `# 手で書いたコメント
+title: "旧: 題名"
+slug: early-slug
+customUnknownField: keep me # メモ
+isPublish: false
+publishDate:
+updateDate:
+modifiedDate: 2025-01-01
+`;
+  const current = `title: 新しい題名
+slug: public-slug
+isPublish: true
+publishDate: "2026-01-02T00:00:00+09:00"
+updateDate:
+publishedOnce: true
+`;
+
+  it("keeps the current publication fields as written and restores every other line", () => {
+    expect(frontmatterForPublishedArticle("blog", early, current)).toBe(`# 手で書いたコメント
+title: "旧: 題名"
+slug: public-slug
+customUnknownField: keep me # メモ
+isPublish: true
+publishDate: "2026-01-02T00:00:00+09:00"
+updateDate:
+publishedOnce: true
+`);
+  });
+
+  it("fills in the publication fields of a version without any frontmatter", () => {
+    expect(readFrontmatter(frontmatterForPublishedArticle("blog", "", current))).toEqual({
+      ok: true,
+      fields: {
+        slug: "public-slug",
+        isPublish: true,
+        publishDate: "2026-01-02T00:00:00+09:00",
+        updateDate: null,
+        publishedOnce: true,
+      },
+    });
+  });
+
+  it("leaves a version from after the first publication and a fixed page unchanged", () => {
+    const later = `${early}publishedOnce: true\n`;
+
+    expect(frontmatterForPublishedArticle("blog", later, current)).toBe(later);
+    expect(frontmatterForPublishedArticle("page", early, current)).toBe(early);
+  });
+
+  it("leaves YAML it cannot read unchanged, for the save check to refuse", () => {
+    const broken = "title: a\nbad: key: value\n";
+
+    expect(frontmatterForPublishedArticle("blog", broken, current)).toBe(broken);
+    expect(frontmatterForPublishedArticle("blog", early, broken)).toBe(early);
   });
 });
 

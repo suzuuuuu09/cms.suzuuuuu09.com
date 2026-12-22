@@ -81,7 +81,7 @@
 | [110](110-sweep-by-durable-object-alarm.md) | 公開コピーの掃除を Cron Trigger ではなく Durable Object のアラームで実行する（Cron があると CI のデプロイが止まるため。翌日の分を先に入れ、失敗しても止まらない。ADR-108 の「実行」を置き換え） | Accepted |
 | [112](112-keep-idempotency-records.md) | アップロードの冪等記録は期限を決めずに残す（ADR-068 の未決定事項） | Accepted |
 | [113](113-strip-webp-metadata.md) | 元の WebP をそのまま送るときも EXIF と XMP を取り除く（ADR-070・073・077 の一部を改める） | Accepted |
-| [114](114-restore-version-before-first-publication.md) | 初回公開前の版は、公開情報と slug を今の値のまま復元する（ADR-061 の一部を置き換え。実装はこれから） | Accepted |
+| [114](114-restore-version-before-first-publication.md) | 初回公開前の版は、公開情報と slug を今の値のまま復元する（ADR-061 の一部を置き換え） | Accepted |
 | [115](115-images-on-fixed-pages.md) | 固定ページの画像は、ファイル名を slug の代わりに使って保存する（ADR-068 の未決定事項） | Accepted |
 | [116](116-unsynced-text-on-devices.md) | 端末に残る未同期の本文は暗号化せず、端末のロックで守る | Accepted |
 | [117](117-guard-first-save-with-main-condition.md) | 下書きを作るときに、main が動いていないことを同じ更新で確かめる（ADR-101 の一部を置き換え） | Accepted |

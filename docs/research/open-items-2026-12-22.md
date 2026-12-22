@@ -3,7 +3,7 @@
 - 対象：#128、#129、[未決定事項](../open-questions.md) の V-01〜V-11
 - 確認したコード：`origin/main` の `41f97fd` と、そこから作った修正ブランチ
 - 本番に対しては読み取りだけを行った。書き込みは、テスト用リポジトリの一時ブランチ（終了後に削除）だけ。
-- 2026-12-22 に、利用者が ADR-112〜117 を承認した。表の該当する行は承認後の状態にした。
+- 2026-12-22 に、利用者が ADR-112〜117 を承認し、113・114・115・117 を実装した。表の該当する行は実装後の状態にした。
 - 位置づけ：調査時点の記録。最新の残りは [未決定事項](../open-questions.md) を見る。
 
 ## 読み方
@@ -11,7 +11,6 @@
 | 状態 | 意味 |
 | --- | --- |
 | 解決済み | 実物（本番、実GitHub、実ブラウザ、実データ）か、その項目に十分なテストで確かめた |
-| 未解決 | 設計は決まったが、コードがまだない。右に ADR を書く |
 | 外部設定の確認待ち | 本番の画面・ダッシュボード・実機でしか確かめられない。右の `C-番号` の手順は後半にある |
 
 パスの省略：`tests/` は `apps/cms/tests/`、`server/` は `apps/cms/src/server/`、`lib/` は `apps/cms/src/lib/`。「実測」は 2026-12-22 に実行した結果。
@@ -93,7 +92,7 @@
 | V-04-5 | 参照の解析と、複数ファイルの更新 | 解決済み | 解析は `tests/backlinks.test.ts:8`。参照元の自動書き換えはしないと決定済み（`docs/decisions/065-no-file-rename.md:27`） |
 | V-04-6 | 同時公開 | 解決済み | `tests/github-article-store.test.ts:453`、`tests/first-save-race.test.ts:70,85` |
 | V-04-7 | 削除の影響の表示と復元 | 解決済み | `apps/cms/src/components/delete-article-dialog.tsx:16-52`、`tests/github-article-store.test.ts:636,1169`、実 GitHub の結合テスト |
-| V-04-8 | 初回公開前の版を、公開済みの記事へ復元する | **未解決（実装待ち）** ADR-114 | 今は拒否する（`tests/github-article-store.test.ts:1298`）。公開情報と slug を引き継いで復元すると決めた |
+| V-04-8 | 初回公開前の版を、公開済みの記事へ復元する | 解決済み（ADR-114） | 公開情報と slug を引き継いで復元する（`tests/github-article-store.test.ts`、`tests/history-view.test.ts`、実ブラウザでの復元） |
 | V-04-9 | 公開確定前の並行編集の検出 | 解決済み | `tests/github-article-store.test.ts:325,517` |
 | V-04-10 | 履歴 ref の保持と安全なブランチ削除 | 解決済み | `tests/github-article-store.test.ts:400,700,789`。本番の公開で履歴 ref が2件残っている（実測） |
 | V-04-11 | デプロイ状態の画面表示 | 外部設定の確認待ち C-8 | 「Actions: Read」は付与済み（V-02-4）。画面で「デプロイ成功」と出るかは未確認 |

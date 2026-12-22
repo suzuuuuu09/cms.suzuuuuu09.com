@@ -1,4 +1,4 @@
-import { isMap, parseDocument } from "yaml";
+import { isMap, isScalar, parseDocument } from "yaml";
 import { slugSchema } from "./article-id";
 import type { ArticleType } from "./article-id";
 
@@ -104,6 +104,48 @@ export function duplicateFrontmatter(
   doc.delete("publishedOnce");
   doc.delete("modifiedDate");
 
+  return doc.toString(KEEP_EXISTING_STYLE);
+}
+
+const PUBLICATION_FIELDS = [
+  "isPublish",
+  "publishDate",
+  "updateDate",
+  "publishedOnce",
+  "modifiedDate",
+  "slug",
+] as const;
+
+/**
+ * What restoring a version onto an article that has been published saves
+ * (ADR-114). A version from before the first publication lacks what keeps the
+ * public URL fixed, so its publication fields become the current ones, present
+ * or not; everything else stays. A fixed page has no such fields.
+ *
+ * YAML that cannot be read is returned as it is: the save check refuses it.
+ */
+export function frontmatterForPublishedArticle(
+  type: ArticleType,
+  versionRaw: string,
+  currentRaw: string,
+): string {
+  const version = readFrontmatter(versionRaw);
+  const current = readFrontmatter(currentRaw);
+  if (type === "page" || !version.ok || !current.ok || version.fields.publishedOnce === true) {
+    return versionRaw;
+  }
+
+  const doc = parseEditableDocument(versionRaw);
+  const currentDoc = parseEditableDocument(currentRaw);
+  for (const key of PUBLICATION_FIELDS) {
+    if (currentDoc.has(key)) {
+      // The node, not the value, so a quoted date stays quoted.
+      const node = currentDoc.get(key, true);
+      doc.set(key, isScalar(node) ? node : current.fields[key]);
+    } else if (doc.has(key)) {
+      doc.delete(key);
+    }
+  }
   return doc.toString(KEEP_EXISTING_STYLE);
 }
 
