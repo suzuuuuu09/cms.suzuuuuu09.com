@@ -86,6 +86,64 @@ describe("findReferencedPaths", () => {
     ]);
   });
 
+  it.each([1, 2, 3])("treats a fence indented by %i space(s) as code", (spaces) => {
+    const fence = " ".repeat(spaces) + "```";
+    const body = [
+      fence,
+      "https://suzuuuuu09.com/blog/inside-indented",
+      fence,
+      "https://suzuuuuu09.com/blog/after-indented",
+    ].join("\n");
+
+    expect([...findReferencedPaths(body)]).toEqual(["/blog/after-indented"]);
+  });
+
+  it.each([4, 5])("does not treat a fence indented by %i spaces as code", (spaces) => {
+    const fence = " ".repeat(spaces) + "```";
+    const body = [fence, "https://suzuuuuu09.com/blog/between-indented", fence].join("\n");
+
+    expect([...findReferencedPaths(body)]).toEqual(["/blog/between-indented"]);
+  });
+
+  it("closes a tilde fence only with tildes", () => {
+    const body = [
+      "~~~md",
+      "https://suzuuuuu09.com/blog/inside-tilde",
+      "```",
+      "https://suzuuuuu09.com/blog/still-inside-tilde",
+      "~~~",
+      "https://suzuuuuu09.com/blog/after-tilde",
+    ].join("\n");
+
+    expect([...findReferencedPaths(body)]).toEqual(["/blog/after-tilde"]);
+  });
+
+  it.each(["``", "~~"])("does not treat a two-character run %s as a fence", (run) => {
+    const body = [run, "https://suzuuuuu09.com/blog/between-short-runs", run].join("\n");
+
+    expect([...findReferencedPaths(body)]).toEqual(["/blog/between-short-runs"]);
+  });
+
+  it("finds a bare path at the start of any line", () => {
+    const body = ["/blog/first-line", "本文", "/blog/later-line", "~~~", "/blog/after-unclosed"];
+
+    expect([...findReferencedPaths(body.join("\n"))]).toEqual([
+      "/blog/first-line",
+      "/blog/later-line",
+      "/blog/after-unclosed",
+    ]);
+  });
+
+  it("finds a bare path on the line after a one-character first line", () => {
+    expect([...findReferencedPaths("a\n/blog/second-line")]).toEqual(["/blog/second-line"]);
+  });
+
+  it("ends a URL where inline code follows it directly", () => {
+    expect([...findReferencedPaths("https://suzuuuuu09.com/blog/post`code`")]).toEqual([
+      "/blog/post",
+    ]);
+  });
+
   it("finishes within five seconds on fence-heavy bodies with and without a closing fence", () => {
     const unclosed = "````\n" + "```\n".repeat(200_000);
     // Every opener here is unclosed because each later run is shorter. The
@@ -137,6 +195,17 @@ describe("publicPathOf", () => {
     expect(publicPathOf({ id: "blog/2025年総括.md", type: "blog", slug: "2025-summary" })).toBe(
       "/blog/2025-summary",
     );
+  });
+
+  it.each([
+    ["surrounding whitespace", "  my-post\n", "/blog/my-post"],
+    ["repeated leading slashes", "///my-post", "/blog/my-post"],
+    ["capital letters", "My-Post", "/blog/my-post"],
+    ["all of them at once", "  ///My-Post  ", "/blog/my-post"],
+    ["a slash inside the slug, which stays", "series/Part-1", "/blog/series/part-1"],
+    ["a malformed percent escape, which stays", "/100%-Done", "/blog/100%-done"],
+  ])("normalizes a slug with %s", (_case, slug, path) => {
+    expect(publicPathOf({ id: "blog/post.md", type: "blog", slug })).toBe(path);
   });
 
   it("has no page for the profile, which the top page shows", () => {
