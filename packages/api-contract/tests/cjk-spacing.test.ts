@@ -13,7 +13,9 @@ function applyEdits(body: string, edits: TextEdit[]): string {
   return result;
 }
 
-const cases: Array<[input: string, expected: string]> = [
+type Case = [input: string, expected: string];
+
+const cases: Case[] = [
   ["日本語englishひらがな", "日本語 english ひらがな"],
   ["カタカナenglishカタカナ", "カタカナ english カタカナ"],
   ["한글english한글", "한글 english 한글"],
@@ -76,16 +78,103 @@ const cases: Array<[input: string, expected: string]> = [
     "日本[記事][ref]を見る\n\n[ref]: https://example.com",
     "日本 [記事][ref] を見る\n\n[ref]: https://example.com",
   ],
+  ["日本`x`日本abc", "日本 `x` 日本 abc"],
+  ["𠮷`code`𠮷", "𠮷 `code` 𠮷"],
   ["", ""],
 ];
 
+const casesAtSyntaxBoundaries: Record<string, Case[]> = {
+  "fenced code": [
+    ["   ~~~\n日本abc\n   ~~~\n日本abc", "   ~~~\n日本abc\n   ~~~\n日本 abc"],
+    ["    ~~~\n日本abc\n    ~~~", "    ~~~\n日本 abc\n    ~~~"],
+    ["文~~~\n日本abc", "文~~~\n日本 abc"],
+    ["~~\n日本abc\n~~", "~~\n日本 abc\n~~"],
+    ["~~~ a`b\n日本abc\n~~~\n日本abc", "~~~ a`b\n日本abc\n~~~\n日本 abc"],
+    ["``` a`b\n日本abc", "``` a`b\n日本 abc"],
+    ["````\n```\n日本abc\n````\n日本abc", "````\n```\n日本abc\n````\n日本 abc"],
+    ["~~~\n~~~ x\n日本abc\n~~~\n日本abc", "~~~\n~~~ x\n日本abc\n~~~\n日本 abc"],
+    ["~~~\n    ~~~\n日本abc\n~~~\n日本abc", "~~~\n    ~~~\n日本abc\n~~~\n日本 abc"],
+    ["~~~\n日本abc\n~~~ \t\n日本abc", "~~~\n日本abc\n~~~ \t\n日本 abc"],
+    ["~~~\n日本abc", "~~~\n日本abc"],
+  ],
+  "inline code": [
+    ["日本``a`日本abc``日本", "日本 ``a`日本abc`` 日本"],
+    ["`日本abc", "`日本 abc"],
+    ["``日本abc`", "``日本 abc`"],
+  ],
+  "math and currency": [
+    ["$ 日本abc$", "$ 日本 abc$"],
+    ["$日本abc\nx$", "$ 日本 abc\nx$"],
+    ["$5日本abc $6", "$5 日本 abc $6"],
+    ["$a\\$日本abc$", "$a\\$日本abc$"],
+    ["$日本abc$5", "$ 日本 abc$5"],
+    ["$$日本abc", "$$ 日本 abc"],
+  ],
+  "wiki links and footnotes": [
+    ["[[日本abc\nx]]", "[[日本 abc\nx]]"],
+    ["![[日本abc", "![[日本 abc"],
+    ["[^日本abc]", "[^日本abc]"],
+    ["[^日本abc 注]", "[^日本 abc 注]"],
+  ],
+  "definitions and shortcut references": [
+    [
+      "[日本abc  Foo]\n\n[日本ABC foo]: https://example.com",
+      "[日本abc  Foo]\n\n[日本ABC foo]: https://example.com",
+    ],
+    [
+      "   [日本abc]: https://example.com/日本abc\n日本abc",
+      "   [日本abc]: https://example.com/日本abc\n日本 abc",
+    ],
+    ["    [日本abc]: https://example.com/a", "    [日本 abc]: https://example.com/a"],
+  ],
+  "link labels and destinations": [
+    ["[日本abc\\]日本abc](x)", "[日本abc\\]日本abc](x)"],
+    ["[a[日本abc]日本abc](x)", "[a[日本abc]日本abc](x)"],
+    ["[`]`日本abc](x)", "[`]`日本abc](x)"],
+    ["[a](日本abc(日本abc)日本abc)", "[a](日本abc(日本abc)日本abc)"],
+    ["[a](<日本)abc>)日本abc", "[a](<日本)abc>) 日本 abc"],
+    ['[a](x "日本)abc")日本abc', '[a](x "日本)abc") 日本 abc'],
+    ["[a](x\\)日本abc)", "[a](x\\)日本abc)"],
+    ["[a](<x)日本abc>)", "[a](<x)日本abc>)"],
+    ["[a](<日本abc)日本abc", "[a](<日本abc) 日本 abc"],
+    ['[a](x "y)日本abc")', '[a](x "y)日本abc")'],
+    ['[a]("y)日本abc")', '[a]("y)日本abc")'],
+    ['[a](x"y)日本abc")', '[a](x"y) 日本 abc")'],
+    ["[a](日本abc", "[a](日本 abc"],
+    ["[a][日本abc", "[a][日本 abc"],
+  ],
+  tags: [
+    ["#日本abc 日本abc", "#日本abc 日本 abc"],
+    ["文#日本abc", "文#日本 abc"],
+    ["##日本abc", "##日本 abc"],
+    ["#日本abc#日本abc", "#日本abc#日本 abc"],
+  ],
+  escapes: [
+    ["\\`日本abc`", "\\`日本 abc`"],
+    ["\\[日本abc](x)", "\\[日本 abc](x)"],
+  ],
+  "HTML and URLs": [
+    ["<!-- 日本abc", "<!-- 日本abc"],
+    ["<!DOCTYPE 日本abc>日本abc", "<!DOCTYPE 日本abc>日本 abc"],
+    ["<?日本abc?>日本abc", "<?日本abc?>日本 abc"],
+    ["<日本abc>", "<日本 abc>"],
+    ["http://example.com/日本abc", "http://example.com/日本abc"],
+  ],
+};
+
 describe("formatCjkSpacing", () => {
-  it.each(cases)("%j -> %j", (input, expected) => {
+  function expectSpacing(input: string, expected: string) {
     const { text, edits } = formatCjkSpacing(input);
 
     expect(text).toBe(expected);
     expect(applyEdits(input, edits)).toBe(text);
     expect(formatCjkSpacing(text)).toEqual({ text, edits: [] });
+  }
+
+  it.each(cases)("%j -> %j", expectSpacing);
+
+  describe.each(Object.entries(casesAtSyntaxBoundaries))("at the boundaries of %s", (_, group) => {
+    it.each(group)("%j -> %j", expectSpacing);
   });
 
   it("returns sorted non-overlapping edits against the original string", () => {
@@ -97,7 +186,7 @@ describe("formatCjkSpacing", () => {
   });
 });
 
-const formatBodyCases: Array<[input: string, expected: string]> = [
+const formatBodyCases: Case[] = [
   ["本文\u200bの中", "本文の中"],
   ["## 見出し\u200bテスト", "## 見出しテスト"],
   ["- 項目\u200b1\n- 項目\u200b2", "- 項目 1\n- 項目 2"],
@@ -146,10 +235,33 @@ const formatBodyCases: Array<[input: string, expected: string]> = [
   ['<img src="a\u200b.png">外\u200b', '<img src="a\u200b.png">外'],
   ["#タグ\u200b名", "#タグ名"],
   ["\u{1f468}\u200d\u{1f469}\u200d\u{1f467}", "\u{1f468}\u200d\u{1f469}\u200d\u{1f467}"],
+  ["\u200b`コード\u200b`\u200b", "`コード\u200b`"],
+  ["日本\u200bAPI\u200b日本", "日本 API 日本"],
+  ["[^注\u200b]: 本文\u200b", "[^注\u200b]: 本文"],
+  ["   [^1]: 本文\u200b", "   [^1]: 本文"],
+  ["#`コード\u200b`", "#`コード\u200b`"],
+];
+
+const strippedIndentedLines: Array<[reason: string, ...Case]> = [
+  ["a paragraph continues into it", "段落\n    続き\u200b", "段落\n    続き"],
+  ["it is only three spaces deep", "段落\n\n   三つ\u200b", "段落\n\n   三つ"],
+  [
+    "it follows a paragraph after earlier code",
+    "    コード\u200b\n外\u200b\n    続き\u200b",
+    "    コード\u200b\n外\n    続き",
+  ],
+  ["it belongs to a two-digit list item", "10. 親\n\n    子\u200b", "10. 親\n\n    子"],
+  ["it belongs to an indented list item", " - 親\n\n    子\u200b", " - 親\n\n    子"],
+  ["it belongs to an empty list item", "-\n\n    子\u200b", "-\n\n    子"],
+];
+
+const preservedIndentedCode: Array<[reason: string, body: string]> = [
+  ["a blank line splits it", "    コード\u200b\n\n    続き\u200b"],
+  ["it follows a line that only looks like a list item", "a. 親\n\n    コード\u200b"],
 ];
 
 describe("formatBody", () => {
-  it.each(formatBodyCases)("%j -> %j", (input, expected) => {
+  function expectFormatted(input: string, expected: string) {
     const { text, edits } = formatBody(input);
 
     expect(text).toBe(expected);
@@ -158,10 +270,21 @@ describe("formatBody", () => {
       expect(edits[i]!.from).toBeGreaterThanOrEqual(edits[i - 1]!.to);
     }
     expect(formatBody(text)).toEqual({ text, edits: [] });
-  });
+  }
+
+  it.each(formatBodyCases)("%j -> %j", expectFormatted);
+
+  it.each(strippedIndentedLines)(
+    "strips U+200B from an indented line when %s",
+    (_reason, input, expected) => expectFormatted(input, expected),
+  );
+
+  it.each(preservedIndentedCode)("keeps U+200B in indented code when %s", (_reason, body) =>
+    expectFormatted(body, body),
+  );
 
   it("matches formatCjkSpacing when there is no U+200B", () => {
-    for (const [input] of cases) {
+    for (const [input] of [...cases, ...Object.values(casesAtSyntaxBoundaries).flat()]) {
       expect(formatBody(input)).toEqual(formatCjkSpacing(input));
     }
   });

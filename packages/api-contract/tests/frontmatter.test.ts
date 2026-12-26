@@ -144,6 +144,26 @@ describe("checkDraftFrontmatter", () => {
     expect(issues).toEqual([expect.objectContaining({ field: "category" })]);
   });
 
+  it.each(["tech", "idea", "private", "work"])("accepts the blog category %s", (category) => {
+    expect(checkDraftFrontmatter("blog", `category: ${category}\n`)).toEqual([]);
+  });
+
+  it("applies the category and thumbnail rules only to the type they belong to", () => {
+    const both = "thumbnail: assets/a.webp\ncarousel:\n  - assets/b.webp\n";
+
+    expect(checkDraftFrontmatter("product", "category: diary\n")).toEqual([]);
+    expect(checkDraftFrontmatter("blog", both)).toEqual([]);
+  });
+
+  it.each(["carousel: []", "carousel:", 'carousel: ""', ""])(
+    "accepts a product thumbnail while the carousel is left as %j",
+    (carousel) => {
+      expect(checkDraftFrontmatter("product", `thumbnail: assets/a.webp\n${carousel}\n`)).toEqual(
+        [],
+      );
+    },
+  );
+
   it("rejects a product that sets both a thumbnail and a carousel", () => {
     const raw = "thumbnail: assets/a.webp\ncarousel:\n  - assets/b.webp\n";
 

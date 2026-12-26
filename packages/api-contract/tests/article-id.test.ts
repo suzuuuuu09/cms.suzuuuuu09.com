@@ -65,6 +65,16 @@ describe("validateArticleId", () => {
       expect(articleIdSchema.safeParse(id).success).toBe(false);
     }
   });
+
+  it.each([
+    ["a backslash", "blog/a\\b.md"],
+    ["the last C0 control character", "blog/a\u001fb.md"],
+    ["DEL", "blog/a\u007fb.md"],
+    ["an upper-case encoded dot", "blog/a%2Eb.md"],
+    ["a space before the filename", "blog/ a.md"],
+  ])("rejects an ID whose only fault is %s", (_fault, id) => {
+    expect(validateArticleId(id).ok).toBe(false);
+  });
 });
 
 describe("slugSchema", () => {
@@ -75,5 +85,7 @@ describe("slugSchema", () => {
     expect(slugSchema.safeParse("a--b").success).toBe(false);
     expect(slugSchema.safeParse("-abc").success).toBe(false);
     expect(slugSchema.safeParse("a/b").success).toBe(false);
+    expect(slugSchema.safeParse("a".repeat(120)).success).toBe(true);
+    expect(slugSchema.safeParse("a".repeat(121)).success).toBe(false);
   });
 });

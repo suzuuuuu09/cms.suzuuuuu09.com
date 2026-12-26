@@ -1030,6 +1030,9 @@ describe("logout", () => {
       `other.example.com-${aud}-token`,
       "cert.pem",
       "other.cloudflareaccess.com-org-token",
+      `${aud}-token`,
+      `cms-cli.example.com-x${aud}-token`,
+      `cms-cli.example.com-${aud}-token.bak`,
     ];
     const own = [
       `cms-cli.example.com-${aud}-token`,
@@ -1039,10 +1042,22 @@ describe("logout", () => {
     await Promise.all([...others, ...own].map((name) => writeFile(join(dir, name), "")));
     const location = "https://team.cloudflareaccess.com/cdn-cgi/access/login";
 
-    const redirect = async () => new Response(null, { status: 302, headers: { location } });
+    const redirect = vi.fn(async () => new Response(null, { status: 302, headers: { location } }));
     await logout(origin, redirect, signal, dir);
 
     expect((await readdir(dir)).sort()).toEqual(others.sort());
+    // Following the redirect would hide the team host that names the token file.
+    expect(redirect).toHaveBeenCalledWith(
+      origin,
+      expect.objectContaining({ method: "HEAD", redirect: "manual" }),
+    );
+  });
+
+  it("succeeds when cloudflared has never stored anything", async () => {
+    const location = "https://team.cloudflareaccess.com/cdn-cgi/access/login";
+    const redirect = async () => new Response(null, { status: 302, headers: { location } });
+
+    await expect(logout(origin, redirect, signal, join(dir, "missing"))).resolves.toBeUndefined();
   });
 
   it("fails without removing anything when the team is unknown", async () => {
