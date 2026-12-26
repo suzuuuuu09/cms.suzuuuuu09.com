@@ -17,6 +17,7 @@
     "generate:textlint-presets": "node scripts/generate-textlint-presets.mjs"
   },
   "devDependencies": {
+    "@mizchi/mutator": "^0.5.14",
     "@types/node": "^24.19.4",
     "jose": "^6.2.19",
     "typescript": "^5.9.3",

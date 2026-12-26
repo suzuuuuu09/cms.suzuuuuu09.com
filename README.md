@@ -46,6 +46,9 @@ pnpm typecheck
 pnpm test
 pnpm build
 
+# 指定したファイルのミューテーションテスト（ソースは書き換えない）
+pnpm exec mutator --include 'packages/api-contract/src/article-references.ts' --typecheck-tsconfig packages/api-contract/tsconfig.json
+
 # Phase 1 共通パッケージ tarball のローカル結合検証（pack 済み .tgz を指定）
 node scripts/verify-portfolio-core.mjs /path/to/suzuuuuu09-portfolio-core-0.1.0.tgz
 ```

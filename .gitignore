@@ -24,6 +24,7 @@ build/
 # Test & coverage artifacts
 coverage/
 test-results/
+.mutator/
 
 # OS & editor files
 .DS_Store
