@@ -6,6 +6,7 @@ import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 import { ArticleEditor } from "@/components/article-editor";
+import { createEditorHost } from "./editor-harness";
 import { typeText } from "./type-text";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -22,9 +23,8 @@ afterEach(async () => {
 });
 
 async function openEditor(body: string) {
-  const host = document.createElement("div");
-  document.body.append(host);
-  const root = createRoot(host);
+  const { host, container, slots } = createEditorHost();
+  const root = createRoot(container);
   const handleRef = { current: null as AtomicCodeMirrorEditorHandle | null };
 
   await act(async () => {
@@ -34,6 +34,7 @@ async function openEditor(body: string) {
         articleType: "blog",
         remote: { body, frontmatterRaw: "", revision: "rev-1" },
         editorHandleRef: handleRef,
+        ...slots,
       }),
     );
   });

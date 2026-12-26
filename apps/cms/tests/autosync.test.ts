@@ -14,6 +14,7 @@ import {
   jsonOk,
   makeDoc,
   mountEditor,
+  statusSaveButton,
   typeAtEnd,
 } from "./editor-harness";
 import { wait, waitFor } from "./test-utils";
@@ -154,7 +155,7 @@ describe("ArticleEditor autosync and protections", () => {
     expect(await loadUnsyncedChange(id)).toBeUndefined();
   });
 
-  it("saves immediately on manual button or Cmd/Ctrl+S and skips request when already synced", async () => {
+  it("offers the save button only while unsynced, commits at once from it, and keeps Cmd/Ctrl+S local", async () => {
     const id = "blog/manual-save.md";
     await clearUnsyncedChange(id);
     const remote = makeDoc({ id });
@@ -170,16 +171,8 @@ describe("ArticleEditor autosync and protections", () => {
       syncTimings: { ...FAST_TIMINGS, remoteSaveDelayMs: 5_000, remoteSaveMaxWaitMs: 10_000 },
     });
 
-    const saveBtn = [...host.querySelectorAll("button")].find((b) =>
-      b.textContent?.includes("保存"),
-    );
-    expect(saveBtn).toBeDefined();
-
-    // No local diff -> manual save does not hit API.
-    await act(async () => {
-      saveBtn?.click();
-      await wait(20);
-    });
+    // No local diff -> nothing to press, and no request.
+    expect(statusSaveButton(host)).toBeUndefined();
     expect(patchCalls).toHaveLength(0);
 
     // Ctrl+S keeps the edit on this device and leaves GitHub to the autosave (ADR-098).
@@ -194,6 +187,8 @@ describe("ArticleEditor autosync and protections", () => {
     expect((await loadUnsyncedChange(id))?.body).toBe(`${remote.body}手動`);
 
     // The button still commits at once.
+    const saveBtn = statusSaveButton(host);
+    expect(saveBtn).toBeDefined();
     await act(async () => {
       saveBtn?.click();
       await wait(30);

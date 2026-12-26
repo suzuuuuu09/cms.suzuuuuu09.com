@@ -13,6 +13,7 @@ import {
   recordEdit,
   resumeArticle,
 } from "@/lib/unsynced-changes";
+import { createEditorHost } from "./editor-harness";
 import { wait } from "./test-utils";
 import { typeText } from "./type-text";
 
@@ -35,9 +36,8 @@ afterEach(() => {
 // IndexedDB requests settle on later macrotasks, so the editor is polled
 // instead of being expected right after the first render.
 async function openEditor(articleId: string, remoteArticle: RemoteArticle = remote) {
-  const host = document.createElement("div");
-  document.body.append(host);
-  const root = createRoot(host);
+  const { host, container, slots } = createEditorHost();
+  const root = createRoot(container);
   const handleRef = { current: null as AtomicCodeMirrorEditorHandle | null };
 
   await act(async () => {
@@ -47,6 +47,7 @@ async function openEditor(articleId: string, remoteArticle: RemoteArticle = remo
         articleType: "blog",
         remote: remoteArticle,
         editorHandleRef: handleRef,
+        ...slots,
       }),
     );
   });
