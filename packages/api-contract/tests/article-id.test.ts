@@ -66,7 +66,6 @@ describe("validateArticleId", () => {
     }
   });
 
-  // Each ID is valid except for the one thing named, so no other check can reject it.
   it.each([
     ["a backslash", "blog/a\\b.md"],
     ["the last C0 control character", "blog/a\u001fb.md"],

@@ -6,40 +6,40 @@ import { login, readAccessToken } from "../src/auth";
 
 const ORIGIN = "https://cms-cli.example.com";
 
-let dir: string;
+let fakeBinDir: string;
 let originalPath: string | undefined;
 
 beforeEach(async () => {
-  dir = await mkdtemp(join(tmpdir(), "cms-cli-auth-"));
+  fakeBinDir = await mkdtemp(join(tmpdir(), "cms-cli-auth-"));
   originalPath = process.env.PATH;
-  // Only the fake is reachable, so a test can never start the real cloudflared.
-  process.env.PATH = dir;
+  process.env.PATH = fakeBinDir;
 });
 
 afterEach(async () => {
   process.env.PATH = originalPath;
-  await rm(dir, { recursive: true, force: true });
+  await rm(fakeBinDir, { recursive: true, force: true });
 });
 
-/** Puts a cloudflared on PATH that records its arguments, then runs the given shell lines. */
-async function fakeCloudflared(...lines: string[]) {
-  const argsFile = join(dir, "args");
+async function installFakeCloudflared(...lines: string[]) {
+  const argsFile = join(fakeBinDir, "args");
   await writeFile(
-    join(dir, "cloudflared"),
+    join(fakeBinDir, "cloudflared"),
     ["#!/bin/sh", `printf '%s\\n' "$@" > '${argsFile}'`, ...lines, ""].join("\n"),
     { mode: 0o755 },
   );
-  return async () => (await readFile(argsFile, "utf8")).trim().split("\n");
+  return {
+    readArgs: async () => (await readFile(argsFile, "utf8")).trim().split("\n"),
+  };
 }
 
 describe("readAccessToken", () => {
   const signal = new AbortController().signal;
 
   it("returns the token cloudflared prints for the CMS, without the newline", async () => {
-    const args = await fakeCloudflared("echo stored-token");
+    const { readArgs } = await installFakeCloudflared("echo stored-token");
 
     expect(await readAccessToken(ORIGIN, signal)).toBe("stored-token");
-    expect(await args()).toEqual(["access", "token", `--app=${ORIGIN}`]);
+    expect(await readArgs()).toEqual(["access", "token", `--app=${ORIGIN}`]);
   });
 
   it.each([
@@ -49,14 +49,19 @@ describe("readAccessToken", () => {
     ],
     ["it prints nothing", ["exit 0"]],
   ])("asks for a login when %s", async (_case, lines) => {
-    await fakeCloudflared(...lines);
+    await installFakeCloudflared(...lines);
 
     await expect(readAccessToken(ORIGIN, signal)).rejects.toMatchObject({ code: "AUTH_REQUIRED" });
   });
 
   it("does not ask for a login when cloudflared fails for another reason", async () => {
-    // Printed output of a failed run is not a token either.
-    await fakeCloudflared("echo partial", "echo 'connection refused' >&2", "exit 1");
+    await installFakeCloudflared("echo 'connection refused' >&2", "exit 1");
+
+    await expect(readAccessToken(ORIGIN, signal)).rejects.toMatchObject({ code: "AUTH_FAILED" });
+  });
+
+  it("does not take the output of a failed run as a token", async () => {
+    await installFakeCloudflared("echo partial", "exit 1");
 
     await expect(readAccessToken(ORIGIN, signal)).rejects.toMatchObject({ code: "AUTH_FAILED" });
   });
@@ -68,7 +73,7 @@ describe("readAccessToken", () => {
   });
 
   it("rejects with the abort reason so the caller can report the timeout", async () => {
-    await fakeCloudflared("echo stored-token");
+    await installFakeCloudflared("echo stored-token");
     const reason = new Error("deadline");
 
     await expect(readAccessToken(ORIGIN, AbortSignal.abort(reason))).rejects.toBe(reason);
@@ -79,14 +84,14 @@ describe("login", () => {
   const signal = new AbortController().signal;
 
   it("opens the CMS login quietly, since cloudflared otherwise prints the token", async () => {
-    const args = await fakeCloudflared("exit 0");
+    const { readArgs } = await installFakeCloudflared("exit 0");
 
     await expect(login(ORIGIN, signal)).resolves.toBeUndefined();
-    expect(await args()).toEqual(["access", "login", "--quiet", ORIGIN]);
+    expect(await readArgs()).toEqual(["access", "login", "--quiet", ORIGIN]);
   });
 
   it("fails when cloudflared exits with an error", async () => {
-    await fakeCloudflared("exit 1");
+    await installFakeCloudflared("exit 1");
 
     await expect(login(ORIGIN, signal)).rejects.toMatchObject({ code: "AUTH_FAILED" });
   });
