@@ -43,9 +43,24 @@ export default {
       const { key, text, contentType } = (await request.json()) as {
         key: string;
         text: string;
-        contentType: string;
+        contentType?: string;
       };
       await env.PUBLIC_ASSETS.put(key, text, { httpMetadata: { contentType } });
+      return Response.json({ ok: true });
+    }
+
+    if (url.pathname === "/__cache-without-length" && request.method === "POST") {
+      const { url: cachedUrl, text } = (await request.json()) as { url: string; text: string };
+      const chunks = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode(text));
+          controller.close();
+        },
+      });
+      await caches.default.put(
+        cachedUrl,
+        new Response(chunks, { headers: { "cache-control": "public, max-age=86400" } }),
+      );
       return Response.json({ ok: true });
     }
 

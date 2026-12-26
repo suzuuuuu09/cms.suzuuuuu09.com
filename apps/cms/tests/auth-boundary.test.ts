@@ -1,4 +1,5 @@
-import { describe, expect, it, vi } from "vite-plus/test";
+import { exportJWK, generateKeyPair } from "jose";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { createCmsServerApi } from "../src/server/api-app";
 import { loadAccessAuthConfigFromEnv } from "../src/server/auth/access-jwt";
 import {
@@ -252,6 +253,33 @@ describe("Access JWT authentication, actor separation, and origin boundary", () 
     expect(((await crossSite.json()) as { error: { code: string } }).error.code).toBe(
       "ORIGIN_MISMATCH",
     );
+  });
+
+  it("rejects saving, settings changes and asset deletion from another site", async () => {
+    const app = createCmsServerApi({ resolveConfig: () => testAuth.authConfig });
+    const webToken = await testAuth.signAccessJwt({ aud: TEST_WEB_AUD, email: TEST_EMAIL });
+
+    for (const [method, path] of [
+      ["POST", "articles"],
+      ["PATCH", "articles/item"],
+      ["PUT", "settings"],
+      ["DELETE", "assets"],
+    ] as const) {
+      const res = await app.request(`https://${TEST_WEB_HOST}/api/${path}`, {
+        method,
+        headers: {
+          cookie: `CF_Authorization=${webToken}`,
+          origin: "https://evil.example",
+          "content-type": "application/json",
+        },
+        body: "{}",
+      });
+
+      expect(res.status, method).toBe(403);
+      expect(((await res.json()) as { error: { code: string } }).error.code, method).toBe(
+        "ORIGIN_MISMATCH",
+      );
+    }
   });
 
   it("rejects cross-site and same-site browser reads on safe Web requests while allowing same-origin, none, and header-less reads", async () => {
@@ -612,6 +640,176 @@ describe("Access JWT authentication, actor separation, and origin boundary", () 
       "AUTH_CONFIG_INVALID",
     );
   });
+
+  describe("auth environment configuration", () => {
+    const VALID_ENV = {
+      CF_ACCESS_TEAM_DOMAIN: "myteam.cloudflareaccess.com",
+      WEB_ACCESS_AUD: TEST_WEB_AUD,
+      CLI_ACCESS_AUD: TEST_CLI_AUD,
+      ALLOWED_EMAIL: TEST_EMAIL,
+      WEB_ORIGIN: TEST_WEB_ORIGIN,
+      WEB_ALLOWED_HOST: TEST_WEB_HOST,
+      CLI_ALLOWED_HOST: TEST_CLI_HOST,
+    };
+    const { CF_ACCESS_TEAM_DOMAIN: _teamDomain, ...envWithoutKeys } = VALID_ENV;
+    const localKeys = (jwks: string) => ({
+      ...envWithoutKeys,
+      CF_ACCESS_ISSUER: TEST_ISSUER,
+      CF_ACCESS_JWKS_JSON: jwks,
+    });
+
+    afterEach(() => {
+      vi.unstubAllEnvs();
+    });
+
+    const refused: Array<[name: string, env: Record<string, unknown>]> = [
+      ["one host for both the Web and the CLI", { ...VALID_ENV, CLI_ALLOWED_HOST: TEST_WEB_HOST }],
+      [
+        "one host in different letter cases",
+        { ...VALID_ENV, CLI_ALLOWED_HOST: TEST_WEB_HOST.toUpperCase() },
+      ],
+      ["only one of the two hosts", { ...VALID_ENV, WEB_ALLOWED_HOST: undefined }],
+      ["a blank audience", { ...VALID_ENV, CLI_ACCESS_AUD: "  " }],
+      ["a Web origin that is not a URL", { ...VALID_ENV, WEB_ORIGIN: "cms" }],
+      ["a Web origin with another scheme", { ...VALID_ENV, WEB_ORIGIN: "ftp://cms.example" }],
+      ["a Web origin with a path", { ...VALID_ENV, WEB_ORIGIN: `${TEST_WEB_ORIGIN}/edit` }],
+      ["a Web origin with a query", { ...VALID_ENV, WEB_ORIGIN: `${TEST_WEB_ORIGIN}/?a=1` }],
+      ["no key source", envWithoutKeys],
+      ["keys that are not JSON", localKeys("{")],
+      ["keys that are not an object", localKeys("1")],
+      ["an empty key set", localKeys('{"keys":[]}')],
+      [
+        "local keys without an issuer",
+        { ...localKeys('{"keys":[{"kty":"EC"}]}'), CF_ACCESS_ISSUER: undefined },
+      ],
+    ];
+
+    for (const [name, env] of refused) {
+      it(`refuses ${name}`, () => {
+        expect(() => loadAccessAuthConfigFromEnv(env)).toThrow(
+          expect.objectContaining({ status: 500, code: "AUTH_CONFIG_INVALID" }),
+        );
+      });
+    }
+
+    it("lets only local development leave out both hosts", () => {
+      const env = { ...VALID_ENV, WEB_ALLOWED_HOST: undefined, CLI_ALLOWED_HOST: undefined };
+
+      expect(loadAccessAuthConfigFromEnv(env).webAllowedHost).toBeUndefined();
+
+      vi.stubEnv("DEV", false);
+      expect(() => loadAccessAuthConfigFromEnv(env)).toThrow(
+        expect.objectContaining({ status: 500, code: "AUTH_CONFIG_INVALID" }),
+      );
+    });
+
+    it("accepts local keys with an issuer, and an http origin for local development", () => {
+      const config = loadAccessAuthConfigFromEnv({
+        ...localKeys('{"keys":[{"kty":"EC"}]}'),
+        WEB_ORIGIN: "http://localhost:5173",
+      });
+
+      expect(config).toMatchObject({
+        issuer: TEST_ISSUER,
+        webOrigin: "http://localhost:5173",
+        jwks: { kind: "local", jwks: { keys: [{ kty: "EC" }] } },
+      });
+    });
+
+    it("accepts a team domain with or without a scheme, and ignores surrounding spaces", () => {
+      for (const domain of [
+        "myteam.cloudflareaccess.com",
+        "https://myteam.cloudflareaccess.com",
+        " https://myteam.cloudflareaccess.com/ ",
+      ]) {
+        const config = loadAccessAuthConfigFromEnv({ ...VALID_ENV, CF_ACCESS_TEAM_DOMAIN: domain });
+
+        expect(config, domain).toMatchObject({
+          issuer: "https://myteam.cloudflareaccess.com",
+          jwks: {
+            kind: "remote",
+            jwksUrl: "https://myteam.cloudflareaccess.com/cdn-cgi/access/certs",
+          },
+        });
+      }
+    });
+
+    it("compares the email and both hosts without regard to letter case", async () => {
+      const app = createCmsServerApi({
+        resolveConfig: () => ({
+          ...loadAccessAuthConfigFromEnv({
+            ...VALID_ENV,
+            ALLOWED_EMAIL: TEST_EMAIL.toUpperCase(),
+            WEB_ALLOWED_HOST: TEST_WEB_HOST.toUpperCase(),
+            CLI_ALLOWED_HOST: TEST_CLI_HOST.toUpperCase(),
+          }),
+          issuer: TEST_ISSUER,
+          jwks: testAuth.authConfig.jwks,
+        }),
+      });
+
+      for (const [host, aud] of [
+        [TEST_WEB_HOST, TEST_WEB_AUD],
+        [TEST_CLI_HOST, TEST_CLI_AUD],
+      ] as const) {
+        const token = await testAuth.signAccessJwt({ aud, email: TEST_EMAIL });
+        const res = await app.request(`https://${host}/api/session`, {
+          headers: { "cf-access-jwt-assertion": token, host: host.toUpperCase() },
+        });
+
+        expect(res.status, host).toBe(200);
+      }
+    });
+
+    it("trusts the Host header over the request URL when matching the host boundary", async () => {
+      const app = createCmsServerApi({ resolveConfig: () => testAuth.authConfig });
+      const cliToken = await testAuth.signAccessJwt({ aud: TEST_CLI_AUD, email: TEST_EMAIL });
+
+      const res = await app.request(`https://${TEST_CLI_HOST}/api/session`, {
+        headers: { "cf-access-jwt-assertion": cliToken, host: TEST_WEB_HOST },
+      });
+
+      expect(res.status).toBe(403);
+      expect(((await res.json()) as { error: { code: string } }).error.code).toBe(
+        "HOST_AUD_MISMATCH",
+      );
+    });
+  });
+
+  it("accepts RS256, the algorithm Cloudflare Access signs with", async () => {
+    const { publicKey, privateKey } = await generateKeyPair("RS256");
+    const jwk = { ...(await exportJWK(publicKey)), kid: "test-key-1", alg: "RS256", use: "sig" };
+    const app = createCmsServerApi({
+      resolveConfig: () => ({
+        ...testAuth.authConfig,
+        jwks: { kind: "local", jwks: { keys: [jwk] } },
+      }),
+    });
+    const token = await testAuth.signAccessJwt({
+      aud: TEST_WEB_AUD,
+      email: TEST_EMAIL,
+      privateKey,
+      alg: "RS256",
+    });
+
+    const res = await app.request(`https://${TEST_WEB_HOST}/api/session`, {
+      headers: { "cf-access-jwt-assertion": token },
+    });
+
+    expect(res.status).toBe(200);
+  });
+
+  it("rejects a token without an email", async () => {
+    const app = createCmsServerApi({ resolveConfig: () => testAuth.authConfig });
+    const token = await testAuth.signAccessJwt({ aud: TEST_WEB_AUD });
+
+    const res = await app.request(`https://${TEST_WEB_HOST}/api/session`, {
+      headers: { "cf-access-jwt-assertion": token },
+    });
+
+    expect(res.status).toBe(403);
+  });
+
   it("serves backlinks to the web UI and the CLI only when authenticated", async () => {
     const app = createCmsServerApi({ resolveConfig: () => testAuth.authConfig });
     const cliToken = await testAuth.signAccessJwt({ aud: TEST_CLI_AUD, email: TEST_EMAIL });
