@@ -76,11 +76,84 @@ const cases: Array<[input: string, expected: string]> = [
     "日本[記事][ref]を見る\n\n[ref]: https://example.com",
     "日本 [記事][ref] を見る\n\n[ref]: https://example.com",
   ],
+  ["日本`x`日本abc", "日本 `x` 日本 abc"],
+  ["𠮷`code`𠮷", "𠮷 `code` 𠮷"],
   ["", ""],
 ];
 
+// Text the formatter must leave alone, next to look-alikes that are plain prose.
+const protectedCases: Array<[input: string, expected: string]> = [
+  // Fenced code
+  ["   ~~~\n日本abc\n   ~~~\n日本abc", "   ~~~\n日本abc\n   ~~~\n日本 abc"],
+  ["    ~~~\n日本abc\n    ~~~", "    ~~~\n日本 abc\n    ~~~"],
+  ["文~~~\n日本abc", "文~~~\n日本 abc"],
+  ["~~\n日本abc\n~~", "~~\n日本 abc\n~~"],
+  ["~~~ a`b\n日本abc\n~~~\n日本abc", "~~~ a`b\n日本abc\n~~~\n日本 abc"],
+  ["``` a`b\n日本abc", "``` a`b\n日本 abc"],
+  ["````\n```\n日本abc\n````\n日本abc", "````\n```\n日本abc\n````\n日本 abc"],
+  ["~~~\n~~~ x\n日本abc\n~~~\n日本abc", "~~~\n~~~ x\n日本abc\n~~~\n日本 abc"],
+  ["~~~\n    ~~~\n日本abc\n~~~\n日本abc", "~~~\n    ~~~\n日本abc\n~~~\n日本 abc"],
+  ["~~~\n日本abc\n~~~ \t\n日本abc", "~~~\n日本abc\n~~~ \t\n日本 abc"],
+  ["~~~\n日本abc", "~~~\n日本abc"],
+  // Inline code
+  ["日本``a`日本abc``日本", "日本 ``a`日本abc`` 日本"],
+  ["`日本abc", "`日本 abc"],
+  ["``日本abc`", "``日本 abc`"],
+  // Math and currency
+  ["$ 日本abc$", "$ 日本 abc$"],
+  ["$日本abc\nx$", "$ 日本 abc\nx$"],
+  ["$5日本abc $6", "$5 日本 abc $6"],
+  ["$a\\$日本abc$", "$a\\$日本abc$"],
+  ["$日本abc$5", "$ 日本 abc$5"],
+  ["$$日本abc", "$$ 日本 abc"],
+  // Wiki links and footnotes
+  ["[[日本abc\nx]]", "[[日本 abc\nx]]"],
+  ["![[日本abc", "![[日本 abc"],
+  ["[^日本abc]", "[^日本abc]"],
+  ["[^日本abc 注]", "[^日本 abc 注]"],
+  // Definitions and the shortcut references that use them
+  [
+    "[日本abc  Foo]\n\n[日本ABC foo]: https://example.com",
+    "[日本abc  Foo]\n\n[日本ABC foo]: https://example.com",
+  ],
+  [
+    "   [日本abc]: https://example.com/日本abc\n日本abc",
+    "   [日本abc]: https://example.com/日本abc\n日本 abc",
+  ],
+  ["    [日本abc]: https://example.com/a", "    [日本 abc]: https://example.com/a"],
+  // Link labels and destinations
+  ["[日本abc\\]日本abc](x)", "[日本abc\\]日本abc](x)"],
+  ["[a[日本abc]日本abc](x)", "[a[日本abc]日本abc](x)"],
+  ["[`]`日本abc](x)", "[`]`日本abc](x)"],
+  ["[a](日本abc(日本abc)日本abc)", "[a](日本abc(日本abc)日本abc)"],
+  ["[a](<日本)abc>)日本abc", "[a](<日本)abc>) 日本 abc"],
+  ['[a](x "日本)abc")日本abc', '[a](x "日本)abc") 日本 abc'],
+  ["[a](x\\)日本abc)", "[a](x\\)日本abc)"],
+  ["[a](<x)日本abc>)", "[a](<x)日本abc>)"],
+  ["[a](<日本abc)日本abc", "[a](<日本abc) 日本 abc"],
+  ['[a](x "y)日本abc")', '[a](x "y)日本abc")'],
+  ['[a]("y)日本abc")', '[a]("y)日本abc")'],
+  ['[a](x"y)日本abc")', '[a](x"y) 日本 abc")'],
+  ["[a](日本abc", "[a](日本 abc"],
+  ["[a][日本abc", "[a][日本 abc"],
+  // Tags
+  ["#日本abc 日本abc", "#日本abc 日本 abc"],
+  ["文#日本abc", "文#日本 abc"],
+  ["##日本abc", "##日本 abc"],
+  ["#日本abc#日本abc", "#日本abc#日本 abc"],
+  // Escapes
+  ["\\`日本abc`", "\\`日本 abc`"],
+  ["\\[日本abc](x)", "\\[日本 abc](x)"],
+  // HTML and URLs
+  ["<!-- 日本abc", "<!-- 日本abc"],
+  ["<!DOCTYPE 日本abc>日本abc", "<!DOCTYPE 日本abc>日本 abc"],
+  ["<?日本abc?>日本abc", "<?日本abc?>日本 abc"],
+  ["<日本abc>", "<日本 abc>"],
+  ["http://example.com/日本abc", "http://example.com/日本abc"],
+];
+
 describe("formatCjkSpacing", () => {
-  it.each(cases)("%j -> %j", (input, expected) => {
+  it.each([...cases, ...protectedCases])("%j -> %j", (input, expected) => {
     const { text, edits } = formatCjkSpacing(input);
 
     expect(text).toBe(expected);
@@ -145,7 +218,21 @@ const formatBodyCases: Array<[input: string, expected: string]> = [
   ],
   ['<img src="a\u200b.png">外\u200b', '<img src="a\u200b.png">外'],
   ["#タグ\u200b名", "#タグ名"],
-  ["\u{1f468}\u200d\u{1f469}\u200d\u{1f467}", "\u{1f468}\u200d\u{1f469}\u200d\u{1f467}"],
+  ["\u{1f468}‍\u{1f469}‍\u{1f467}", "\u{1f468}‍\u{1f469}‍\u{1f467}"],
+  ["​`コード​`​", "`コード​`"],
+  ["日本​API​日本", "日本 API 日本"],
+  // Indented code needs a blank line before it, four spaces, and no list around it.
+  ["段落\n    続き​", "段落\n    続き"],
+  ["段落\n\n   三つ​", "段落\n\n   三つ"],
+  ["    コード​\n\n    続き​", "    コード​\n\n    続き​"],
+  ["    コード​\n外​\n    続き​", "    コード​\n外\n    続き"],
+  ["10. 親\n\n    子​", "10. 親\n\n    子"],
+  [" - 親\n\n    子​", " - 親\n\n    子"],
+  ["-\n\n    子​", "-\n\n    子"],
+  ["a. 親\n\n    コード​", "a. 親\n\n    コード​"],
+  ["[^注​]: 本文​", "[^注​]: 本文"],
+  ["   [^1]: 本文​", "   [^1]: 本文"],
+  ["#`コード​`", "#`コード​`"],
 ];
 
 describe("formatBody", () => {
@@ -161,7 +248,7 @@ describe("formatBody", () => {
   });
 
   it("matches formatCjkSpacing when there is no U+200B", () => {
-    for (const [input] of cases) {
+    for (const [input] of [...cases, ...protectedCases]) {
       expect(formatBody(input)).toEqual(formatCjkSpacing(input));
     }
   });
