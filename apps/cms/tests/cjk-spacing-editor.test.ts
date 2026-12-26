@@ -10,21 +10,16 @@ import {
   jsonOk,
   makeDoc,
   mountEditor,
+  statusSaveButton,
   typeAtEnd,
 } from "./editor-harness";
 import { wait } from "./test-utils";
 
-function findSaveButton(host: HTMLElement) {
-  return [...host.querySelectorAll("button")].find(
-    (button) => button.textContent?.trim() === "保存",
-  );
-}
-
 describe("CJK spacing on manual save (ADR-075)", () => {
-  it("formats before saving from the 保存 button without showing a format notice", async () => {
+  it("formats before saving from the status save button without showing a format notice", async () => {
     const id = "blog/cjk-manual-save.md";
     await clearUnsyncedChange(id);
-    const remote = makeDoc({ id, body: "日本語API\n" });
+    const remote = makeDoc({ id, body: "日本語API" });
     const { client, patchCalls } = createFakeClient(async (input) =>
       jsonOk(
         makeDoc({
@@ -36,7 +31,7 @@ describe("CJK spacing on manual save (ADR-075)", () => {
       ),
     );
 
-    const { handle, host } = await mountEditor({
+    const { handle, host, view } = await mountEditor({
       articleId: id,
       articleType: "blog",
       remote,
@@ -44,8 +39,9 @@ describe("CJK spacing on manual save (ADR-075)", () => {
       syncTimings: { ...FAST_TIMINGS, remoteSaveDelayMs: 5_000, remoteSaveMaxWaitMs: 10_000 },
     });
 
+    await typeAtEnd(view, "\n");
     await act(async () => {
-      findSaveButton(host)?.click();
+      statusSaveButton(host)?.click();
       await wait(40);
     });
 
@@ -55,11 +51,9 @@ describe("CJK spacing on manual save (ADR-075)", () => {
     // No format notice is shown after formatting (the wording is not pinned).
     expect(host.textContent).not.toContain("整形");
 
-    // A following manual save with nothing left to format stays quiet.
-    await act(async () => {
-      findSaveButton(host)?.click();
-      await wait(20);
-    });
+    // With nothing left to push there is no save button, and it stays quiet.
+    expect(statusSaveButton(host)).toBeUndefined();
+    await act(() => wait(20));
     expect(host.textContent).not.toContain("整形");
     expect(patchCalls).toHaveLength(1);
   });
@@ -124,7 +118,7 @@ describe("CJK spacing on manual save (ADR-075)", () => {
 
     await typeAtEnd(view, "X");
     await act(async () => {
-      findSaveButton(host)?.click();
+      statusSaveButton(host)?.click();
       await wait(40);
     });
     expect(patchCalls.at(-1)?.body).toBe("日本語 APIX");
@@ -193,7 +187,7 @@ describe("CJK spacing on manual save (ADR-075)", () => {
 
     await typeAtEnd(view, "X");
     await act(async () => {
-      findSaveButton(host)?.click();
+      statusSaveButton(host)?.click();
       await wait(40);
     });
 
@@ -228,7 +222,7 @@ describe("CJK spacing on manual save (ADR-075)", () => {
     await typeAtEnd(view, "X");
     Object.defineProperty(view, "composing", { configurable: true, get: () => true });
     await act(async () => {
-      findSaveButton(host)?.click();
+      statusSaveButton(host)?.click();
       await wait(40);
     });
 
@@ -262,7 +256,7 @@ describe("CJK spacing on manual save (ADR-075)", () => {
 
     await typeAtEnd(view, "X");
     await act(async () => {
-      findSaveButton(host)?.click();
+      statusSaveButton(host)?.click();
       await wait(40);
     });
 

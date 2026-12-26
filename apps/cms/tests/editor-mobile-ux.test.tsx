@@ -6,17 +6,21 @@ import { EditorView } from "@codemirror/view";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
+import { ArticleEditor } from "@/components/article-editor";
 import { MarkdownToolbar } from "@/components/markdown-toolbar";
 import EditPage from "@/pages/edit";
 import { clearUnsyncedChange } from "@/lib/unsynced-changes";
 import {
   cleanups,
+  createEditorHost,
   createFakeClient,
+  type EditorProps,
   FAST_TIMINGS,
   jsonErr,
   jsonOk,
   makeDoc,
   mountEditor,
+  statusSaveButton,
   typeAtEnd,
 } from "./editor-harness";
 import { wait, waitFor } from "./test-utils";
@@ -140,12 +144,6 @@ function createHeaderSlots() {
     menuSlot.remove();
   });
   return { statusSlot, menuSlot };
-}
-
-function statusSaveButton(statusSlot: HTMLElement): HTMLButtonElement | undefined {
-  return [...statusSlot.querySelectorAll<HTMLButtonElement>("button")].find((button) =>
-    button.getAttribute("aria-label")?.startsWith("今すぐ GitHub に保存"),
-  );
 }
 
 // On a phone the side sheet opens from the "…" menu in the header slot
@@ -367,6 +365,41 @@ describe("phone header slots (ADR-090 Decisions 1-3)", () => {
     await clickButton(button);
     await waitFor(() => patchCalls.length === 1, "manual save from the status button");
     expect(patchCalls[0]?.body).toContain("追記");
+  });
+
+  it("shows only the loading text until the header slots exist, then fills them", async () => {
+    const id = "blog/mobile-ux-late-slots.md";
+    await clearUnsyncedChange(id).catch(() => {});
+    const { host, container, slots } = createEditorHost();
+    const root = createRoot(container);
+    cleanups.push(async () => {
+      await act(async () => root.unmount());
+      host.remove();
+    });
+    const render = (headerSlots: Pick<EditorProps, "statusSlot" | "menuSlot">) =>
+      root.render(
+        createElement(ArticleEditor, {
+          articleId: id,
+          articleType: "blog",
+          remote: makeDoc({ id }),
+          editorHandleRef: { current: null },
+          ...headerSlots,
+        }),
+      );
+
+    act(() => render({ statusSlot: null, menuSlot: null }));
+    // Long enough for the stored text to load, so only the missing slots hold the editor back.
+    await act(() => wait(100));
+    expect(host.textContent).toBe("読み込み中…");
+
+    await act(async () => render(slots));
+
+    await waitFor(
+      () => slots.statusSlot.textContent?.includes("GitHub と一致") ?? false,
+      "status in the late header slot",
+    );
+    expect(slots.menuSlot.querySelector("summary")).not.toBeNull();
+    expect(container.querySelector("summary")).toBeNull();
   });
 
   it("the ⋯ menu lists article info, count, duplicate, then the publication actions across rules", async () => {
@@ -712,7 +745,7 @@ describe("Frontmatter guidance from the editor", () => {
       expect.unreachable("a refused save must not reach the API"),
     );
     const frontmatterRaw = "title: 記事\nslug: mobile-ux-invalid\ncategory: diary\n";
-    const { host } = await mountEditor({
+    const { host, view } = await mountEditor({
       articleId: id,
       articleType: "blog",
       remote: makeDoc({ id, frontmatterRaw }),
@@ -721,7 +754,8 @@ describe("Frontmatter guidance from the editor", () => {
       syncTimings: FAST_TIMINGS,
     });
 
-    await clickButton(buttonByText(host, "保存"));
+    await typeAtEnd(view, "追記");
+    await clickButton(statusSaveButton(host));
     await act(async () => {
       await wait(50);
     });

@@ -6,7 +6,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { ArticleEditor, LOCAL_SAVE_DELAY_MS } from "@/components/article-editor";
 import type { UnsyncedChange } from "@/lib/unsynced-changes";
-import { createFakeClient, jsonErr, jsonOk, makeDoc } from "./editor-harness";
+import { createEditorHost, createFakeClient, jsonErr, jsonOk, makeDoc } from "./editor-harness";
 import { wait, waitFor } from "./test-utils";
 import { typeText } from "./type-text";
 
@@ -92,9 +92,8 @@ type EditorExtraProps = Pick<
 >;
 
 async function openEditor(extraProps: EditorExtraProps = {}) {
-  const host = document.createElement("div");
-  document.body.append(host);
-  const root = createRoot(host);
+  const { host, container, slots } = createEditorHost();
+  const root = createRoot(container);
   const handleRef = { current: null as AtomicCodeMirrorEditorHandle | null };
 
   const renderWithRemote = (nextRemote: typeof remote) =>
@@ -105,6 +104,7 @@ async function openEditor(extraProps: EditorExtraProps = {}) {
           articleType: "blog",
           remote: nextRemote,
           editorHandleRef: handleRef,
+          ...slots,
           ...extraProps,
         }),
       );

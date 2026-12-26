@@ -168,18 +168,39 @@ export function createFakeClient(
   };
 }
 
-export async function mountEditor(
-  props: Omit<Parameters<typeof ArticleEditor>[0], "editorHandleRef">,
-) {
+export type EditorProps = Parameters<typeof ArticleEditor>[0];
+type MountEditorProps = Omit<EditorProps, "editorHandleRef" | "statusSlot" | "menuSlot"> &
+  Partial<Pick<EditorProps, "statusSlot" | "menuSlot">>;
+
+/** A stand-in for the edit page: the header slots and the editor's own container in one host. */
+export function createEditorHost() {
   const host = document.createElement("div");
+  const statusSlot = document.createElement("div");
+  const menuSlot = document.createElement("div");
+  const container = document.createElement("div");
+  host.append(statusSlot, menuSlot, container);
   document.body.append(host);
-  const root = createRoot(host);
+
+  return { host, container, slots: { statusSlot, menuSlot } };
+}
+
+/** The header status, which is a save button only while an unsynced change can be pushed. */
+export function statusSaveButton(scope: HTMLElement): HTMLButtonElement | undefined {
+  return [...scope.querySelectorAll<HTMLButtonElement>("button")].find((button) =>
+    button.getAttribute("aria-label")?.startsWith("今すぐ GitHub に保存"),
+  );
+}
+
+export async function mountEditor(props: MountEditorProps) {
+  const { host, container, slots } = createEditorHost();
+  const root = createRoot(container);
   const handleRef = { current: null as AtomicCodeMirrorEditorHandle | null };
 
   const render = async (nextProps = props) => {
     await act(async () => {
       root.render(
         createElement(ArticleEditor, {
+          ...slots,
           ...nextProps,
           editorHandleRef: handleRef,
         }),
@@ -211,8 +232,7 @@ export async function mountEditor(
     handle,
     view,
     host,
-    rerender: (nextProps: Omit<Parameters<typeof ArticleEditor>[0], "editorHandleRef">) =>
-      render(nextProps),
+    rerender: (nextProps: MountEditorProps) => render(nextProps),
     close,
   };
 }

@@ -23,7 +23,7 @@ import {
 import { isolateHistory } from "@codemirror/commands";
 import { EditorState, Transaction } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
-import { ArrowUp, ImagePlus, MoreHorizontal, Video, X } from "lucide-react";
+import { ArrowUp, MoreHorizontal, X } from "lucide-react";
 import {
   type FormEvent,
   type KeyboardEvent as ReactKeyboardEvent,
@@ -68,7 +68,6 @@ import {
   DocumentCountShort,
   useDocumentCount,
 } from "@/components/text-count-status";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { SlidingTabBar } from "@/components/ui/sliding-tab-bar";
 import { ApiErrorText } from "@/components/api-error-text";
@@ -382,12 +381,11 @@ interface ArticleEditorProps {
    */
   onRevealEditor?: () => void;
   /**
-   * ADR-090 Decisions 1-3: the phone page header's hosts for the save status
-   * and the "…" menu. Null until the header mounts; the edit page always
-   * provides both, and on a phone they are the status/menu's only home.
+   * The page header's hosts for the save status and the "…" menu, their only
+   * home at every width (ADR-111). Null only until the header mounts.
    */
-  statusSlot?: HTMLElement | null;
-  menuSlot?: HTMLElement | null;
+  statusSlot: HTMLElement | null;
+  menuSlot: HTMLElement | null;
 }
 
 function defaultSlugOf(articleId: string, frontmatterRaw: string): string {
@@ -525,8 +523,8 @@ export function ArticleEditor({
   onOpenList,
   onEditorReadyChange,
   onRevealEditor,
-  statusSlot = null,
-  menuSlot = null,
+  statusSlot,
+  menuSlot,
 }: ArticleEditorProps) {
   const timings = useMemo<SyncTimings>(
     () => ({ ...DEFAULT_SYNC_TIMINGS, ...syncTimings }),
@@ -724,7 +722,7 @@ export function ArticleEditor({
   // Reports readiness with the resumed body (ADR-074): false while the
   // loading placeholder is shown and again on unmount or article switch
   // (the remount under a new key runs this cleanup first).
-  const editorReady = resumed !== null;
+  const editorReady = resumed !== null && statusSlot !== null && menuSlot !== null;
   useEffect(() => {
     onEditorReadyChange?.(editorReady);
     return () => onEditorReadyChange?.(false);
@@ -754,15 +752,7 @@ export function ArticleEditor({
   // Bumped after a restore so the history starts over with the new version.
   const [historyKey, setHistoryKey] = useState(0);
   const [restoring, setRestoring] = useState(false);
-  // ADR-086 Decision 6: on narrow screens the publish/discard/delete actions
-  // live in this menu instead of beside Save. On desktop the menu is always
-  // expanded (see the header render), so this only answers for the overlay.
   const [dangerousOpen, setDangerousOpen] = useState(false);
-  // ADR-100: with the page's header slots the status and the "…" menu live in
-  // that one row at every width, so the menu is a real disclosure there too,
-  // not only on a phone.
-  const headerSlots = statusSlot !== null && menuSlot !== null;
-  const menuControlled = sidePane.isOverlay || headerSlots;
   const dangerousMenuRef = useRef<HTMLDetailsElement>(null);
   const dangerousSummaryRef = useRef<HTMLElement>(null);
   // A Frontmatter field (or "__yaml") the editor should focus once the side
@@ -809,7 +799,7 @@ export function ArticleEditor({
   // (Starting a dialog from the menu closes it in the panel's onClickCapture,
   // and Esc is handled on the details element itself.)
   useEffect(() => {
-    if (!dangerousOpen || !menuControlled) {
+    if (!dangerousOpen) {
       return;
     }
     const closeOnOutsidePointerDown = (event: PointerEvent) => {
@@ -820,7 +810,7 @@ export function ArticleEditor({
     };
     document.addEventListener("pointerdown", closeOnOutsidePointerDown, true);
     return () => document.removeEventListener("pointerdown", closeOnOutsidePointerDown, true);
-  }, [dangerousOpen, menuControlled]);
+  }, [dangerousOpen]);
 
   // A dialog started from the menu kept the menu open under it; when the
   // dialog closes, the menu closes too. The dialog then refocuses its own
@@ -830,19 +820,14 @@ export function ArticleEditor({
   useEffect(() => {
     const closeMenuOnDialogClose = (event: Event) => {
       const menu = dangerousMenuRef.current;
-      if (
-        menuControlled &&
-        menu &&
-        event.target instanceof HTMLDialogElement &&
-        menu.contains(event.target)
-      ) {
+      if (menu && event.target instanceof HTMLDialogElement && menu.contains(event.target)) {
         setDangerousOpen(false);
         queueMicrotask(() => dangerousSummaryRef.current?.focus());
       }
     };
     document.addEventListener("close", closeMenuOnDialogClose, true);
     return () => document.removeEventListener("close", closeMenuOnDialogClose, true);
-  }, [menuControlled]);
+  }, []);
 
   useEffect(() => {
     if (!pendingFrontmatterFocus || !sidePane.open || sideTab !== "frontmatter") {
@@ -3270,7 +3255,7 @@ export function ArticleEditor({
     flushRef.current();
   };
 
-  if (!resumed) {
+  if (!resumed || !statusSlot || !menuSlot) {
     return <div className="p-4 text-sm text-muted-foreground">読み込み中…</div>;
   }
 
@@ -3287,8 +3272,8 @@ export function ArticleEditor({
 
   // ADR-086 / ux-states-errors: the status distinguishes not-yet-on-this-device
   // from on-this-device-waiting-for-GitHub, and stamps the last GitHub save.
-  // Below lg the badge shares one row with 保存・その他・記事情報 (ADR-087),
-  // so each state carries a short form; one cascade keeps the two in step.
+  // Below lg the status shares the page header's one row (ADR-090), so each
+  // state carries a short form; one cascade keeps the two in step.
   // The dot colour follows the same cascade as the words (ADR-088): the text
   // stays the source of truth, the dot only makes the state findable at a glance.
   const syncStatus = saving
@@ -3311,28 +3296,15 @@ export function ArticleEditor({
   const firstFrontmatterIssueField =
     checkDraftFrontmatter(articleType, frontmatterRaw, remoteFrontmatterRaw, isPublishedOnMain)[0]
       ?.field ?? null;
-  // On desktop the dangerous actions stay inline; on a narrow screen they
-  // collapse into the その他 menu (ADR-086 Decision 6).
-  const dangerousMenuExpanded = !sidePane.isOverlay || dangerousOpen;
-
-  // ADR-090 Decisions 1-3: on a phone the page header's single row hosts the
-  // save status and the "…" menu through the slots edit.tsx provides, and
-  // the editor's own top row is not rendered there at all.
-  // Without both slots the editor keeps its own row, so nothing goes missing.
-  // ADR-100 extends this to every width: the editor's own row is the
-  // fallback for an editor rendered without the page around it.
-  const inPageHeader = headerSlots;
   // The status doubles as the save button only while an unsynced change can
   // actually be pushed; saveDisabled already covers 保存中 (ADR-090 Decision 2).
   const statusActsAsSave = hasUnsyncedChange && Boolean(client) && !saveDisabled;
 
   const handleDangerousToggle = (event: FormEvent<HTMLDetailsElement>) => {
-    if (menuControlled) {
-      setDangerousOpen(event.currentTarget.open);
-    }
+    setDangerousOpen(event.currentTarget.open);
   };
   const handleDangerousKeyDown = (event: ReactKeyboardEvent<HTMLDetailsElement>) => {
-    if (event.key !== "Escape" || !menuControlled) {
+    if (event.key !== "Escape") {
       return;
     }
     // An open dialog handles its own Esc, and closing it closes the menu.
@@ -3343,7 +3315,7 @@ export function ArticleEditor({
     dangerousSummaryRef.current?.focus();
   };
   const handleDangerousMenuClickCapture = (event: ReactMouseEvent<HTMLDivElement>) => {
-    if (!menuControlled || !(event.target as Element).closest?.("button")) {
+    if (!(event.target as Element).closest?.("button")) {
       return;
     }
 
@@ -3414,13 +3386,13 @@ export function ArticleEditor({
     </span>
   );
 
-  // On a desktop with the page header, 公開 and 記事情報 sit in that row as
-  // quiet text buttons, and only the rarer actions stay behind "…" (ADR-100).
-  const inHeaderRow = inPageHeader && !sidePane.isOverlay;
+  // On a desktop, 公開 and 記事情報 sit in the header row as quiet text buttons,
+  // and only the rarer actions stay behind "…" (ADR-100).
+  const inHeaderRow = !sidePane.isOverlay;
 
   const duplicateAction =
     client && articleType !== "page" && !effectiveMissing ? (
-      <span className={inPageHeader ? MENU_ITEM_CLASS : "contents lg:flex lg:order-7"}>
+      <span className={MENU_ITEM_CLASS}>
         <DuplicateArticleDialog
           type={articleType}
           disabled={discarding || discarded || saveDisabled}
@@ -3434,9 +3406,7 @@ export function ArticleEditor({
       className={
         inHeaderRow
           ? "inline-flex [&>button]:h-9 [&>button]:rounded-full [&>button]:border-foreground/15 [&>button]:bg-transparent [&>button]:px-4 [&>button]:font-normal [&>button]:hover:bg-accent"
-          : inPageHeader
-            ? MENU_ITEM_CLASS
-            : "contents lg:flex lg:order-8"
+          : MENU_ITEM_CLASS
       }
     >
       <PublishArticleDialog
@@ -3452,13 +3422,7 @@ export function ArticleEditor({
   );
   const unpublishAction =
     client && articleStatus === "published" && articleType !== "page" && !effectiveMissing ? (
-      <span
-        className={
-          inPageHeader
-            ? `${MENU_ITEM_CLASS} [&>button]:text-destructive`
-            : "contents lg:flex lg:order-9 [&>button]:text-destructive"
-        }
-      >
+      <span className={`${MENU_ITEM_CLASS} [&>button]:text-destructive`}>
         <UnpublishArticleDialog
           disabled={discarding || discarded || saveDisabled}
           articleId={articleId}
@@ -3470,13 +3434,7 @@ export function ArticleEditor({
     ) : null;
   const deleteAction =
     client && effectiveOnMain && !effectiveMissing ? (
-      <span
-        className={
-          inPageHeader
-            ? `${MENU_ITEM_CLASS} [&>button]:text-destructive`
-            : "contents lg:flex lg:order-10 [&>button]:text-destructive"
-        }
-      >
+      <span className={`${MENU_ITEM_CLASS} [&>button]:text-destructive`}>
         <DeleteArticleDialog
           disabled={discarding || discarded || saveDisabled}
           articleId={articleId}
@@ -3489,12 +3447,8 @@ export function ArticleEditor({
   const discardAction = hasDraft ? (
     <Button
       size="sm"
-      variant={inPageHeader ? "ghost" : "outline"}
-      className={
-        inPageHeader
-          ? "w-full justify-start font-normal text-destructive"
-          : "lg:order-11 text-destructive"
-      }
+      variant="ghost"
+      className="w-full justify-start font-normal text-destructive"
       disabled={discarding || discarded || saveDisabled}
       onClick={() => void handleDiscardDraft()}
     >
@@ -3504,13 +3458,11 @@ export function ArticleEditor({
   const articleInfoAction = (
     <Button
       size="sm"
-      variant={inPageHeader ? "ghost" : "outline"}
+      variant="ghost"
       className={
         inHeaderRow
           ? `h-9 rounded-full px-3 font-normal ${sidePane.open ? "bg-accent text-accent-foreground" : "text-muted-foreground"}`
-          : inPageHeader
-            ? "w-full justify-start font-normal"
-            : "ml-auto lg:order-13"
+          : "w-full justify-start font-normal"
       }
       // On a phone the sheet is a modal dialog in the top layer, out of reach of inert.
       disabled={discarding || discarded}
@@ -3631,135 +3583,27 @@ export function ArticleEditor({
         }
       }}
     >
-      {/* ADR-090: on a phone the status and menu live in the page header's
-          single row, portalled into the slots edit.tsx owns. */}
-      {inPageHeader && statusSlot && createPortal(phoneStatus, statusSlot)}
-      {inPageHeader && menuSlot && createPortal(phoneMenu, menuSlot)}
-      {/* Below lg this is one row — status, count, 保存, その他, 記事情報 —
-          with situational notices in the row below it when any appear
-          (ADR-087). At lg the inner rows become contents of this one flex
-          row again, in the original order (the lg:order numbers below), so
-          the desktop bar is unchanged (ADR-086 Decision 6). On a phone with
-          header slots the first row is gone (the portals above replace it)
-          and only the situational notices remain, directly above the body. */}
+      {/* The status and menu live in the page header's single row, portalled
+          into the slots edit.tsx owns (ADR-090, ADR-100). */}
+      {createPortal(phoneStatus, statusSlot)}
+      {createPortal(phoneMenu, menuSlot)}
       {/* ADR-100: with the page header in charge of the status and the menu,
           what is left here is a quiet strip of situational notices above the
           body, at every width, taking no height when nothing needs saying. */}
-      <div
-        className={
-          inPageHeader
-            ? "quiet-notices relative text-xs empty:hidden"
-            : "relative border-b border-border text-xs lg:flex lg:flex-wrap lg:items-center lg:gap-2 lg:px-4 lg:py-2"
-        }
-      >
-        {!inPageHeader && (
-          <div className="flex flex-nowrap items-center gap-2 px-4 py-2 lg:contents">
-            {/* The short form is aria-hidden below lg so the live region
-                announces the long form (sr-only) once, not both. */}
-            <Badge
-              variant="outline"
-              className="inline-flex min-w-0 items-center gap-1.5 bg-card font-medium text-foreground lg:order-1"
-              role="status"
-              aria-live="polite"
-            >
-              {renderSyncStatusContent()}
-            </Badge>
-            {/* Phone keeps the bottom edge for the keyboard toolbar (ADR-043), so the count sits here. */}
-            <span className="min-w-0 truncate text-xs tabular-nums text-muted-foreground lg:hidden lg:order-12">
-              <DocumentCountShort count={count} />
-            </span>
-            {client && (
-              <Button
-                size="sm"
-                variant="default"
-                className="lg:order-2"
-                disabled={saveDisabled}
-                onClick={() => void handleManualSave()}
-              >
-                保存
-              </Button>
-            )}
-            {client && (
-              <ImageUploadButton
-                ariaLabel="画像をアップロード"
-                variant="outline"
-                size="sm"
-                className="hidden min-w-11 lg:inline-flex lg:order-5"
-                onImagesSelected={(files) => enqueueImageFilesRef.current(files)}
-              >
-                <ImagePlus className="h-4 w-4" />
-                <span className="sr-only sm:not-sr-only">画像</span>
-              </ImageUploadButton>
-            )}
-            {client && (
-              <ImageUploadButton
-                ariaLabel="動画をアップロード"
-                accept={VIDEO_FILE_ACCEPT}
-                variant="outline"
-                size="sm"
-                className="hidden min-w-11 lg:inline-flex lg:order-6"
-                onImagesSelected={(files) => enqueueImageFilesRef.current(files)}
-              >
-                <Video className="h-4 w-4" />
-                <span className="sr-only sm:not-sr-only">動画</span>
-              </ImageUploadButton>
-            )}
-            {client && !effectiveMissing && (
-              <details
-                ref={dangerousMenuRef}
-                className="lg:order-8"
-                open={dangerousMenuExpanded}
-                onToggle={handleDangerousToggle}
-                onKeyDown={handleDangerousKeyDown}
-              >
-                <summary
-                  ref={dangerousSummaryRef}
-                  className="inline-flex h-8 cursor-pointer list-none items-center justify-center rounded-md border border-border bg-background px-3 font-medium hover:bg-accent lg:hidden [&::-webkit-details-marker]:hidden"
-                >
-                  その他
-                </summary>
-                {/* Anchored to the header block, not the summary, so the menu
-                    keeps the full width on a narrow screen wherever the
-                    summary ended up after wrapping. At lg this div and the
-                    spans inside it are real flex boxes, not contents: Chromium
-                    does not apply gap between boxes reached through
-                    display:contents wrappers, so the group would touch. */}
-                <div
-                  className="absolute inset-x-4 top-full z-30 mt-1 flex flex-col items-stretch gap-2 rounded-md border border-border bg-popover p-2 shadow-lg lg:static lg:mt-0 lg:flex-row lg:items-center lg:gap-2 lg:rounded-none lg:border-0 lg:bg-transparent lg:p-0 lg:shadow-none"
-                  onClickCapture={handleDangerousMenuClickCapture}
-                >
-                  {duplicateAction}
-                  {publishAction}
-                  {unpublishAction}
-                  {deleteAction}
-                  {discardAction}
-                </div>
-              </details>
-            )}
-            {articleInfoAction}
-          </div>
-        )}
-        {/* Situational notices only: empty below lg so this row takes no
-            height when nothing needs saying (ADR-087). */}
-        <div
-          className={
-            inPageHeader
-              ? "mx-auto flex w-full max-w-[var(--atomic-editor-measure)] flex-wrap items-center gap-x-3 gap-y-1 px-5 py-2 empty:hidden lg:px-8"
-              : "flex min-h-6 flex-wrap items-center gap-x-3 gap-y-1 px-4 pb-2 empty:hidden lg:contents"
-          }
-        >
+      <div className="quiet-notices relative text-xs empty:hidden">
+        <div className="mx-auto flex w-full max-w-[var(--atomic-editor-measure)] flex-wrap items-center gap-x-3 gap-y-1 px-5 py-2 empty:hidden lg:px-8">
           {discardError && (
-            <span role="alert" className="text-destructive lg:order-11">
+            <span role="alert" className="text-destructive">
               {discardError}
             </span>
           )}
           {storageProblem === "load" && (
-            <span role="alert" className="text-destructive lg:order-14">
+            <span role="alert" className="text-destructive">
               端末の保存領域を読み込めません。リモートの内容を表示しています。
             </span>
           )}
           {storageProblem === "save" && (
-            <span role="alert" className="text-destructive lg:order-15">
+            <span role="alert" className="text-destructive">
               端末に保存できませんでした。このまま閉じると編集が失われます。
               <Button
                 size="sm"
@@ -3777,17 +3621,17 @@ export function ArticleEditor({
             </span>
           )}
           {otherTabOpen && !otherTabEditing && (
-            <span role="status" className="text-muted-foreground lg:order-16">
+            <span role="status" className="text-muted-foreground">
               別タブでも同じ記事を開いています。
             </span>
           )}
           {syncBlock?.kind === "conflict" && !conflict && (
-            <span role="alert" className="text-destructive lg:order-17">
+            <span role="alert" className="text-destructive">
               リモートが更新されています。最新の内容を取得でき次第、端末内の内容と統合します（自動保存を停止中）。
             </span>
           )}
           {(syncBlock?.kind === "auth" || syncPausedReason === "auth") && (
-            <span role="alert" className="text-destructive lg:order-18">
+            <span role="alert" className="text-destructive">
               認証が切れています。端末内の変更を保持したまま自動保存を停止しました。
               <Button
                 size="sm"
@@ -3800,12 +3644,12 @@ export function ArticleEditor({
             </span>
           )}
           {syncBlock?.kind === "unavailable" && (
-            <span role="alert" className="text-destructive lg:order-19">
+            <span role="alert" className="text-destructive">
               GitHub に一時的に接続できません。しばらくして自動再試行します。
             </span>
           )}
           {syncBlock?.kind === "invalid-frontmatter" && (
-            <span role="alert" className="text-destructive lg:order-20">
+            <span role="alert" className="text-destructive">
               Frontmatter に不備があるため GitHub への自動保存を一時停止しています。
               <ApiErrorText parts={syncBlock.parts} />
               <Button
@@ -3821,20 +3665,14 @@ export function ArticleEditor({
             </span>
           )}
           {syncBlock?.kind === "fatal" && (
-            <span role="alert" className="text-destructive lg:order-21">
+            <span role="alert" className="text-destructive">
               同期を停止しました。
               <ApiErrorText parts={syncBlock.parts} />
             </span>
           )}
         </div>
         {effectiveMissing && (
-          <div
-            className={
-              inPageHeader
-                ? "mx-auto w-full max-w-[var(--atomic-editor-measure)] px-5 py-2 lg:px-8"
-                : "w-full px-4 py-2 lg:order-22 lg:p-0"
-            }
-          >
+          <div className="mx-auto w-full max-w-[var(--atomic-editor-measure)] px-5 py-2 lg:px-8">
             <MissingArticleBanner
               articleType={articleType}
               hasUnsyncedChange={hasUnsyncedChange}
