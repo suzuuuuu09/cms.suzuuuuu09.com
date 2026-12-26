@@ -722,7 +722,7 @@ export function ArticleEditor({
   // Reports readiness with the resumed body (ADR-074): false while the
   // loading placeholder is shown and again on unmount or article switch
   // (the remount under a new key runs this cleanup first).
-  const editorReady = resumed !== null;
+  const editorReady = resumed !== null && statusSlot !== null && menuSlot !== null;
   useEffect(() => {
     onEditorReadyChange?.(editorReady);
     return () => onEditorReadyChange?.(false);
@@ -3255,7 +3255,7 @@ export function ArticleEditor({
     flushRef.current();
   };
 
-  if (!resumed) {
+  if (!resumed || !statusSlot || !menuSlot) {
     return <div className="p-4 text-sm text-muted-foreground">読み込み中…</div>;
   }
 
@@ -3585,8 +3585,8 @@ export function ArticleEditor({
     >
       {/* The status and menu live in the page header's single row, portalled
           into the slots edit.tsx owns (ADR-090, ADR-100). */}
-      {statusSlot && createPortal(phoneStatus, statusSlot)}
-      {menuSlot && createPortal(phoneMenu, menuSlot)}
+      {createPortal(phoneStatus, statusSlot)}
+      {createPortal(phoneMenu, menuSlot)}
       {/* ADR-100: with the page header in charge of the status and the menu,
           what is left here is a quiet strip of situational notices above the
           body, at every width, taking no height when nothing needs saying. */}

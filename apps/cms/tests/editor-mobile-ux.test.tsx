@@ -388,10 +388,11 @@ describe("phone header slots (ADR-090 Decisions 1-3)", () => {
       );
 
     act(() => render({ statusSlot: null, menuSlot: null }));
+    // Long enough for the stored text to load, so only the missing slots hold the editor back.
+    await act(() => wait(100));
     expect(host.textContent).toBe("読み込み中…");
 
-    act(() => render(slots));
-    expect(host.textContent).toBe("読み込み中…");
+    await act(async () => render(slots));
 
     await waitFor(
       () => slots.statusSlot.textContent?.includes("GitHub と一致") ?? false,
