@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 import { useRemoteEditorSync } from "@/lib/remote-editor-sync";
-import { wait } from "./test-utils";
+import { wait, waitFor } from "./test-utils";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -57,11 +57,6 @@ function mountView(sync: RemoteEditorSync, doc: string) {
 
 function setComposing(view: EditorView, composing: boolean) {
   Object.defineProperty(view, "composing", { configurable: true, get: () => composing });
-}
-
-function endComposition(view: EditorView) {
-  setComposing(view, false);
-  view.contentDOM.dispatchEvent(new Event("compositionend", { bubbles: true }));
 }
 
 describe("applying a remote body to the open editor", () => {
@@ -179,8 +174,8 @@ describe("remote work during IME composition", () => {
     expect(ran).toEqual([]);
     expect(text()).toBe("本文");
 
-    endComposition(view);
-    await wait(0);
+    setComposing(view, false);
+    await waitFor(() => ran.length > 1, "running what waited");
     expect(ran).toEqual(["first", "リモートの本文"]);
   });
 
@@ -195,16 +190,32 @@ describe("remote work during IME composition", () => {
     });
     sync.runWhenNotComposing(() => ran.push("second"));
 
-    endComposition(view);
-    await wait(0);
+    setComposing(view, false);
+    await waitFor(() => ran.length > 0, "running the first task");
     expect(ran).toEqual(["first"]);
 
-    endComposition(view);
-    await wait(0);
+    setComposing(view, false);
+    await waitFor(() => ran.length > 1, "running the second task");
     expect(ran).toEqual(["first", "second"]);
   });
 
-  it("catches up on the next edit when the browser sent no compositionend", async () => {
+  it("keeps the text the composition was committed with", async () => {
+    const sync = renderSync();
+    const { view, text } = mountView(sync, "一行目\n下書き");
+    const line = view.contentDOM.querySelectorAll(".cm-line")[1]?.firstChild as Text;
+    view.contentDOM.dispatchEvent(new Event("compositionstart"));
+    line.data = "下書きあ";
+    await waitFor(() => view.composing, "composing");
+    sync.runWhenNotComposing(() => sync.applyRemoteBody(text().replace("一行目", "別の端末")));
+
+    line.data = "下書き亜";
+    view.contentDOM.dispatchEvent(new Event("compositionend"));
+    await waitFor(() => text().includes("別の端末"), "applying the remote body");
+
+    expect(text()).toBe("別の端末\n下書き亜");
+  });
+
+  it("catches up on the next edit without waiting for the next check", async () => {
     const sync = renderSync();
     const { view, text } = mountView(sync, "本文");
     setComposing(view, true);
