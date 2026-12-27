@@ -531,8 +531,7 @@ describe("writing commits and refs", () => {
     });
   }
 
-  /** Lets the pauses between writes pass on the fake clock; signing in takes real time. */
-  async function settle<T>(writing: Promise<T>): Promise<T> {
+  async function advanceClockUntilSettled<T>(writing: Promise<T>): Promise<T> {
     let settled = false;
     const done = () => {
       settled = true;
@@ -541,7 +540,6 @@ describe("writing commits and refs", () => {
 
     while (!settled) {
       await vi.advanceTimersByTimeAsync(100);
-      await new Promise((resolve) => setImmediate(resolve));
     }
     return writing;
   }
@@ -549,7 +547,7 @@ describe("writing commits and refs", () => {
   it("changes only the given files on top of the parent, and deletes the ones without text", async () => {
     const { gateway, requests } = connectWrites();
 
-    const oid = await settle(
+    const oid = await advanceClockUntilSettled(
       gateway.createCommit({
         parentOid: "parent",
         message: "Save",
@@ -577,7 +575,9 @@ describe("writing commits and refs", () => {
   it("keeps the parent's tree when the commit changes no file", async () => {
     const { gateway, requests } = connectWrites();
 
-    await settle(gateway.createCommit({ parentOid: "parent", message: "Empty", files: [] }));
+    await advanceClockUntilSettled(
+      gateway.createCommit({ parentOid: "parent", message: "Empty", files: [] }),
+    );
 
     expect(requests.some(({ url }) => url.endsWith("/git/trees"))).toBe(false);
     expect(requests.at(-1)?.body).toEqual({
@@ -594,7 +594,7 @@ describe("writing commits and refs", () => {
       { name: "refs/history/blog/a.md", beforeOid: "0", afterOid: "new" },
     ];
 
-    await settle(gateway.updateRefs(updates));
+    await advanceClockUntilSettled(gateway.updateRefs(updates));
 
     expect(requests.at(-1)?.method).toBe("POST");
     const mutation = requests.at(-1)?.body;
@@ -628,7 +628,9 @@ describe("writing commits and refs", () => {
     });
     const commit = () => gateway.createCommit({ parentOid: null, message: "Save", files: [] });
 
-    const results = await settle(Promise.allSettled([commit(), commit(), commit()]));
+    const results = await advanceClockUntilSettled(
+      Promise.allSettled([commit(), commit(), commit()]),
+    );
 
     expect(results.map(({ status }) => status)).toEqual(["rejected", "fulfilled", "fulfilled"]);
     const [first = 0, second = 0, third = 0] = requests
