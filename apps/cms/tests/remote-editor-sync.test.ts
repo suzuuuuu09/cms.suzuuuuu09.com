@@ -103,6 +103,12 @@ describe("applying a remote body to the open editor", () => {
       after: "b😀",
       change: { from: 0, to: 1, insert: "b" },
     },
+    "all text removed": { before: "本文", after: "", change: { from: 0, to: 2, insert: "" } },
+    "text added to an empty body": {
+      before: "",
+      after: "本文",
+      change: { from: 0, to: 0, insert: "本文" },
+    },
   };
 
   for (const [name, { before, after, change }] of Object.entries(cases)) {
