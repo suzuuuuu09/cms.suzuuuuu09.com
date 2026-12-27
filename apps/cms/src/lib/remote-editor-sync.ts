@@ -2,6 +2,8 @@ import { Transaction } from "@codemirror/state";
 import { EditorView, ViewPlugin } from "@codemirror/view";
 import { useCallback, useMemo, useRef } from "react";
 
+const COMPOSITION_CHECK_INTERVAL_MS = 100;
+
 function isHighSurrogate(code: number): boolean {
   return code >= 0xd800 && code <= 0xdbff;
 }
@@ -63,11 +65,23 @@ export function useRemoteEditorSync() {
   // it runs, but a discard's body patch and a later merge are not the same work.
   const deferredTasksRef = useRef<Array<() => void>>([]);
   const applyingRemoteRef = useRef(false);
+  const compositionCheckRef = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   const flushDeferredTasks = useCallback(() => {
     const view = editorViewRef.current;
     while (view && !view.composing && deferredTasksRef.current.length > 0) {
       deferredTasksRef.current.shift()?.();
+    }
+
+    // Not driven by compositionend: Android Chrome never sends it to the
+    // editor's DOM, and elsewhere it can arrive before CodeMirror has read the
+    // committed text, which a patch dispatched at that point would drop.
+    clearTimeout(compositionCheckRef.current);
+    if (view?.composing && deferredTasksRef.current.length > 0) {
+      compositionCheckRef.current = setTimeout(
+        () => flushRef.current(),
+        COMPOSITION_CHECK_INTERVAL_MS,
+      );
     }
   }, []);
 
@@ -106,10 +120,6 @@ export function useRemoteEditorSync() {
     () =>
       ViewPlugin.define((view) => {
         editorViewRef.current = view;
-        const onCompositionEnd = () => {
-          queueMicrotask(() => flushRef.current());
-        };
-        view.contentDOM.addEventListener("compositionend", onCompositionEnd);
         if (deferredTasksRef.current.length > 0 && !view.composing) {
           queueMicrotask(() => flushRef.current());
         }
@@ -120,7 +130,6 @@ export function useRemoteEditorSync() {
             }
           },
           destroy() {
-            view.contentDOM.removeEventListener("compositionend", onCompositionEnd);
             if (editorViewRef.current === view) {
               editorViewRef.current = null;
             }

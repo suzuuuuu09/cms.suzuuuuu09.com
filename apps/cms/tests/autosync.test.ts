@@ -503,11 +503,10 @@ describe("ArticleEditor autosync and protections", () => {
     expect(mounted.handle.getMarkdown()).toBe("CLI更新\n");
 
     Object.defineProperty(mounted.view, "composing", { configurable: true, get: () => false });
-    await act(async () => {
-      mounted.view.contentDOM.dispatchEvent(new Event("compositionend", { bubbles: true }));
-      await wait(20);
-    });
-    expect(mounted.handle.getMarkdown()).toBe("CLI再更新\n");
+    await waitFor(
+      () => mounted.handle.getMarkdown() === "CLI再更新\n",
+      "applying the deferred remote update",
+    );
     expect(patchCalls).toHaveLength(0);
   });
 
