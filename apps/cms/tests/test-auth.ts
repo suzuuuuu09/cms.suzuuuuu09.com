@@ -14,6 +14,7 @@ const TEST_KID = "test-key-1";
 
 export interface SignAccessJwtOptions {
   privateKey?: CryptoKey;
+  alg?: "ES256" | "RS256";
   issuer?: string;
   aud?: string | string[];
   email?: string;
@@ -84,7 +85,7 @@ export function useTestAuth(overrides: TestAuthOptions = {}): TestAuth {
 
     const options = typeof audOrOptions === "string" ? { aud: audOrOptions, email } : audOrOptions;
     const builder = new SignJWT(options.email !== undefined ? { email: options.email } : {})
-      .setProtectedHeader({ alg: "ES256", kid: TEST_KID, typ: "JWT" })
+      .setProtectedHeader({ alg: options.alg ?? "ES256", kid: TEST_KID, typ: "JWT" })
       .setIssuer(options.issuer ?? issuer)
       .setIssuedAt()
       .setExpirationTime(options.expiresIn ?? "1h");

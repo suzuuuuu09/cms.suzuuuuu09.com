@@ -2,7 +2,13 @@ import type { CmsApiHttpError } from "@cms/api-contract/schemas";
 import type { CmsApiPrincipal } from "@cms/api-contract/server";
 import { describe, expect, it } from "vite-plus/test";
 import { createMockArticleHandlers } from "@/server/mock/article-store";
-import { type MainArticleText, preparePublication, prepareUnpublish } from "@/server/publication";
+import {
+  deployStatusFromRuns,
+  mainReferenceEntries,
+  type MainArticleText,
+  preparePublication,
+  prepareUnpublish,
+} from "@/server/publication";
 
 const web: CmsApiPrincipal = { actor: "web", email: "owner@example.com", aud: "web-aud" };
 const NOW = new Date("2026-12-10T00:00:00.000Z");
@@ -80,6 +86,21 @@ describe("publication transitions", () => {
     expect(after).toHaveLength(before.length + 1);
   });
 
+  it("updates a published article whose draft still says isPublish: false", () => {
+    const preparation = preparePublication({
+      id: "blog/live-post.md",
+      type: "blog",
+      frontmatterRaw: PUBLISHED_RAW.replace("isPublish: true", "isPublish: false"),
+      body: "Body.\n",
+      mainFrontmatterRaw: PUBLISHED_RAW,
+      mainArticles: [mainArticle("blog/live-post.md", PUBLISHED_RAW)],
+      now: NOW,
+    });
+
+    expect(preparation.action).toBe("update");
+    expect(preparation.frontmatterRaw).toBe(`${PUBLISHED_RAW}updateDate: ${TIMESTAMP}\n`);
+  });
+
   it("keeps the first publishDate when an unpublished article is published again", () => {
     const mainRaw = PUBLISHED_RAW.replace("isPublish: true", "isPublish: false");
     const preparation = preparePublication({
@@ -155,6 +176,89 @@ describe("publication transitions", () => {
     );
   });
 
+  describe("names the field to fix", () => {
+    const PRODUCT_RAW = "title: Product\nslug: product\nthumbnail: a.webp\n";
+    const cases: Array<
+      [field: string, type: MainArticleText["type"], id: string, frontmatterRaw: string]
+    > = [
+      ["title", "blog", "blog/a.md", DRAFT_RAW.replace("title: Draft Post", 'title: ""')],
+      ["slug", "blog", "blog/a.md", DRAFT_RAW.replace("slug: draft-post", 'slug: ""')],
+      ["tags", "blog", "blog/a.md", DRAFT_RAW.replace("tags:\n  - cms", "tags: cms")],
+      ["description", "blog", "blog/a.md", `${DRAFT_RAW}description: 1\n`],
+      ["category", "blog", "blog/a.md", DRAFT_RAW.replace("category: tech", "category: other")],
+      ["emoji", "blog", "blog/a.md", `${DRAFT_RAW}emoji: 1\n`],
+      ["careerDate", "blog", "blog/a.md", `${DRAFT_RAW}careerDate: 2026-01-01\n`],
+      ["publishDate", "blog", "blog/a.md", `${DRAFT_RAW}publishDate: someday\n`],
+      ["updateDate", "blog", "blog/a.md", `${DRAFT_RAW}updateDate: someday\n`],
+      ["thumbnail", "product", "product/a.md", "title: Product\nslug: product\n"],
+      ["publishDate", "product", "product/a.md", `${PRODUCT_RAW}publishDate: someday\n`],
+      ["updateDate", "product", "product/a.md", `${PRODUCT_RAW}updateDate: someday\n`],
+      ["title", "page", "about.md", "title: 1\n"],
+    ];
+
+    for (const [field, type, id, frontmatterRaw] of cases) {
+      it(`${field} of a ${type}`, () => {
+        const { frontmatterIssues } = preparePublication({
+          id,
+          type,
+          frontmatterRaw,
+          body: "Body.\n",
+          mainArticles: [],
+          now: NOW,
+        });
+
+        expect(new Set(frontmatterIssues.map((issue) => issue.field))).toEqual(new Set([field]));
+        const messages = frontmatterIssues.map((issue) => issue.message);
+        expect(messages).toEqual([...new Set(messages)]);
+      });
+    }
+  });
+
+  it("points at the carousel and the item in it to fix", () => {
+    const { frontmatterIssues } = preparePublication({
+      id: "product/a.md",
+      type: "product",
+      frontmatterRaw: "title: Product\nslug: product\ncarousel: [a.webp, 1]\n",
+      body: "Body.\n",
+      mainArticles: [],
+      now: NOW,
+    });
+
+    expect(frontmatterIssues.map((issue) => issue.field)).toEqual(
+      expect.arrayContaining(["carousel", "carousel.1"]),
+    );
+  });
+
+  it("locks the slug once the article is live, even if main lacks publishedOnce", () => {
+    const issueFields = (mainFrontmatterRaw: string) =>
+      preparePublication({
+        id: "blog/draft-post.md",
+        type: "blog",
+        frontmatterRaw: DRAFT_RAW.replace("slug: draft-post", "slug: renamed"),
+        body: "Body.\n",
+        mainFrontmatterRaw,
+        mainArticles: [],
+        now: NOW,
+      }).frontmatterIssues.map((issue) => issue.field);
+
+    const live = DRAFT_RAW.replace("isPublish: false", "isPublish: true");
+    expect(issueFields(live)).toContain("slug");
+    expect(issueFields(DRAFT_RAW)).not.toContain("slug");
+  });
+
+  it("accepts a product with a thumbnail", () => {
+    const preparation = preparePublication({
+      id: "product/a.md",
+      type: "product",
+      frontmatterRaw: "title: Product\nslug: product\nthumbnail: a.webp\n",
+      body: "Body.\n",
+      mainArticles: [],
+      now: NOW,
+    });
+
+    expect(preparation.frontmatterIssues).toEqual([]);
+  });
+
   it("keeps reference problems out of the frontmatter issues", () => {
     const preparation = preparePublication({
       id: "blog/draft-post.md",
@@ -175,6 +279,89 @@ describe("publication transitions", () => {
       { code: "reference.unresolved", target: "missing" },
       { code: "reference.draft", target: "other-draft" },
     ]);
+  });
+});
+
+describe("articles on main as reference targets", () => {
+  it("falls back to the file name for a missing slug, and treats fixed pages as published", () => {
+    const entries = mainReferenceEntries([
+      mainArticle("blog/live-post.md", PUBLISHED_RAW),
+      mainArticle("blog/notes.mdx-tips.md", "isPublish: false\n"),
+      mainArticle("about.md", "title: About\n", "page"),
+    ]);
+
+    expect(entries).toEqual([
+      {
+        collection: "blog",
+        filePath: "blog/live-post.md",
+        basename: "live-post.md",
+        slug: "live-post",
+        title: "Live Post",
+        isPublish: true,
+      },
+      {
+        collection: "blog",
+        filePath: "blog/notes.mdx-tips.md",
+        basename: "notes.mdx-tips.md",
+        slug: "notes.mdx-tips",
+        title: "",
+        isPublish: false,
+      },
+      {
+        collection: "page",
+        filePath: "about.md",
+        basename: "about.md",
+        slug: "about",
+        title: "About",
+        isPublish: true,
+      },
+    ]);
+  });
+});
+
+describe("deploy status of a published commit (ADR-083)", () => {
+  const run = (status: string, conclusion: string | null, htmlUrl = "https://example.com/run") => ({
+    status,
+    conclusion,
+    htmlUrl,
+  });
+
+  it("is unknown when the runs cannot be read", () => {
+    expect(deployStatusFromRuns(null)).toEqual({ status: "unknown", runUrl: null });
+  });
+
+  it("is pending until every run has completed", () => {
+    const pending = { status: "pending", runUrl: null };
+
+    expect(deployStatusFromRuns([])).toEqual(pending);
+    expect(deployStatusFromRuns([run("completed", "failure"), run("in_progress", null)])).toEqual(
+      pending,
+    );
+  });
+
+  it("is success when every run succeeded or was not needed", () => {
+    const runs = ["success", "skipped", "neutral"].map((conclusion) =>
+      run("completed", conclusion),
+    );
+
+    expect(deployStatusFromRuns(runs)).toEqual({ status: "success", runUrl: null });
+  });
+
+  it("is failure with the link to the first run that failed", () => {
+    const runs = [
+      run("completed", "success", "https://example.com/1"),
+      run("completed", "cancelled", "https://example.com/2"),
+      run("completed", "failure", "https://example.com/3"),
+    ];
+
+    expect(deployStatusFromRuns(runs)).toEqual({
+      status: "failure",
+      runUrl: "https://example.com/2",
+    });
+    expect(deployStatusFromRuns([run("completed", null, "")])).toEqual({
+      status: "failure",
+      runUrl: null,
+    });
   });
 });
 

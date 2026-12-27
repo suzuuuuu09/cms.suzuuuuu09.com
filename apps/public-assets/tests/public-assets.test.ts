@@ -69,7 +69,7 @@ async function startWorker() {
   return started;
 }
 
-async function seed(started: Miniflare, key: string, text: string, contentType: string) {
+async function seed(started: Miniflare, key: string, text: string, contentType?: string) {
   const res = await started.dispatchFetch("http://localhost/__seed", {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -262,6 +262,138 @@ describe("public asset delivery worker (ADR-084)", () => {
     expect(await counts(started)).toEqual({ gets: [], heads: [] });
   });
 
+  it("answers every form of a single range alike from the bucket and from the cache", async () => {
+    const started = await startWorker();
+    const text = "0123456789ABCDEF";
+    const url = assetUrl("clip-1700000000000.mp4");
+    await seed(started, "assets/clip-1700000000000.mp4", text, "video/mp4");
+    const cases: Array<[range: string, start: number, end: number]> = [
+      ["bytes=0-0", 0, 0],
+      ["bytes=15-15", 15, 15],
+      ["bytes=3-3", 3, 3],
+      ["bytes=0-", 0, 15],
+      ["bytes=12-99", 12, 15],
+      ["bytes=-1", 15, 15],
+      ["BYTES=4-9", 4, 9],
+    ];
+
+    async function expectRanges(source: "bucket" | "cache") {
+      for (const [range, start, end] of cases) {
+        for (const method of ["GET", "HEAD"]) {
+          const label = `${method} ${range} from the ${source}`;
+          const res = await started.dispatchFetch(url, { method, headers: { Range: range } });
+
+          expect(res.status, label).toBe(206);
+          expect(res.headers.get("accept-ranges"), label).toBe("bytes");
+          expect(res.headers.get("content-range"), label).toBe(`bytes ${start}-${end}/16`);
+          // workerd sends the span cut from the cached stream chunked, so without a length.
+          if (source === "bucket" || method === "HEAD") {
+            expect(res.headers.get("content-length"), label).toBe(String(end - start + 1));
+          }
+          expect(await res.text(), label).toBe(method === "HEAD" ? "" : text.slice(start, end + 1));
+        }
+      }
+    }
+
+    await expectRanges("bucket");
+    await (await started.dispatchFetch(url)).text();
+    await resetCounts(started);
+    await expectRanges("cache");
+    expect((await counts(started)).gets).toEqual([]);
+  });
+
+  it("serves the whole file for a Range header it cannot use", async () => {
+    const started = await startWorker();
+    const filename = "clip-1700000000000.mp4";
+    await seed(started, `assets/${filename}`, "0123456789", "video/mp4");
+
+    for (const range of ["bytes=-", "bytes=9-1", "bytes=-0", "bytes=0-1,3-4", "items=0-1"]) {
+      const res = await started.dispatchFetch(assetUrl(filename), { headers: { Range: range } });
+
+      expect(res.status, range).toBe(200);
+      expect(res.headers.get("accept-ranges"), range).toBe("bytes");
+      expect(await res.text(), range).toBe("0123456789");
+    }
+  });
+
+  it("cuts a range out of a large cached video that arrives in many chunks", async () => {
+    const started = await startWorker();
+    const filename = "long-1700000000000.mp4";
+    const text = Array.from({ length: 40_000 }, (_, i) => String(i).padStart(6, "0")).join("");
+    await seed(started, `assets/${filename}`, text, "video/mp4");
+    await (await started.dispatchFetch(assetUrl(filename))).text();
+
+    for (const [start, end] of [
+      [0, 9],
+      [100_003, 180_007],
+      [239_990, 239_999],
+    ] as const) {
+      const res = await started.dispatchFetch(assetUrl(filename), {
+        headers: { Range: `bytes=${start}-${end}` },
+      });
+
+      expect(res.status).toBe(206);
+      expect((await res.text()) === text.slice(start, end + 1), `${start}-${end}`).toBe(true);
+    }
+  });
+
+  it("answers a Range from a cached entry that does not say its length", async () => {
+    const started = await startWorker();
+    const url = assetUrl("clip-1700000000000.mp4");
+    await started.dispatchFetch("http://localhost/__cache-without-length", {
+      method: "POST",
+      body: JSON.stringify({ url, text: "0123456789" }),
+    });
+    await resetCounts(started);
+
+    const ranged = await started.dispatchFetch(url, { headers: { Range: "bytes=2-4" } });
+    expect(ranged.status).toBe(206);
+    expect(ranged.headers.get("content-range")).toBe("bytes 2-4/10");
+    expect(ranged.headers.get("content-length")).toBe("3");
+    expect(await ranged.text()).toBe("234");
+
+    const head = await started.dispatchFetch(url, {
+      method: "HEAD",
+      headers: { Range: "bytes=2-4" },
+    });
+    expect(head.status).toBe(206);
+    expect(await head.text()).toBe("");
+
+    const outside = await started.dispatchFetch(url, { headers: { Range: "bytes=10-" } });
+    expect(outside.status).toBe(416);
+    expect(outside.headers.get("content-range")).toBe("bytes */10");
+    expect((await counts(started)).gets).toEqual([]);
+  });
+
+  it("takes the content type from the extension only when the object has none", async () => {
+    const started = await startWorker();
+    const types: Record<string, string | null> = {
+      "a.avif": "image/avif",
+      "a.gif": "image/gif",
+      "a.jpeg": "image/jpeg",
+      "a.jpg": "image/jpeg",
+      "a.mp4": "video/mp4",
+      "a.png": "image/png",
+      "a.svg": "image/svg+xml",
+      "a.webm": "video/webm",
+      "a.webp": "image/webp",
+      "photo.v2.PNG": "image/png",
+      "a.bin": null,
+      webp: null,
+    };
+
+    for (const [filename, contentType] of Object.entries(types)) {
+      await seed(started, `assets/${filename}`, "body");
+      const res = await started.dispatchFetch(assetUrl(filename));
+
+      expect(res.headers.get("content-type"), filename).toBe(contentType);
+    }
+
+    await seed(started, "assets/stored.png", "body", "image/webp");
+    const stored = await started.dispatchFetch(assetUrl("stored.png"));
+    expect(stored.headers.get("content-type")).toBe("image/webp");
+  });
+
   it("answers an out-of-range Range on a cache miss with 416 and at most one read per request", async () => {
     const started = await startWorker();
     const filename = "clip-1700000000000.mp4";
@@ -382,6 +514,12 @@ describe("public asset delivery worker (ADR-084)", () => {
     const second = await started.dispatchFetch(assetUrl(filename));
     expect(second.status).toBe(404);
     expect(second.headers.get("cache-control")).toContain("max-age=60");
+    expect((await counts(started)).gets).toEqual([key]);
+
+    const ranged = await started.dispatchFetch(assetUrl(filename), {
+      headers: { Range: "bytes=0-1" },
+    });
+    expect(ranged.status).toBe(404);
     expect((await counts(started)).gets).toEqual([key]);
   });
 

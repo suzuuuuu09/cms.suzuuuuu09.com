@@ -511,6 +511,35 @@ describe("ArticleEditor autosync and protections", () => {
     expect(patchCalls).toHaveLength(0);
   });
 
+  it("still saves typing that follows a remote update", async () => {
+    const id = "blog/typing-after-remote.md";
+    await clearUnsyncedChange(id);
+    const { client, patchCalls } = createFakeClient(async (input) =>
+      jsonOk(makeDoc({ id, body: String(input.body), revision: "rev-3" })),
+    );
+    const props = {
+      articleId: id,
+      articleType: "blog" as const,
+      client,
+      syncTimings: FAST_TIMINGS,
+    };
+    const mounted = await mountEditor({
+      ...props,
+      remote: makeDoc({ id, body: "最初\n", revision: "rev-1" }),
+    });
+
+    await mounted.rerender({
+      ...props,
+      remote: makeDoc({ id, body: "CLI更新\n", revision: "rev-2" }),
+    });
+    await typeAtEnd(mounted.view, "続き");
+    await waitFor(() => patchCalls.length > 0, "saving the typing");
+
+    expect(patchCalls).toEqual([
+      expect.objectContaining({ body: "CLI更新\n続き", revision: "rev-2" }),
+    ]);
+  });
+
   it("warns when another tab edits the same article and clears the warning once synced", async () => {
     const id = "blog/multitab.md";
     await clearUnsyncedChange(id);
