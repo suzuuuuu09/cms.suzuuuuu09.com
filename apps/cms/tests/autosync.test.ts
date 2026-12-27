@@ -511,6 +511,35 @@ describe("ArticleEditor autosync and protections", () => {
     expect(patchCalls).toHaveLength(0);
   });
 
+  it("still saves typing that follows a remote update", async () => {
+    const id = "blog/typing-after-remote.md";
+    await clearUnsyncedChange(id);
+    const { client, patchCalls } = createFakeClient(async (input) =>
+      jsonOk(makeDoc({ id, body: String(input.body), revision: "rev-3" })),
+    );
+    const props = {
+      articleId: id,
+      articleType: "blog" as const,
+      client,
+      syncTimings: FAST_TIMINGS,
+    };
+    const mounted = await mountEditor({
+      ...props,
+      remote: makeDoc({ id, body: "最初\n", revision: "rev-1" }),
+    });
+
+    await mounted.rerender({
+      ...props,
+      remote: makeDoc({ id, body: "CLI更新\n", revision: "rev-2" }),
+    });
+    await typeAtEnd(mounted.view, "続き");
+    await waitFor(() => patchCalls.length > 0, "saving the typing");
+
+    expect(patchCalls).toEqual([
+      expect.objectContaining({ body: "CLI更新\n続き", revision: "rev-2" }),
+    ]);
+  });
+
   it("warns when another tab edits the same article and clears the warning once synced", async () => {
     const id = "blog/multitab.md";
     await clearUnsyncedChange(id);
@@ -994,22 +1023,6 @@ describe("ArticleEditor autosync and protections", () => {
     await typeAtEnd(view, "再入力");
     await act(() => wait(FAST_TIMINGS.remoteSaveDelayMs + 40));
     expect(patchCalls.at(-1)?.body).toBe(`${remote.body}再入力`);
-  });
-
-  it("records text typed after a change arrived from another device", async () => {
-    const id = "blog/type-after-remote.md";
-    await clearUnsyncedChange(id);
-    const props = { articleId: id, articleType: "blog" as const, syncTimings: FAST_TIMINGS };
-    const editor = await mountEditor({ ...props, remote: makeDoc({ id, body: "元\n" }) });
-    await editor.rerender({
-      ...props,
-      remote: makeDoc({ id, body: "別端末\n", revision: "rev-2" }),
-    });
-
-    await typeAtEnd(editor.view, "続き");
-    await act(() => wait(FAST_TIMINGS.localSaveMaxWaitMs + 40));
-
-    expect((await loadUnsyncedChange(id))?.body).toBe("別端末\n続き");
   });
 
   it("does not let undo revert a change that arrived from another device", async () => {

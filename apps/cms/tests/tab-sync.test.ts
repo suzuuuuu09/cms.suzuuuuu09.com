@@ -1,15 +1,39 @@
 import type { ArticleDocument } from "@cms/api-contract/schemas";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { createTabSync, type TabSyncClient, type TabSyncMessage } from "@/lib/tab-sync";
-import { wait, waitFor } from "./test-utils";
+import { waitFor } from "./test-utils";
 
-const ARTICLE_ID = "blog/tab-sync.md";
+const ARTICLE_ID = "blog/shared.md";
+const CHANNEL = "cms-article-sync";
+
+const openTabs: TabSyncClient[] = [];
+
+afterEach(() => {
+  for (const tab of openTabs.splice(0)) {
+    tab.close();
+  }
+  vi.unstubAllGlobals();
+});
+
+function openTab() {
+  const received: TabSyncMessage[] = [];
+  const client = createTabSync((message) => received.push(message));
+  openTabs.push(client);
+
+  return { client, received };
+}
+
+function receivedCount(received: TabSyncMessage[], count: number) {
+  return waitFor(() => received.length >= count, `receiving ${count} messages`, {
+    tick: () => new Promise((resolve) => setTimeout(resolve, 5)),
+  });
+}
 
 const savedDoc: ArticleDocument = {
   id: ARTICLE_ID,
   type: "blog",
-  slug: "tab-sync",
-  title: "タブ連携",
+  slug: "shared",
+  title: "Shared",
   tags: [],
   status: "draft",
   hasDraft: true,
@@ -18,115 +42,92 @@ const savedDoc: ArticleDocument = {
   updatedAt: "2026-12-06T00:00:00.000Z",
   updatedBy: "web",
   body: "保存した本文\n",
-  frontmatterRaw: "title: タブ連携\n",
+  frontmatterRaw: "title: Shared\n",
   ref: "draft",
 };
 
-const cleanups: Array<() => void> = [];
-
-afterEach(() => {
-  for (const cleanup of cleanups.splice(0)) {
-    cleanup();
-  }
-  vi.unstubAllGlobals();
-});
-
-function openTab() {
-  const received: TabSyncMessage[] = [];
-  const tab = createTabSync((message) => received.push(message));
-  cleanups.push(() => tab.close());
-
-  return { tab, received };
-}
-
-async function waitForMessages(received: TabSyncMessage[], count: number) {
-  await waitFor(() => received.length >= count, `${count} message(s) from another tab`, {
-    tick: () => wait(5),
-  });
-}
-
-describe("tabs that have the same article open", () => {
-  it.each<[string, (tab: TabSyncClient) => void, Record<string, unknown>]>([
-    ["it opened the article", (tab) => tab.postOpened(ARTICLE_ID), { type: "opened" }],
-    [
-      "it holds unsynced text",
-      (tab) => tab.postPresence(ARTICLE_ID, true),
-      { type: "presence", hasUnsynced: true },
-    ],
-    [
-      "it holds no unsynced text",
-      (tab) => tab.postPresence(ARTICLE_ID, false),
-      { type: "presence", hasUnsynced: false },
-    ],
-    ["it was typed into", (tab) => tab.postLocalEdit(ARTICLE_ID), { type: "local-edit" }],
-    ["it saved the article", (tab) => tab.postSynced(savedDoc), { type: "synced", doc: savedDoc }],
-    ["it dropped its edits", (tab) => tab.postCleared(ARTICLE_ID), { type: "cleared" }],
-    ["it closed the article", (tab) => tab.postClosed(ARTICLE_ID), { type: "closed" }],
-  ])("hear from a tab that %s", async (_name, post, expected) => {
-    const { tab } = openTab();
-    const { received } = openTab();
-
-    post(tab);
-    await waitForMessages(received, 1);
-
-    expect(received).toEqual([{ tabId: tab.tabId, articleId: ARTICLE_ID, ...expected }]);
-  });
-
-  it("ignore malformed messages and messages carrying their own id", async () => {
-    const { tab, received } = openTab();
-    const channel = new BroadcastChannel("cms-article-sync");
-    cleanups.push(() => channel.close());
-    const fromOtherTab = { type: "local-edit", tabId: "other-tab", articleId: ARTICLE_ID };
-
-    channel.postMessage(null);
-    channel.postMessage("local-edit");
-    channel.postMessage({ type: "local-edit", tabId: tab.tabId, articleId: ARTICLE_ID });
-    channel.postMessage(fromOtherTab);
-    await waitForMessages(received, 1);
-
-    expect(received).toEqual([fromOtherTab]);
-  });
-
-  it("stop hearing from the others once closed", async () => {
-    const closed = openTab();
-    const open = openTab();
+describe("tab sync", () => {
+  it("tells the other tab what happened, to which article, and in which tab, in order", async () => {
     const sender = openTab();
-    closed.tab.close();
+    const other = openTab();
+    const { tabId } = sender.client;
 
-    sender.tab.postSynced(savedDoc);
-    await waitForMessages(open.received, 1);
+    sender.client.postOpened(ARTICLE_ID);
+    sender.client.postPresence(ARTICLE_ID, true);
+    sender.client.postPresence(ARTICLE_ID, false);
+    sender.client.postLocalEdit(ARTICLE_ID);
+    sender.client.postSynced(savedDoc);
+    sender.client.postCleared(ARTICLE_ID);
+    sender.client.postClosed(ARTICLE_ID);
+    await receivedCount(other.received, 7);
+
+    expect(other.received).toEqual([
+      { type: "opened", tabId, articleId: ARTICLE_ID },
+      { type: "presence", tabId, articleId: ARTICLE_ID, hasUnsynced: true },
+      { type: "presence", tabId, articleId: ARTICLE_ID, hasUnsynced: false },
+      { type: "local-edit", tabId, articleId: ARTICLE_ID },
+      { type: "synced", tabId, articleId: ARTICLE_ID, doc: savedDoc },
+      { type: "cleared", tabId, articleId: ARTICLE_ID },
+      { type: "closed", tabId, articleId: ARTICLE_ID },
+    ]);
+    expect(sender.received).toEqual([]);
+  });
+
+  it("ignores its own tab id and anything that is not a message object", async () => {
+    const tab = openTab();
+    const raw = new BroadcastChannel(CHANNEL);
+
+    try {
+      raw.postMessage(null);
+      raw.postMessage("opened");
+      raw.postMessage({ type: "local-edit", tabId: tab.client.tabId, articleId: ARTICLE_ID });
+      raw.postMessage({ type: "opened", tabId: "another-tab", articleId: ARTICLE_ID });
+      await receivedCount(tab.received, 1);
+    } finally {
+      raw.close();
+    }
+
+    expect(tab.received).toEqual([{ type: "opened", tabId: "another-tab", articleId: ARTICLE_ID }]);
+  });
+
+  it("hears nothing after closing, and may still post without throwing", async () => {
+    const closed = openTab();
+    const other = openTab();
+    const sender = openTab();
+    closed.client.close();
+
+    sender.client.postOpened(ARTICLE_ID);
+    await receivedCount(other.received, 1);
 
     expect(closed.received).toEqual([]);
+    expect(() => closed.client.postClosed(ARTICLE_ID)).not.toThrow();
   });
 
-  it.each([
-    ["crypto.randomUUID", {}],
-    ["crypto", undefined],
-  ])("still tell each other apart without %s", async (_name, crypto) => {
-    vi.stubGlobal("crypto", crypto);
-    const first = openTab();
-    const second = openTab();
+  it("gives each tab its own id, also where crypto.randomUUID is unavailable", () => {
+    expect(openTab().client.tabId).not.toBe(openTab().client.tabId);
 
-    first.tab.postLocalEdit(ARTICLE_ID);
-    second.tab.postLocalEdit(ARTICLE_ID);
-    await waitForMessages(first.received, 1);
-    await waitForMessages(second.received, 1);
+    for (const crypto of [undefined, {}]) {
+      vi.stubGlobal("crypto", crypto);
+      const first = openTab().client.tabId;
+      const second = openTab().client.tabId;
 
-    expect(first.received[0]?.tabId).toBe(second.tab.tabId);
-    expect(second.received[0]?.tabId).toBe(first.tab.tabId);
+      expect(first).toMatch(/^tab-[0-9a-z]+$/);
+      expect(second).not.toBe(first);
+    }
   });
-});
 
-it("opens and closes an article in a browser without BroadcastChannel", () => {
-  vi.stubGlobal("BroadcastChannel", undefined);
-  const { tab, received } = openTab();
+  it("keeps the editor usable where BroadcastChannel is unavailable", () => {
+    vi.stubGlobal("BroadcastChannel", undefined);
+    const { client, received } = openTab();
 
-  tab.postOpened(ARTICLE_ID);
-  tab.postPresence(ARTICLE_ID, true);
-  tab.postLocalEdit(ARTICLE_ID);
-  tab.postSynced(savedDoc);
-  tab.postCleared(ARTICLE_ID);
-  tab.postClosed(ARTICLE_ID);
+    client.postOpened(ARTICLE_ID);
+    client.postPresence(ARTICLE_ID, true);
+    client.postLocalEdit(ARTICLE_ID);
+    client.postSynced(savedDoc);
+    client.postCleared(ARTICLE_ID);
+    client.postClosed(ARTICLE_ID);
 
-  expect(received).toEqual([]);
+    expect(client.tabId).not.toBe("");
+    expect(received).toEqual([]);
+  });
 });
