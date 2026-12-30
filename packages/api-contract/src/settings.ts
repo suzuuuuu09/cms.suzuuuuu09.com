@@ -217,7 +217,7 @@ export type CmsSettings = z.infer<typeof cmsSettingsSchema>;
 const { schemaVersion, image, textlint } = cmsSettingsSchema.shape;
 
 /**
- * What an installed CLI reads (ADR-120). It can be older than the server, so
+ * What an installed CLI reads (ADR-121). It can be older than the server, so
  * unknown items and other blocks are ignored; an incompatible change raises
  * `schemaVersion`. Rule names stay unchecked because the server validated them
  * and the worker skips the ones it does not bundle.

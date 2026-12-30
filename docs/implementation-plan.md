@@ -70,7 +70,7 @@
 - ブラウザでのtextlintによる校正（R-11、ADR-078）は、script-compilerで生成したWeb Workerを入力停止1秒後に実行してCodeMirrorに警告を表示する形までDOMテストで実装した（実ブラウザ未検証）。
 - 設定画面でのルール変更（R-27）もDOMテストまで実装した（実ブラウザ未検証）。
 - CLIのローカル校正（`cms article lint`。[ADR-081](decisions/081-cli-local-lint.md)）も、偽物の校正器に置き換えた単体テストと、生成した実ワーカーをNodeで動かす確認まで実装した（macOS・WSLでの動作と起動時間は未検証）。
-- CLIの設定の読み取りの緩和、`cms doctor`、`article list --has-draft`、`article get --meta-only` / `--output`、`article lint --formatted`（[ADR-120](decisions/120-cli-tolerant-settings-and-doctor.md)）を単体テストまで実装した（本番のAPIで確かめたのは `cms doctor` だけ）。
+- CLIの設定の読み取りの緩和、`cms doctor`、`article list --has-draft`、`article get --meta-only` / `--output`、`article lint --formatted`（[ADR-121](decisions/121-cli-tolerant-settings-and-doctor.md)）を単体テストまで実装した（本番のAPIで確かめたのは `cms doctor` だけ）。
 
 ### Phase 5・6
 

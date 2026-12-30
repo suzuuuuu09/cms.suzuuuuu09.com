@@ -361,7 +361,7 @@ describe("command line", () => {
 
     const result = await cms();
     expect(result).toMatchObject({ exitCode: 0, stderr: "" });
-    expect(result.stdout).toContain("使い方: cms");
+    expect(result.stdout).toContain("Usage: cms");
     expect(readToken).not.toHaveBeenCalled();
   });
 

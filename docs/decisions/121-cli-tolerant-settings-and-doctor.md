@@ -1,4 +1,4 @@
-# ADR-120: CLIは必要な設定だけを読み、環境の問題を `cms doctor` で確かめる
+# ADR-121: CLIは必要な設定だけを読み、環境の問題を `cms doctor` で確かめる
 
 ## Status
 

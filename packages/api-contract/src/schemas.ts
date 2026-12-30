@@ -80,7 +80,7 @@ export const listArticlesQuerySchema = z.object({
   type: articleTypeSchema.optional(),
   tag: z.string().max(100).optional(),
   status: articleStatusSchema.optional(),
-  /** Whether a draft is being worked on, published or not; `status` alone cannot tell (ADR-120). */
+  /** Whether a draft is being worked on, published or not; `status` alone cannot tell (ADR-121). */
   hasDraft: z.stringbool().optional(),
   /** Lists removed articles instead: IDs with history but no draft or main file (ADR-061). Web only. */
   removed: z.stringbool().optional(),
