@@ -136,7 +136,6 @@ describe("cmsSettingsSchema", () => {
   it("rejects textlint rule names outside the bundled defaults", () => {
     const cases: Array<Record<string, boolean>> = [
       { "unknown-rule": true },
-      // A bundled subrule name is still not a top-level rule.
       { "ja-no-mixed-period": false },
     ];
     for (const rules of cases) {
@@ -180,7 +179,6 @@ describe("cmsSettingsSchema", () => {
   });
 
   it("accepts options the initial settings do not set, whatever their type", () => {
-    // There is no per-rule schema to check unknown options against (ADR-073).
     const settings = defaultCmsSettings();
     settings.textlint.rules = {
       "preset-ja-technical-writing": {

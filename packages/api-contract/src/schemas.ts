@@ -84,7 +84,6 @@ export const listArticlesQuerySchema = z.object({
   hasDraft: z.stringbool().optional(),
   /** Lists removed articles instead: IDs with history but no draft or main file (ADR-061). Web only. */
   removed: z.stringbool().optional(),
-  /** Adds each article's body, so the web list can search it without another request (ADR-109). */
   includeBody: z.stringbool().optional(),
   limit: z.coerce.number().int().min(1).max(100).default(20),
   cursor: z.string().optional(),
@@ -120,7 +119,6 @@ const FIELD_TYPES = {
   emoji: ["blog"],
 } as const satisfies Record<string, readonly ArticleType[]>;
 
-/** Keeps a single-field edit from adding a field the article's type does not have (ADR-064). */
 function rejectFieldsOfOtherTypes(
   type: ArticleType,
   data: Partial<Record<keyof typeof FIELD_TYPES, unknown>>,
@@ -173,7 +171,6 @@ export const updateArticleInputSchema = z
     description: descriptionSchema.nullable().optional(),
     category: categorySchema.nullable().optional(),
     emoji: emojiSchema.nullable().optional(),
-    /** Web only: it can rewrite the fields publishing sets (ADR-064). */
     frontmatterRaw: z.string().max(100_000).optional(),
     body: z.string().max(1_000_000).optional(),
   })
@@ -242,7 +239,6 @@ export const referenceIssueSchema = z.object({
 });
 export type ReferenceIssue = z.infer<typeof referenceIssueSchema>;
 
-/** What publishing would do, checked without writing anything (ADR-082, ADR-083). Web only. */
 export const publicationCheckResultSchema = z.object({
   action: z.enum(["publish", "update", "page"]),
   frontmatterIssues: z.array(frontmatterIssueSchema),
@@ -262,7 +258,6 @@ export type GetDeployStatusQuery = z.infer<typeof getDeployStatusQuerySchema>;
 export const deployStatusSchema = z.enum(["pending", "success", "failure", "unknown"]);
 export type DeployStatus = z.infer<typeof deployStatusSchema>;
 
-/** The deploy state of one pushed commit, read live from GitHub Actions (ADR-083). Web only. */
 export const deployStatusResultSchema = z.object({
   status: deployStatusSchema,
   /** The first failed run's page; set only when the status is `failure` and the run has one. */
@@ -303,7 +298,6 @@ export type DiscardDraftInput = z.infer<typeof discardDraftInputSchema>;
 
 export const discardDraftResultSchema = z.object({
   id: articleIdSchema,
-  /** The lifecycle that was closed into its history ref (ADR-055). */
   lifecycleId: z.string(),
   /** What the article is after the discard: its main version, or `null` for a draft that never reached main. */
   article: articleDocumentSchema.nullable(),
@@ -337,7 +331,6 @@ export const versionSummarySchema = z.object({
   commit: z.string(),
   committedDate: z.string(),
   actor: actorTypeSchema,
-  /** The version a restore copied, from the `CMS-Restored-From` trailer. */
   restoredFrom: z.string().nullable(),
 });
 export type VersionSummary = z.infer<typeof versionSummarySchema>;
@@ -360,10 +353,6 @@ export const uploadAssetQuerySchema = z.object({
 });
 export type UploadAssetQuery = z.infer<typeof uploadAssetQuerySchema>;
 
-/**
- * Only the key's presence is checked here; its format is the store's to
- * reject, because the accepted shape is the one uploads create (ADR-069).
- */
 export const getAssetQuerySchema = z.object({
   key: z.string(),
 });
@@ -374,7 +363,6 @@ export const assetUploadResultSchema = z.object({
 });
 export type AssetUploadResult = z.infer<typeof assetUploadResultSchema>;
 
-/** Which bucket an indexed asset lives in (ADR-072); only `draft` is written yet. */
 export const assetScopeSchema = z.enum(["draft", "public"]);
 export type AssetScope = z.infer<typeof assetScopeSchema>;
 

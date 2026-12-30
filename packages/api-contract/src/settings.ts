@@ -2,24 +2,11 @@ import { z } from "zod";
 import textlintPresetsJson from "./textlint/textlint-presets.json";
 import textlintrcJson from "./textlint/textlintrc.json";
 
-// Settings synced between devices (ADR-066, ADR-073). Only these fields are
-// stored; credentials never belong here.
-
-/**
- * The bundled textlint defaults (ADR-044), shared by the settings schema,
- * the settings dialog, and the worker generation so the three cannot drift.
- * Only these top-level rule/preset keys can be overridden; anything else is
- * not in the generated worker and would be silently ignored there.
- */
 export const TEXTLINT_INITIAL_RULES = textlintrcJson.rules as unknown as Record<
   string,
   boolean | Record<string, unknown>
 >;
 
-/**
- * Subrules bundled in each preset of the initial settings, generated from
- * the installed preset packages by scripts/generate-textlint-presets.mjs.
- */
 export const TEXTLINT_PRESET_SUBRULES = textlintPresetsJson as unknown as Record<
   string,
   readonly string[]
@@ -38,13 +25,9 @@ function expectedTypeLabel(initial: unknown): string {
   if (initial === null) {
     return "null";
   }
-  return typeof initial; // "object" covers records here.
+  return typeof initial;
 }
 
-// Only the type shape of an option the initial settings already set is
-// checked (a string where the default is a number, say). Options the
-// initial settings do not set have no per-rule schema to check against, so
-// their types are intentionally left alone.
 function matchesInitialOptionType(value: unknown, initial: unknown): boolean {
   if (Array.isArray(initial)) {
     if (!Array.isArray(value)) {
@@ -88,10 +71,6 @@ function checkOptionsAgainstInitial(
   }
 }
 
-// The record shape alone would store a made-up subrule or a mistyped option
-// and let the worker silently ignore it, so the bundled names and the types
-// of options the initial settings set are enforced here on the server too:
-// a direct PUT /api/settings cannot bypass what the dialog checks.
 function validateTextlintRules(
   rules: Record<string, boolean | Record<string, unknown>>,
   ctx: z.RefinementCtx,
@@ -151,15 +130,11 @@ const textlintRulesRecordSchema = z.record(
 );
 export const textlintRulesSchema = textlintRulesRecordSchema.superRefine(validateTextlintRules);
 
-// The allowlist filter reads "/.../" as a regular expression, and a broken one
-// stops every rule, so only plain single-line phrases are accepted.
+// The allowlist filter reads "/.../" as a regular expression, and one that can
+// match an empty string never returns.
 export const textlintAllowSchema = z.array(z.string().regex(/^(?![/\s]).*\S$/));
 
-/**
- * The config layered over the generated worker's defaults, or null when there
- * is nothing to override. Overriding a filter replaces its options, so the
- * bundled patterns are repeated here.
- */
+/** Overriding a filter replaces its options, so the bundled patterns are repeated here. */
 export function textlintConfigOverride({ rules, allow = [] }: CmsSettings["textlint"]) {
   if (Object.keys(rules).length === 0 && allow.length === 0) {
     return null;
@@ -201,12 +176,9 @@ export const cmsSettingsSchema = z
         maxFps: z.number().int().min(1).max(120),
       })
       .strict(),
-    // `rules` keys are rule names, so it stays a record; only the wrapper is strict.
-    // The record itself is refined against the bundled defaults above.
     textlint: z
       .object({
         rules: textlintRulesSchema,
-        // Optional: settings saved before ADR-119 do not have it.
         allow: textlintAllowSchema.optional(),
       })
       .strict(),
@@ -248,7 +220,6 @@ export const DEFAULT_CMS_SETTINGS: CmsSettings = {
   },
 };
 
-/** Deep copy so callers cannot mutate the shared default. */
 export function defaultCmsSettings(): CmsSettings {
   return JSON.parse(JSON.stringify(DEFAULT_CMS_SETTINGS)) as CmsSettings;
 }
