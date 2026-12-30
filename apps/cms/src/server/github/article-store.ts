@@ -50,6 +50,7 @@ import {
   frontmatterForRestore,
   joinArticleFile,
   listPage,
+  listRemovedPage,
   type NewArticle,
   newDraftDocument,
   noDraft,
@@ -677,13 +678,7 @@ export function createGitHubArticleHandlers(
     ): Promise<{ items: ArticleListItem[]; meta: ListArticlesMeta }> {
       return translateErrors(async () => {
         if (query.removed) {
-          // Status, draft and tag describe live articles, so only keyword and type apply here.
-          return listPage(await removedDocuments(), {
-            ...query,
-            status: undefined,
-            hasDraft: undefined,
-            tag: undefined,
-          });
+          return listRemovedPage(await removedDocuments(), query);
         }
         const { articles } = await loadAll();
         return listPage(currentDocuments(articles), query);
