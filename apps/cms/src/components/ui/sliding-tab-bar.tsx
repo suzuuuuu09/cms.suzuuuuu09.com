@@ -12,20 +12,10 @@ interface SlidingTabBarProps {
   tabs: ReadonlyArray<SlidingTab>;
   value: string;
   onChange: (value: string) => void;
-  /** The scroll container (mask fades, overflow) around the tab row. */
   containerClassName?: string;
-  /** Extra classes for the relative row that carries the band. */
   innerClassName?: string;
 }
 
-/**
- * A tab row whose band slides from the old tab to the new one instead
- * of jumping. The band is a single aria-hidden element moved with
- * translateX/scaleX; measuring happens in a layout effect so the move starts
- * from the previous tab's place in the same frame. First placement and
- * resizes snap without animating. When a tab cannot be measured (a hidden
- * pane, happy-dom) the selected tab keeps its own border as the cue.
- */
 export function SlidingTabBar({
   ariaLabel,
   tabs,
@@ -40,8 +30,6 @@ export function SlidingTabBar({
   const [measurable, setMeasurable] = useState(false);
   const valueRef = useRef(value);
   valueRef.current = value;
-  // Whether the band has ever been placed: the first placement must snap,
-  // later selections slide.
   const placedRef = useRef(false);
 
   const measure = useCallback((instant: boolean) => {
@@ -75,8 +63,6 @@ export function SlidingTabBar({
     measure(!placedRef.current);
   }, [value, measure]);
 
-  // Width changes (pane toggled, window resized, fonts settling) re-place the
-  // band instantly rather than sliding it to a moving target.
   useEffect(() => {
     if (typeof ResizeObserver === "undefined") {
       return;
@@ -98,8 +84,6 @@ export function SlidingTabBar({
           <Button
             key={tab.value}
             size="sm"
-            // Ghost for both: a fill on the chosen tab would add a second cue
-            // on top of the band (ADR-088).
             variant="ghost"
             aria-pressed={value === tab.value}
             data-tab-value={tab.value}

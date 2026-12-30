@@ -16,11 +16,8 @@ import { cn } from "@/lib/utils";
 
 interface AssetPanelProps {
   client: CmsRpcClient;
-  /** Fetches run only while the tab is selected, so a closed panel never calls the API. */
   active: boolean;
-  /** Incremented after an editor upload so an open panel picks up the new asset. */
   refreshToken?: number;
-  /** Returns false when the reference cannot be inserted at the cursor (inside code). */
   onInsert: (key: string) => boolean;
   onAuthExpired?: () => void;
 }
@@ -99,7 +96,6 @@ function describeRebuildError(parsed: ParsedAssetError): string {
   return "索引を再構築できませんでした。しばらくしてからもう一度お試しください。";
 }
 
-/** Draft-asset manager shown in the editor's side pane (ADR-072 PR 2). */
 export function AssetPanel({
   client,
   active,
@@ -120,7 +116,6 @@ export function AssetPanel({
   const [deletingKey, setDeletingKey] = useState<string | null>(null);
   const [rebuilding, setRebuilding] = useState(false);
 
-  // A slower answer for an earlier search or mode must not overwrite a newer one.
   const generationRef = useRef(0);
   const onAuthExpiredRef = useRef(onAuthExpired);
   onAuthExpiredRef.current = onAuthExpired;
@@ -206,7 +201,6 @@ export function AssetPanel({
 
   useEffect(() => {
     if (!active) {
-      // Discard anything still in flight so it cannot land after the tab closes.
       generationRef.current += 1;
       return;
     }
@@ -254,8 +248,6 @@ export function AssetPanel({
         setDeleteError(describeApiError(parsed));
         return;
       }
-      // Invalidate any in-flight fetch so its stale answer cannot resurrect
-      // the deleted asset after this point.
       generationRef.current += 1;
       setItems((previous) => previous.filter((item) => item.key !== key));
       setLoading(false);
@@ -289,8 +281,6 @@ export function AssetPanel({
       const data = (await res.json()).data;
       setNotice(`索引を再構築しました（${data.count} 件）`);
       setRebuilding(false);
-      // The tab, mode, or search may have changed while the rebuild ran;
-      // reload only under the latest conditions, and not at all once closed.
       if (activeRef.current) {
         await fetchAssets(modeRef.current, debouncedQueryRef.current);
       }
@@ -404,7 +394,6 @@ export function AssetPanel({
         {items.map((item) => {
           const basename = basenameOf(item.key);
           const confirming = deleteTarget === item.key;
-          // The row itself does nothing on tap, so it takes the list look without the hover.
           return (
             <li
               key={item.key}

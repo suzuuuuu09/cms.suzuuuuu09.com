@@ -9,11 +9,8 @@ export type DeleteArticleOutcome =
 
 interface DeleteArticleDialogProps {
   disabled: boolean;
-  /** The open article's ID; shown in the dialog when it has no title. */
   articleId?: string;
-  /** The open article's title; shown in the dialog, falling back to `articleId` when untitled. */
   articleTitle?: string;
-  /** Saves unsynced edits, then loads the backlinks shown as the impact of deleting (ADR-082). */
   onPrepare: () => Promise<BacklinkPreparation>;
   onDelete: () => Promise<DeleteArticleOutcome>;
 }

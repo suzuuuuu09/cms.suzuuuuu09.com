@@ -1,9 +1,3 @@
-// Model checking of the real article store: every order in which the ref reads
-// and ref updates of several devices can reach GitHub is executed.
-//
-// A state is the refs plus every answer each device has received. A device is a
-// deterministic function of its answers, so a state seen before needs no second
-// visit. Breadth first, so the first counterexample of each kind is a shortest one.
 import type { CmsApiHandlers, CmsApiPrincipal } from "@cms/api-contract/server";
 import { FakeGitHub } from "../../../apps/cms/tests/fake-github";
 import { createGitHubArticleHandlers } from "@/server/github/article-store";
@@ -35,26 +29,21 @@ const ARTICLE = [
   "",
 ].join("\n");
 
-/** `open` reads the article again, as a device does after polling or a conflict. */
 export type Operation = "open" | "save" | "publish" | "discard" | "delete";
 
 export interface Scenario {
   name: string;
-  /** Whether a draft already exists when the devices open the article. */
   startsWithDraft: boolean;
-  /** What each device does after opening the article; it stops at its first error. */
   devices: Record<string, Operation[]>;
 }
 
 export interface Violation {
-  /** Stable name of the broken rule and of how it broke; known findings are matched on it. */
   kind: string;
   steps: string[];
 }
 
 export interface Exploration {
   states: number;
-  /** The shortest counterexample of each kind. */
   violations: Map<string, Violation>;
 }
 
@@ -65,7 +54,6 @@ interface PendingCall {
   run(loseResponse: boolean): void;
 }
 
-/** Commit contents to a number that does not depend on the order commits were created in. */
 const commitNumbers = new Map<string, number>();
 
 function commitNumber(github: FakeGitHub, oid: string): number {
@@ -80,7 +68,6 @@ function commitNumber(github: FakeGitHub, oid: string): number {
   return known;
 }
 
-/** Every save appends a line no other save writes, so lines tell what its author had seen. */
 function linesOf(file: string | undefined): string[] {
   return file === undefined ? [] : (file.split("\n---\n")[1] ?? "").split("\n").filter(Boolean);
 }
@@ -90,7 +77,6 @@ function missingLines(before: string | undefined, after: string | undefined): st
   return linesOf(before).filter((line) => !kept.has(line));
 }
 
-/** Suspends every call that reads or writes a ref. The others only touch immutable Git objects. */
 function gatewayOf(
   device: string,
   github: FakeGitHub,
@@ -121,7 +107,6 @@ function gatewayOf(
           }
           call().then(
             (value) => {
-              // `committedDate` is the wall clock; nothing the store decides depends on it.
               record(label === MAIN_ARTICLES ? github.refs.get(MAIN_REF) : value);
               resolve(value);
             },
@@ -150,7 +135,6 @@ function gatewayOf(
   };
 }
 
-/** Lets every promise that can settle without another gateway call settle. */
 function settle() {
   return new Promise<void>((resolve) => setImmediate(resolve));
 }
@@ -167,7 +151,6 @@ function reachableBodies(github: FakeGitHub): Set<string> {
   return bodies;
 }
 
-/** A clock of its own per device, so that lifecycle IDs repeat exactly when a run is replayed. */
 function clockOf(deviceIndex: number) {
   let reads = 0;
   return () => {
@@ -176,7 +159,6 @@ function clockOf(deviceIndex: number) {
   };
 }
 
-/** Replays `choices` from the start; returns the state they lead to and what can happen next. */
 async function replay(scenario: Scenario, choices: number[]) {
   const github = new FakeGitHub({ [ARTICLE_ID]: ARTICLE });
   const setup = createGitHubArticleHandlers(github, { now: clockOf(0) });
@@ -195,13 +177,9 @@ async function replay(scenario: Scenario, choices: number[]) {
   const violations: Violation[] = [];
   const acceptedBodies: string[] = [];
   const doing = new Map<string, Operation>();
-  /** The text on each device's screen, which is what its publish button promises. */
   const onScreen = new Map<string, string>();
-  /** Which device wrote each draft head, so that only its own draft may be taken back. */
   const draftWriters = new Map<string, string>();
-  /** The draft head each device's current save wrote, if any. */
   const headsOfCurrentSave = new Map<string, string>();
-  /** First saves that replaced unseen text and have not answered yet; a 409 takes them back. */
   const unansweredFirstSaves = new Set<string>();
   let responsesLost = 0;
 
@@ -255,7 +233,6 @@ async function replay(scenario: Scenario, choices: number[]) {
     }
   };
 
-  // Anything but an API error is a bug in the checker and must not pass silently.
   const crashes: unknown[] = [];
   Object.entries(scenario.devices).forEach(([device, operations], index) => {
     const api = createGitHubArticleHandlers(gatewayOf(device, github, pending, answers), {
@@ -370,7 +347,6 @@ async function replay(scenario: Scenario, choices: number[]) {
 
 export async function explore(scenario: Scenario): Promise<Exploration> {
   const randomValues = crypto.getRandomValues;
-  // Lifecycle IDs end in random characters; fixed ones make equal states compare equal.
   crypto.getRandomValues = (array) => array;
 
   try {

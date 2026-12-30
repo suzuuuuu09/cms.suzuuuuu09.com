@@ -16,23 +16,9 @@ export interface ImageUploadJobView {
   phase: ImageUploadPhase;
   progressPercent: number | null;
   message: string | null;
-  /**
-   * False only when retrying cannot help: a conversion failure that the same
-   * input file would repeat identically (no WebP output, over the size limit).
-   */
   canRetry: boolean;
-  /**
-   * The server key of the stored asset, set once the upload itself succeeded.
-   * Undefined while the caller has not wired it yet.
-   */
   assetKey?: string | null;
-  /**
-   * Whether the body reference was inserted after the upload succeeded.
-   * Undefined means unknown (the caller has not wired it yet), in which case
-   * the row keeps its previous "完了" plus message display.
-   */
   inserted?: boolean;
-  /** The picked file's media, so a stored-but-not-inserted row names it correctly. */
   kind?: "image" | "video";
 }
 
@@ -41,14 +27,9 @@ interface ImageUploadStatusProps {
   onCancel: (jobId: string) => void;
   onRetry: (jobId: string) => void;
   onClose: (jobId: string) => void;
-  /**
-   * Inserts the stored asset of a completed-but-not-inserted job into the
-   * body. When omitted, no insert button is shown for such jobs.
-   */
   onInsertAsset?: (jobId: string) => void;
 }
 
-/** ADR-070: progress, cancel, and retry for editor image uploads (R-25). */
 export function ImageUploadStatus({
   jobs,
   onCancel,

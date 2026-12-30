@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import { explore, type Scenario } from "./explore";
 
-// A limit of the current code, described in SKILL.md and ADR-101. Remove it when it is closed.
 const STALE_DRAFT_OPENED = "unseen-text-replaced/publish";
 
 const SCENARIOS: Array<Scenario & { known: string[] }> = [

@@ -28,7 +28,6 @@ interface FieldDef {
 
 const text = (key: string, label: string): FieldDef => ({ key, label, kind: "text" });
 
-// Keys in the order of the templates (ADR-052), so the form reads like the file.
 const EDITABLE_FIELDS: Record<ArticleType, FieldDef[]> = {
   blog: [
     text("title", "タイトル"),
@@ -53,7 +52,6 @@ const EDITABLE_FIELDS: Record<ArticleType, FieldDef[]> = {
   page: [text("title", "タイトル")],
 };
 
-// Set by the publish operations (ADR-040), so the form only shows them.
 const MANAGED_FIELDS = ["isPublish", "publishDate", "updateDate", "publishedOnce", "modifiedDate"];
 
 // FIELD_CLASS is text-base (16px), which keeps iOS Safari from zooming on focus.
@@ -82,18 +80,13 @@ interface ListFieldProps {
   id: string;
   value: unknown;
   onCommit: (value: string[] | null) => void;
-  /** Values offered below the box, narrowed by the line being typed. */
   suggestions?: readonly string[];
 }
 
 const MAX_SUGGESTIONS = 8;
 
-// Saved on every key press like the other fields, but displayed from local
-// text while focused: re-deriving it from the YAML would swallow the empty
-// line a new item starts with.
 function ListField({ id, value, onCommit, suggestions = [] }: ListFieldProps) {
   const [typing, setTyping] = useState<string | null>(null);
-  // The line holding the caret: suggestions complete that item, wherever it is.
   const [activeLine, setActiveLine] = useState<number | null>(null);
   const text = typing ?? listToText(value);
   const lines = text.split("\n");
@@ -115,15 +108,12 @@ function ListField({ id, value, onCommit, suggestions = [] }: ListFieldProps) {
 
   const pick = (item: string) => {
     if (active === null) {
-      // Picked without typing in the box: there is no blur to hand the
-      // display back to the YAML, so only the value is saved.
       onCommit(textToList([...lines.filter((line) => line.trim() !== ""), item].join("\n")));
       return;
     }
 
     const next = lines.map((line, index) => (index === active ? item : line));
     const isLast = active === lines.length - 1;
-    // Completing the last line opens a fresh one, ready for the next tag.
     const joined = isLast ? `${next.join("\n")}\n` : next.join("\n");
     change(joined, isLast ? joined.length : next.slice(0, active + 1).join("\n").length);
   };
@@ -176,10 +166,8 @@ function ListField({ id, value, onCommit, suggestions = [] }: ListFieldProps) {
 interface FrontmatterPanelProps {
   articleType: ArticleType;
   frontmatterRaw: string;
-  /** The last synced YAML; with `isPublishedOnMain`, decides whether the slug can change. */
   remoteFrontmatterRaw: string;
   isPublishedOnMain: boolean;
-  /** Tags already used by articles of this kind. */
   tagSuggestions?: readonly string[];
   onChange: (frontmatterRaw: string) => void;
 }
@@ -193,8 +181,6 @@ export function FrontmatterPanel({
   onChange,
 }: FrontmatterPanelProps) {
   const read = readFrontmatter(frontmatterRaw);
-  // Only an explicit click opens the form: switching by itself the moment the
-  // YAML being typed becomes valid would pull the text box away mid-sentence.
   const [mode, setMode] = useState<"form" | "yaml">(read.ok ? "form" : "yaml");
   const issues = checkDraftFrontmatter(
     articleType,
@@ -215,9 +201,6 @@ export function FrontmatterPanel({
   const fields = read.ok ? read.fields : {};
   const otherKeys = Object.keys(fields).filter((key) => !editableKeys.has(key));
 
-  // An issue entry moves focus to the field it names; fields without a form
-  // input (or a YAML view that is not showing yet) land in the YAML box,
-  // which is where those values can actually be changed.
   const yamlRef = useRef<HTMLTextAreaElement>(null);
   const pendingYamlFocusRef = useRef(false);
 
@@ -248,7 +231,6 @@ export function FrontmatterPanel({
           type="button"
           aria-pressed={showForm}
           className={cn(segmentClass(showForm), "h-8")}
-          // YAML that does not parse cannot fill the form; the alert below says why.
           onClick={() => {
             if (read.ok) {
               setMode("form");
@@ -321,7 +303,6 @@ export function FrontmatterPanel({
                     onChange={(event) => setField(field.key, event.target.value || null)}
                   />
                 )}
-                {/* description is a single-line YAML string on the public site, so a pasted line break becomes a space. */}
                 {field.kind === "longText" && (
                   <textarea
                     id={id}
@@ -333,7 +314,6 @@ export function FrontmatterPanel({
                     }
                   />
                 )}
-                {/* ADR-065: a published slug is fixed because changing it would break links to the public URL. */}
                 {field.key === "slug" && slugLocked && (
                   <p id={`${id}-description`} className={FIELD_HINT_CLASS}>
                     公開されたことがある記事のため、変更できません。slug
@@ -353,7 +333,6 @@ export function FrontmatterPanel({
                         {category}
                       </option>
                     ))}
-                    {/* Keeps an invalid value visible instead of silently showing "unselected". */}
                     {typeof value === "string" && value !== "" && !isBlogCategory(value) && (
                       <option value={value}>{value}</option>
                     )}

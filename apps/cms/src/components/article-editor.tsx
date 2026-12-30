@@ -142,7 +142,6 @@ import {
   resumeArticle,
 } from "@/lib/unsynced-changes";
 
-// ADR-039 & ADR-060: local IndexedDB and remote GitHub auto-save intervals.
 export const LOCAL_SAVE_DELAY_MS = 500;
 const LOCAL_SAVE_MAX_WAIT_MS = 5_000;
 const REMOTE_SAVE_DELAY_MS = 30_000;
@@ -152,17 +151,6 @@ export { BACKOFF_INITIAL_MS, BACKOFF_MAX_MS };
 const STORAGE_SAVE_LEAVE_MESSAGE =
   "端末に保存できていない編集があります。移動すると、端末に書けていない入力は失われます。移動しますか？";
 
-// Set when an in-app confirmation already approved leaving, so the
-// beforeunload handler for the following full-page navigation does not ask a
-// second time (ADR-086 Decision 3). The beforeunload handler consumes it.
-//
-// The flag must not outlive one navigation attempt: a click that turns out
-// not to unload this page (the handler is bypassed by a later preventDefault,
-// or the "navigation" was in-page after all) would otherwise leave it set and
-// let the next real close slip through without asking. So arming the flag
-// schedules a rollback on the next tick, cancelled only when the page
-// actually starts unloading (pagehide, registered by the editor's
-// beforeunload effect) — by then beforeunload has consumed the flag anyway.
 let storageLeaveConfirmed = false;
 let storageLeaveUnloading = false;
 let storageLeaveRollbackTimer: ReturnType<typeof setTimeout> | undefined;
@@ -181,10 +169,6 @@ export function markStorageLeaveConfirmed(): void {
   armStorageLeaveConfirmation();
 }
 
-/**
- * The leave confirmation shown only while the device save is failing
- * (ADR-086 Decision 3). Returns whether the caller may leave.
- */
 export function confirmLeaveWhenStorageSaveFailed(hasStorageSaveProblem: boolean): boolean {
   if (!hasStorageSaveProblem || storageLeaveConfirmed) {
     return true;
@@ -196,13 +180,6 @@ export function confirmLeaveWhenStorageSaveFailed(hasStorageSaveProblem: boolean
   return leave;
 }
 
-/**
- * Whether an anchor click is a plain in-page navigation that unloads this
- * document — the only kind the storage-failure confirmation applies to.
- * New-tab/window clicks (target, modifiers, middle button), downloads and
- * same-page hash jumps leave this page (and its unsaved input) untouched, so
- * they must neither ask nor arm the leave confirmation.
- */
 export function shouldAskBeforeStorageLeave(
   event: {
     button: number;
@@ -235,9 +212,7 @@ export function shouldAskBeforeStorageLeave(
     ) {
       return false;
     }
-  } catch {
-    // An unparseable href cannot be a same-page jump; treat it as leaving.
-  }
+  } catch {}
   return true;
 }
 
@@ -254,8 +229,6 @@ export interface SyncTimings {
   remoteSaveMaxWaitMs: number;
   backoffInitialMs: number;
   backoffMaxMs: number;
-  // How long another tab's edit lock lasts without hearing from it; a
-  // crashed tab never says goodbye.
   otherTabTimeoutMs: number;
 }
 
@@ -281,23 +254,17 @@ type SyncBlock =
   | { kind: "invalid-frontmatter"; parts: ApiErrorDisplayParts }
   | { kind: "fatal"; parts: ApiErrorDisplayParts };
 
-/** One editor image or video upload's retry state, kept out of React state (ADR-070, ADR-080). */
 interface InternalImageJob {
   tracker: ImageInsertTracker;
-  /** The picked file, kept so a failed conversion can retry from scratch. */
   file: File;
   kind: "image" | "video";
   blob: Blob | null;
-  /** The converted video's SHA-256, computed once conversion succeeds (ADR-080). */
   sha256: string | null;
   idempotencyKey: string | null;
   abort: (() => void) | null;
-  /** Cancels an in-flight video conversion; images convert too fast to cancel (ADR-080). */
   cancelConversion: (() => void) | null;
   cancelled: boolean;
-  /** In the queue, waiting for the jobs ahead of it. */
   queued: boolean;
-  /** Converting or sending right now. */
   active: boolean;
 }
 
@@ -306,15 +273,12 @@ const SIDE_TABS = [
   { tab: "outline", label: "アウトライン" },
   { tab: "backlinks", label: "バックリンク" },
 ] as const;
-// These two are rendered only with a client (ADR-072, ADR-061).
 const CLIENT_SIDE_TABS = [
   { tab: "assets", label: "画像" },
   { tab: "history", label: "変更履歴" },
 ] as const;
 type SideTab = (typeof SIDE_TABS | typeof CLIENT_SIDE_TABS)[number]["tab"];
 
-// Plain text rows in the "…" menu: the triggers are outline buttons elsewhere,
-// and a box around each one made the menu look like a stack of wide buttons.
 const MENU_ITEM_CLASS =
   "[&>button]:w-full [&>button]:justify-start [&>button]:border-transparent [&>button]:bg-transparent [&>button]:font-normal [&>button]:hover:bg-accent";
 
@@ -322,47 +286,28 @@ interface ArticleEditorProps {
   articleId: string;
   articleType: ArticleType;
   remote: RemoteArticle;
-  /** Other articles, for `[[` completion and tag suggestions. */
   articles?: ArticleSummary[];
   backlinks?: { articles: ArticleSummary[] | null; failed: boolean };
   onUnsyncedChange?: (articleId: string, hasUnsyncedChange: boolean) => void;
-  /** Reports a failing device save so the page can guard article switching (ADR-086 Decision 3). */
   onStorageSaveProblemChange?: (hasStorageSaveProblem: boolean) => void;
   editorHandleRef?: RefObject<AtomicCodeMirrorEditorHandle | null>;
   client?: CmsRpcClient;
-  /** Synced image settings (ADR-073); the defaults apply until they load. */
   imageSettings?: CmsSettings["image"];
-  /** Synced textlint rule overrides (ADR-073); merged over the built-in config when non-empty (ADR-078). */
   textlintRules?: CmsSettings["textlint"]["rules"];
-  /** Synced phrases the textlint warnings leave out (ADR-119). */
   textlintAllow?: CmsSettings["textlint"]["allow"];
-  /** Worker factory for textlint (ADR-078); tests inject a fake, production uses the generated worker. */
   textlintCreateWorker?: () => TextlintWorkerLike;
-  /** Synced video settings (ADR-073, ADR-080); the defaults apply until they load. */
   videoSettings?: CmsSettings["video"];
-  /**
-   * The video converter to use (ADR-080). Production leaves this unset so
-   * `mediabunny` loads on demand; DOM tests inject a fake conversion.
-   */
   videoConversionEnv?: VideoConversionEnv;
   syncTimings?: Partial<SyncTimings>;
   remoteMissing?: boolean;
-  /** Whether the remote is a draft, which is what a discard can close. */
   hasDraft?: boolean;
-  /** Publication state on main (ADR-082); decides the publish and unpublish actions. */
   articleStatus?: ArticleStatus;
-  /**
-   * Whether the article exists on main (ADR-082); decides the delete action, since
-   * an article on main may be neither published nor unpublished yet. Omitted,
-   * it falls back to the publication state for callers that only know that.
-   */
   onMain?: boolean;
   isPublishedOnMain?: boolean;
   syncPausedReason?: "auth" | "fatal" | null;
   onRemoteSynced?: (doc: ArticleDocument) => void;
   onArticleRecreated?: (doc: ArticleDocument) => void;
   onArticleDuplicated?: (doc: ArticleDocument) => void;
-  /** `article` is what remains on main, or `null` when the draft never reached it. */
   onDraftDiscarded?: (article: ArticleDocument | null) => void;
   onArticlePublished?: (result: PublishResult) => void;
   onArticleUnpublished?: (result: UnpublishResult) => void;
@@ -374,23 +319,8 @@ interface ArticleEditorProps {
   ) => void;
   onRefreshBacklinks?: () => void;
   onOpenList?: () => void;
-  /**
-   * True only while the resumed body is on screen (ADR-074). Until then the
-   * editor shows its loading placeholder and holds no handle, so a caller
-   * reading the body (the preview) must wait instead of falling back to the
-   * remote text and losing unsynced edits.
-   */
   onEditorReadyChange?: (ready: boolean) => void;
-  /**
-   * Asks the page to close whatever hides the editor (the preview, ADR-074)
-   * before a sheet opens from the header portals while it is hidden (#108).
-   * The editor stays mounted either way.
-   */
   onRevealEditor?: () => void;
-  /**
-   * The page header's hosts for the save status and the "…" menu, their only
-   * home at every width (ADR-111). Null only until the header mounts.
-   */
   statusSlot: HTMLElement | null;
   menuSlot: HTMLElement | null;
 }
@@ -422,7 +352,6 @@ function formatFrontmatterIssue(
   return `${first.field ? first.field : "YAML"}：${first.message}`;
 }
 
-/** The `issues` a 422 publish refusal carries in its error details (ADR-082). */
 function frontmatterIssuesFromDetails(
   details: Record<string, unknown> | undefined,
 ): FrontmatterIssueInput[] | undefined {
@@ -543,19 +472,14 @@ export function ArticleEditor({
 
   const clientRef = useRef(client);
   clientRef.current = client;
-  // The image queue runs from a ref-held loop, so it reads the latest
-  // settings through here rather than the render that started it.
   const imageSettingsRef = useRef(imageSettings);
   imageSettingsRef.current = imageSettings;
-  // Same ref pattern as image settings: the textlint extension is created
-  // once, so it reads the latest synced rules and worker factory through refs.
   const textlintRulesRef = useRef(textlintRules);
   textlintRulesRef.current = textlintRules;
   const textlintAllowRef = useRef(textlintAllow);
   textlintAllowRef.current = textlintAllow;
   const textlintCreateWorkerRef = useRef(textlintCreateWorker);
   textlintCreateWorkerRef.current = textlintCreateWorker;
-  // The video queue reads its settings and converter the same way (ADR-080).
   const videoSettingsRef = useRef(videoSettings);
   videoSettingsRef.current = videoSettings;
   const videoConversionEnvRef = useRef(videoConversionEnv);
@@ -596,8 +520,6 @@ export function ArticleEditor({
     sidePane.setOpen(true, pendingSidePaneOpenerRef.current);
   }, [sidePaneOpenPending, sidePane]);
 
-  // The editor owns the body text, so the latest of both halves is kept here
-  // for whichever half changes next to save them together.
   const latestContent = useRef<ArticleContent>({ body: "", frontmatterRaw: "" });
   const remoteRef = useRef<RemoteArticle>(remote);
   const baseRef = useRef<{ revision: string; body?: string; frontmatterRaw?: string }>({
@@ -608,8 +530,6 @@ export function ArticleEditor({
 
   const [hasUnsyncedChange, setHasUnsyncedChange] = useState(false);
   const hasUnsyncedRef = useRef(false);
-  // True only for input typed in this tab. Text restored from IndexedDB is
-  // unsynced without this tab having edited, so it must not claim the lock.
   const editedLocallyRef = useRef(false);
   const updateHasUnsynced = useCallback((next: boolean) => {
     hasUnsyncedRef.current = next;
@@ -622,11 +542,7 @@ export function ArticleEditor({
   }, []);
 
   const [saving, setSaving] = useState(false);
-  // True between an edit and its IndexedDB write landing, so the status can
-  // tell "not yet on this device" from "on this device, waiting for GitHub".
   const [localSavePending, setLocalSavePending] = useState(false);
-  // Ref mirror for callbacks that read it outside the render that set it
-  // (the re-login path deciding whether yielded input is still unsaved).
   const localSavePendingRef = useRef(false);
   useEffect(() => {
     localSavePendingRef.current = localSavePending;
@@ -638,9 +554,6 @@ export function ArticleEditor({
   const consecutiveFailuresRef = useRef(0);
 
   const [storageProblem, setStorageProblem] = useState<"load" | "save" | null>(null);
-  // Lifts the failed-save warning once the danger it names is gone (the
-  // unsynced text reached GitHub, was discarded, or its record was deleted).
-  // Callers decide eligibility; a failed IndexedDB delete must not call this.
   const clearSaveProblem = useCallback(() => {
     setStorageProblem((problem) => (problem === "save" ? null : problem));
   }, []);
@@ -651,9 +564,6 @@ export function ArticleEditor({
     setSyncBlockState(next);
   }, []);
 
-  // The moment the status becomes "GitHub と一致" gets one pulse from the dot.
-  // Tracking the transition (rather than rendering on the state) keeps the
-  // first paint pulse-free: the ref starts at the first render's own state.
   const matchedSync =
     !saving && !hasUnsyncedChange && !remoteMissing && syncBlock?.kind !== "missing";
   const prevMatchedRef = useRef(matchedSync);
@@ -666,20 +576,9 @@ export function ArticleEditor({
     }
   }, [matchedSync]);
 
-  // The revision each open confirm dialog is prepared against, captured
-  // before its preparation fetch starts. Polling can move remoteRef while
-  // a dialog is open or preparing; confirming must send the checked
-  // revision so a moved remote answers 409 (stale) instead of being acted
-  // on unseen, and null (failed or invalidated preparation) never confirms.
-  // The backlink dialogs (unpublish, delete) share one slot because only
-  // one of them can be open, and prepared, at a time.
   const publishPreparedRevisionRef = useRef<string | null>(null);
   const backlinkPreparedRevisionRef = useRef<string | null>(null);
 
-  // Set only when recreating left edits unsynced against the new draft: the
-  // missing-guard effect below resumes auto-save for that case alone, once
-  // the caller hands back the recreated article, and not for an article
-  // that merely reappears through polling.
   const recreateRetryPendingRef = useRef(false);
 
   const [conflict, setConflictState] = useState<PendingConflict | null>(null);
@@ -695,7 +594,6 @@ export function ArticleEditor({
   }, []);
 
   const otherTabIdsRef = useRef<Set<string>>(new Set());
-  // Tab id -> when it last said it holds unsynced edits.
   const editingTabIdsRef = useRef<Map<string, number>>(new Map());
   const [otherTabOpen, setOtherTabOpen] = useState(false);
   const [otherTabEditing, setOtherTabEditingState] = useState(false);
@@ -721,7 +619,6 @@ export function ArticleEditor({
   const [recreateError, setRecreateError] = useState<string | null>(null);
   const [recreating, setRecreating] = useState(false);
   const [discarding, setDiscarding] = useState(false);
-  // Set once GitHub has closed the draft: the text on screen is history now and must not be edited.
   const [discarded, setDiscarded] = useState(false);
   const [discardError, setDiscardError] = useState<string | null>(null);
 
@@ -729,17 +626,12 @@ export function ArticleEditor({
   const ownEditorHandleRef = useRef<AtomicCodeMirrorEditorHandle | null>(null);
   const handleRef = editorHandleRef ?? ownEditorHandleRef;
 
-  // Reports readiness with the resumed body (ADR-074): false while the
-  // loading placeholder is shown and again on unmount or article switch
-  // (the remount under a new key runs this cleanup first).
   const editorReady = resumed !== null && statusSlot !== null && menuSlot !== null;
   useEffect(() => {
     onEditorReadyChange?.(editorReady);
     return () => onEditorReadyChange?.(false);
   }, [editorReady, onEditorReadyChange]);
 
-  // ADR-070 image uploads: files queue behind one another, and every queued
-  // file carries the insert position it started from until it is inserted.
   const articleIdRef = useRef(articleId);
   articleIdRef.current = articleId;
   const [imageJobs, setImageJobs] = useState<ImageUploadJobView[]>([]);
@@ -753,27 +645,18 @@ export function ArticleEditor({
   const processImageQueueRef = useRef<() => Promise<void>>(async () => {});
   const outline = useOutline();
   const [sideTab, setSideTab] = useState<SideTab>("frontmatter");
-  // Bumped after each successful upload so an open asset panel reloads (ADR-072).
   const [assetRefreshToken, setAssetRefreshToken] = useState(0);
-  // The text compared with each version, fixed when the history opens; the editor is hidden meanwhile.
-  // What the history tab compares versions with: the text when the tab was
-  // opened, kept in step with typing (see handleContentChange).
   const [historyText, setHistoryText] = useState("");
-  // Bumped after a restore so the history starts over with the new version.
   const [historyKey, setHistoryKey] = useState(0);
   const [restoring, setRestoring] = useState(false);
   const [dangerousOpen, setDangerousOpen] = useState(false);
   const dangerousMenuRef = useRef<HTMLDetailsElement>(null);
   const dangerousSummaryRef = useRef<HTMLElement>(null);
-  // A Frontmatter field (or "__yaml") the editor should focus once the side
-  // pane shows it, so a blocked save leads straight to the field to fix.
   const [pendingFrontmatterFocus, setPendingFrontmatterFocus] = useState<string | null>(null);
   const focusEditor = useCallback(() => {
     try {
       handleRef.current?.focus();
-    } catch {
-      // A hidden or unmounted editor cannot take focus; nothing to return to.
-    }
+    } catch {}
   }, [handleRef]);
 
   const wasSidePaneRef = useRef({ open: sidePane.open, isOverlay: sidePane.isOverlay });
@@ -781,13 +664,6 @@ export function ArticleEditor({
   // editor (that would raise the keyboard over the heading, ux-editor.md).
   const suppressSheetFocusRef = useRef(false);
 
-  // Closing the phone sheet returns focus to the body being edited, which
-  // the dialog's own restore (to the 記事情報 button) would otherwise keep.
-  // Views that replaced the editor (history, conflict) take focus instead.
-  // Both the previous open and the previous overlay matter: before the
-  // width is known the pane reads as a desktop pane, open, so the first
-  // narrow render (or a rotation to narrow) looks like open→closed without
-  // the sheet ever having been closed by the user.
   useEffect(() => {
     const was = wasSidePaneRef.current;
     wasSidePaneRef.current = { open: sidePane.open, isOverlay: sidePane.isOverlay };
@@ -804,10 +680,6 @@ export function ArticleEditor({
     focusEditor();
   }, [sidePane.open, sidePane.isOverlay, conflict, focusEditor]);
 
-  // The その他 menu is a disclosure, not a modal: a tap outside it closes
-  // it, so it never stays covering the body after its dialog is cancelled.
-  // (Starting a dialog from the menu closes it in the panel's onClickCapture,
-  // and Esc is handled on the details element itself.)
   useEffect(() => {
     if (!dangerousOpen) {
       return;
@@ -822,11 +694,6 @@ export function ArticleEditor({
     return () => document.removeEventListener("pointerdown", closeOnOutsidePointerDown, true);
   }, [dangerousOpen]);
 
-  // A dialog started from the menu kept the menu open under it; when the
-  // dialog closes, the menu closes too. The dialog then refocuses its own
-  // trigger, which sits inside the now-closed menu, so focus lands on the
-  // summary that can reopen it instead. The focus is deferred one microtask
-  // so it runs after the dialog's own close handler has had its say.
   useEffect(() => {
     const closeMenuOnDialogClose = (event: Event) => {
       const menu = dangerousMenuRef.current;
@@ -869,8 +736,7 @@ export function ArticleEditor({
   }, [conflict, focusEditor]);
 
   const restoredRef = useRef(false);
-  // A restore replaces the body, and its button is gone afterwards. The focus
-  // waits for the render that lifts the editor's inert.
+  // The focus waits for the render that lifts the editor's inert.
   useEffect(() => {
     if (!restoring && restoredRef.current) {
       restoredRef.current = false;
@@ -909,10 +775,6 @@ export function ArticleEditor({
     [],
   );
 
-  // ADR-076: pasted/dropped URLs become Markdown links once the server
-  // returns a title. Web only, so the extension exists only with a client;
-  // the resolver reads the client through its ref so the extension itself
-  // stays stable across renders.
   const hasClient = client !== undefined && client !== null;
   const linkTitleExtension = useMemo(
     () =>
@@ -936,10 +798,6 @@ export function ArticleEditor({
     [hasClient],
   );
 
-  // ADR-078: textlint warnings from the generated browser worker. Web only,
-  // like the link-title extension above, so it exists only with a client;
-  // the worker is created lazily on first lint and rules are read through
-  // the ref, keeping the extension stable across renders.
   const textlintLintExtension = useMemo(
     () =>
       hasClient
@@ -954,16 +812,11 @@ export function ArticleEditor({
     [hasClient],
   );
 
-  // ADR-071: wiki image embeds render below their source line. The
-  // extension is a module-level StateField, so this reference is stable.
   const wikiImageExtension = useMemo(() => wikiImageBlocks(), []);
 
-  // ADR-086 Decision 2: while another tab edits, this tab's document must not
-  // change at all. The readOnly prop stops keyboard input, but programmatic
+  // The readOnly prop stops keyboard input, but programmatic
   // dispatches (toolbar commands, paste handlers) would still land, so user
-  // transactions are filtered out here. Remote patches are marked
-  // addToHistory=false by useRemoteEditorSync and must still land, or the
-  // editor would keep showing the pre-lock remote text after unlocking.
+  // transactions are filtered out here.
   const otherTabEditBlockExtension = useMemo(
     () =>
       EditorState.transactionFilter.of((tr) => {
@@ -1038,15 +891,8 @@ export function ArticleEditor({
     backoffTimer.current = undefined;
   }, []);
 
-  // Settles when the last queued IndexedDB write or delete does, so a discard
-  // can clear the record after it. Resolves to whether that operation landed,
-  // which the re-login path (ADR-086 Context) needs before it reloads.
   const localWriteRef = useRef<Promise<boolean>>(Promise.resolve(true));
 
-  // Every write and delete of the unsynced record goes through this one
-  // chain, in call order: a clear cannot overtake a write queued before it,
-  // and a write queued after a clear cannot be erased by that clear. The
-  // chain never rejects, so one failed operation cannot jam the ones behind it.
   const enqueueLocalWrite = useCallback((write: () => Promise<void>): Promise<boolean> => {
     const queued = localWriteRef.current.then(write, write).then(
       () => true,
@@ -1125,8 +971,6 @@ export function ArticleEditor({
     if (backoffTimer.current !== undefined) {
       return;
     }
-    // "unavailable" is left out: an edit back to the remote text cancels the
-    // backoff retry, and the next edit must be able to schedule a save again.
     const block = syncBlockRef.current;
     if (otherTabEditingRef.current || (block !== null && block.kind !== "unavailable")) {
       return;
@@ -1148,9 +992,6 @@ export function ArticleEditor({
   const saveToRemoteRef = useRef<(manual?: boolean) => Promise<void>>(async () => {});
   const saveShortcutRef = useRef<() => void>(() => {});
 
-  // One backoff booking for both unavailable paths (an HTTP answer and a
-  // thrown network error): count the failure, show the retry state, and
-  // hold the next attempt until the computed delay (Retry-After-aware).
   const scheduleBackoffRetry = (retryAfterSeconds?: number) => {
     consecutiveFailuresRef.current += 1;
     const delay = computeRetryDelayMs(
@@ -1166,8 +1007,6 @@ export function ArticleEditor({
     }, delay);
   };
 
-  // Opens the Frontmatter tab and focuses the first field that blocks the
-  // save (or the YAML box when the issue has no field, e.g. broken YAML).
   const openFrontmatterForIssue = (field?: string | null, opener?: HTMLElement | null) => {
     setSideTab("frontmatter");
     openSidePane(opener);
@@ -1257,8 +1096,6 @@ export function ArticleEditor({
           return;
         }
         if (action.kind === "conflict") {
-          // Stays shown if the newer remote cannot be fetched now; polling
-          // delivers it later and merges through applyRemoteUpdate.
           updateSyncBlock({ kind: "conflict" });
           const latest = await fetchRemote(activeClient, articleId);
           if (latest) {
@@ -1331,14 +1168,10 @@ export function ArticleEditor({
         if (!differsFromRemote(latestContent.current, nextRemote)) {
           updateHasUnsynced(false);
           onUnsyncedChange?.(articleId, false);
-          // The save-failure warning lifts only once the device record is
-          // actually gone; a failed delete leaves it in place.
           if (cleared) {
             clearSaveProblem();
           }
         } else {
-          // Text typed while the clear was in flight is newer than the save:
-          // keep it unsynced and record it behind the clear on the queue.
           pendingEdit.current = {
             articleId,
             content: latestContent.current,
@@ -1368,8 +1201,6 @@ export function ArticleEditor({
     }
   };
 
-  // Takes content as the device text on top of remote, as if it had been
-  // typed there, so it is stored and sent like any other unsynced change.
   const adoptContentOnRemote = (content: ArticleContent, nextRemote: RemoteArticle): boolean => {
     remoteRef.current = nextRemote;
     setRemoteFrontmatterRaw(nextRemote.frontmatterRaw);
@@ -1409,15 +1240,11 @@ export function ArticleEditor({
       updateConflict(pending);
       setConflictError(null);
       updateSyncBlock({ kind: "conflict" });
-      // Losing the stored progress only costs re-choosing; the unsynced
-      // change itself is kept in its own record.
       void savePendingConflict(articleId, pending).catch(() => {});
     },
     [articleId, clearRemoteTimers, updateConflict, updateSyncBlock],
   );
 
-  // Merges the device text into a remote that moved on since the base
-  // (ADR-060). Callers run it outside IME composition.
   const reconcileRef = useRef<(nextRemote: RemoteArticle) => void>(() => {});
   reconcileRef.current = (nextRemote) => {
     const base = baseRef.current;
@@ -1473,7 +1300,6 @@ export function ArticleEditor({
         clearLocalTimers();
         clearRemoteTimers();
         void enqueueClearUnsynced(articleId).then((cleared) => {
-          // Text typed while the clear was in flight is not on the device yet.
           if (cleared && !differsFromRemote(latestContent.current, remoteRef.current)) {
             clearSaveProblem();
           }
@@ -1521,7 +1347,6 @@ export function ArticleEditor({
     ],
   );
 
-  // Initial load happens once per articleId; subsequent remote updates go through applyRemoteUpdate.
   useEffect(() => {
     let cancelled = false;
     setResumed(null);
@@ -1533,8 +1358,8 @@ export function ArticleEditor({
     syncTabFlags();
     consecutiveFailuresRef.current = 0;
 
-    // Private windows and blocked site data reject IndexedDB. The remote body
-    // is already in hand, so the article stays editable instead of waiting.
+    // Blocked site data rejects IndexedDB. The remote body is already in hand, so
+    // the article stays editable instead of waiting.
     const loadLocal = loadUnsyncedChange(articleId).catch(() => {
       if (!cancelled) {
         setStorageProblem("load");
@@ -1584,8 +1409,6 @@ export function ArticleEditor({
       updateHasUnsynced(next.hasUnsyncedChange);
       setRecreateSlug(defaultSlugOf(articleId, next.frontmatterRaw));
 
-      // Restored text alone does not claim the article (ADR-093); nothing
-      // typed in this tab yet, so this announcement is never a lock claim.
       if (otherTabIdsRef.current.size > 0) {
         tabSyncRef.current?.postPresence(articleId, claimsEditLock());
       }
@@ -1636,10 +1459,6 @@ export function ArticleEditor({
       clearRemoteTimers();
       return;
     }
-    // Only the recreate path resumes auto-save from here: its own
-    // scheduleRemoteSave call ran while the missing guard still blocked it,
-    // so the retry is owed once the caller hands back the recreated article.
-    // An article that merely reappears through polling gets no new route.
     if (
       recreateRetryPendingRef.current &&
       hasUnsyncedRef.current &&
@@ -1674,8 +1493,6 @@ export function ArticleEditor({
 
   useEffect(() => {
     const holdEditLock = (tabId: string) => {
-      // Two tabs that both typed before hearing of each other would hold each
-      // other forever; the lower tab id keeps the article and says so.
       const ownsArticle = claimsEditLock();
       if (ownsArticle && channel.tabId < tabId) {
         channel.postPresence(articleId, true);
@@ -1704,9 +1521,6 @@ export function ArticleEditor({
     // merges this tab's text and adopts the merged content instead.)
     const resumeYieldedInput = () => {
       syncTabFlags();
-      // Restored-only text is not this tab's input to resume: the tab that
-      // let go may have discarded it, so claiming and resending it would
-      // resurrect text the editing tab chose to drop (ADR-093).
       if (!editedLocallyRef.current || otherTabEditingRef.current) {
         return;
       }
@@ -1893,12 +1707,6 @@ export function ArticleEditor({
     };
   }, [articleId, clearRemoteTimers, retryUnavailableNow]);
 
-  // ADR-086 Decision 3: only while the device save keeps failing does leaving
-  // need a confirmation. ADR-060's no-beforeunload decision assumed the save
-  // succeeds, so it is lifted exactly for that failure window and put back
-  // once a save lands. ADR-095 extends the same confirmation to a yielded
-  // tab whose pre-yield input exists only in memory (Decision 2 shows the
-  // banner and copy-out for that input, but defines no leave confirmation).
   const leaveNeedsConfirmation =
     storageProblem === "save" || (otherTabEditing && localSavePending && hasUnsyncedChange);
 
@@ -1921,8 +1729,6 @@ export function ArticleEditor({
       event.preventDefault();
       event.returnValue = "";
     };
-    // Marks an unload that a confirmed navigation actually started, so the
-    // confirmation flag's next-tick rollback does not undo it mid-flight.
     const noteUnloading = () => {
       storageLeaveUnloading = true;
     };
@@ -1940,10 +1746,6 @@ export function ArticleEditor({
   const handleRelogin = useCallback(async () => {
     flushRef.current();
     const written = await localWriteRef.current;
-    // A read-only tab's flush returns without writing (the owning tab holds
-    // the record), so input this tab typed before yielding would be misread
-    // as saved and lost on reload. While its device write is still pending,
-    // it counts as not saved and gets Decision 3's confirmation instead.
     const yieldedInputUnsaved =
       otherTabEditingRef.current &&
       localSavePendingRef.current &&
@@ -1962,8 +1764,6 @@ export function ArticleEditor({
     window.location.reload();
   }, []);
 
-  // ADR-086 Decision 3: while the device save fails, the whole article
-  // (frontmatter included) can be copied out by hand.
   const handleCopyArticleText = useCallback(async () => {
     try {
       await navigator.clipboard.writeText(fileText(latestContent.current));
@@ -1973,10 +1773,6 @@ export function ArticleEditor({
     }
   }, []);
 
-  // ADR-100 Decision 12: the history's 現在 follows what is done in this tab
-  // (typing, discarding the unsynced change, resolving a conflict). Text that
-  // syncing brings from elsewhere does not move it; the check right before a
-  // restore catches that instead (ADR-061).
   const showInHistory = (content: ArticleContent) => {
     if (sideTab === "history") {
       setHistoryText(fileText(content));
@@ -2067,9 +1863,6 @@ export function ArticleEditor({
     }
   };
 
-  // ADR-070: converting, uploading, and inserting one picked, pasted, or
-  // dropped image. The insert position is captured per file and mapped
-  // through edits made while its upload runs.
   const getEditorView = useCallback(() => {
     const dom = handleRef.current?.getContentDOM();
     return dom ? EditorView.findFromDOM(dom) : null;
@@ -2093,13 +1886,9 @@ export function ArticleEditor({
     if (!internal?.blob || imageUnmountedRef.current) {
       return;
     }
-    // Same origin the RPC client was created with (edit page), which is
-    // what its cookie auth relies on.
     const baseUrl = typeof window !== "undefined" ? window.location.origin : "";
     const prepared = new AssetUploader({ baseUrl }).prepare(internal.blob, articleIdRef.current, {
       idempotencyKey: internal.idempotencyKey ?? undefined,
-      // A video goes up as MP4 with the hash R2 checks it against (ADR-080);
-      // an image keeps the ADR-070 defaults.
       ...(internal.kind === "video"
         ? {
             contentType: "video/mp4",
@@ -2127,8 +1916,6 @@ export function ArticleEditor({
       if (imageUnmountedRef.current) {
         return;
       }
-      // The asset exists now even if the reference cannot be inserted, so the
-      // asset panel reloads to show it (ADR-072).
       setAssetRefreshToken((previous) => previous + 1);
       const view = getEditorView();
       let message: string | null = null;
@@ -2175,8 +1962,6 @@ export function ArticleEditor({
           phase: "failed",
           progressPercent: null,
           message: describeThrownError(error),
-          // A 409 keeps the stored asset, so resending the same key and bytes
-          // would only be refused again; cancelled uploads above stay retryable.
           canRetry: !(error instanceof AssetUploadError) || error.canRetry,
         });
       }
@@ -2283,8 +2068,6 @@ export function ArticleEditor({
               return;
             }
             if (internal.cancelled) {
-              // Conversion itself cannot be stopped, but a file cancelled
-              // while converting is never sent.
               updateImageJob(jobId, {
                 phase: "cancelled",
                 message: "キャンセルしました。",
@@ -2344,8 +2127,6 @@ export function ArticleEditor({
         kind,
       });
     }
-    // The row exists from enqueue time, so a waiting file is visible and can
-    // be cancelled before its conversion even starts.
     setImageJobs((previous) => [...previous, ...newJobs]);
     void processImageQueueRef.current();
   };
@@ -2357,8 +2138,6 @@ export function ArticleEditor({
     }
     internal.cancelled = true;
     if (internal.queued) {
-      // Still waiting: drop it from the queue so it is never converted, and
-      // say so right away instead of when the loop reaches it.
       internal.queued = false;
       imageQueueRef.current = imageQueueRef.current.filter((queuedId) => queuedId !== jobId);
       updateImageJob(jobId, {
@@ -2369,19 +2148,12 @@ export function ArticleEditor({
       });
       return;
     }
-    // Converting a video: cancel the conversion itself, whose rejection the
-    // loop reads as cancelled. Converting an image: the loop sees the flag
-    // once conversion settles and never sends. Uploading: aborting rejects
-    // the send as cancelled.
     internal.cancelConversion?.();
     internal.abort?.();
   };
 
   const handleRetryImageJob = (jobId: string) => {
     const internal = imageJobInternalsRef.current.get(jobId);
-    // A job already queued or being processed ignores retries, so a second
-    // click cannot send the same file twice or jump ahead of a job that is
-    // already running (ADR-070).
     if (!internal || internal.queued || internal.active) {
       return;
     }
@@ -2413,8 +2185,6 @@ export function ArticleEditor({
   useEffect(() => {
     imageUnmountedRef.current = false;
     return () => {
-      // Switching articles remounts the editor under a new key, so anything
-      // still queued here must stop instead of uploading under the old id.
       imageUnmountedRef.current = true;
       imageQueueRef.current = [];
       for (const internal of imageJobInternalsRef.current.values()) {
@@ -2435,12 +2205,9 @@ export function ArticleEditor({
     updateConflict(next);
     setConflictError(null);
 
-    // Losing the stored progress only costs re-choosing after reopening.
     void savePendingConflict(articleId, next).catch(() => {});
   };
 
-  // The resolution becomes an ordinary unsynced edit on top of the remote the
-  // hunks came from, so a 409 on this save merges again instead of losing it.
   const handleResolveConflict = () => {
     const pending = conflictRef.current;
     const resolved = pending ? resolveConflict(pending) : null;
@@ -2466,14 +2233,10 @@ export function ArticleEditor({
     updateSyncBlock(null);
     const unsynced = adoptContentOnRemote(resolved, pending.remote);
     showInHistory(resolved);
-    // Resolving here is input made in this tab, unlike a restored-derived
-    // merge adopted through the reconcile path, which must not claim.
     if (unsynced) {
       editedLocallyRef.current = true;
     }
 
-    // Saving against the hunks' remote would only answer 409, and with
-    // nothing to save the editor would stay on the older remote.
     if (newerRemote && newerRemote.revision !== pending.remote.revision) {
       reconcileRef.current(newerRemote);
     } else if (unsynced) {
@@ -2493,9 +2256,6 @@ export function ArticleEditor({
     clearRemoteTimers();
     const cleared = await enqueueClearUnsynced(articleId);
     if (!cleared) {
-      // The record survived, so the text must too: keep the editor, its
-      // unsynced state and the other tabs' view of it exactly as they were,
-      // and put the pending edit back so a later flush can retry the save.
       const base = baseRef.current;
       pendingEdit.current = {
         articleId,
@@ -2529,8 +2289,6 @@ export function ArticleEditor({
     setFrontmatterRaw(currentRemote.frontmatterRaw);
     applyRemoteBody(currentRemote.body);
     updateHasUnsynced(false);
-    // The discarded text is gone from this device, so a failed-save warning
-    // no longer applies (the failed-delete case returned above).
     clearSaveProblem();
     setLocalSavePending(false);
     updateSyncBlock(wasMissing ? { kind: "missing" } : null);
@@ -2574,9 +2332,7 @@ export function ArticleEditor({
       if (defaultSlugOf(articleId, nextFrontmatter) !== recreateSlug) {
         try {
           nextFrontmatter = editFrontmatterField(nextFrontmatter, "slug", recreateSlug);
-        } catch {
-          // Unparseable YAML is preserved for the user to adjust after recreation.
-        }
+        } catch {}
       }
 
       let finalDoc = created;
@@ -2600,14 +2356,9 @@ export function ArticleEditor({
             editsLeftUnsynced = true;
           }
         } catch {
-          // A network failure is a failed save too: the recreated draft
-          // exists, but the edits never reached it.
           editsLeftUnsynced = true;
         }
         if (editsLeftUnsynced) {
-          // The new draft already holds the slug, so recreating again would
-          // fail. The edits move to it as unsynced changes that auto-save
-          // retries there — on an HTTP error and on a thrown one alike.
           const contentToRecord = latestContent.current;
           const recorded = await enqueueRecordEdit(
             created.id,
@@ -2625,8 +2376,6 @@ export function ArticleEditor({
             latestContent.current === contentToRecord &&
             contentToRecord.frontmatterRaw === frontmatterToMove
           ) {
-            // Edits made while sending or recording may be missing from the
-            // record, so they keep the warning.
             clearSaveProblem();
             setLocalSavePending(false);
           }
@@ -2636,8 +2385,6 @@ export function ArticleEditor({
       pendingEdit.current = null;
       clearLocalTimers();
       clearRemoteTimers();
-      // Recreating under the same id shares the record that may now hold the
-      // edits a failed save could not deliver.
       let cleared = false;
       if (!editsLeftUnsynced || created.id !== articleId) {
         cleared = await enqueueClearUnsynced(articleId);
@@ -2655,11 +2402,6 @@ export function ArticleEditor({
       };
       updateSyncBlock(null);
       if (editsLeftUnsynced) {
-        // Never report "synced" over edits GitHub does not hold: stay
-        // unsynced under the recreated draft and let auto-save retry there.
-        // (scheduleRemoteSave still waits for the missing guard to lift,
-        // which the recreated callback's fresh load does.) The old id's
-        // record is gone, so its badge clears when the draft moved.
         updateHasUnsynced(true);
         onUnsyncedChange?.(created.id, true);
         if (created.id !== articleId) {
@@ -2699,7 +2441,6 @@ export function ArticleEditor({
     setDiscarding(true);
     setDiscardError(null);
     try {
-      // Edits that never reached GitHub would not be in the history ref, so they go first (ADR-061).
       if (differsFromRemote(latestContent.current, remoteRef.current)) {
         await saveToRemoteRef.current(true);
         if (differsFromRemote(latestContent.current, remoteRef.current)) {
@@ -2714,7 +2455,6 @@ export function ArticleEditor({
       if (!res.ok) {
         const parsed = await parseApiErrorResponse(res);
         if (parsed.code === "NO_DRAFT" || parsed.code === "NOT_FOUND") {
-          // Polling brings the main text or the missing-article notice.
           setDiscardError("この下書きは別の端末ですでに破棄されています。");
           return;
         }
@@ -2748,7 +2488,6 @@ export function ArticleEditor({
         );
         return;
       }
-      // The local record is gone, so a failed-save warning no longer applies.
       clearSaveProblem();
       setLocalSavePending(false);
       updateHasUnsynced(false);
@@ -2782,7 +2521,6 @@ export function ArticleEditor({
       return `Frontmatter に不備があるため、複製を中止しました（${issue}）。`;
     }
 
-    // The API copies the text on GitHub, so what is on screen goes there first (ADR-063).
     if (differsFromRemote(latestContent.current, remoteRef.current)) {
       await saveToRemoteRef.current(true);
       if (differsFromRemote(latestContent.current, remoteRef.current)) {
@@ -2821,9 +2559,6 @@ export function ArticleEditor({
     }
   };
 
-  // Publishing and deleting close the draft lifecycle into a history ref, so
-  // unsynced edits go to GitHub first or they would miss that history (ADR-061, ADR-082).
-  // Resolves to why `action` was aborted, or `null` when the remote now holds the screen text.
   const saveUnsyncedChangesFirst = async (action: string): Promise<string | null> => {
     if (!differsFromRemote(latestContent.current, remoteRef.current)) {
       return null;
@@ -3103,8 +2838,6 @@ export function ArticleEditor({
       return NETWORK_ERROR_MESSAGE;
     }
 
-    // Syncing goes on while the history is open, so the diff on screen may be
-    // older than the text a restore would replace (ADR-061).
     const movedSinceDiff = () => fileText(latestContent.current) !== historyText;
     const showLatestDiff = () => {
       setHistoryText(fileText(latestContent.current));
@@ -3116,7 +2849,6 @@ export function ArticleEditor({
 
     setRestoring(true);
     try {
-      // Edits that never reached GitHub would not be in the history, so they go first (ADR-061).
       if (differsFromRemote(latestContent.current, remoteRef.current)) {
         // Checked before saving: a refused save switches the side pane away from the history.
         const issue = formatFrontmatterIssue(
@@ -3158,8 +2890,6 @@ export function ArticleEditor({
         return showLatestDiff();
       }
 
-      // The restore only succeeds on top of `replaced`, so a remote that arrived
-      // meanwhile is the restored text or something newer, and must stay.
       if (remoteRef.current.revision === replaced.revision) {
         const { doc } = result;
         applyRemoteUpdate({
@@ -3198,19 +2928,11 @@ export function ArticleEditor({
       sidePane.setOpen(false);
     }
     if (inserted && !sidePane.isOverlay) {
-      // Back to the body where the reference landed. On the phone sheet the
-      // close above is handled by the sheet-close effect, which runs after
-      // the dialog is actually closed and focusable again, so focusing here
-      // as well would only duplicate it.
       focusEditor();
     }
     return inserted;
   };
 
-  // A completed upload whose reference could not be inserted at paste time
-  // (editor closed, or the caret was inside code) is already stored, so the
-  // status row re-offers it here at the current caret through the same
-  // insertion path the asset panel uses.
   const handleInsertUploadedAsset = (jobId: string) => {
     const job = imageJobs.find((item) => item.id === jobId);
     if (!job?.assetKey) {
@@ -3221,21 +2943,14 @@ export function ArticleEditor({
     }
   };
 
-  // The heading the confirmation dialogs name (PR #91): the same reading the
-  // duplicate dialog uses, so an untitled article falls back to its ID there.
   const readCurrentArticleTitle = (): string => {
     const read = readFrontmatter(latestContent.current.frontmatterRaw);
     return read.ok && typeof read.fields.title === "string" ? read.fields.title : "";
   };
 
-  // ADR-075 formatting on an explicit save (CJK spacing and U+200B removal):
-  // it runs as its own history event, so one undo reverts the whole format.
-  // Autosave and the pre-action saves call saveToRemoteRef directly and keep
-  // their text unformatted.
   const formatBodyOnSave = () => {
     const view = getEditorView();
 
-    // The editor document holds the body only; frontmatter is kept apart (ADR-053).
     if (view !== null && !view.composing) {
       const { edits } = formatBody(view.state.doc.toString());
 
@@ -3251,7 +2966,6 @@ export function ArticleEditor({
     }
   };
 
-  // The 保存 button and the phone status button commit to GitHub at once.
   const handleManualSave = async () => {
     if (otherTabEditingRef.current) {
       return;
@@ -3261,9 +2975,6 @@ export function ArticleEditor({
     await saveToRemoteRef.current(true);
   };
 
-  // ADR-098: Ctrl+S/Cmd+S is pressed out of habit, so it formats and keeps
-  // the text on this device only; GitHub gets it from the idle autosave
-  // instead of one commit per keystroke.
   saveShortcutRef.current = () => {
     if (otherTabEditingRef.current) {
       return;
@@ -3288,12 +2999,6 @@ export function ArticleEditor({
     syncBlock?.kind === "conflict" ||
     syncBlock?.kind === "fatal";
 
-  // ADR-086 / ux-states-errors: the status distinguishes not-yet-on-this-device
-  // from on-this-device-waiting-for-GitHub, and stamps the last GitHub save.
-  // Below lg the status shares the page header's one row (ADR-090), so each
-  // state carries a short form; one cascade keeps the two in step.
-  // The dot colour follows the same cascade as the words (ADR-088): the text
-  // stays the source of truth, the dot only makes the state findable at a glance.
   const syncStatus = saving
     ? { long: "GitHub に保存中…", short: "保存中…", tone: "bg-primary" }
     : hasUnsyncedChange
@@ -3310,12 +3015,9 @@ export function ArticleEditor({
             tone: "bg-success",
           };
 
-  // First field blocking the save, for the status row's link into the panel.
   const firstFrontmatterIssueField =
     checkDraftFrontmatter(articleType, frontmatterRaw, remoteFrontmatterRaw, isPublishedOnMain)[0]
       ?.field ?? null;
-  // The status doubles as the save button only while an unsynced change can
-  // actually be pushed; saveDisabled already covers 保存中 (ADR-090 Decision 2).
   const statusActsAsSave = hasUnsyncedChange && Boolean(client) && !saveDisabled;
 
   const handleDangerousToggle = (event: FormEvent<HTMLDetailsElement>) => {
@@ -3325,7 +3027,6 @@ export function ArticleEditor({
     if (event.key !== "Escape") {
       return;
     }
-    // An open dialog handles its own Esc, and closing it closes the menu.
     if (dangerousMenuRef.current?.querySelector("dialog[open]")) {
       return;
     }
@@ -3352,9 +3053,6 @@ export function ArticleEditor({
   // The sr-only long form stays readable inside the save button too: the
   // button's aria-label overrides its contents for its own name, while the
   // live region around it announces state changes from this text.
-  // Only the words are keyed, so new ones blur in while the dot stays mounted
-  // and recolors. The short form stays aria-hidden, so each change is
-  // announced once.
   const renderSyncStatusContent = () => (
     <>
       <span aria-hidden="true" className="relative h-2 w-2 shrink-0">
@@ -3378,10 +3076,6 @@ export function ArticleEditor({
     </>
   );
 
-  // ADR-100: the status is a quiet line of text in the page header at every
-  // width, with no box around it; it turns into the save button (a soft
-  // tint and an arrow) only while there is something to push (ADR-090
-  // Decision 2).
   const phoneStatus = statusActsAsSave ? (
     <span role="status" aria-live="polite" className="min-w-0">
       <button
@@ -3404,8 +3098,6 @@ export function ArticleEditor({
     </span>
   );
 
-  // On a desktop, 公開 and 記事情報 sit in the header row as quiet text buttons,
-  // and only the rarer actions stay behind "…" (ADR-100).
   const inHeaderRow = !sidePane.isOverlay;
 
   const duplicateAction =
@@ -3501,8 +3193,6 @@ export function ArticleEditor({
     publishAction || unpublishAction || deleteAction || discardAction,
   );
 
-  // The details element is the positioning context (the page header is not
-  // relative), so the menu box hangs from its right edge, under the header.
   const phoneMenu = (
     <>
       {inHeaderRow && publishAction}
@@ -3580,11 +3270,6 @@ export function ArticleEditor({
   return (
     <div
       className="flex h-full min-h-0 flex-col"
-      // ADR-086 Decision 3: links inside the editor (backlinks, the missing
-      // article banner) are in-app navigation too, so they get the same leave
-      // confirmation while the device save is failing. The page-level handler
-      // in edit.tsx covers the article list; the shared confirmed flag keeps
-      // the two from asking twice.
       onClickCapture={(event) => {
         if (!leaveNeedsConfirmation) {
           return;
@@ -3601,13 +3286,8 @@ export function ArticleEditor({
         }
       }}
     >
-      {/* The status and menu live in the page header's single row, portalled
-          into the slots edit.tsx owns (ADR-090, ADR-100). */}
       {createPortal(phoneStatus, statusSlot)}
       {createPortal(phoneMenu, menuSlot)}
-      {/* ADR-100: with the page header in charge of the status and the menu,
-          what is left here is a quiet strip of situational notices above the
-          body, at every width, taking no height when nothing needs saying. */}
       <div className="quiet-notices relative text-xs empty:hidden">
         <div className="mx-auto flex w-full max-w-[var(--atomic-editor-measure)] flex-wrap items-center gap-x-3 gap-y-1 px-5 py-2 empty:hidden lg:px-8">
           {discardError && (
@@ -3726,16 +3406,12 @@ export function ArticleEditor({
         </div>
       )}
 
-      {/* ADR-086 Decision 2: the reason this tab cannot edit, directly above the body. */}
       {otherTabEditing && (
         <div
           role="alert"
           className="notice-enter border-b border-destructive/40 bg-destructive/10 px-4 py-2 text-sm font-medium text-destructive"
         >
           別タブで同じ記事を編集中のため、このタブでは編集できません。編集するには、もう一方のタブを閉じるか、編集中扱いが解除されるのを待ってください。
-          {/* ADR-086 Decision 2 (review amendment): input typed before this tab
-              yielded has not reached IndexedDB, so it stays visible here with a
-              copy-out instead of being silently dropped. */}
           {localSavePending && hasUnsyncedChange && (
             <span className="block pt-1">
               このタブの入力はまだ保存されていません。
@@ -3757,8 +3433,6 @@ export function ArticleEditor({
         </div>
       )}
 
-      {/* Hidden rather than unmounted so the editor keeps its state and receives the resolution. */}
-      {/* inert while discarding: text typed now would be cleared without reaching the history ref. */}
       {/* inert while restoring: typing would race the text being replaced (ADR-061). */}
       {/* inert while another tab edits: frontmatter and the side panes accept no input either (ADR-086 Decision 2). */}
       <div
@@ -3766,13 +3440,7 @@ export function ArticleEditor({
         hidden={conflict !== null}
         inert={discarding || discarded || restoring || otherTabEditing}
       >
-        {/* The editing group is scoped to this cell — the body and the toolbar
-            inside it — so focus in the header row or the side sheet does not
-            reveal the phone toolbar (ADR-090 Decision 5). Clipped so the body
-            never slides over the side pane while it opens. */}
         <div className="group/editing flex min-h-0 min-w-0 flex-1 flex-col overflow-x-clip">
-          {/* The FLIP target for docked pane toggles (responsive-pane.tsx):
-              title and body together, never the header or toolbar. */}
           <div data-pane-flip-body className="article-scroll min-h-0 flex-1 overflow-y-auto">
             <ArticleTitleField
               frontmatterRaw={frontmatterRaw}
@@ -3802,19 +3470,13 @@ export function ArticleEditor({
           />
         </div>
 
-        {/* A sheet on narrower screens so the body keeps the full width while typing (ADR-043). */}
         <ResponsivePane
           pane={sidePane}
           side="bottom"
           label="記事情報"
           className="w-80 overflow-y-auto border-l border-border/60 bg-card/40"
         >
-          <div
-            // Stays reachable while a long outline or Frontmatter scrolls beneath it;
-            // no vertical padding so the tab band lands on the bottom border.
-            className="sticky top-0 z-10 flex items-end border-b border-border/60 bg-card px-2"
-          >
-            {/* Fades the right edge so tabs cut off there signal that more tabs lie off-screen. */}
+          <div className="sticky top-0 z-10 flex items-end border-b border-border/60 bg-card px-2">
             <SlidingTabBar
               ariaLabel="表示する情報"
               tabs={[...SIDE_TABS, ...(client ? CLIENT_SIDE_TABS : [])].map(({ tab, label }) => ({
@@ -3834,7 +3496,6 @@ export function ArticleEditor({
               }}
               containerClassName="min-w-0 flex-1 overflow-x-auto pr-8 [mask-image:linear-gradient(to_right,black_calc(100%-2rem),transparent)]"
             />
-            {/* Tapping above the sheet closes it too, but nothing on screen says so. */}
             {sidePane.isOverlay && (
               <Button
                 variant="ghost"
@@ -3866,7 +3527,6 @@ export function ArticleEditor({
             <OutlinePanel
               headings={outline.headings}
               onSelect={(heading) => {
-                // On a phone the sheet covers the body, so it gets out of the way of the jump.
                 // On a touch device that close must not hand focus back to the
                 // editor either, or the keyboard would cover the heading.
                 if (sidePane.isOverlay) {
@@ -3886,7 +3546,6 @@ export function ArticleEditor({
               onRetry={onRefreshBacklinks}
             />
           </div>
-          {/* Mounted on demand: its list is fetched when the tab is opened. */}
           {client && sideTab === "history" && (
             <div className="tab-panel">
               <HistoryView
@@ -3922,7 +3581,6 @@ export function ArticleEditor({
         onInsertAsset={handleInsertUploadedAsset}
       />
 
-      {/* ADR-100: the count stays on desktop, but as faint text with no rule above it. */}
       <div className="quiet-chrome hidden justify-end px-6 py-2 text-xs text-muted-foreground lg:flex">
         <DocumentCountLong count={count} />
       </div>

@@ -28,7 +28,6 @@ export default defineConfig({
   },
   resolve: {
     alias: {
-      // Mirrors apps/cms/vite.config.ts so tests can import CMS components that use "@/".
       "@": resolve(import.meta.dirname, "apps/cms/src"),
     },
   },

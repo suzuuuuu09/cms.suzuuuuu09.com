@@ -5,13 +5,10 @@ import { DIALOG_CLASS } from "@/components/ui/styles";
 
 interface ModalDialogProps extends Omit<DialogHTMLAttributes<HTMLDialogElement>, "className"> {
   dialogRef: RefObject<HTMLDialogElement | null>;
-  /** A request is running whose outcome closing would hide. */
   closeDisabled: boolean;
-  /** Runs for the X and a click outside; defaults to closing at once. */
   onRequestClose?: () => void;
 }
 
-/** A modal that closes the same three ways everywhere: the X, a click outside, and Esc. */
 export function ModalDialog({
   dialogRef,
   closeDisabled,

@@ -4,10 +4,8 @@ import { LIST_ROW_CLASS } from "@/components/ui/styles";
 import { cn } from "@/lib/utils";
 
 interface BacklinksPanelProps {
-  /** null while loading or when the lookup failed. */
   backlinks: ArticleSummary[] | null;
   failed: boolean;
-  /** Re-runs the lookup; omitted leaves a failed read without a way back. */
   onRetry?: () => void;
 }
 
@@ -39,7 +37,6 @@ export function BacklinksPanel({ backlinks, failed, onRetry }: BacklinksPanelPro
     <ul className="flex flex-col py-2 text-sm">
       {backlinks.map((article) => (
         <li key={article.id}>
-          {/* An anchor, so globals.css's coarse-pointer rule for buttons does not cover it. */}
           <a
             href={`/edit?id=${encodeURIComponent(article.id)}`}
             className={cn(LIST_ROW_CLASS, "pointer-coarse:min-h-11 flex-col items-start gap-0.5")}

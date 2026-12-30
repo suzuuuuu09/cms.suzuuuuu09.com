@@ -9,11 +9,8 @@ export type UnpublishOutcome =
 
 interface UnpublishArticleDialogProps {
   disabled: boolean;
-  /** The open article's ID; shown in the dialog when it has no title. */
   articleId?: string;
-  /** The open article's title; shown in the dialog, falling back to `articleId` when untitled. */
   articleTitle?: string;
-  /** Loads the backlinks shown as the impact of unpublishing (ADR-082). */
   onPrepare: () => Promise<BacklinkPreparation>;
   onUnpublish: () => Promise<UnpublishOutcome>;
 }

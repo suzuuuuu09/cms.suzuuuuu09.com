@@ -26,7 +26,6 @@ import {
   type RecentDeployStatus,
 } from "@/lib/deploy-status-store";
 
-// Assets join this list with R-07 (Phase 4); an entry that does nothing yet is left out.
 const TYPE_TABS: ReadonlyArray<{ type: ArticleType; label: string }> = [
   { type: "blog", label: "ブログ" },
   { type: "product", label: "作品" },
@@ -39,12 +38,8 @@ const STATUS_OPTIONS: ReadonlyArray<{ status: ArticleStatus; label: string }> = 
   { status: "unpublished", label: "非公開" },
 ];
 
-// Runs beside the title so a row's publication state reads at a glance (ADR-082).
-// Plain words rather than filled pills (ADR-105): a pill on every row made
-// the list read as a dashboard. Only the published state is set in ink.
 const STATUS_LABELS: Record<ArticleStatus, { label: string; className: string }> = {
   draft: { label: "下書き", className: "text-muted-foreground" },
-  // The glossary term, matching the status filter above, not a second wording.
   published: { label: "公開済み", className: "font-medium text-foreground" },
   unpublished: { label: "非公開", className: "text-muted-foreground" },
 };
@@ -74,7 +69,6 @@ interface ListView extends ArticleFilter {
   type: ArticleType;
   query: string;
   sort: SortOrder;
-  /** Removed articles instead of live ones (ADR-061); status and tag do not apply to them. */
   removed: boolean;
 }
 
@@ -85,11 +79,8 @@ const DEFAULT_VIEW: ListView = {
   removed: false,
 };
 
-// Shares the status select: it is the one place that already says which articles are shown.
 const REMOVED_OPTION = "removed";
 
-// The list's conditions live in the URL because opening an article is a full
-// page load; anywhere else they would be gone by the time the article opens.
 const VIEW_PARAMS = ["type", "q", "status", "tag", "sort", "removed"] as const;
 
 function readView(search: string): ListView {
@@ -131,10 +122,6 @@ function formatUpdatedAt(iso: string): string {
   return new Date(iso).toLocaleString("ja-JP", { dateStyle: "medium", timeStyle: "short" });
 }
 
-// The recent deploy result rides beside the publication state (ADR-086
-// Decision 4), in the same four states ADR-083 settled on: checking,
-// success, failure with a link to the run, or unknown when GitHub's state
-// could not be read.
 function deployLabel(deploy: RecentDeployStatus): { label: string; failed: boolean } {
   const status = deploy.status?.status;
   if (status === undefined || status === "pending") {
@@ -149,13 +136,9 @@ function deployLabel(deploy: RecentDeployStatus): { label: string; failed: boole
   return { label: "デプロイ状態不明", failed: false };
 }
 
-// Entrance delays for the first rows when the list arrives or the type tab
-// changes: shrinking steps, so the whole stagger stays near 100ms.
 const LIST_ENTER_DELAYS = [0, 30, 55, 75, 90, 100, 110, 115];
-// Longer than the last delayed row takes to finish.
 const LIST_ENTER_WINDOW_MS = 600;
 
-// Fixed pages are never unpublished (only collection articles are, see GLOSSARY.md).
 function statusOptionsFor(type: ArticleType) {
   return type === "page"
     ? STATUS_OPTIONS.filter((option) => option.status !== "unpublished")
@@ -167,9 +150,7 @@ interface ArticleListProps {
   currentId: string | null;
   currentType: ArticleType | null;
   unsyncedIds: ReadonlySet<string>;
-  /** True while the list itself is still being fetched, so loading is not shown as empty. */
   loading?: boolean;
-  /** Fetched only when the removed filter is chosen: it reads every history ref. */
   loadRemovedArticles?: () => Promise<ArticleListItem[]>;
 }
 
@@ -181,8 +162,6 @@ export function ArticleList({
   loading = false,
   loadRemovedArticles,
 }: ArticleListProps) {
-  // Recent deploy results from this tab's publishes (ADR-086 Decision 4);
-  // the store replaces its snapshot on every poll outcome.
   const deploySnapshot = useSyncExternalStore(
     subscribeDeployStatuses,
     getDeployStatusSnapshot,
@@ -191,9 +170,6 @@ export function ArticleList({
   // null until the URL is read after mount: the page is server-rendered, and
   // reading the URL during render would not match the server HTML.
   const [loadedView, setLoadedView] = useState<ListView | null>(null);
-  // Whether the page was opened with an article in the URL. The article's
-  // document can arrive after the list, so currentId alone would miss that
-  // case when the first list paints.
   const openedWithArticleRef = useRef(false);
 
   useEffect(() => {
@@ -201,8 +177,6 @@ export function ArticleList({
     setLoadedView(readView(window.location.search));
   }, []);
 
-  // The open article arrives after the list, so follow it once known to keep
-  // it visible and highlighted.
   useEffect(() => {
     if (currentType) {
       setLoadedView((previous) => ({ ...(previous ?? DEFAULT_VIEW), type: currentType }));
@@ -226,8 +200,6 @@ export function ArticleList({
   const storedView = loadedView ?? DEFAULT_VIEW;
   const [removedArticles, setRemovedArticles] = useState<ArticleListItem[] | null>(null);
   const [removedError, setRemovedError] = useState<ApiErrorDisplayParts | null>(null);
-  // Bumped by the retry button: after a failure removedArticles is still
-  // null, so setting it again would not retrigger the fetch effect.
   const [removedReloadKey, setRemovedReloadKey] = useState(0);
   const showRemoved = storedView.removed && loadRemovedArticles !== undefined;
 
@@ -253,9 +225,6 @@ export function ArticleList({
   const articlesOfType = sourceArticles.filter((article) => article.type === storedView.type);
   const tagOptions = [...new Set(articlesOfType.flatMap((article) => article.tags))].sort();
 
-  // A tag or status from the address or from another kind of article may not
-  // exist in this tab; applied anyway, it would empty the list while the
-  // selects showed "all", with nothing on screen saying why.
   const statusFits = statusOptionsFor(storedView.type).some(
     (option) => option.status === storedView.status,
   );
@@ -271,9 +240,6 @@ export function ArticleList({
 
   const visibleArticles = searchArticles(sourceArticles, view, SORT_ORDERS[view.sort].compare);
 
-  // Rows rise in only when the list first arrives and when the type tab
-  // changes. The class is lent out briefly, so rows mounted later by search,
-  // filters, sorting or sync updates appear at once.
   const [entrance, setEntrance] = useState<{ fadeOnly: boolean } | null>(null);
   const firstEntranceDoneRef = useRef(false);
 
@@ -285,8 +251,7 @@ export function ArticleList({
     return () => clearTimeout(timer);
   }, [entrance]);
 
-  // A layout effect, so the rows are not painted once before they enter. With
-  // an article open they only fade: that page load happens many times a day.
+  // A layout effect, so the rows are not painted once before they enter.
   useLayoutEffect(() => {
     if (firstEntranceDoneRef.current || loading || sourceArticles.length === 0) {
       return;
@@ -321,7 +286,6 @@ export function ArticleList({
           onChange={(event) => update({ query: event.target.value })}
           className="h-9 rounded-full border border-transparent bg-muted/70 px-4 text-sm text-foreground placeholder:text-muted-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         />
-        {/* Two per row: three side by side in the 288px pane cut every label short. */}
         <div className="grid grid-cols-2 gap-1">
           <select
             aria-label="公開状態"
@@ -432,8 +396,6 @@ export function ArticleList({
             entrance && !entrance.fadeOnly ? LIST_ENTER_DELAYS[index] : undefined;
           const deploy = view.removed ? undefined : deploySnapshot.get(article.id);
           const deployState = deploy ? deployLabel(deploy) : null;
-          // Only a failure carries a run to link to; `unknown` stops
-          // polling without one (ADR-083), so its rows get no link.
           const runUrl = deploy?.status?.status === "failure" ? deploy.status.runUrl : null;
           const deployUnknown = deploy?.status?.status === "unknown";
           return (
@@ -465,14 +427,11 @@ export function ArticleList({
                 {/* Shown above the title, whose length varies, so the state is at the
                     same spot in every row; the title still comes first when read aloud. */}
                 <span className="order-first flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs text-muted-foreground empty:hidden">
-                  {/* Removed articles carry no main state, so their rows get no publication state. */}
                   {!view.removed && (
-                    // The widest label's width, so the states after it line up too.
                     <span className={cn("min-w-12", STATUS_LABELS[article.status].className)}>
                       {STATUS_LABELS[article.status].label}
                     </span>
                   )}
-                  {/* A draft is always being edited, so only an edit to a released article is worth flagging. */}
                   {article.status !== "draft" && article.hasDraft && <span>編集中</span>}
                   {unsyncedIds.has(article.id) && (
                     <span className="inline-flex items-center gap-1">
@@ -480,8 +439,6 @@ export function ArticleList({
                       未同期
                     </span>
                   )}
-                  {/* A failed deploy keeps the filled red mark: it is the one state that asks for action,
-                      and red text alone falls under 4.5:1 on the open row's fill. */}
                   {deployState &&
                     (deployState.failed ? (
                       <Badge variant="destructive">{deployState.label}</Badge>
