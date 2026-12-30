@@ -1,7 +1,3 @@
-// Draft-asset index reads, orphan checks, guarded deletion, and index
-// rebuilds (ADR-072). Listing reads only the SQLite index (ADR-056); R2 is
-// touched only to delete one confirmed orphan or to walk pages on rebuild,
-// and every rebuild page reserves its Class A operation first (ADR-056/067).
 import {
   ASSET_KEY_RE,
   extractReferencedAssetKeys,
@@ -13,7 +9,6 @@ import type { AssetScope, IndexedAsset } from "./asset-index";
 import type { R2Write, ReservationResult } from "./write-ledger";
 import { invalidAssetKeyError, storageUnavailable } from "./asset-errors";
 
-/** The index surface the manager needs; the Durable Object and the mock both fit. */
 export interface AssetIndexStore {
   record(entry: IndexedAsset): Promise<void> | void;
   remove(key: string, scope: AssetScope): Promise<void> | void;
@@ -25,7 +20,6 @@ export interface AssetManagerDeps {
   bucket?: AssetBucket;
   reserveR2Write: (write: R2Write) => Promise<ReservationResult>;
   assetIndex: AssetIndexStore;
-  /** Every current article text (main and each draft), read without writing. */
   loadAllArticles: () => Promise<ReferencingArticle[]>;
   now?: () => number;
 }
@@ -57,12 +51,10 @@ function uploadedAtOf(uploaded: Date | string | number | undefined, fallback: nu
   return fallback;
 }
 
-/** The (scope, key) pair identifying one in-memory row, mirroring the SQLite primary key (ADR-092). */
 function entryId(scope: AssetScope, key: string): string {
   return `${scope}:${key}`;
 }
 
-/** In-memory index for tests and stores without a Durable Object binding. */
 export function createInMemoryAssetIndex(): AssetIndexStore {
   const entries = new Map<string, IndexedAsset>();
   return {
@@ -103,15 +95,10 @@ export function createAssetManager(deps: AssetManagerDeps) {
   }
 
   return {
-    /** Index only: neither R2 nor GitHub is called (ADR-056, ADR-072). */
     async listAssets(input: ListAssetsInput = {}): Promise<IndexedAsset[]> {
       return deps.assetIndex.list({ scope: input.scope, query: input.q });
     },
 
-    /**
-     * Draft-indexed assets no current article references. History refs are
-     * never scanned, so an image only a discarded draft used reads as orphan.
-     */
     async listOrphanAssets(): Promise<IndexedAsset[]> {
       const [indexed, references] = await Promise.all([
         deps.assetIndex.list({ scope: "draft" }),
@@ -120,11 +107,6 @@ export function createAssetManager(deps: AssetManagerDeps) {
       return indexed.filter((entry) => !references.has(entry.key));
     },
 
-    /**
-     * Deletes one orphan's body and index row. Referenced keys are refused
-     * with the referencing article IDs so nothing in use is removed, and
-     * `idempotency/assets/...` records are never touched.
-     */
     async deleteAsset({ key }: { key: string }): Promise<{ deleted: true; key: string }> {
       if (!ASSET_KEY_RE.test(key)) {
         throw invalidAssetKeyError();
@@ -153,18 +135,10 @@ export function createAssetManager(deps: AssetManagerDeps) {
       }
 
       await bucket.delete(key);
-      // Only the draft row: the public copy in PUBLIC_ASSETS is a different
-      // object (ADR-083), so its index row must survive a draft deletion.
       await deps.assetIndex.remove(key, "draft");
       return { deleted: true, key };
     },
 
-    /**
-     * Rebuilds the draft scope from `bucket.list` pages. Each page reserves
-     * one Class A operation before the call; a refusal or failure stops the
-     * walk and leaves the existing index untouched. The scope is replaced
-     * only after the final page (`truncated === false`) succeeds.
-     */
     async rebuildAssetIndex(): Promise<RebuildAssetIndexResult> {
       const bucket = deps.bucket;
       if (!bucket?.list) {
@@ -200,8 +174,6 @@ export function createAssetManager(deps: AssetManagerDeps) {
         const page = await bucket.list({ prefix: "assets/", cursor });
         pages += 1;
         for (const object of page.objects) {
-          // Only keys an upload creates belong in the index; everything else
-          // under the prefix stays out of the draft scope.
           if (!ASSET_KEY_RE.test(object.key)) {
             continue;
           }
@@ -209,8 +181,6 @@ export function createAssetManager(deps: AssetManagerDeps) {
             key: object.key,
             scope: "draft",
             size: object.size,
-            // An object stored without metadata falls back to the type its
-            // key promises, so a rebuilt video is not indexed as an image.
             contentType:
               object.httpMetadata?.contentType ||
               object.contentType ||

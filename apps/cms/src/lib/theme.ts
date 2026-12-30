@@ -1,13 +1,7 @@
-/** "system" is only the state before a choice is made; the toggle offers light and dark. */
 export type ThemePreference = "system" | "light" | "dark";
 
 export const THEME_STORAGE_KEY = "cms.theme";
 
-/**
- * Also inlined into the page head as source text (see void.config.ts) so the
- * theme is set before the first paint instead of flashing light first. It must
- * therefore stay self-contained: no imports or outer variables.
- */
 export function applyTheme(preference: string | null): void {
   const dark =
     preference === "dark" ||
@@ -39,9 +33,7 @@ export function readThemePreference(): ThemePreference {
 export function saveThemePreference(preference: Exclude<ThemePreference, "system">): void {
   try {
     localStorage.setItem(THEME_STORAGE_KEY, preference);
-  } catch {
-    // Blocked storage only means the choice lasts until the page is reloaded.
-  }
+  } catch {}
 }
 
 export const themeHeadScript = `(${applyTheme.toString()})((() => { try { return localStorage.getItem(${JSON.stringify(THEME_STORAGE_KEY)}); } catch { return null; } })());`;

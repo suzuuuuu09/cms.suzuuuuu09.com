@@ -15,9 +15,7 @@ import { SLUG_FORMAT_MESSAGE } from "@/lib/article-creation";
 interface DuplicateArticleDialogProps {
   type: CreatableArticleType;
   disabled: boolean;
-  /** Read when the dialog opens, so it shows the title as edited so far. */
   readSourceTitle: () => string;
-  /** `title` is omitted when unchanged. Resolves to why the copy was not made, or `null`. */
   onDuplicate: (input: { slug: string; title?: string }) => Promise<string | null>;
 }
 

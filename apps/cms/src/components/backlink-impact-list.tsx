@@ -1,6 +1,5 @@
 import type { ArticleSummary } from "@cms/api-contract/schemas";
 
-/** Backlinks loaded for a confirm dialog: ready with the list, or why it could not be read. */
 export type BacklinkPreparation =
   | { kind: "ready"; backlinks: ArticleSummary[] }
   | { kind: "error"; message: string };
@@ -9,7 +8,6 @@ interface BacklinkImpactListProps {
   backlinks: ArticleSummary[];
 }
 
-/** The articles affected by unpublishing or deleting this one (ADR-082). */
 export function BacklinkImpactList({ backlinks }: BacklinkImpactListProps) {
   if (backlinks.length === 0) {
     return (

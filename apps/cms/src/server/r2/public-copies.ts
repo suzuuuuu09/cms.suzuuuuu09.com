@@ -11,12 +11,11 @@ export const PUBLICATION_DEADLINE_MS = 10 * 60 * 1000;
 export const SWEEP_LIMIT = 10;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-// 19:00 UTC is 04:00 JST.
-const SWEEP_TIME_OF_DAY_MS = 19 * 60 * 60 * 1000;
+const SWEEP_TIME_OF_DAY_UTC_MS = 19 * 60 * 60 * 1000;
 
 export function nextPublicCopySweepAt(now: number): number {
-  const daysPassed = Math.floor((now - SWEEP_TIME_OF_DAY_MS) / DAY_MS);
-  return (daysPassed + 1) * DAY_MS + SWEEP_TIME_OF_DAY_MS;
+  const daysPassed = Math.floor((now - SWEEP_TIME_OF_DAY_UTC_MS) / DAY_MS);
+  return (daysPassed + 1) * DAY_MS + SWEEP_TIME_OF_DAY_UTC_MS;
 }
 
 export interface SweepClaim {
@@ -46,11 +45,6 @@ interface KeyRow {
   key: string;
 }
 
-/**
- * Tracks CMS-owned public asset copies inside the write coordinator's SQLite
- * (ADR-108). Must be constructed after `createAssetIndex`, because startup
- * backfills any `public` rows already recorded in `asset_index`.
- */
 export function createPublicCopies(sql: LedgerSql, transaction: (fn: () => void) => void) {
   sql.exec(
     `CREATE TABLE IF NOT EXISTS public_copies (
@@ -59,19 +53,12 @@ export function createPublicCopies(sql: LedgerSql, transaction: (fn: () => void)
        deleting_until INTEGER
      )`,
   );
-  // Rows imported from asset_index start with NULL timestamps, so at least one
-  // grace window must pass before a sweep can claim them.
   sql.exec(
     `INSERT OR IGNORE INTO public_copies (key, unused_since, deleting_until)
      SELECT key, NULL, NULL FROM asset_index WHERE scope = 'public'`,
   );
 
   return {
-    /**
-     * Clears unused/expired state on already-tracked keys unless any requested
-     * key holds an active sweep lease. Untracked keys are never inserted so
-     * pre-existing bucket objects stay outside sweep scope.
-     */
     protect(keys: readonly string[], now: number): ProtectResult {
       if (keys.length === 0) {
         return { ok: true };
@@ -100,7 +87,6 @@ export function createPublicCopies(sql: LedgerSql, transaction: (fn: () => void)
       return result;
     },
 
-    /** Marks a key as tracked and in use before its copy hits the public bucket. */
     track(key: string): void {
       sql.exec(
         `INSERT INTO public_copies (key, unused_since, deleting_until)
@@ -112,11 +98,6 @@ export function createPublicCopies(sql: LedgerSql, transaction: (fn: () => void)
       );
     },
 
-    /**
-     * Returns all tracked keys and leases up to `limit` keys that have stayed
-     * unused past the grace window, favoring keys that were never claimed before
-     * so a repeatedly failing object cannot starve the rest.
-     */
     beginSweep(limit: number, now: number): { tracked: string[]; claims: SweepClaim[] } {
       const clampedLimit = Math.max(0, Math.trunc(limit));
       const until = now + SWEEP_LEASE_MS;
@@ -191,7 +172,6 @@ export function createPublicCopies(sql: LedgerSql, transaction: (fn: () => void)
                   result.claim.until,
                 )
                 .toArray();
-              // A public index row left behind would be imported again at the next startup.
               if (removed.length > 0) {
                 sql.exec("DELETE FROM asset_index WHERE key = ? AND scope = 'public'", result.key);
               }
@@ -199,8 +179,7 @@ export function createPublicCopies(sql: LedgerSql, transaction: (fn: () => void)
             }
 
             // The claim is left to expire: a delete that looked failed may still land,
-            // and a publish must not rely on the object until then. Restarting
-            // unused_since lets other copies go first in the next sweep.
+            // and a publish must not rely on the object until then.
             case "kept-last-copy":
             case "failed":
               sql.exec(

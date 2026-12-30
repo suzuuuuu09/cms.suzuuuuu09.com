@@ -4,12 +4,6 @@ import { createRequire } from "node:module";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-// Generates the textlint worker and copies the kuromoji dictionary into the
-// given output directory (ADR-078 for the Web, ADR-081 for the CLI). Both
-// builds run this script with the same arguments so the generated worker
-// cannot drift between Web and CLI: the compiler resolves --output-dir
-// against --cwd with path.join semantics, so it must be passed relative to
-// apps/cms even when the output lives outside it (the CLI's dist/).
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const cmsDir = join(repoRoot, "apps/cms");
 
@@ -20,10 +14,6 @@ if (outputArg === undefined || outputArg === "") {
 }
 const outputDir = resolve(process.cwd(), outputArg);
 
-// This script recursively deletes its output dir before generating, so it
-// refuses anything but the two generated outputs it owns. The current
-// callers pass exactly these paths, but a mistaken "." or "/" must never
-// turn that deletion on the whole tree.
 const ALLOWED_OUTPUT_DIRS = [
   resolve(cmsDir, "public/textlint"),
   resolve(repoRoot, "packages/cli/dist/textlint"),
@@ -72,10 +62,11 @@ function main() {
         "--cwd",
         cmsDir,
         "--textlintrc",
-        // The initial settings live in @cms/api-contract so the shared
-        // settings schema and this worker generation read the same file.
         resolve(cmsDir, "../../packages/api-contract/src/textlint/textlintrc.json"),
         "--output-dir",
+        // The compiler resolves --output-dir against --cwd with path.join
+        // semantics, so it must be passed relative to apps/cms even when the
+        // output lives outside it (the CLI's dist/).
         relative(cmsDir, outputDir),
         // apps/cms/package.json has no homepage/version, which the
         // compiler requires as metadata (see its cli.js validation).

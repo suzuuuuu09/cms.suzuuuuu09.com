@@ -96,7 +96,6 @@ describe("R2 write ledger", () => {
     if (!first.ok) {
       throw new Error("Expected the first reservation to be accepted.");
     }
-    // Reserving past the lifetime deletes the expired row first.
     ledger.reserve({ bytes: 1, classAOperations: 1 }, NO_USAGE, NOW + 33 * DAY_MS);
 
     expect(() => ledger.releaseReservedBytes(first.reservationId)).not.toThrow();

@@ -23,14 +23,7 @@ export type ArticleIdValidationResult =
   | { ok: true; id: string; type: ArticleType }
   | { ok: false; reason: string };
 
-/**
- * Validates a canonical repository-relative article ID (`blog/<file>.md`,
- * `product/<file>.md`, or one of the managed root fixed pages).
- *
- * Rejects path traversal, leading/trailing slashes, backslashes, nested
- * subdirectories, control characters, and encoded path separators while
- * preserving legacy non-ASCII filenames already present in portfolio-content.
- */
+/** Legacy non-ASCII filenames are already present in portfolio-content. */
 export function validateArticleId(rawId: string): ArticleIdValidationResult {
   if (rawId.length === 0) {
     return { ok: false, reason: "Article ID must not be empty." };
@@ -104,10 +97,6 @@ export const articleIdSchema = z.string().superRefine((value, ctx) => {
   }
 });
 
-/**
- * URL-safe slug enforced when creating new blog/product entries (ADR-047).
- * Existing legacy entries keep their existing filenames without migration.
- */
 export const slugSchema = z
   .string()
   .min(1, "Slug is required.")

@@ -89,7 +89,6 @@ describe("link title on paste (ADR-076)", () => {
     const { view, titleCalls } = await mountWithTitles("blog/link-title-paste.md", () =>
       jsonOk({ title: "Example Page" }),
     );
-    // Cursor right after 本文 in "# 見出し\n\n本文\n".
     await moveCursor(view, 9);
 
     const event = await pasteText(view, URL_TEXT);
@@ -120,7 +119,6 @@ describe("link title on paste (ADR-076)", () => {
       jsonOk({ title: "Example Page" }),
     );
     await act(async () => {
-      // Select 本文 (positions 7..9).
       view.dispatch({ selection: { anchor: 7, head: 9 } });
     });
 

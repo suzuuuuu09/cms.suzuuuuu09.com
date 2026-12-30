@@ -78,13 +78,10 @@ describe("article list motion", () => {
   it("staggers rows on first arrival, then moves the tab selection without restaggering on search", async () => {
     const { host, tab, search } = renderList();
 
-    // First arrival: rows carry the entrance class.
     expect(rowClasses(host).every((name) => name.includes("list-row-enter"))).toBe(true);
     expect(tab("ブログ")?.getAttribute("aria-pressed")).toBe("true");
     expect(tab("作品")?.getAttribute("aria-pressed")).toBe("false");
 
-    // Let the entrance window close (600ms), then narrow and widen the
-    // search: rows that unmount and remount must not animate again.
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 650));
     });
@@ -94,7 +91,6 @@ describe("article list motion", () => {
     expect(host.querySelectorAll("li")).toHaveLength(2);
     expect(rowClasses(host).some((name) => name.includes("list-row-enter"))).toBe(false);
 
-    // Switching the type tab is a new generation and moves the selection.
     act(() => tab("作品")?.click());
     expect(tab("作品")?.getAttribute("aria-pressed")).toBe("true");
     expect(tab("ブログ")?.getAttribute("aria-pressed")).toBe("false");

@@ -141,8 +141,6 @@ describe("ArticleEditor merges remote changes made on another device", () => {
     const merged = "# 別端末の見出し\n\n本文\n追記";
     await waitFor(() => editor.handle.getMarkdown() === merged, "restored merge to adopt");
 
-    // The adopted merge is unsynced but came from restored text, so an
-    // actually-editing tab with a larger id still takes the article.
     await act(async () => {
       otherTab.postMessage({
         type: "presence",
@@ -226,7 +224,6 @@ describe("conflict resolution view", () => {
 
   it("claims the article when a restored conflict is resolved in this tab", async () => {
     const id = "blog/resolve-claims-lock.md";
-    // The save never lands, so the resolution stays unsynced in this tab.
     const { client, patchCalls } = createFakeClient(() => new Promise<Response>(() => {}));
     const editor = await openOverlappingConflict(id, client);
 
@@ -312,7 +309,6 @@ describe("conflict resolution view", () => {
     );
     expect(chosen?.getAttribute("aria-pressed")).toBe("true");
 
-    // Taking the remote side everywhere leaves nothing to send.
     await clickButton(view, "解決して保存");
     expect(patchCalls).toHaveLength(0);
     expect(second.handle.getMarkdown()).toBe(OVERLAP_REMOTE);
@@ -336,7 +332,6 @@ describe("conflict resolution view", () => {
     await clickButton(conflictView(editor.host)!, "解決して保存");
     await act(() => wait(FAST_TIMINGS.remoteSaveDelayMs * 3));
 
-    // The resolution kept "本文（端末）" against rev-2; rev-3 only changed the heading.
     const merged = "# 三台目の見出し\n\n本文（端末）\n";
     expect(conflictView(editor.host)).toBeNull();
     expect(editor.handle.getMarkdown()).toBe(merged);
@@ -374,7 +369,6 @@ describe("conflict resolution view", () => {
     const first = await openOverlappingConflict(id, client);
     await first.close();
 
-    // Another session settled the conflict and then typed something new on rev-2.
     const current = makeDoc({ id, body: OVERLAP_REMOTE, revision: "rev-2" });
     await clearUnsyncedChange(id);
     await recordEdit(
@@ -405,7 +399,6 @@ describe("conflict resolution view", () => {
     const otherTab = new BroadcastChannel("cms-article-sync");
     cleanups.push(() => otherTab.close());
     await act(async () => {
-      // Sorts before any generated tab id, so this tab yields the article.
       otherTab.postMessage({ type: "local-edit", tabId: "\u0000-tab-editing", articleId: id });
       await wait(20);
     });

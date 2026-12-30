@@ -1,5 +1,3 @@
-// GitHubGateway over GitHub's REST and GraphQL APIs, authenticated as a GitHub
-// App installation (ADR-038, ADR-059).
 import { CmsApiHttpError, MANAGED_FIXED_PAGES } from "@cms/api-contract/schemas";
 import { importPKCS8, SignJWT } from "jose";
 import {
@@ -17,11 +15,8 @@ const API = "https://api.github.com";
 // GitHub asks for at least one second between writes (secondary rate limit).
 const WRITE_INTERVAL_MS = 1100;
 
-// Without a deadline a stalled GitHub request would hold the Worker until the platform kills it;
-// failing earlier lets the client retry and keeps the 503 contract of ADR-059.
 const REQUEST_TIMEOUT_MS = 10_000;
 
-// Refresh before expiry so a token never lapses in the middle of a save.
 const TOKEN_REFRESH_MARGIN_MS = 5 * 60 * 1000;
 
 export interface GitHubAppConfig {
@@ -104,7 +99,6 @@ interface GraphQLBlob {
 }
 
 function articleFile(path: string, blob: GraphQLBlob | null | undefined): ArticleFile | null {
-  // A tree at the path matches no fragment and arrives as `{}`; it is not an article file.
   if (!blob?.oid) {
     return null;
   }
@@ -180,7 +174,6 @@ export function createHttpGitHubGateway(
     }
     const { id } = (await installation.json()) as { id: number };
 
-    // Narrowed to ADR-038's permissions even if the App was granted more.
     // Actions read is deliberately not asked for here: until the App is
     // granted it, GitHub rejects a token request naming an ungranted
     // permission, which would stop every article operation (ADR-083).
@@ -204,13 +197,6 @@ export function createHttpGitHubGateway(
     return token.value;
   }
 
-  /**
-   * A token narrowed to Actions read, issued only for reading workflow runs
-   * (ADR-083). Kept apart from the main token above so that an App without
-   * the Actions permission cannot break article reads and writes: GitHub
-   * refusing this issuance (403/422) answers `null`, and the deploy status
-   * is then `unknown`. Issued per read, never cached with the main token.
-   */
   async function actionsReadToken(): Promise<string | null> {
     const headers = {
       authorization: `Bearer ${await appJwt()}`,
@@ -253,7 +239,6 @@ export function createHttpGitHubGateway(
     };
   }
 
-  /** Runs writes one at a time, at least WRITE_INTERVAL_MS apart. */
   function asWrite<T>(run: () => Promise<T>): Promise<T> {
     const result = writeQueue.then(async () => {
       const wait = lastWriteAt + WRITE_INTERVAL_MS - Date.now();
@@ -349,7 +334,6 @@ export function createHttpGitHubGateway(
         throw await errorFor(response, "GET ref");
       }
       const body = (await response.json()) as { ref: string; object: { sha: string } };
-      // A prefix match can return another ref; only an exact name counts.
       return !Array.isArray(body) && body.ref === name ? body.object.sha : null;
     },
 
@@ -400,8 +384,6 @@ export function createHttpGitHubGateway(
         );
 
         const repository = data.repository;
-        // query() already rejects GraphQL errors; this covers a null
-        // repository answered without one.
         if (!repository?.main) {
           throw new GitHubError(
             "misconfigured",
@@ -436,7 +418,6 @@ export function createHttpGitHubGateway(
       }
       const { oid, committedDate } = head.repository.ref.target;
 
-      // Read at the commit OID, not `main`, so every file comes from the same commit.
       const pages = MANAGED_FIXED_PAGES.map(
         (page, i) => `page${i}: object(expression: "${oid}:${page}") { ${BLOB_FIELDS} }`,
       ).join("\n");
@@ -459,7 +440,6 @@ export function createHttpGitHubGateway(
       const files: ArticleFile[] = [];
       for (const dir of [data.repository.blog, data.repository.product]) {
         for (const entry of dir?.entries ?? []) {
-          // Subdirectories and assets are not articles; only blobs named *.md are.
           if (entry.path.endsWith(".md") && entry.object?.oid) {
             const file = articleFile(entry.path, entry.object);
             if (file) files.push(file);
@@ -545,8 +525,6 @@ export function createHttpGitHubGateway(
     },
 
     async createCommit({ parentOid, message, files }: NewCommit) {
-      // An orphan commit (ADR-073) has no parent to inherit a tree from; its
-      // tree is built from `files` alone, without `base_tree`.
       let tree: string | undefined;
       let parents: string[] = [];
 

@@ -1,17 +1,5 @@
 import { CMS_ERROR_CODES, type CmsErrorCode } from "@cms/api-contract/schemas";
 
-/**
- * The one place that turns a server error into words for the reader
- * (ADR-086 Decision 5): a Japanese account of what happened, what to do
- * next, and the machine code kept small at the end for support. The
- * server's English `message` never becomes the main sentence. Its `hint`
- * is shared with the CLI and written in English, so only a hint that
- * already contains Japanese replaces the table's default next step;
- * an English hint falls back to the Japanese default instead of
- * putting English on screen.
- * Keying the table by every code means a new server code fails the
- * typecheck here until somebody writes its Japanese wording.
- */
 export const API_ERROR_DISPLAY: Record<
   CmsErrorCode,
   { readonly message: string; readonly hint: string }
@@ -130,25 +118,18 @@ export const API_ERROR_DISPLAY: Record<
   },
 };
 
-/** Shown when there was no usable server answer at all: the request never landed, or the reply was not the expected JSON (ADR-086 Decision 5). */
 export const NETWORK_ERROR_MESSAGE =
   "通信できませんでした。電波の良い場所で、もう一度お試しください。";
 
-/** Why a deploy can still be `unknown` after polling stops (ADR-083, ADR-086 Decision 5). */
 export const DEPLOY_STATUS_UNKNOWN_REASON =
   "GitHub の実行を読み取れなかった（権限がないなど）か、10分で確定しなかった可能性があります。";
 
 export interface ApiErrorDisplayInput {
   code?: string;
   hint?: string;
-  /** HTTP status of a reply that carried no usable error body (e.g. a non-JSON 502). */
   status?: number;
 }
 
-/**
- * One server error as separate pieces, so the screen can render the code
- * small (ADR-086 Decision 5) instead of taking one flat string.
- */
 export interface ApiErrorDisplayParts {
   readonly message: string;
   readonly nextStep?: string;
@@ -161,14 +142,6 @@ function isCmsErrorCode(code: string | undefined): code is CmsErrorCode {
   return code !== undefined && (CMS_ERROR_CODES as readonly string[]).includes(code);
 }
 
-/**
- * The pieces of one parsed API error. A code the table does not know yet
- * still gets Japanese words plus the raw code, so a new server code
- * degrades visibly instead of showing the English message. A reply with
- * an HTTP status but no code (a non-JSON gateway error) is a server
- * failure, not a lost connection; only a failure with neither — the
- * request itself never landed — is the communication failure sentence.
- */
 export function describeApiError(input: ApiErrorDisplayInput): ApiErrorDisplayParts {
   const { code, hint, status } = input;
   const trimmedHint = hint?.trim();
@@ -193,24 +166,15 @@ export function describeApiError(input: ApiErrorDisplayInput): ApiErrorDisplayPa
   return { message: NETWORK_ERROR_MESSAGE };
 }
 
-/** Joins the pieces into the one flat sentence text-only places still need. */
 export function formatApiErrorParts(parts: ApiErrorDisplayParts): string {
   const sentences = [parts.message, parts.nextStep].filter(Boolean).join(" ");
   return parts.code ? `${sentences}（${parts.code}）` : sentences;
 }
 
-/** The reader-facing sentence for one parsed API error, as flat text. */
 export function formatApiErrorDisplay(input: ApiErrorDisplayInput): string {
   return formatApiErrorParts(describeApiError(input));
 }
 
-/**
- * Words for a thrown failure. An error carrying a parsed API body is
- * formatted from that body; an error that already speaks Japanese (the
- * scene-specific sentences built locally, upload refusals) is kept as
- * written; anything else — a dropped fetch, a browser's English network
- * error — becomes the communication failure sentence.
- */
 export function describeThrownErrorParts(error: unknown): ApiErrorDisplayParts {
   if (error !== null && typeof error === "object") {
     const parsed = (error as { parsed?: unknown }).parsed;

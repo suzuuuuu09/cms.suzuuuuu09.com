@@ -11,28 +11,20 @@ export const CMS_ERROR_CODES = [
   "INCOMPATIBLE_API_VERSION",
   "VALIDATION_ERROR",
   "INVALID_ARTICLE_ID",
-  // Asset uploads (ADR-068): the body or its key cannot be accepted as sent.
   "UNSUPPORTED_MEDIA_TYPE",
   "PAYLOAD_TOO_LARGE",
   "ASSET_CONFLICT",
-  // Deleting an asset still referenced by a current article (ADR-072).
   "ASSET_IN_USE",
-  // The private bucket binding or the R2 write reservation is unavailable.
   "ASSET_STORAGE_UNAVAILABLE",
   "NOT_FOUND",
   "ARTICLE_ALREADY_EXISTS",
   "SLUG_ALREADY_USED",
   "REVISION_CONFLICT",
-  // Discarding needs a draft; the article only exists on main.
   "NO_DRAFT",
-  // Unpublishing needs an article published on main (ADR-082).
   "NOT_PUBLISHED",
-  // Deleting needs an article on main; a draft-only article is discarded instead (ADR-082).
   "NOT_ON_MAIN",
-  // Publishing references an asset stored in neither bucket (ADR-083).
   "MISSING_ASSETS",
   "INVALID_FRONTMATTER",
-  // Stored settings cannot be parsed or use an unsupported schema version (ADR-073).
   "INVALID_SETTINGS",
   "NOT_IMPLEMENTED",
   // Retrying later can succeed: GitHub was down, rate-limited, or kept refusing an unchanged ref.

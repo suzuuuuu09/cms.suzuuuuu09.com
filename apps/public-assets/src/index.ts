@@ -1,14 +1,3 @@
-// Serves the already-published assets on content.suzuuuuu09.com from the
-// public R2 bucket (ADR-056, ADR-084). This is a separate Worker from the
-// CMS: the CMS sits behind Access, this one is public, and a CMS deploy
-// must not be able to take the published images down with it.
-//
-// Every request costs at most one bucket `get` (ADR-056 caps reads per
-// request so the free tier cannot be billed past): the Cache API is
-// consulted first, and only a miss reaches R2.
-
-// The DOM lib types `CacheStorage` without the Cloudflare default cache
-// this worker reads and writes; only that member is added here.
 declare global {
   interface CacheStorage {
     readonly default: Cache;
@@ -29,7 +18,6 @@ export interface PublicAssetObject {
   /** Quoted and ready for the `ETag` header, as on a real binding. */
   httpEtag?: string;
   etag?: string;
-  /** The range R2 resolved the request to, when one was requested. */
   range?: { offset?: number; length?: number };
 }
 
@@ -48,8 +36,6 @@ const PUBLIC_CACHE_CONTROL = "public, max-age=31536000, immutable";
 const EDGE_CACHE_CONTROL = "public, max-age=86400";
 const NOT_FOUND_CACHE_CONTROL = "public, max-age=60";
 
-// Objects that reached the public bucket before the CMS existed may carry
-// no httpMetadata; the extension is the only source of a content type left.
 const CONTENT_TYPES_BY_EXTENSION: Record<string, string> = {
   ".avif": "image/avif",
   ".gif": "image/gif",
@@ -68,12 +54,6 @@ interface ByteRange {
   suffix?: number;
 }
 
-/**
- * The R2 key for a request path, or `null` when the path is not a single
- * file name under `/assets/`. Anything rejected here is answered 404
- * without touching the bucket: a name with `/` could name another prefix,
- * and `..` must never be able to turn into a traversal after decoding.
- */
 function assetKeyFromPath(pathname: string): string | null {
   if (!pathname.startsWith(ASSET_PATH_PREFIX)) {
     return null;
@@ -94,13 +74,7 @@ function assetKeyFromPath(pathname: string): string | null {
   return `assets/${name}`;
 }
 
-/**
- * One `bytes=` range, or `null` when the header does not carry exactly one
- * usable range. A malformed or multi-range header is ignored (the full
- * body is served) rather than failing video playback that depends on
- * seeking.
- */
-function parseRange(header: string | null): ByteRange | null {
+function parseSingleRange(header: string | null): ByteRange | null {
   if (!header) {
     return null;
   }
@@ -132,7 +106,6 @@ function toR2Range(range: ByteRange): R2RangeOption {
     : { offset: start };
 }
 
-/** The inclusive byte span a range selects in a body of `total` bytes. */
 function resolveRange(range: ByteRange, total: number): { start: number; end: number } | null {
   if (range.suffix !== undefined) {
     if (total === 0 || range.suffix === 0) {
@@ -164,10 +137,6 @@ function etagFor(object: PublicAssetObject): string | undefined {
   return object.etag ? `"${object.etag}"` : undefined;
 }
 
-/**
- * Stores a response in the Cache API without delaying the client. A cache
- * failure must never fail the delivery itself, so it is swallowed here.
- */
 async function putInCache(
   ctx: ExecutionContextLike | undefined,
   cacheKey: Request,
@@ -181,16 +150,12 @@ async function putInCache(
   await put;
 }
 
-// A public asset must never be sniffed or scripted in its own right: the
-// same two headers the CMS sends for authenticated downloads (ADR-069),
-// applied when serving so entries cached before they existed gain them too.
 function addSecurityHeaders(headers: Headers): Headers {
   headers.set("X-Content-Type-Options", "nosniff");
   headers.set("Content-Security-Policy", "default-src 'none'; sandbox");
   return headers;
 }
 
-/** The headers a client gets for a cached entry, whose own lifetime is the shorter edge one. */
 function clientHeadersFor(cached: Response): Headers {
   const headers = new Headers(cached.headers);
   if (!cached.ok) {
@@ -200,15 +165,12 @@ function clientHeadersFor(cached: Response): Headers {
   return addSecurityHeaders(headers);
 }
 
-/** The same response with the edge lifetime, for the Cache API only (ADR-108). */
 function forEdgeCache(response: Response): Response {
   const headers = new Headers(response.headers);
   headers.set("Cache-Control", EDGE_CACHE_CONTROL);
   return new Response(response.body, { status: response.status, headers });
 }
 
-// A body read only to be thrown away (a HEAD answer, an unsatisfiable
-// range) must be cancelled, never left as an unread R2/cache stream.
 async function cancelBody(body: ReadableStream<Uint8Array> | null | undefined): Promise<void> {
   await body?.cancel().catch(() => undefined);
 }
@@ -228,11 +190,6 @@ function rangeNotSatisfiable(total: string): Response {
   });
 }
 
-/**
- * The stream of `source` reduced to the inclusive span `[start, end]`, so
- * a range answered from cache never buffers a whole video in the Worker.
- * Reading stops (and the source is cancelled) once the span is complete.
- */
 function sliceStream(
   source: ReadableStream<Uint8Array>,
   start: number,
@@ -284,14 +241,6 @@ function sliceStream(
   });
 }
 
-/**
- * Slices a full cached body for a range request. Slicing here, instead of
- * asking the Cache API to slice its match, keeps the answer in this code
- * on every runtime: when the cached entry carries its length, an
- * unsatisfiable range is 416 with the known total (resolveRange), and a
- * satisfiable one streams the span without buffering the body. An entry
- * without a length falls back to slicing its buffered bytes.
- */
 async function sliceCachedBody(
   cached: Response,
   range: ByteRange,
@@ -349,18 +298,10 @@ export default {
     }
 
     const rangeHeader = request.headers.get("Range");
-    const range = parseRange(rangeHeader);
+    const range = parseSingleRange(rangeHeader);
 
-    // The cache key is canonical: built from the validated, decoded name
-    // (no query, no fragment), so every spelling of one R2 key — a
-    // `?v=` variant or a different percent-encoding — maps to one cache
-    // entry instead of each missing and re-reading R2. The key is also a
-    // plain GET without a Range header, so a HEAD can hit what an earlier
-    // GET stored (a method-keyed match never would) and a full-body entry
-    // stays reusable for every range: a range is sliced from the cached
-    // entry below (sliceCachedBody), not asked of the cache, so its 416
-    // answers carry the known total everywhere.
     const name = key.slice("assets/".length);
+    // Without `ignoreMethod`, `cache.match` misses a stored GET when asked with a HEAD request.
     const cacheKey = new Request(new URL(`/assets/${encodeURIComponent(name)}`, url.origin), {
       method: "GET",
     });
@@ -377,8 +318,6 @@ export default {
       if (isHead) {
         return withoutBody(cached);
       }
-      // Entries stored before the security headers existed gain them here,
-      // at serve time, rather than waiting for their cache entry to expire.
       return new Response(cached.body, {
         status: cached.status,
         headers: clientHeadersFor(cached),
@@ -389,13 +328,8 @@ export default {
     try {
       object = await env.PUBLIC_ASSETS.get(key, range ? { range: toR2Range(range) } : undefined);
     } catch (error) {
-      // A ranged get returns a clamped object when only the end runs past
-      // the object (or a suffix exceeds it), and throws when the range
-      // starts at or past the end. Workerd's wording for that throw
-      // varies by the range form — even "Unspecified error (0)" — so the
-      // throw itself, not its message, marks the unsatisfiable case.
-      // The total size is unknown without spending the one read this
-      // request is allowed, so the completion is left open.
+      // R2 throws when the range starts at or past the end of the object, but workerd's message
+      // for it varies by the range form, so an R2 outage is answered 416 as well (ADR-084).
       if (range) {
         return rangeNotSatisfiable("*");
       }
@@ -403,9 +337,6 @@ export default {
     }
 
     if (!object) {
-      // A short-lived entry keeps repeated requests for a missing key
-      // from spending a bucket read each: published keys are never
-      // overwritten (ADR-041), so a miss here is not about to appear.
       const notFound = new Response(null, {
         status: 404,
         headers: { "Cache-Control": NOT_FOUND_CACHE_CONTROL },
@@ -435,9 +366,6 @@ export default {
               end: object.range.offset + object.range.length - 1,
             }
           : resolveRange(range, object.size);
-      // A zero-length range result (a 0-byte object, or a range starting at
-      // its end) has end before start; answering 206 with it would invent
-      // a span such as `bytes 0--1/0`, so it is unsatisfiable like the rest.
       if (!resolved || resolved.end < resolved.start) {
         await cancelBody(object.body);
         return rangeNotSatisfiable(String(object.size));
@@ -453,9 +381,6 @@ export default {
 
     headers.set("Content-Length", String(object.size));
     if (isHead) {
-      // HEAD still spends the one `get` (ADR-084): its result goes into
-      // the cache as a full GET entry, so the next request of either
-      // method is served without touching the bucket.
       const forCache = new Response(object.body, { status: 200, headers });
       await putInCache(ctx, cacheKey, forEdgeCache(forCache));
       return new Response(null, { status: 200, headers });

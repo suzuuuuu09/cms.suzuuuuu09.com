@@ -2,9 +2,6 @@ import { decideUploadSource } from "@cms/api-contract/assets";
 import type { CmsSettings } from "@cms/api-contract/schemas";
 import { CliError } from "./errors";
 
-// Only the slice of Bun.Image this converter uses (ADR-077). Bun's types are
-// not added as a dependency; this runs only under Bun and is faked in tests
-// through the pure decision below.
 interface BunImageInstance {
   metadata(): Promise<{ width: number; height: number; format: string }>;
   resize(
@@ -26,12 +23,6 @@ export interface BunImageMetadata {
   format: string;
 }
 
-/**
- * Whether the original file goes up unchanged. Without `convertedBytes` this
- * is the pre-conversion decision (ADR-070): a WebP within the long-edge
- * limit stays original. With it, `allowLargerOutput: false` also keeps an
- * original WebP whose conversion would grow (ADR-073).
- */
 export function decideBunConversion(
   input: BunImageMetadata & {
     image: CmsSettings["image"];

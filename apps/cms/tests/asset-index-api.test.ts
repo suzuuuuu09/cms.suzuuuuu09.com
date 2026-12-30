@@ -25,7 +25,6 @@ vi.mock("../durable-objects/write-coordinator", () => ({
   trackPublicCopy: async () => {},
 }));
 
-// The mock draft's frontmatter slug (apps/cms/src/server/mock/article-store.ts).
 const ARTICLE_ID = "blog/phase0-hello-world.md";
 const NOW = 1_700_000_000_000;
 const BODY = webpBytes("image");
@@ -129,7 +128,6 @@ describe("asset index endpoints over HTTP (ADR-072)", () => {
     const referencedKey = await uploadViaApi(app, webToken);
     await assetIndex.record(entry("assets/gone-post-9000.webp", 9000));
 
-    // Reference the uploaded image from the mock draft's body.
     const articleRes = await app.request(
       `https://${TEST_WEB_HOST}/api/articles/item?id=${encodeURIComponent(ARTICLE_ID)}`,
       { headers: await webHeaders(webToken) },

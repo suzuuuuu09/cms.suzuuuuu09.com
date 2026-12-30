@@ -27,9 +27,7 @@ import {
 
 interface MarkdownToolbarProps {
   editorHandleRef: RefObject<AtomicCodeMirrorEditorHandle | null>;
-  /** ADR-070: image files chosen from the phone toolbar. */
   onImagesSelected?: (files: File[]) => void;
-  /** ADR-080: video files chosen from the phone toolbar. */
   onVideosSelected?: (files: File[]) => void;
 }
 
@@ -39,9 +37,7 @@ interface ImageUploadButtonProps {
   variant?: ButtonProps["variant"];
   size?: ButtonProps["size"];
   className?: string;
-  /** Keeps the on-screen keyboard open on the phone (the other toolbar buttons do). */
   keepKeyboardOpen?: boolean;
-  /** The file picker's type filter; video buttons pass their containers (ADR-080). */
   accept?: string;
   children: ReactNode;
 }
@@ -49,11 +45,6 @@ interface ImageUploadButtonProps {
 /** Container extensions a bare `video/*` picker filter would miss (ADR-080). */
 export const VIDEO_FILE_ACCEPT = "video/*,.mkv,.mov,.m4v,.ogv,.mts,.m2ts";
 
-/**
- * ADR-070: picks image files for upload. Used both in the phone's bottom
- * toolbar and in the editor header on wider screens, so the hidden input
- * and its clearing live in one place.
- */
 export function ImageUploadButton({
   onImagesSelected,
   ariaLabel,
@@ -101,10 +92,9 @@ export function ImageUploadButton({
 }
 
 /**
- * ADR-043: the phone's Markdown toolbar. It sits at the bottom of the page, and
- * the viewport is set to shrink with the on-screen keyboard
- * (`interactive-widget=resizes-content` in void.config.ts), which keeps it just
- * above the keyboard without tracking the keyboard in script.
+ * It sits at the bottom of the page, and the viewport is set to shrink with the
+ * on-screen keyboard (`interactive-widget=resizes-content` in void.config.ts),
+ * which keeps it just above the keyboard without tracking the keyboard in script.
  */
 export function MarkdownToolbar({
   editorHandleRef,
@@ -144,17 +134,8 @@ export function MarkdownToolbar({
     { label: "やり直す", Icon: Redo2, action: () => editorHandleRef.current?.redo() },
   ];
 
-  // One horizontally scrolling row (ADR-087): wrapping made the toolbar
-  // two rows tall and left little room for the body above the keyboard.
-  // The faded right edge cues that more buttons follow; pr-8 matches the
-  // fade so the last button scrolls clear of it. Buttons stay
-  // 44px tall (ADR-086 Decision 6), since this toolbar only shows below
-  // the desktop breakpoint.
-  // ADR-090 Decision 5: below lg the row is there only while the body is being
-  // edited — the editor cell carries group/editing, and the toolbar buttons
-  // keep focus in the editor (onPointerDown preventDefault), so focus-within
-  // survives a tap. The extra lg group-hidden keeps the more specific
-  // focus-within display from winning over lg:hidden on the desktop.
+  // The extra lg group-hidden keeps the more specific focus-within
+  // display from winning over lg:hidden on the desktop.
   return (
     <div
       role="toolbar"

@@ -3,8 +3,7 @@ import { slugSchema } from "./article-id";
 import type { ArticleType } from "./article-id";
 
 // Blank `key:` and unwrapped long values are how the existing articles and
-// templates are written; with these options all 31 of them re-serialize byte
-// for byte, so an edit touches only the edited line (ADR-053).
+// templates are written.
 const KEEP_EXISTING_STYLE = { nullStr: "", lineWidth: 0 } as const;
 
 export const BLOG_CATEGORIES = ["tech", "idea", "private", "work"] as const;
@@ -25,10 +24,6 @@ export interface FrontmatterIssue {
   message: string;
 }
 
-/**
- * Frontmatter that cannot be edited field by field. Carries the same line and
- * message `readFrontmatter` reports, so callers can surface it unchanged.
- */
 export class InvalidFrontmatterError extends Error {
   readonly line: number | null;
 
@@ -57,10 +52,6 @@ export function readFrontmatter(raw: string): FrontmatterReadResult {
   return { ok: true, fields: doc.toJS() as FrontmatterFields };
 }
 
-// Re-serializing a document with syntax errors keeps only the part that
-// parsed, silently dropping the rest, so such YAML must be refused before any
-// edit rather than rewritten (issue #106). Validity is judged exactly as
-// `readFrontmatter` judges it.
 function parseEditableDocument(raw: string) {
   const doc = parseDocument(raw);
 
@@ -82,10 +73,6 @@ export function editFrontmatterField(raw: string, key: string, value: unknown): 
   return doc.toString(KEEP_EXISTING_STYLE);
 }
 
-/**
- * Frontmatter for a copy under a new slug: the fields publishing sets go back
- * to the template's unpublished state, everything else stays (ADR-063).
- */
 export function duplicateFrontmatter(
   raw: string,
   { slug, title }: { slug: string; title?: string },
@@ -100,7 +87,6 @@ export function duplicateFrontmatter(
   doc.set("isPublish", false);
   doc.set("publishDate", null);
   doc.set("updateDate", null);
-  // Not in the templates; a kept publishedOnce would lock the copy's slug.
   doc.delete("publishedOnce");
   doc.delete("modifiedDate");
 
@@ -114,14 +100,6 @@ function isFilled(value: unknown): boolean {
   return value !== null && value !== undefined && value !== "";
 }
 
-/**
- * Rejects only contradictions a draft can never resolve by being filled in
- * further. Missing or half-filled fields (such as one half of the career pair)
- * are left to the publish check, so saving mid-edit never fails (ADR-053).
- *
- * `isPublishedOnMain` also locks the slug of published articles that have no
- * `publishedOnce` (ADR-065).
- */
 export function checkDraftFrontmatter(
   type: ArticleType,
   raw: string,
@@ -155,8 +133,6 @@ export function checkDraftFrontmatter(
   const slugChanged = previous !== undefined && fields.slug !== previousFields.slug;
   const wasPublished = previousFields.publishedOnce === true;
 
-  // The slug lock reads publishedOnce from the previous save, so letting a
-  // save drop it would unlock the slug for the save after (ADR-053).
   if (wasPublished && fields.publishedOnce !== true) {
     issues.push({
       field: "publishedOnce",
@@ -164,7 +140,6 @@ export function checkDraftFrontmatter(
     });
   }
 
-  // Existing slugs predate the ADR-052 rule, so only a changed slug is judged.
   if (slugChanged && (wasPublished || isPublishedOnMain)) {
     issues.push({ field: "slug", message: "The slug of a published article cannot change." });
   } else if (slugChanged && isFilled(fields.slug)) {

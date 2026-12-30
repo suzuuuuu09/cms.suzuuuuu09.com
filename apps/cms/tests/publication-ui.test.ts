@@ -419,8 +419,6 @@ describe("confirm dialogs send the revision they were prepared against", () => {
       { onArticlePublished: onActed, onArticleUnpublished: onActed, onArticleDeleted: onActed },
     );
 
-    // Another device's update is polled in: either while the confirmation is
-    // open, or while the preparation fetch itself is still in flight.
     const pollInOtherDeviceUpdate = async () => {
       await rerender({
         articleId: id,
@@ -868,7 +866,6 @@ describe("deploy status polling in the publish dialog", () => {
       const link = dialog.querySelector<HTMLAnchorElement>(`a[href="${runUrl}"]`);
       expect(link?.textContent).toContain("GitHub の実行を見る");
 
-      // A settled status ends the polling (ADR-083).
       await act(async () => {
         await vi.advanceTimersByTimeAsync(60_000);
       });
@@ -941,7 +938,6 @@ describe("deploy status polling in the publish dialog", () => {
     const { dialog, teardown } = await setupPublishedDialog(loadDeployStatus);
 
     try {
-      // The first attempt failed, but that is not the state: still checking.
       expect(loadDeployStatus).toHaveBeenCalledTimes(1);
       expect(dialog.textContent).toContain("デプロイの状態を確認中");
       expect(dialog.textContent).not.toContain("デプロイの状態は取得できませんでした");
@@ -971,7 +967,6 @@ describe("deploy status polling in the publish dialog", () => {
     try {
       expect(loadDeployStatus).toHaveBeenCalledTimes(1);
 
-      // The immediate check plus one every ten seconds, sixty attempts in all.
       await act(async () => {
         await vi.advanceTimersByTimeAsync(600_000);
       });

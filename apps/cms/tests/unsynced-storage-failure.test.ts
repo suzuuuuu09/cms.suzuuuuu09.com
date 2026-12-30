@@ -12,8 +12,6 @@ import { typeText } from "./type-text";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-// Real IndexedDB cannot be made to fail on demand, so the storage layer is
-// replaced to reproduce private windows (read rejected) and full quota (write rejected).
 const storage = vi.hoisted(() => ({
   readFails: false,
   writeFails: false,
@@ -152,9 +150,6 @@ describe("when device storage fails", () => {
       typeText(view, "追記");
     });
 
-    // Before the device write lands, the status says so, and it is a live region.
-    // The badge also carries the short form below lg (ADR-087), so the
-    // announced long form is contained rather than the whole text.
     expect(statusText()).toContain("端末に未保存");
     expect(host.querySelector('[aria-live="polite"]')?.getAttribute("role")).toBe("status");
 
@@ -174,12 +169,10 @@ describe("when device storage fails", () => {
     expect(alertText(host)).toContain("端末に保存できませんでした");
     expect(storage.written).toEqual([]);
 
-    // beforeunload is registered only for the failure window (ADR-086 Decision 3).
     const blocked = new Event("beforeunload", { cancelable: true });
     window.dispatchEvent(blocked);
     expect(blocked.defaultPrevented).toBe(true);
 
-    // The copy button hands over the whole article, frontmatter included.
     const writeText = vi.fn(async (_text: string) => {});
     Object.defineProperty(navigator, "clipboard", {
       configurable: true,
@@ -199,7 +192,6 @@ describe("when device storage fails", () => {
     expect(copied).toContain(`${remote.body}追記`);
     expect(host.textContent).toContain("コピーしました");
 
-    // Once a save lands, the leave guard comes off again.
     storage.writeFails = false;
     await act(async () => {
       window.dispatchEvent(new Event("pagehide"));
@@ -241,10 +233,6 @@ describe("when device storage fails", () => {
     });
     expect(confirm).toHaveBeenCalledTimes(1);
 
-    // Approving arms the confirmation so the navigation's beforeunload does
-    // not ask again — but only if the page actually starts unloading. This
-    // dispatched click goes nowhere, so after a tick the flag rolls back and
-    // a real close asks again.
     confirm.mockImplementation(() => true);
     await act(async () => {
       link?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
@@ -255,8 +243,6 @@ describe("when device storage fails", () => {
     window.dispatchEvent(blockedAgain);
     expect(blockedAgain.defaultPrevented).toBe(true);
 
-    // When pagehide follows the approval before the rollback tick, the flag
-    // is kept and the following beforeunload consumes it without asking.
     await act(async () => {
       link?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
       window.dispatchEvent(new Event("pagehide"));
@@ -323,7 +309,6 @@ describe("when device storage fails", () => {
     window.dispatchEvent(stillGuarded);
     expect(stillGuarded.defaultPrevented).toBe(true);
 
-    // A plain click on the same link still asks.
     const plainClick = new MouseEvent("click", { bubbles: true, cancelable: true });
     await act(async () => {
       link?.dispatchEvent(plainClick);
@@ -361,7 +346,6 @@ describe("when device storage fails", () => {
 
     expect(reload).toHaveBeenCalledTimes(1);
     expect(confirm).not.toHaveBeenCalled();
-    // Consume the leave confirmation the reload path set.
     window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
   });
 
@@ -400,7 +384,6 @@ describe("when device storage fails", () => {
       await wait(20);
     });
     expect(reload).toHaveBeenCalledTimes(1);
-    // Consume the leave confirmation the reload path set.
     window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
   });
 
@@ -416,14 +399,11 @@ describe("when device storage fails", () => {
     const otherTab = new BroadcastChannel("cms-article-sync");
     cleanups.push(() => otherTab.close());
 
-    // Typed but not yet flushed (the 500ms device-save delay), then a lower-id
-    // tab picks the article up: this tab yields, read-only, input on screen.
     await act(async () => {
       view.dispatch({ selection: { anchor: view.state.doc.length } });
       typeText(view, "譲る前の入力");
     });
     await act(async () => {
-      // A space sorts before any UUID tab id, so this tab yields.
       otherTab.postMessage({ type: "local-edit", tabId: " owner-tab", articleId: "blog/a.md" });
       await wait(30);
     });
@@ -436,8 +416,6 @@ describe("when device storage fails", () => {
     );
     expect(reloginButton).toBeDefined();
 
-    // The read-only tab's flush writes nothing, so the input must not be
-    // treated as saved: declining the confirmation keeps the page.
     await act(async () => {
       reloginButton?.click();
       await wait(20);
@@ -485,8 +463,6 @@ describe("when device storage fails", () => {
     await waitFor(() => fake.patchCalls.length === 1, "first patch to start");
     expect(storage.records.get("blog/a.md")?.body).toBe(`${remote.body}A`);
 
-    // Hold the IndexedDB delete that follows the successful remote save, then
-    // type more: the newer text must land after the delete, not be erased by it.
     storage.gateDelete = true;
     const deletesBefore = storage.deleteCalls;
     await act(async () => {
@@ -549,7 +525,6 @@ describe("when device storage fails", () => {
       "yielded input banner",
     );
 
-    // The in-app guard and beforeunload both apply to memory-only input.
     expect(onStorageSaveProblemChange.mock.calls.at(-1)).toEqual([true]);
     const blocked = new Event("beforeunload", { cancelable: true });
     window.dispatchEvent(blocked);
@@ -568,7 +543,6 @@ describe("when device storage fails", () => {
     });
     expect(confirm).toHaveBeenCalledTimes(1);
 
-    // The lock lifting resumes the ordinary save flow, and the guard lifts too.
     await act(async () => {
       otherTab.postMessage({ type: "cleared", tabId: "\u0000-owner", articleId: "blog/a.md" });
     });
@@ -767,8 +741,6 @@ describe("when device storage fails", () => {
       await wait(40);
     });
 
-    // Nothing was discarded: the record, the screen text and the unsynced
-    // state all survive, with the save problem named instead.
     expect(storage.records.get("blog/a.md")?.body).toBe(`${remote.body}消えていない入力`);
     expect(handle.getMarkdown()).toBe(`${remote.body}消えていない入力`);
     expect(onUnsyncedChange.mock.calls.some(([, value]) => value === false)).toBe(false);
@@ -871,7 +843,6 @@ describe("when device storage fails", () => {
     });
     await waitFor(() => fake.patchCalls.length >= 1, "remote save to land");
     await act(() => wait(40));
-    // The delete failed, so the danger is not gone yet: the warning stays.
     expect(alertText(host)).toContain("端末に保存できませんでした");
 
     storage.writeFails = false;

@@ -17,7 +17,6 @@ function summary(id: string) {
   };
 }
 
-// Serves the articles 2 per page so a single request cannot return them all.
 function pagedFetch(ids: string[]): typeof fetch {
   return async (input) => {
     const url = new URL(input instanceof Request ? input.url : String(input));

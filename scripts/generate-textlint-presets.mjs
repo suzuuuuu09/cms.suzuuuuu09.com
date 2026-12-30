@@ -4,14 +4,6 @@ import { createRequire } from "node:module";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-// Regenerates packages/api-contract/src/textlint/textlint-presets.json from
-// the installed preset packages. The settings schema (ADR-073) only accepts
-// preset subrules listed there, so the list must follow the lockfile: when a
-// preset dependency changes its rules, rerun this script, run
-// `pnpm exec vp fmt` on the output (JSON.stringify layout differs from the
-// formatter's), and commit the result. apps/cms/tests/textlint-presets.test.ts
-// fails when the committed list drifts from the installed presets.
-
 const ROOT_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const TEXTLINTRC_FILE = resolve(ROOT_DIR, "packages/api-contract/src/textlint/textlintrc.json");
 const OUTPUT_FILE = resolve(ROOT_DIR, "packages/api-contract/src/textlint/textlint-presets.json");

@@ -1,5 +1,3 @@
-// Asset errors shared by the upload, download, and manager paths, so the
-// same refusal is worded the same way whichever path reaches it.
 import { CmsApiHttpError } from "@cms/api-contract/schemas";
 
 export function storageUnavailable(

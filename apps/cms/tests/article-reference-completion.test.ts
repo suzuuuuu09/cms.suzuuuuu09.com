@@ -46,7 +46,6 @@ const articles = [
   article("profile.md", "page", "profile", "プロフィール"),
 ];
 
-/** `|` marks the cursor. */
 function complete(textWithCursor: string) {
   const cursor = textWithCursor.indexOf("|");
   const view = new EditorView({

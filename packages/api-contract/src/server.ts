@@ -97,23 +97,12 @@ export interface CmsApiAuthHooks {
   requireActor: (allowed: readonly CmsActorType[]) => MiddlewareHandler<CmsApiEnv>;
 }
 
-/**
- * One private asset read back for streaming to the client (ADR-069).
- * Cache and safety headers are the route's to set; the store only reports
- * what was stored.
- */
 export interface AssetDownload {
   body: ReadableStream<Uint8Array>;
   contentType: string;
   etag?: string;
 }
 
-/**
- * A raw upload: the headers arrive unvalidated so the store can reject them
- * itself (ADR-068). Images arrive buffered (`body`); a video arrives as a
- * stream with its declared length and browser-computed SHA-256, because a
- * video body is never buffered in the Worker (ADR-080).
- */
 export interface UploadAssetInput {
   articleId: string;
   contentType: string | null;
@@ -122,7 +111,6 @@ export interface UploadAssetInput {
   stream?: ReadableStream<Uint8Array> | null;
   /** The declared `Content-Length` for a streamed video body, or `null` when absent/invalid. */
   contentLength?: number | null;
-  /** The `x-cms-content-sha256` header for a streamed video body (hex). */
   contentSha256?: string | null;
 }
 
@@ -133,10 +121,8 @@ export interface CmsApiHandlers {
   ): Promise<{ items: ArticleListItem[]; meta: ListArticlesMeta }>;
   getSyncState(principal: CmsApiPrincipal): Promise<ArticleSyncState>;
   getArticle(principal: CmsApiPrincipal, query: GetArticleQuery): Promise<ArticleDocument>;
-  /** Articles whose body refers to the given one, in their current draft or published text. */
   listBacklinks(principal: CmsApiPrincipal, query: ListBacklinksQuery): Promise<ArticleSummary[]>;
   createArticle(principal: CmsApiPrincipal, input: CreateArticleInput): Promise<ArticleDocument>;
-  /** Starts a new draft from an existing collection article's current text (ADR-063). */
   duplicateArticle(
     principal: CmsApiPrincipal,
     input: DuplicateArticleInput,
@@ -163,14 +149,12 @@ export interface CmsApiHandlers {
     principal: CmsApiPrincipal,
     input: DeleteArticleInput,
   ): Promise<DeleteArticleResult>;
-  /** Closes the draft lifecycle into its history ref (ADR-061). */
   discardDraft(principal: CmsApiPrincipal, input: DiscardDraftInput): Promise<DiscardDraftResult>;
   /** Lifecycles of one article, newest first: the editing draft, then the discarded ones (ADR-061). */
   listHistory(principal: CmsApiPrincipal, query: GetHistoryQuery): Promise<LifecycleSummary[]>;
   /** Versions of one lifecycle, newest first. */
   listVersions(principal: CmsApiPrincipal, query: ListVersionsQuery): Promise<VersionSummary[]>;
   getVersion(principal: CmsApiPrincipal, query: GetVersionQuery): Promise<ArticleVersion>;
-  /** Saves a past version onto the draft as a new version (ADR-061). */
   restoreVersion(principal: CmsApiPrincipal, input: RestoreVersionInput): Promise<ArticleDocument>;
   /**
    * Stores one converted image in the private bucket (ADR-068).
@@ -185,7 +169,6 @@ export interface CmsApiHandlers {
    * The store rejects keys no upload created, so records never leave the bucket.
    */
   getAsset(principal: CmsApiPrincipal, query: GetAssetQuery): Promise<AssetDownload>;
-  /** Lists indexed assets from the index only; R2 is never listed per request (ADR-072). */
   listAssets(principal: CmsApiPrincipal, query: ListAssetsQuery): Promise<IndexedAsset[]>;
   /** Indexed draft assets no current article references (ADR-072). Web only. */
   listOrphanAssets(principal: CmsApiPrincipal): Promise<IndexedAsset[]>;
@@ -193,7 +176,6 @@ export interface CmsApiHandlers {
   deleteAsset(principal: CmsApiPrincipal, query: DeleteAssetQuery): Promise<DeleteAssetResult>;
   /** Rebuilds the draft index scope from R2 (ADR-072). Web only. */
   rebuildAssetIndex(principal: CmsApiPrincipal): Promise<RebuildAssetIndexResult>;
-  /** Reads the synced settings (ADR-066, ADR-073). */
   getSettings(principal: CmsApiPrincipal): Promise<SettingsDocument>;
   /** Saves the synced settings. Web only (ADR-066, ADR-073). */
   updateSettings(principal: CmsApiPrincipal, input: UpdateSettingsInput): Promise<SettingsDocument>;
@@ -202,10 +184,6 @@ export interface CmsApiHandlers {
 export interface CreateCmsApiAppOptions {
   hooks: CmsApiAuthHooks;
   handlers: CmsApiHandlers;
-  /**
-   * Fetches a page title for a pasted URL (ADR-076). Deliberately separate
-   * from `CmsApiHandlers` so the article stores need no change for it.
-   */
   fetchLinkTitle?: (url: string) => Promise<string | null>;
 }
 
@@ -240,15 +218,8 @@ const validationHook = (
   );
 };
 
-/**
- * The largest JSON body a route accepts. The largest strings any route
- * takes are `body` (1,000,000 characters) and `frontmatterRaw` (100,000)
- * on the update route (`schemas.ts`): 1,100,000 UTF-16 units in all. In
- * JSON a unit can cost six bytes when it is escaped as `\uXXXX`, so a
- * schema-valid body can reach ~6.6 MB before the other fields and the
- * JSON wrapper. 8 MiB sits above that worst case while still stopping a
- * body that no schema would accept before it is buffered whole.
- */
+// The update route takes up to 1,100,000 UTF-16 units of text, and JSON can spend six bytes
+// on each when it is escaped as `\uXXXX` (RFC 8259 section 7).
 const MAX_JSON_BODY_BYTES = 8 * 1024 * 1024;
 
 const jsonBodyLimit = bodyLimit({
@@ -264,23 +235,12 @@ const jsonBodyLimit = bodyLimit({
     ),
 });
 
-// The same answer the asset store gives for an over-limit image (ADR-068),
-// raised here so an oversized body is never buffered whole first.
 function imageTooLargeError(): CmsApiHttpError {
   return new CmsApiHttpError(413, "PAYLOAD_TOO_LARGE", "The uploaded image is too large.", {
     hint: `Send an image of at most ${MAX_ASSET_UPLOAD_BYTES} bytes.`,
   });
 }
 
-/**
- * Reads an image body counting bytes as they arrive, and stops at
- * `MAX_ASSET_UPLOAD_BYTES`: a declared `Content-Length` over the limit is
- * rejected before any read, and a streamed body is abandoned as soon as
- * the running total passes it, so the chunks kept here never add up to
- * more than the limit. A body up to the limit is returned whole for the
- * store's own checks. When the request has no body, this returns an
- * empty array and the store's checks reject it.
- */
 async function readImageBodyBounded(request: Request): Promise<Uint8Array> {
   const lengthHeader = request.headers.get("content-length")?.trim() ?? null;
   if (
@@ -397,7 +357,6 @@ export function createCmsApiApp({ hooks, handlers, fetchLinkTitle }: CreateCmsAp
       enforceOrigin,
       requireActor(["web", "cli"]),
       zValidator("query", listArticlesQuerySchema, validationHook),
-      // Removed articles are history, which the CLI does not read (ADR-061).
       (c, next) => (c.req.valid("query").removed ? requireActor(["web"])(c, next) : next()),
       async (c) => {
         const principal = c.get("principal");
@@ -457,7 +416,6 @@ export function createCmsApiApp({ hooks, handlers, fetchLinkTitle }: CreateCmsAp
         return c.json({ data: article }, 201);
       },
     )
-    // Web only: ADR-047 gives the CLI no duplication (ADR-063).
     .post(
       "/articles/duplicate",
       authenticate,
@@ -477,7 +435,6 @@ export function createCmsApiApp({ hooks, handlers, fetchLinkTitle }: CreateCmsAp
       requireActor(["web", "cli"]),
       jsonBodyLimit,
       zValidator("json", updateArticleInputSchema, validationHook),
-      // Whole-YAML edits could rewrite the fields publishing sets (ADR-064).
       (c, next) =>
         c.req.valid("json").frontmatterRaw === undefined ? next() : requireActor(["web"])(c, next),
       async (c) => {
@@ -501,7 +458,6 @@ export function createCmsApiApp({ hooks, handlers, fetchLinkTitle }: CreateCmsAp
         return c.json({ data: result }, 200);
       },
     )
-    // Web only: publishing checks are part of publishing (ADR-082).
     .get(
       "/articles/publication-check",
       authenticate,
@@ -513,7 +469,6 @@ export function createCmsApiApp({ hooks, handlers, fetchLinkTitle }: CreateCmsAp
         return c.json({ data: result }, 200);
       },
     )
-    // Web only: deploy state is part of the publish screen (ADR-083).
     .get(
       "/articles/deploy-status",
       authenticate,
@@ -525,7 +480,6 @@ export function createCmsApiApp({ hooks, handlers, fetchLinkTitle }: CreateCmsAp
         return c.json({ data: result }, 200);
       },
     )
-    // Web only: unpublishing changes main, which the CLI never writes (ADR-082).
     .post(
       "/articles/unpublish",
       authenticate,
@@ -538,7 +492,6 @@ export function createCmsApiApp({ hooks, handlers, fetchLinkTitle }: CreateCmsAp
         return c.json({ data: result }, 200);
       },
     )
-    // Web only: deleting closes a lifecycle, like publishing (ADR-082).
     .post(
       "/articles/delete",
       authenticate,
@@ -551,7 +504,6 @@ export function createCmsApiApp({ hooks, handlers, fetchLinkTitle }: CreateCmsAp
         return c.json({ data: result }, 200);
       },
     )
-    // Web only: closing a lifecycle is beyond the CLI's draft editing (ADR-061).
     .post(
       "/articles/discard",
       authenticate,
@@ -566,7 +518,6 @@ export function createCmsApiApp({ hooks, handlers, fetchLinkTitle }: CreateCmsAp
         return c.json({ data: result }, 200);
       },
     )
-    // Web only: ADR-047 gives the CLI no history (ADR-061).
     .get(
       "/articles/history",
       authenticate,
@@ -612,7 +563,6 @@ export function createCmsApiApp({ hooks, handlers, fetchLinkTitle }: CreateCmsAp
         return c.json({ data: article }, 200);
       },
     )
-    // Web and CLI alike: the CLI may upload private assets (ADR-047, ADR-068).
     .post(
       "/assets",
       authenticate,
@@ -623,10 +573,7 @@ export function createCmsApiApp({ hooks, handlers, fetchLinkTitle }: CreateCmsAp
         const { articleId } = c.req.valid("query");
         const contentType = c.req.header("content-type") ?? null;
         const idempotencyKey = c.req.header("idempotency-key") ?? null;
-        // A video body can be tens of megabytes: pass the request stream
-        // through unread so the store can hand it straight to R2, whose
-        // `put` needs the declared length (ADR-080). Images stay buffered,
-        // because the Worker hashes them itself (ADR-068).
+        // R2's `put` needs the declared length of a streamed body (ADR-080).
         if (contentType?.trim().toLowerCase() === "video/mp4") {
           const lengthHeader = c.req.header("content-length")?.trim() ?? null;
           const contentLength =
@@ -641,10 +588,6 @@ export function createCmsApiApp({ hooks, handlers, fetchLinkTitle }: CreateCmsAp
           });
           return c.json({ data: { key: result.key } }, result.created ? 201 : 200);
         }
-        // The body is the converted image itself, not JSON, so it is read raw and
-        // the format checks stay with the store that reserves the R2 write; the
-        // read itself is bounded so an oversized body stops at the same 413 the
-        // store returns, without ever being buffered whole.
         const body = await readImageBodyBounded(c.req.raw);
         const result = await handlers.uploadAsset(c.get("principal"), {
           articleId,
@@ -655,11 +598,6 @@ export function createCmsApiApp({ hooks, handlers, fetchLinkTitle }: CreateCmsAp
         return c.json({ data: { key: result.key } }, result.created ? 201 : 200);
       },
     )
-    // Web and CLI alike, through the same checks as every other endpoint,
-    // with no exception for downloads (ADR-069). A same-origin <img> still
-    // loads through those checks — the Access cookie authenticates it and
-    // the Origin check only applies to mutating methods — so how the Web UI
-    // displays an asset is its own choice to make in the UI PR.
     .get(
       "/assets",
       authenticate,
@@ -671,8 +609,7 @@ export function createCmsApiApp({ hooks, handlers, fetchLinkTitle }: CreateCmsAp
         return c.body(asset.body, 200, {
           "Content-Type": asset.contentType,
           ...(asset.etag ? { ETag: asset.etag } : {}),
-          // Uploads never overwrite a key, so the bytes behind one cannot
-          // change; private keeps shared caches out of it (ADR-069).
+          // `private` keeps shared caches out of it (ADR-069).
           "Cache-Control": "private, max-age=31536000, immutable",
           "X-Content-Type-Options": "nosniff",
           "Content-Security-Policy": "default-src 'none'; sandbox",
@@ -682,7 +619,6 @@ export function createCmsApiApp({ hooks, handlers, fetchLinkTitle }: CreateCmsAp
         });
       },
     )
-    // Web and CLI alike: the index is a read (ADR-072).
     .get(
       "/assets/list",
       authenticate,
@@ -694,7 +630,6 @@ export function createCmsApiApp({ hooks, handlers, fetchLinkTitle }: CreateCmsAp
         return c.json({ data: assets }, 200);
       },
     )
-    // Web only: orphan review and deletion are beyond the CLI (ADR-072).
     .get("/assets/orphans", authenticate, enforceOrigin, requireActor(["web"]), async (c) => {
       const orphans = await handlers.listOrphanAssets(c.get("principal"));
       return c.json({ data: orphans }, 200);
@@ -720,12 +655,10 @@ export function createCmsApiApp({ hooks, handlers, fetchLinkTitle }: CreateCmsAp
         return c.json({ data: result }, 200);
       },
     )
-    // Web and CLI alike: the CLI may read settings (ADR-066, ADR-073).
     .get("/settings", authenticate, enforceOrigin, requireActor(["web", "cli"]), async (c) => {
       const settings = await handlers.getSettings(c.get("principal"));
       return c.json({ data: settings }, 200);
     })
-    // Web only: changing settings is beyond the CLI (ADR-066, ADR-073).
     .put(
       "/settings",
       authenticate,
@@ -738,7 +671,6 @@ export function createCmsApiApp({ hooks, handlers, fetchLinkTitle }: CreateCmsAp
         return c.json({ data: settings }, 200);
       },
     )
-    // Web only: CLI link formatting is out of scope (ADR-047, ADR-076).
     .get(
       "/link-title",
       authenticate,

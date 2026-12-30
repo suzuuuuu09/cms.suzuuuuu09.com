@@ -16,7 +16,6 @@ import {
   parseHistoryRefName,
 } from "../src/server/github/ref-names";
 
-// Judge names with git itself rather than a re-implementation of its rules.
 function isValidRefName(name: string): boolean {
   try {
     execFileSync("git", ["check-ref-format", name], { stdio: "ignore" });
@@ -68,7 +67,6 @@ describe("article IDs in ref names", () => {
   });
 
   it("keeps the history ref of a new article with the longest slug within what GitHub accepted", () => {
-    // slugSchema allows up to 120 characters, and product/ is the longer collection.
     expectWithinGitHubLength(`product/${"a".repeat(120)}.md`);
   });
 

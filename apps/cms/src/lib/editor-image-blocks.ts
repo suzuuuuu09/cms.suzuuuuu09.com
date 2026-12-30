@@ -19,19 +19,8 @@ import {
 } from "@codemirror/view";
 import { isInCode } from "@/lib/markdown-commands";
 
-/**
- * Editor display of Obsidian wiki image embeds `![[<file>]]` (ADR-071).
- *
- * This is a decoration only: the source text `![[...]]` is never rewritten.
- * Show the widget below the line that carries the embed, like Atomic
- * Editor's built-in `imageBlocks()` does for `![alt](url)`.
- */
-
 export const PUBLIC_ASSET_BASE_URL = "https://content.suzuuuuu09.com/assets/";
 
-// Same shape the server accepts for a private draft asset key
-// (ADR-068/069), shared from the pure api-contract module so the browser
-// bundle never reaches a server module.
 export { DRAFT_ASSET_KEY_RE };
 
 const IMAGE_EXTENSIONS = new Set(["webp", "png", "jpg", "jpeg", "gif", "avif"]);
@@ -45,17 +34,7 @@ export interface ParsedWikiImage {
   alt: string;
 }
 
-/**
- * Parses a wiki image embed. Accepts either the full `![[<target>]]` text
- * or the inner `<target>[|<caption-or-width>]` content.
- *
- * A leading `assets/` prefix is stripped to the basename; any other path
- * (`/`, `..`, backslash) is rejected so an embed can never point outside
- * the flat asset namespace. Only image extensions are accepted.
- */
 export function parseWikiImageTarget(input: string): ParsedWikiImage | null {
-  // An embed never spans lines; a line break anywhere in the input means
-  // the `![[...]]` was split across lines and is not an image embed.
   if (/[\r\n]/.test(input)) {
     return null;
   }
@@ -99,7 +78,7 @@ export function parseWikiImageTarget(input: string): ParsedWikiImage | null {
   if (suffix !== undefined) {
     const trimmed = suffix.trim();
     // A positive integer alone is Obsidian's width form (`![[photo.png|300]]`),
-    // not a caption. Anything else non-empty is the alt text as written.
+    // not a caption.
     const isPositiveInteger = /^\d+$/.test(trimmed) && Number(trimmed) > 0;
     if (trimmed && !isPositiveInteger) {
       alt = trimmed;
@@ -109,11 +88,6 @@ export function parseWikiImageTarget(input: string): ParsedWikiImage | null {
   return { basename, alt };
 }
 
-/**
- * Ordered candidate URLs for a basename. A draft-shaped basename (ADR-068)
- * is tried through the authenticated same-origin API first and falls back
- * once to the public URL; any other basename never touches `/api/assets`.
- */
 export function resolveEditorImageSources(basenameOrParsed: string | ParsedWikiImage): string[] {
   const basename =
     typeof basenameOrParsed === "string" ? basenameOrParsed : basenameOrParsed.basename;
@@ -124,10 +98,8 @@ export function resolveEditorImageSources(basenameOrParsed: string | ParsedWikiI
   return [publicUrl];
 }
 
-/** Success URL per basename, or `null` when every candidate failed. */
 export const resolvedSourceCache = new Map<string, string | null>();
 
-/** Natural dimensions per source URL, recorded on `load` to pin remounts. */
 export const dimensionCache = new Map<string, { w: number; h: number }>();
 
 export function resetEditorImageCachesForTest(): void {
@@ -161,8 +133,6 @@ class WikiImageWidget extends WidgetType {
 
     const cached = resolvedSourceCache.get(this.basename);
     if (cached === null) {
-      // Every candidate already failed this session. Remounting (virtual
-      // scroll) must not re-request `/api/assets` for a known failure.
       showPlaceholder();
     } else {
       const sources = cached ? [cached] : resolveEditorImageSources(this.basename);
@@ -181,9 +151,6 @@ class WikiImageWidget extends WidgetType {
         img = element;
         element.alt = this.alt;
         element.loading = "lazy";
-        // Public (cross-origin) URLs must not leak the CMS page as referrer.
-        // Set it before `src` so the policy is already in place when the
-        // load starts.
         if (src.startsWith(PUBLIC_ASSET_BASE_URL)) {
           element.referrerPolicy = "no-referrer";
         }
@@ -200,7 +167,6 @@ class WikiImageWidget extends WidgetType {
           });
         }
         element.addEventListener("error", () => {
-          // Ignore stale errors from a superseded attempt.
           if (currentIndex !== index || img !== element) {
             return;
           }
@@ -229,8 +195,6 @@ class WikiImageWidget extends WidgetType {
         return;
       }
       const target = Math.max(0, pos - 1);
-      // Dispatch first: focusing first re-enters the view through its
-      // selection observer while this mousedown is being handled.
       view.dispatch({ selection: { anchor: target }, scrollIntoView: false });
       view.focus();
     };
@@ -248,9 +212,6 @@ function buildWikiImageBlocks(state: EditorState): DecorationSet {
   const builder = new RangeSetBuilder<Decoration>();
   const tree = ensureSyntaxTree(state, state.doc.length, FULL_PARSE_BUDGET_MS) ?? syntaxTree(state);
 
-  // Ranges where `![[...]]` is literal text (code) or owned by another
-  // widget (tables), collected from the tree so a match starting inside
-  // one is skipped even if `isInCode` would only see its interior.
   const excluded: Array<{ from: number; to: number }> = [];
   tree.iterate({
     enter(node) {
@@ -290,15 +251,6 @@ function buildWikiImageBlocks(state: EditorState): DecorationSet {
   return builder.finish();
 }
 
-/**
- * Whether a transaction could have added, removed, or moved a wiki image:
- * it overlaps an existing widget, a touched line now contains `![[`, or a
- * touched line (before or after the change) carries a boundary marker
- * (backtick, `~~~`, or `|`) that can open or close a code fence, inline
- * code, or table around an existing embed. Plain typing elsewhere maps
- * the existing decorations instead of a full-document rescan (IME /
- * long-document protection).
- */
 function changeAffectsWikiImages(
   tr: {
     state: EditorState;
@@ -324,10 +276,6 @@ function changeAffectsWikiImages(
   const hasBoundaryMarker = (text: string) =>
     text.includes("`") || text.includes("~~~") || text.includes("|");
 
-  // Removing a fence (or table row) on a neighbouring line can put a
-  // previously excluded embed back into prose, and breaking an embed
-  // itself (deleting its leading `!`) leaves no `![[` behind, so the
-  // pre-change lines must be checked too, not only the post-change ones.
   tr.changes.iterChanges((fromA, toA) => {
     if (affected) {
       return;
@@ -411,8 +359,6 @@ function caretLines(view: EditorView): Set<number> {
 }
 
 /**
- * Hides a line holding nothing but an image while the caret is elsewhere,
- * so only the image shows, as in Obsidian's live preview (ADR-102).
  * Atomic Editor already blanks the source text on such lines; this takes
  * the blank line away too.
  */
@@ -495,9 +441,8 @@ function stepOntoHiddenImageLine(forward: boolean) {
       return false;
     }
 
-    // The hidden line nearest the caret, up to and including where the move
-    // lands. At the document's edge the move cannot pass a hidden first or
-    // last line and stays put, so the line next to the caret is checked then.
+    // At the document's edge the move cannot pass a hidden first or last line
+    // and stays put, so the line next to the caret is checked then.
     const step = forward ? 1 : -1;
     const stop = landed === current ? current + step : landed;
     for (
@@ -527,10 +472,6 @@ const hiddenImageLineKeymap = Prec.high(
   ]),
 );
 
-/**
- * CodeMirror extension rendering wiki image embeds as block widgets, and
- * folding away the source line of any image while the caret is elsewhere.
- */
 export function wikiImageBlocks(): Extension {
   return [wikiImageBlocksField, hiddenImageSourceLines, hiddenImageLineKeymap];
 }

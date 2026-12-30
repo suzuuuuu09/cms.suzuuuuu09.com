@@ -21,7 +21,6 @@ afterEach(() => {
   }
 });
 
-/** `|` marks the cursor; two of them mark a selection. */
 function openEditor(textWithCursor: string) {
   const anchor = textWithCursor.indexOf("|");
   const head = textWithCursor.indexOf("|", anchor + 1);

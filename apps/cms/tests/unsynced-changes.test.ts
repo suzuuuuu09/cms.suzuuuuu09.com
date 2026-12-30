@@ -71,7 +71,6 @@ async function openEditor(articleId: string, remoteArticle: RemoteArticle = remo
     closed = true;
     await act(async () => root.unmount());
     host.remove();
-    // Let the save started by the unmount flush reach IndexedDB.
     await wait(50);
   };
   cleanups.push(() => void close());
@@ -98,15 +97,12 @@ describe("resuming unsynced changes", () => {
     const first = await openEditor("blog/resume.md");
     await typeAtEnd(first.view, "追記");
     await act(() => wait(LOCAL_SAVE_DELAY_MS + 100));
-    // Checked before closing, because closing saves on its own and would hide a
-    // broken save timer.
     expect((await loadUnsyncedChange("blog/resume.md"))?.body).toBe(`${remote.body}追記`);
     await first.close();
 
     const second = await openEditor("blog/resume.md");
 
     expect(second.handle.getMarkdown()).toBe(`${remote.body}追記`);
-    // ADR-086: a device-saved edit waiting for GitHub says so.
     expect(second.host.textContent).toContain("端末に保存済み・GitHub 待ち");
   });
 

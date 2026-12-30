@@ -146,10 +146,6 @@ describe("findReferencedPaths", () => {
 
   it("finishes within five seconds on fence-heavy bodies with and without a closing fence", () => {
     const unclosed = "````\n" + "```\n".repeat(200_000);
-    // Every opener here is unclosed because each later run is shorter. The
-    // long final line is what made the previous expression rescan the body
-    // for every capture length it backtracked through, so this case keeps
-    // a quadratic implementation detectable even at a five-second budget.
     const decreasingRuns: string[] = [];
     for (let length = 2000; length >= 100; length -= 100) {
       decreasingRuns.push("`".repeat(length));

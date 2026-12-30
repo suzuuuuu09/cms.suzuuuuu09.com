@@ -5,7 +5,6 @@ import { countText, type TextCount } from "@/lib/word-count";
 
 export interface DocumentCount {
   total: TextCount;
-  /** Only while a non-empty range is selected; multiple ranges count together. */
   selection: TextCount | null;
 }
 
@@ -22,7 +21,6 @@ function countState(state: EditorState): DocumentCount {
 /**
  * Atomic Editor reports text changes but not selection changes, so the count is
  * driven by a CodeMirror update listener passed through its `extensions` prop.
- * Until the first update, the count comes from the body the editor opened with.
  */
 export function useDocumentCount(openedBody: string) {
   const [reported, setReported] = useState<DocumentCount | null>(null);
@@ -51,7 +49,6 @@ function formatCount({ characters, words }: TextCount): string {
   return `${formatNumber(characters)} 文字 ${formatNumber(words)} 語`;
 }
 
-/** PC: shown in the status line below the editor (ADR-052). */
 export function DocumentCountLong({ count }: { count: DocumentCount }) {
   const total = formatCount(count.total);
   return (
@@ -61,7 +58,6 @@ export function DocumentCountLong({ count }: { count: DocumentCount }) {
   );
 }
 
-/** Phone: total characters only, next to the save status, because the header is narrow. */
 export function DocumentCountShort({ count }: { count: DocumentCount }) {
   return (
     <span aria-label="文字数" className="tabular-nums">

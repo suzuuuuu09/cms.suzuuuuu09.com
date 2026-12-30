@@ -83,9 +83,6 @@ type PollNotice =
   | { kind: "unavailable"; message: string }
   | { kind: "fatal"; parts: ApiErrorDisplayParts };
 
-// Synced settings drive image conversion (ADR-073). Until they load — or if
-// loading fails — the editor falls back to the schema defaults, while the
-// settings dialog itself refuses to save over unread settings.
 type SyncedSettingsState =
   | { status: "loading" }
   | { status: "ready"; document: SettingsDocument }
@@ -96,7 +93,6 @@ export interface EditPageProps {
   initialArticleId?: string | null;
   pollIntervalMs?: number;
   syncTimings?: Partial<SyncTimings>;
-  /** Test seam: defaults to the shared preview renderer (ADR-074). */
   renderPreviewHtml?: PreviewHtmlRenderer;
 }
 
@@ -108,7 +104,6 @@ function openArticlePage(articleId: string) {
   window.location.href = `/edit?id=${encodeURIComponent(articleId)}`;
 }
 
-// Keeps the body: a just-saved article must stay findable by its text (ADR-109).
 function toListItem(doc: ArticleDocument): ArticleListItem {
   const { frontmatterRaw: _frontmatterRaw, ref: _ref, ...item } = doc;
   return item;
@@ -135,8 +130,6 @@ export default function EditPage({
   const backoffMaxMs = syncTimings?.backoffMaxMs ?? BACKOFF_MAX_MS;
 
   const [articles, setArticles] = useState<ArticleListItem[]>([]);
-  // True only until the first list answer arrives, so "no articles yet" is
-  // not shown as an empty list; later refetches keep the list on screen.
   const [listLoading, setListLoading] = useState(true);
   const [listError, setListError] = useState<ApiErrorDisplayParts | null>(null);
   const [unsyncedIds, setUnsyncedIds] = useState<Set<string>>(new Set());
@@ -151,27 +144,18 @@ export default function EditPage({
   const navPane = usePane("cms.pane.nav");
   const pageRootRef = useRef<HTMLDivElement>(null);
   useQuietChrome(pageRootRef);
-  // Phone header hosts for the editor's save status and its "…" menu
-  // (ADR-090 Decision 1): callback-ref state, because the editor portals
-  // into elements this page owns and null only until the header mounts.
   const [statusSlot, setStatusSlot] = useState<HTMLElement | null>(null);
   const [menuSlot, setMenuSlot] = useState<HTMLElement | null>(null);
-  // The preview renders the body captured when it opens (ADR-074); the
-  // editor behind it stays mounted so its undo history and caret survive.
   const [previewOpen, setPreviewOpen] = useState(false);
   const [previewMarkdown, setPreviewMarkdown] = useState("");
   const previewRegionRef = useRef<HTMLDivElement>(null);
   const wasPreviewOpenRef = useRef(false);
   const editorHandleRef = useRef<AtomicCodeMirrorEditorHandle | null>(null);
-  // True only once the editor shows the resumed body. Before that there is
-  // no handle to read, and the remote body would miss unsynced edits.
   const [editorReady, setEditorReady] = useState(false);
   const handleEditorReadyChange = useCallback((ready: boolean) => {
     setEditorReady(ready);
   }, []);
 
-  // The editor asks for this before opening its sheet from the header portals
-  // while the preview hides it (#108); the editor itself stays mounted.
   const handleRevealEditor = useCallback(() => {
     setPreviewOpen(false);
   }, []);
@@ -181,9 +165,7 @@ export default function EditPage({
   // Opening the preview hides the editor, which would drop focus on the
   // body; closing it returns focus to the button that opened it instead of
   // leaving it on the hidden view. (Focusing the just-unhidden editor here
-  // lands inside the update that unhiding started.) Switching articles
-  // resets previewOpen while the new editor is not ready yet, so that path
-  // must not steal focus.
+  // lands inside the update that unhiding started.)
   useEffect(() => {
     const wasOpen = wasPreviewOpenRef.current;
     wasPreviewOpenRef.current = previewOpen;
@@ -230,8 +212,6 @@ export default function EditPage({
     setActiveArticleId(initialArticleId !== undefined ? initialArticleId : readArticleIdFromUrl());
   }, [injectedClient, initialArticleId]);
 
-  // Read the synced settings once per client (ADR-073). A failure only means
-  // conversion keeps the defaults; the dialog reports and blocks saving itself.
   useEffect(() => {
     if (!client) {
       return;
@@ -247,8 +227,6 @@ export default function EditPage({
         if (!res.ok) {
           const parsed = await parseApiErrorResponse(res);
           if (!cancelled) {
-            // The dialog may already have applied newer settings; this slow
-            // first read must not overwrite them with its older snapshot.
             setSyncedSettings((previous) =>
               previous.status === "ready"
                 ? previous
@@ -319,7 +297,6 @@ export default function EditPage({
             setOpenArticle({ ...openArticleRef.current, remoteMissing: true });
             return;
           }
-          // On initial/direct load, recover any unsynced local copy so the user can recreate or discard.
           const local = await loadUnsyncedChange(id).catch(() => undefined);
           const validated = validateArticleId(id);
           if (local && validated.ok && activeArticleIdRef.current === id) {
@@ -395,7 +372,6 @@ export default function EditPage({
     pollFailuresRef.current = 0;
     updatePollNotice(null);
 
-    // An empty list alone looks like "no articles", so the reason is shown.
     setListLoading(true);
     void listAllArticles(client)
       .then((items) => {
@@ -447,7 +423,6 @@ export default function EditPage({
       }
     });
 
-    // Separate from the article itself so a failed lookup never blocks editing.
     void fetchBacklinks(client, activeArticleId);
 
     return () => {
@@ -460,8 +435,6 @@ export default function EditPage({
       return;
     }
     let disposed = false;
-    // Owned by this effect run: a request left over from a previous run
-    // must not block the polls of this one.
     let pollInFlight = false;
 
     const clearPollTimer = () => {
@@ -541,8 +514,6 @@ export default function EditPage({
           schedulePoll(pollIntervalMs);
           return;
         }
-        // Without a baseline (the request on opening failed) anything may have
-        // changed since the article was loaded, so it is checked like a change.
         const diff = prevState
           ? diffSyncState(prevState, nextState, openId)
           : { changed: true, mainChanged: false, openDraftChanged: true, anyDraftChanged: true };
@@ -573,7 +544,6 @@ export default function EditPage({
           }
         }
 
-        // Advance baseline only after selective refetches succeed so transient errors are retried.
         lastSyncStateRef.current = nextState;
         pollFailuresRef.current = 0;
         if (pollNoticeRef.current?.kind === "unavailable") {
@@ -643,8 +613,6 @@ export default function EditPage({
     openArticlePage(articleId);
   }, []);
 
-  // Deleting and discarding are already confirmed operations whose local
-  // record is gone by the time they navigate, so no second question is asked.
   const leaveForEditList = useCallback(() => {
     markStorageLeaveConfirmed();
     window.location.href = "/edit";
@@ -731,8 +699,6 @@ export default function EditPage({
     }
   }, [client]);
 
-  // Publishing and unpublishing change main, so the list and the open article
-  // are refetched rather than waiting for the next poll (ADR-082).
   const handleArticlePublished = useCallback(
     (result: PublishResult) => {
       void refreshArticleList();
@@ -782,10 +748,6 @@ export default function EditPage({
       setPreviewOpen(false);
       return;
     }
-    // The editor's body is frontmatter-free by construction (ADR-053), so
-    // what it holds now is exactly what the preview renders, once. The
-    // button stays disabled until the resumed body is editable, and there
-    // is deliberately no remote-body fallback: it would drop unsynced edits.
     const handle = editorHandleRef.current;
     if (!handle) {
       return;
@@ -798,12 +760,6 @@ export default function EditPage({
     openArticle.status === "ready" || openArticle.status === "missing" ? openArticle.id : null;
   const syncPausedReason =
     pollNotice?.kind === "auth" || pollNotice?.kind === "fatal" ? pollNotice.kind : null;
-  // On a phone with an article open, settings and theme move from the crowded
-  // one-row header into the article-list drawer heading (ADR-090 Decision 1);
-  // the settings dialog must still exist exactly once, so one element is
-  // rendered in one place or the other, never both.
-  // ADR-100 extends this to every width: while an article is open the header
-  // is one quiet row, and settings and theme live in the article list.
   const articleOpen = openArticle.status === "ready";
   const headerSettingsAndTheme = (
     <>
@@ -837,7 +793,6 @@ export default function EditPage({
         }
       }}
     >
-      {/* PC: left pane. Narrower screens: the same list as a drawer over the body (ADR-043). */}
       <ResponsivePane
         pane={navPane}
         side="left"
@@ -845,13 +800,7 @@ export default function EditPage({
         className="w-72 overflow-y-auto border-r border-sidebar-border bg-sidebar text-sidebar-foreground"
         initialFocusSelector='input[type="search"][aria-label="記事を検索"]'
       >
-        {/* The pane is an aside or a dialog, so the navigation landmark is kept inside it. */}
         <nav aria-label="記事一覧" className="flex flex-col">
-          {/* The New Article button only renders once the client exists, so the
-              row reserves the desktop header's 56px height to keep the tab bar
-              from jumping and aligned with the right pane's tabs. sticky +
-              bg-sidebar stops scrolled rows passing under the fixed toggle.
-              lg:pl-15 leaves room for that toggle at the top-left corner. */}
           <div className="sticky top-0 z-10 flex min-h-14 items-center justify-end gap-1 bg-sidebar px-4 py-2.5 pointer-coarse:min-h-15 lg:pl-15">
             {client && <NewArticleDialog client={client} onCreated={leaveForArticle} />}
             {articleOpen && headerSettingsAndTheme}
@@ -870,7 +819,6 @@ export default function EditPage({
               <p role="alert" className="text-sm text-destructive">
                 記事一覧を取得できませんでした。
                 <ApiErrorText parts={listError} />
-                {/* /__dev/login exists only on the dev server. */}
                 {import.meta.env.DEV && (
                   <a className={ACTION_LINK_CLASS} href="/__dev/login">
                     再ログイン
@@ -893,16 +841,8 @@ export default function EditPage({
         </nav>
       </ResponsivePane>
 
-      {/* overflow-x-clip: the pane-toggle slide transforms the body column
-          sideways for 260ms; that must never widen the page into a scrollbar. */}
       <main className="flex min-w-0 flex-1 flex-col overflow-x-clip">
-        {/* ADR-100: no rule under the header and no fill; while the body is
-            being typed into, the row fades away on a desktop and comes back
-            on the next pointer move or focus (useQuietChrome). */}
         <header className="quiet-chrome flex items-center gap-1 px-2 py-1 lg:px-4 lg:py-2.5">
-          {/* On a desktop the toggle is pinned to the window's top-left corner, so
-              opening or closing the list never moves it out from under the
-              pointer; it then sits over the list heading's reserved space. */}
           <Button
             variant="ghost"
             size="icon"
@@ -913,7 +853,6 @@ export default function EditPage({
           >
             <Menu className="h-4 w-4" />
           </Button>
-          {/* Holds the pinned toggle's place while the list is closed. */}
           {!navPane.open && (
             <span
               aria-hidden="true"
@@ -923,27 +862,18 @@ export default function EditPage({
           <span
             className={
               openArticle.status === "ready"
-                ? // ADR-090 Decision 1, widened by ADR-100: the title leaves the
-                  // header while an article is open, since it heads the body.
-                  "hidden min-w-0 flex-1 truncate text-base font-semibold leading-tight text-foreground"
+                ? "hidden min-w-0 flex-1 truncate text-base font-semibold leading-tight text-foreground"
                 : "min-w-0 flex-1 truncate text-sm leading-tight text-muted-foreground"
             }
           >
             {openArticle.status === "ready" ? openArticle.title || "（無題）" : "記事を選択"}
           </span>
           <div ref={setStatusSlot} className="contents" />
-          {/* Pushes the preview and "…" to the right edge only where the title
-              is hidden; the lg:hidden keeps the desktop header unchanged. */}
           {openArticle.status === "ready" && <span className="flex-1" />}
           {openArticle.status === "ready" && (
             <Button
               size="icon"
               variant="ghost"
-              // The open state reads as an accent tint on ghost rather than the
-              // secondary fill, so it matches the other selected-state cues.
-              // Below lg this is the icon-only ghost button of ADR-090
-              // Decision 4 (the coarse-pointer rule gives it 44px); the lg
-              // sizes restore the labelled sm button the desktop had.
               className={`${previewOpen ? "bg-accent text-accent-foreground " : "text-muted-foreground "}rounded-full pointer-coarse:w-11 lg:w-auto lg:px-3 lg:font-normal`}
               aria-label={previewOpen ? "編集" : "プレビュー"}
               aria-pressed={previewOpen}
@@ -961,8 +891,6 @@ export default function EditPage({
           {!articleOpen && headerSettingsAndTheme}
         </header>
 
-        {/* While an article is open the editor shows the auth notice itself
-            (ADR-086 Context), so the page banner would only duplicate it. */}
         {pollNotice && !(pollNotice.kind === "auth" && openArticle.status === "ready") && (
           <div role="alert" className="mx-auto w-full max-w-3xl px-6 py-2 text-sm text-destructive">
             {pollNotice.kind === "fatal" ? (
@@ -987,7 +915,6 @@ export default function EditPage({
           {openArticle.status === "none" && (
             <div className="quiet-enter mx-auto flex max-w-md flex-col items-center gap-4 px-6 pt-[22vh] text-center text-sm leading-relaxed text-muted-foreground">
               <p>記事一覧から記事を選んでください。</p>
-              {/* On a phone the list is a closed drawer, so the hint alone leads nowhere. */}
               <Button
                 size="sm"
                 variant="outline"
@@ -1022,7 +949,6 @@ export default function EditPage({
                   記事一覧を開く
                 </Button>
               </div>
-              {/* A discarded or deleted article lives on only in its history (ADR-061). */}
               {client && <h2 className="px-4 text-base font-semibold">変更履歴</h2>}
               {client && (
                 <HistoryView
@@ -1037,7 +963,6 @@ export default function EditPage({
                     if (result.kind === "failed") {
                       return result.message;
                     }
-                    // A fresh load also drops the article from the fetched removed list.
                     leaveForArticle(version.id);
                     return null;
                   }}
@@ -1081,7 +1006,6 @@ export default function EditPage({
             </div>
           )}
           {openArticle.status === "ready" && (
-            /* Hidden under the preview, not unmounted: undo history and caret survive (ADR-074). */
             <div className={previewOpen ? "hidden h-full" : "h-full"}>
               <ArticleEditor
                 key={openArticle.id}
@@ -1130,13 +1054,7 @@ export default function EditPage({
                 onArticleRecreated={handleArticleRecreated}
                 onArticleDuplicated={(doc) => leaveForArticle(doc.id)}
                 onDraftDiscarded={(article) => {
-                  // The discard was already confirmed in the editor and its
-                  // local record is gone, so leaving is part of that same
-                  // confirmation: asking again would strand the user on the
-                  // inert discarded editor if they cancel the second prompt.
                   markStorageLeaveConfirmed();
-                  // A fresh load is the one path that starts the editor from main;
-                  // it keeps the discarded text in refs and is keyed by article ID.
                   if (article) {
                     leaveForArticle(article.id);
                   } else {

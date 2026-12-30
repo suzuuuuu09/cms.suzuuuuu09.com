@@ -48,10 +48,8 @@ describe("CJK spacing on manual save (ADR-075)", () => {
     expect(patchCalls).toHaveLength(1);
     expect(patchCalls[0]?.body).toBe("日本語 API\n");
     expect(handle.getMarkdown()).toBe("日本語 API\n");
-    // No format notice is shown after formatting (the wording is not pinned).
     expect(host.textContent).not.toContain("整形");
 
-    // With nothing left to push there is no save button, and it stays quiet.
     expect(statusSaveButton(host)).toBeUndefined();
     await act(() => wait(20));
     expect(host.textContent).not.toContain("整形");

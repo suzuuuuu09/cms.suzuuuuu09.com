@@ -36,7 +36,6 @@ describe("public copy tracking in SQLite (ADR-108)", () => {
       { key: "assets/public-1.webp", unused_since: null, deleting_until: null },
     ]);
 
-    // A later startup does not reset an already-recorded unused_since timestamp.
     tracker.raw.finishSweep([{ key: "assets/public-1.webp", outcome: "unused" }], T0 + 1000);
     tracker.reopen();
     expect(tracker.rows()).toEqual([
@@ -62,7 +61,6 @@ describe("public copy tracking in SQLite (ADR-108)", () => {
     const { claims } = tracker.raw.beginSweep(1, claimAt);
     expect(claims).toEqual([{ key: keyA, until: claimAt + SWEEP_LEASE_MS }]);
 
-    // Even with duplicate keys, deleting lists keyA once and keyB remains untouched.
     const refused = tracker.raw.protect([keyB, keyA, keyA], claimAt + SWEEP_LEASE_MS - 1);
     expect(refused).toEqual({ ok: false, deleting: [keyA] });
     expect(tracker.rows()).toEqual([
@@ -70,7 +68,6 @@ describe("public copy tracking in SQLite (ADR-108)", () => {
       { key: keyB, unused_since: T0, deleting_until: null },
     ]);
 
-    // Exactly at lease expiry, protect succeeds and clears both rows.
     const allowed = tracker.raw.protect([keyB, keyA], claimAt + SWEEP_LEASE_MS);
     expect(allowed).toEqual({ ok: true });
     expect(tracker.rows()).toEqual([
@@ -103,12 +100,10 @@ describe("public copy tracking in SQLite (ADR-108)", () => {
     expect(tooEarly.claims).toEqual([]);
     expect(tooEarly.tracked).toEqual(["assets/a-1.webp", "assets/b-1.webp", "assets/c-1.webp"]);
 
-    // Claim key a first and let its lease expire so it has a non-null deleting_until.
     const firstAt = T0 + PUBLIC_COPY_GRACE_MS;
     const first = tracker.raw.beginSweep(1, firstAt);
     expect(first.claims).toEqual([{ key: "assets/a-1.webp", until: firstAt + SWEEP_LEASE_MS }]);
 
-    // After lease expiry, never-claimed keys (b, c) must be chosen before a.
     const secondAt = firstAt + SWEEP_LEASE_MS;
     const second = tracker.raw.beginSweep(2, secondAt);
     expect(second.claims.map((claim) => claim.key)).toEqual(["assets/b-1.webp", "assets/c-1.webp"]);
@@ -132,7 +127,6 @@ describe("public copy tracking in SQLite (ADR-108)", () => {
 
     const claimAt = T0 + PUBLIC_COPY_GRACE_MS;
     const firstClaim = claimOf(tracker.raw.beginSweep(1, claimAt).claims, key);
-    // Lease expires and a second sweep takes over with a newer until value.
     const secondAt = claimAt + SWEEP_LEASE_MS + 1;
     const secondClaim = claimOf(tracker.raw.beginSweep(1, secondAt).claims, key);
 
@@ -140,7 +134,6 @@ describe("public copy tracking in SQLite (ADR-108)", () => {
     expect(tracker.rows()).toEqual([{ key, unused_since: T0, deleting_until: secondClaim.until }]);
     expect(tracker.assetIndex.list({ scope: "public" })).toHaveLength(1);
 
-    // An unclaimed unused result also leaves an active lease untouched.
     tracker.raw.finishSweep([{ key, outcome: "unused" }], secondAt + 2000);
     expect(tracker.rows()).toEqual([{ key, unused_since: T0, deleting_until: secondClaim.until }]);
   });
@@ -160,7 +153,6 @@ describe("public copy tracking in SQLite (ADR-108)", () => {
       T0,
     );
 
-    // Calling unused again without a claim keeps T0.
     tracker.raw.finishSweep([{ key: "assets/u-1.webp", outcome: "unused" }], T0 + 5000);
     expect(tracker.rows().find((row) => row.key === "assets/u-1.webp")).toEqual({
       key: "assets/u-1.webp",

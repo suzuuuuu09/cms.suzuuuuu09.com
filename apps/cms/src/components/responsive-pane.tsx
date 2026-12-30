@@ -1,8 +1,7 @@
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 
-// Tailwind `lg`, in the same unit so both switch at the same width. Below
-// it, the left nav (w-72) and right pane (w-80) together would squeeze the body to a sliver, so both become overlays (ADR-043).
+// Tailwind `lg`, in the same unit so both switch at the same width.
 const DESKTOP_QUERY = "(min-width: 64rem)";
 
 // null until mounted: the page is server-rendered and the server cannot know
@@ -22,10 +21,8 @@ function useIsDesktop(): boolean | null {
   return isDesktop;
 }
 
-// Private windows and blocked site data throw here; the panes then simply
-// start in their default state and forget the choice, which is harmless.
-// A pane the user never toggled starts in its default state (ADR-100: the
-// 記事情報 pane starts closed so the body has the screen to itself).
+// Blocked site data throws here; the panes then simply start in their
+// default state and forget the choice, which is harmless.
 function readStoredOpen(storageKey: string, defaultOpen: boolean): boolean {
   try {
     const stored = localStorage.getItem(storageKey);
@@ -41,14 +38,6 @@ function storeOpen(storageKey: string, open: boolean) {
   } catch {}
 }
 
-// Opening or closing a docked pane changes the body column's width in one
-// jump. The centre is captured while the old layout is still on screen (in
-// setOpen, before React commits) and the column is slid from there to its new
-// centre in a layout effect, i.e. before the next paint. The capture reads
-// the rendered box, so a toggle during an in-flight slide continues from the
-// position now visible instead of restarting. Restoring the stored state on
-// load never goes through setOpen, so it never animates; neither do phone
-// overlays, which do not resize the body.
 const FLIP_BODY_SELECTOR = "[data-pane-flip-body]";
 let activeFlipAnimation: Animation | null = null;
 
@@ -95,10 +84,6 @@ function animatePaneBodyFlip(startCenter: number) {
   void animation.finished.then(clear).catch(clear);
 }
 
-/**
- * Desktop open/closed is remembered per device; the phone overlay always
- * starts closed so the body gets the whole screen.
- */
 export function usePane(
   storageKey: string,
   { defaultOpen = true }: { defaultOpen?: boolean } = {},
@@ -140,8 +125,6 @@ export function usePane(
       setOverlayOpen(next);
       return;
     }
-    // Captured only for a real change: a redundant setOpen must not leave a
-    // stale centre that a later, unrelated toggle would animate from.
     flipPendingRef.current = next !== desktopOpen ? capturePaneFlipStart() : null;
     setDesktopOpen(next);
     storeOpen(storageKey, next);
@@ -162,8 +145,6 @@ export type Pane = ReturnType<typeof usePane>;
 
 const OVERLAY_SIDE = {
   left: "motion-sheet-left inset-y-0 right-auto left-0 h-dvh max-h-none w-72 max-w-[85vw] border-r border-sidebar-border bg-sidebar text-sidebar-foreground",
-  // A fixed height, so the sheet does not jump in size between short and long
-  // content (switching tabs, a two-heading outline).
   bottom:
     "motion-sheet-bottom inset-x-0 top-auto bottom-0 h-[85vh] supports-[height:100dvh]:h-[85dvh] w-full max-w-none max-h-none rounded-t-xl border-t bg-card",
 };
@@ -172,7 +153,6 @@ interface ResponsivePaneProps {
   pane: Pane;
   side: keyof typeof OVERLAY_SIDE;
   label: string;
-  /** Layout of the docked desktop pane (width, border). */
   className: string;
   /**
    * Where focus goes when the overlay opens, as a selector scoped to the
@@ -193,13 +173,10 @@ export function ResponsivePane({
   children,
 }: ResponsivePaneProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
-  // Captured before showModal so closing can put focus back on the button
-  // that opened the pane, instead of dropping it on the body.
   const returnFocusRef = useRef<Element | null>(null);
   const flipPendingRef = pane.flipPendingRef;
 
-  // Consumes the centre setOpen captured for this toggle. A layout effect, so
-  // the slide is in place before the resized body paints.
+  // A layout effect, so the slide is in place before the resized body paints.
   useLayoutEffect(() => {
     const startCenter = flipPendingRef.current;
     if (startCenter === null) {
@@ -211,8 +188,6 @@ export function ResponsivePane({
     }
   }, [pane.open, pane.isOverlay, flipPendingRef]);
 
-  // showModal gives focus trapping, Esc and the backdrop without a dialog library.
-  // isOverlay is a dependency because the dialog element only exists once it is true.
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) {
@@ -242,10 +217,6 @@ export function ResponsivePane({
   }, [pane.open, pane.isOverlay, initialFocusSelector]);
 
   if (!pane.isOverlay) {
-    // Before the width is known, `hidden lg:flex` decides alone, so a desktop
-    // never flashes the phone layout and a phone never flashes the pane.
-    // A collapsed pane is hidden rather than unmounted so its content keeps
-    // local state such as the frontmatter panel's YAML mode.
     // `relative` keeps absolute children (sr-only text) scrolling inside the pane;
     // otherwise they extend the document and the whole page scrolls past its end.
     return (
@@ -287,7 +258,6 @@ export function ResponsivePane({
       )}
     >
       <div className="flex min-h-full flex-col">
-        {/* Visual handle only: drag-to-close is not wired up, the X / Esc / backdrop tap still close it. */}
         {side === "bottom" && (
           <div
             aria-hidden="true"

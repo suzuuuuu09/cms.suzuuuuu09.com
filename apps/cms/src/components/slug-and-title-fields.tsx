@@ -8,7 +8,6 @@ import {
 } from "@/components/ui/styles";
 import { cn } from "@/lib/utils";
 
-// Same limit as createArticleInputSchema.title and duplicateArticleInputSchema.title.
 const TITLE_MAX_LENGTH = 300;
 
 interface SlugAndTitleFieldsProps {

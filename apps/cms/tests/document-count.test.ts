@@ -12,8 +12,6 @@ import { typeText } from "./type-text";
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const cleanups: Array<() => Promise<void>> = [];
-// Each test opens its own article so that an edit saved on the device by one
-// test is not resumed by the next.
 let openedCount = 0;
 
 afterEach(async () => {

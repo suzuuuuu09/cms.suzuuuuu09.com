@@ -30,9 +30,7 @@ import { ApiResponseError, parseApiErrorResponse } from "@/lib/sync-polling";
 interface HistoryViewProps {
   client: CmsRpcClient;
   articleId: string;
-  /** What the editor shows now, as file text; `null` when there is nothing to compare with (ADR-061). */
   currentText: string | null;
-  /** Why a restore did not happen, or `null` once it did. The diff on screen is its confirmation. */
   onRestore: (version: ArticleVersion) => Promise<string | null>;
   restoreDisabled?: boolean;
 }
@@ -48,18 +46,15 @@ const STATE_LABELS: Record<LifecycleSummary["state"], string> = {
 };
 
 function formatDate(iso: string): string {
-  // Seconds included: autosaves a minute apart must not share one label.
   return new Date(iso).toLocaleString("ja-JP", { dateStyle: "medium", timeStyle: "medium" });
 }
 
-/** Frontmatter and body as one text, built the same way for both sides of the diff. */
 export function fileText(version: Pick<ArticleVersion, "frontmatterRaw" | "body">): string {
   const { frontmatterRaw, body } = version;
   if (frontmatterRaw === "") {
     return body;
   }
 
-  // YAML typed by hand may lack the last newline; saving adds it, so the diff must too.
   const raw = frontmatterRaw.endsWith("\n") ? frontmatterRaw : `${frontmatterRaw}\n`;
   return `---\n${raw}---\n${body}`;
 }
@@ -108,7 +103,6 @@ function VersionList({
   }
 
   return (
-    // Collapsed by default: a lifecycle can hold hundreds of autosaves, fetched only when opened.
     <details
       className="rounded border border-border"
       onToggle={(event) => {
@@ -187,12 +181,10 @@ function VersionDetail({
     return <p className="text-sm text-muted-foreground">現在の内容と同じです。</p>;
   }
   return hunks.map((hunk, index) => (
-    // Hunks are recomputed as a whole for each version, so the index is stable within one render.
     <section key={index} className="flex flex-col gap-2 rounded-md border border-border p-3">
       <h3 className="text-sm font-semibold">
         変更 {index + 1}/{hunks.length}
       </h3>
-      {/* Side by side only where this view itself is wide; stacked in the side pane. */}
       <div className="grid gap-2 @2xl:grid-cols-2">
         <div>
           <p className="text-sm font-medium text-muted-foreground">選んだ版</p>
@@ -219,7 +211,6 @@ export function HistoryView({
   restoreDisabled = false,
 }: HistoryViewProps) {
   const [lifecycles, setLifecycles] = useState<Load<LifecycleSummary[]>>({ status: "loading" });
-  // Bumped by the retry button so a failed read can be taken again in place.
   const [lifecyclesReloadKey, setLifecyclesReloadKey] = useState(0);
   const [selected, setSelected] = useState<string | null>(null);
   const [version, setVersion] = useState<Load<ArticleVersion> | null>(null);
@@ -231,17 +222,13 @@ export function HistoryView({
   const detailRef = useRef<HTMLDivElement>(null);
   const detailHeadingRef = useRef<HTMLHeadingElement>(null);
 
-  // The detail renders after every lifecycle list, far from the version that
-  // was tapped; bring it into view (and focus its heading) once it loads.
   useEffect(() => {
     if (version?.status !== "ready") {
       return;
     }
     try {
       detailRef.current?.scrollIntoView?.({ block: "start" });
-    } catch {
-      // Scrolling is a nicety; a DOM without it must not break the history.
-    }
+    } catch {}
     detailHeadingRef.current?.focus({ preventScroll: true });
   }, [version]);
 
@@ -284,8 +271,6 @@ export function HistoryView({
           return;
         }
 
-        // Only draft-shaped keys are in the draft index; other referenced
-        // names may be public images, which are not indexed (ADR-061).
         const referencedKeys = [
           ...extractReferencedAssetKeys([
             { id: articleId, body: data.body, frontmatterRaw: data.frontmatterRaw },
@@ -295,8 +280,6 @@ export function HistoryView({
           return;
         }
 
-        // The warning must be seen before restore, so restore waits for the
-        // index check; a missing key or a failed read does not block it.
         setCheckingAssets(true);
         client.api.assets.list
           .$get({ query: { scope: "draft" } })
@@ -414,10 +397,8 @@ export function HistoryView({
           <VersionDetail version={version.data} currentText={currentText} />
         </div>
       )}
-      {/* At the bottom edge so restore is reachable without scrolling past the diff (ADR-089). */}
       {version?.status === "ready" && (
         <div className={cn(STICKY_ACTION_BAR_CLASS, "flex-wrap")}>
-          {/* In the bar, not the scrolling diff, so a failed restore is seen where it was pressed. */}
           {restoreError && (
             <p role="alert" className={cn(FIELD_ERROR_CLASS, "basis-full")}>
               {restoreError}

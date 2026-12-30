@@ -124,8 +124,6 @@ describe("downloading an image through the GitHub article store (ADR-069)", () =
   });
 });
 
-// Asset management through the GitHub store (ADR-072): the manager must read
-// main and every draft alike, so an image referenced only on main is in use.
 describe("managing assets through the GitHub article store (ADR-072)", () => {
   const KEY_A = "assets/alpha-post-1000.webp";
   const KEY_B = "assets/beta-post-2000.webp";
@@ -184,7 +182,6 @@ describe("managing assets through the GitHub article store (ADR-072)", () => {
   it("excludes images referenced only on main or only in the draft from orphans, and guards their deletion", async () => {
     const { bucket, handlers } = await managementSetup();
 
-    // A is referenced only by main, B only by the draft: neither is an orphan.
     expect(await handlers.listOrphanAssets(web)).toEqual([ENTRY_C]);
 
     const error = await rejectionOf(handlers.deleteAsset(web, { key: KEY_A }));

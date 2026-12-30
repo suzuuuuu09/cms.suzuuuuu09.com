@@ -25,13 +25,6 @@ interface ConflictResolutionViewProps {
   canResolve: boolean;
   onChoose: (field: ConflictField, hunkIndex: number, choice: HunkChoice) => void;
   onResolve: () => void;
-  /**
-   * Why resolving is disabled for a reason other than unselected hunks
-   * (for example another tab editing the same article). Unselected hunks
-   * already produce their own reason, so this may stay null. There is no
-   * "resolve later" exit: until the conflict is resolved, editing, autosave
-   * and publishing stay stopped (ADR-060 §4).
-   */
   resolveDisabledReason?: string | null;
 }
 
@@ -67,7 +60,6 @@ function HunkCard({
   return (
     <section id={id} className="flex flex-col gap-2 rounded-md border border-border p-3">
       <h3 className="text-sm font-semibold">{title}</h3>
-      {/* Side by side on wide screens; stacked on phones so neither side scrolls sideways. */}
       <div className="grid gap-2 md:grid-cols-2">
         <div>
           <p className="text-sm font-medium text-muted-foreground">この端末</p>
@@ -152,7 +144,6 @@ function FieldHunks({
 
   return hunks.map((hunk, index) => (
     <HunkCard
-      // Hunks never reorder while the view is open.
       key={`${field}-${index}`}
       id={`conflict-hunk-${field}-${index}`}
       title={`${label} ${index + 1}/${hunks.length}`}
@@ -164,7 +155,6 @@ function FieldHunks({
   ));
 }
 
-/** Where the first still-unselected hunk is, in the order the view renders them. */
 function firstUnselectedHunk(
   conflict: PendingConflict,
 ): { field: ConflictField; index: number } | null {
@@ -213,8 +203,6 @@ export function ConflictResolutionView({
   const remaining = unselectedCount(conflict);
   const firstUnselected = firstUnselectedHunk(conflict);
   const baseMissing = conflict.reason === "missing-base";
-  // Unselected hunks are the reason visible in this view; anything else the
-  // caller knows (another tab editing) arrives via resolveDisabledReason.
   const disabledReason =
     remaining > 0
       ? `未選択の箇所があと${remaining}件あるため、解決して保存できません。`
@@ -271,7 +259,6 @@ export function ConflictResolutionView({
         onChoose={onChoose}
       />
       <div className={cn(STICKY_ACTION_BAR_CLASS, "flex-wrap")}>
-        {/* In the bar, not above it, so a failed save is seen where 解決して保存 was pressed. */}
         {error && (
           <p role="alert" className={cn(FIELD_ERROR_CLASS, "basis-full")}>
             {error}

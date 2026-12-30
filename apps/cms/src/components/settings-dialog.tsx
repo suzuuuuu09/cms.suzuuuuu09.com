@@ -44,12 +44,8 @@ import { ApiErrorText } from "@/components/api-error-text";
 import { describeApiError, type ApiErrorDisplayParts } from "@/lib/api-error-display";
 import { parseApiErrorResponse } from "@/lib/sync-polling";
 
-// The initial rules never change at runtime, so the read-only display in
-// the textlint field stringifies them once here.
 const INITIAL_TEXTLINT_RULES_JSON = JSON.stringify(TEXTLINT_INITIAL_RULES, null, 2);
 
-// Order and labels for the summary above the save buttons, matching the
-// field order on screen so the first entry is the first error to fix.
 const ERROR_FIELD_LABELS: ReadonlyArray<readonly [keyof FieldErrors, string]> = [
   ["quality", "画質"],
   ["maxLongEdgePx", "長辺の上限"],
@@ -62,18 +58,15 @@ const ERROR_FIELD_LABELS: ReadonlyArray<readonly [keyof FieldErrors, string]> = 
   ["textlintRules", "textlintのルール"],
 ];
 
-/** A load failure: the shared error pieces plus the sentence that follows them. */
 interface LoadError {
   parts: ApiErrorDisplayParts;
   suffix: string;
 }
 
-/** A save failure from the server (pieces) or already a finished Japanese sentence. */
 type SaveError = { kind: "api"; parts: ApiErrorDisplayParts } | { kind: "text"; text: string };
 
 interface SettingsDialogProps {
   client: CmsRpcClient;
-  /** Called with the settings now in effect: on load, on save, on adopting the latest. */
   onSettingsChange?: (document: SettingsDocument) => void;
 }
 
@@ -174,13 +167,10 @@ export function SettingsDialog({ client, onSettingsChange }: SettingsDialogProps
   ): CmsSettings => {
     const allow = textlintAllowFrom(textlintAllowText);
 
-    // The form supplies image, video and the parsed textlint override; the
-    // base only carries the fixed formats and schema version through.
     return {
       ...base,
       image: imageFromForm(form, base.image),
       video: videoFromForm(videoForm, base.video),
-      // An empty list is left out so a CLI from before ADR-119 still reads it.
       textlint: { rules: textlintRules, ...(allow.length > 0 ? { allow } : {}) },
     };
   };
@@ -191,8 +181,6 @@ export function SettingsDialog({ client, onSettingsChange }: SettingsDialogProps
     setSaved(false);
     try {
       const res = await client.api.settings.$put({ json: { revision, settings } });
-      // The RPC types only declare the success response; the error body's
-      // code is what distinguishes a conflict from other failures.
       const status: number = res.status;
       if (!res.ok) {
         const error = await parseApiErrorResponse(res);
@@ -264,7 +252,6 @@ export function SettingsDialog({ client, onSettingsChange }: SettingsDialogProps
     if (!conflict) {
       return;
     }
-    // Overwriting layers my image, video and textlint settings over the latest.
     const settings = checkedCandidate(conflict.settings);
     if (!settings) {
       return;
@@ -298,8 +285,6 @@ export function SettingsDialog({ client, onSettingsChange }: SettingsDialogProps
     setSaved(false);
   };
 
-  // Unsaved means the form no longer matches what was loaded (or last
-  // saved): closing then would silently drop the edits.
   const isDirty =
     loaded !== null &&
     (form.quality !== String(loaded.settings.image.quality) ||
@@ -322,8 +307,6 @@ export function SettingsDialog({ client, onSettingsChange }: SettingsDialogProps
     dialogRef.current?.close();
   };
 
-  // A conflict appears at the foot of a long form; move focus to it so the
-  // choice is found without scrolling hunting for it.
   useEffect(() => {
     if (conflict) {
       conflictRef.current?.focus();
@@ -718,8 +701,6 @@ export function SettingsDialog({ client, onSettingsChange }: SettingsDialogProps
               </div>
             </div>
 
-            {/* Outside the scrolling body so the outcome of 保存 is seen even when
-                the form is scrolled away from it on a phone (ADR-089 Decision 1). */}
             {(saved || saveError || errorEntries.length > 0) && (
               <div className="flex flex-col gap-1 border-t border-border px-4 pt-3">
                 {saved && (

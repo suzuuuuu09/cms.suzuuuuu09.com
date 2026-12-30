@@ -10,17 +10,14 @@ import { parseApiErrorResponse } from "@/lib/sync-polling";
 
 export type RestoreResult =
   | { kind: "restored"; doc: ArticleDocument }
-  /** The article is no longer what the user compared the version with. */
   | { kind: "moved" }
   | { kind: "failed"; message: string };
 
-/** `current` is what the restore replaces; `null` when no article has this ID (ADR-061). */
 export async function requestRestore(
   client: CmsRpcClient,
   version: ArticleVersion,
   current: { revision: string; frontmatterRaw: string; isPublishedOnMain: boolean } | null,
 ): Promise<RestoreResult> {
-  // The API refuses the same text; checking here names the field in the message.
   const type = getArticleTypeFromId(version.id);
   const [issue] = type
     ? checkDraftFrontmatter(

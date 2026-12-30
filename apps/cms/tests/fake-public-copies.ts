@@ -31,11 +31,6 @@ export function createTransaction(db: DatabaseSync): (fn: () => void) => void {
   };
 }
 
-/**
- * Node SQLite wrapper around the real `createAssetIndex` and
- * `createPublicCopies` implementations, with an injectable clock so tests can
- * advance time without duplicating any tracking logic.
- */
 export function createFakePublicCopies(now: () => number = Date.now) {
   const db = new DatabaseSync(":memory:");
   const sql = createLedgerSql(db);

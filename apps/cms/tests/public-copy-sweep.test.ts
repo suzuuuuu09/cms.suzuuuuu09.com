@@ -120,7 +120,6 @@ describe("public copy sweep (ADR-108)", () => {
   it("deletes copies left behind by unpublish, delete, image removal, 409, and 503 on the second sweep after 20 hours", async () => {
     vi.spyOn(console, "log").mockImplementation(() => {});
 
-    // 1. unpublish
     {
       const ctx = setup();
       await seedDraft(ctx.draftBucket, KEY_1);
@@ -139,7 +138,6 @@ describe("public copy sweep (ADR-108)", () => {
       expect(ctx.draftBucket.objects.has(KEY_1)).toBe(true);
     }
 
-    // 2. deleteArticle
     {
       const ctx = setup();
       await seedDraft(ctx.draftBucket, KEY_1);
@@ -153,7 +151,6 @@ describe("public copy sweep (ADR-108)", () => {
       expect(ctx.publicBucket.objects.has(KEY_1)).toBe(false);
     }
 
-    // 3. update removing image
     {
       const ctx = setup();
       await seedDraft(ctx.draftBucket, KEY_1);
@@ -172,7 +169,6 @@ describe("public copy sweep (ADR-108)", () => {
       expect(ctx.publicBucket.objects.has(KEY_1)).toBe(false);
     }
 
-    // 4. publish 409 conflict after copy
     {
       const ctx = setup();
       await seedDraft(ctx.draftBucket, KEY_1);
@@ -207,7 +203,6 @@ describe("public copy sweep (ADR-108)", () => {
       expect(ctx.publicBucket.objects.has(KEY_1)).toBe(false);
     }
 
-    // 5. publish 503 after copy
     {
       const ctx = setup();
       await seedDraft(ctx.draftBucket, KEY_1);

@@ -3,11 +3,6 @@ import { readSweepArticles } from "../github/sweep-articles";
 import { assetBucketFromEnv, publicAssetBucketFromEnv } from "./buckets-from-env";
 import { sweepPublicCopies, type PublicCopySweepDeps } from "./public-copy-sweep";
 
-/**
- * Removes unused CMS-owned public copies (ADR-108).
- * Skips when GitHub is not configured, and throws when GitHub is configured
- * without both R2 bindings so a misconfiguration fails loudly.
- */
 export async function runPublicCopySweep(
   env: Record<string, unknown>,
   copies: PublicCopySweepDeps["copies"],

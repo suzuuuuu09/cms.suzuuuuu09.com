@@ -4,8 +4,6 @@ import { TextlintKernel } from "@textlint/kernel";
 import { moduleInterop } from "@textlint/module-interop";
 import { describe, expect, it } from "vite-plus/test";
 
-// Runs the two rules added in ADR-106 with the committed dictionary. The other
-// rules need the generated worker, so they are left out here.
 const cmsRequire = createRequire(new URL("../package.json", import.meta.url));
 const dictionary = readFileSync(
   new URL("../../../packages/api-contract/src/textlint/prh.yml", import.meta.url),

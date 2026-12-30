@@ -3,12 +3,10 @@ import { type Diagnostic, linter } from "@codemirror/lint";
 import { type Extension, StateEffect } from "@codemirror/state";
 import { EditorView, ViewPlugin } from "@codemirror/view";
 
-/** Synced rule overrides, as stored in `settings.textlint.rules`. */
 export type TextlintRules = Record<string, boolean | Record<string, unknown>>;
 
 export const textlintSettingsChanged = StateEffect.define<null>();
 
-/** The slice of the Worker API this extension needs, so tests can fake it. */
 export interface TextlintWorkerLike {
   postMessage(message: unknown): void;
   addEventListener(type: "message", listener: (event: { data: unknown }) => void): void;
@@ -18,16 +16,8 @@ export interface TextlintWorkerLike {
 
 export interface TextlintExtensionOptions {
   createWorker: () => TextlintWorkerLike;
-  /**
-   * Latest synced rules, read at lint time so settings that load after the
-   * editor mounts still apply. Non-empty rules are merged into the worker's
-   * built-in config; when the synced rules change, the worker is recreated
-   * so a previously merged config (including a reset to {}) cannot linger.
-   */
   getRules?: () => TextlintRules | undefined;
-  /** Latest synced phrases to leave out of the warnings, read like the rules. */
   getAllow?: () => string[] | undefined;
-  /** How long to wait for one lint result before giving up on it. */
   timeoutMs?: number;
 }
 
@@ -43,12 +33,6 @@ function clampToDoc(position: number, docLength: number): number {
   return Math.max(0, Math.min(position, docLength));
 }
 
-/**
- * Converts textlint messages ({ruleId, message, range, index, ...}) to
- * CodeMirror diagnostics. `range` is the authoritative span; `index` is
- * the fallback when a rule reports no range. Positions are clamped to the
- * document the worker linted, which may have shrunk since.
- */
 function toDiagnostics(messages: unknown, docLength: number): Diagnostic[] {
   if (!Array.isArray(messages)) {
     return [];
@@ -100,10 +84,6 @@ export function textlintExtension(options: TextlintExtensionOptions): Extension 
   let worker: TextlintWorkerLike | null = null;
   let workerFailed = false;
   let nextId = 1;
-  // The override JSON actually applied to the current worker (merged, or
-  // "null" when none was needed). Null means the current worker has not been
-  // configured yet. Recorded only after a successful send, so a failed
-  // merge-config is retried on the next lint.
   let appliedOverrideJson: string | null = null;
   const pending = new Map<
     number,
@@ -131,9 +111,7 @@ export function textlintExtension(options: TextlintExtensionOptions): Extension 
     }
   }
 
-  // Replies are matched by request id: a result for an older request (or an
-  // unknown id) is dropped, never shown against the current text. Worker
-  // "error" replies carry the failing request's id when there is one; a
+  // Worker "error" replies carry the failing request's id when there is one; a
   // bare error (e.g. unhandled rejection inside the worker) unblocks every
   // pending request with no warnings rather than leaving them hanging.
   function handleMessage(event: { data: unknown }): void {
@@ -158,7 +136,6 @@ export function textlintExtension(options: TextlintExtensionOptions): Extension 
         settleAllEmpty();
       }
     }
-    // "init" and anything else need no action here.
   }
 
   function ensureWorker(): TextlintWorkerLike | null {
@@ -172,8 +149,6 @@ export function textlintExtension(options: TextlintExtensionOptions): Extension 
       worker = options.createWorker();
       worker.addEventListener("message", handleMessage);
     } catch {
-      // No worker (unsupported, blocked, or a fake that threw): linting is
-      // best-effort, so remember the failure instead of retrying per keystroke.
       worker = null;
       workerFailed = true;
       return null;
@@ -185,14 +160,10 @@ export function textlintExtension(options: TextlintExtensionOptions): Extension 
     settleAllEmpty();
     try {
       worker?.removeEventListener?.("message", handleMessage);
-    } catch {
-      // Already gone; termination below is still attempted.
-    }
+    } catch {}
     try {
       worker?.terminate?.();
-    } catch {
-      // Nothing to clean up.
-    }
+    } catch {}
     worker = null;
     appliedOverrideJson = null;
   }
@@ -235,10 +206,7 @@ export function textlintExtension(options: TextlintExtensionOptions): Extension 
     try {
       activeWorker.postMessage({ command: "merge-config", textlintrc: current.override });
       appliedOverrideJson = current.json;
-    } catch {
-      // Not recorded as applied: the next lint retries (recreating the
-      // worker first if an earlier merge had been applied to it).
-    }
+    } catch {}
     return activeWorker;
   }
 
@@ -264,8 +232,6 @@ export function textlintExtension(options: TextlintExtensionOptions): Extension 
     });
   }
 
-  // Terminates the worker with the view: switching articles remounts the
-  // editor, and a leaked worker per article would keep its dictionary alive.
   const cleanup = ViewPlugin.define(() => ({
     destroy() {
       teardownWorker();

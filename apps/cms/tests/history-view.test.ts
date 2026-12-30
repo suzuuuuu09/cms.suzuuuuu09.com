@@ -51,7 +51,6 @@ const VERSION: ArticleVersion = {
   body: "# 見出し\n\n古い本文\n",
 };
 
-/** Serves the history endpoints and records which ones were asked for. */
 function historyServer(
   options: {
     version?: ArticleVersion;
@@ -89,8 +88,6 @@ async function settle() {
 }
 
 async function openLifecycle(host: HTMLElement, index: number) {
-  // Scoped to the history region: the editor header's その他 menu is also a
-  // <details> and now comes first in the document.
   const region = host.querySelector('[aria-label="変更履歴"]');
   const details = region?.querySelectorAll("details")[index];
   await act(async () => {
@@ -129,10 +126,8 @@ describe("history view in the editor", () => {
     const region = host.querySelector('[role="region"][aria-label="変更履歴"]');
     expect(region?.textContent).toContain("編集中");
     expect(region?.textContent).toContain("破棄済み");
-    // The history sits in the side pane, so the body stays on screen (ADR-100).
     expect(region?.closest('[aria-label="記事情報"]')).not.toBeNull();
     expect(host.querySelector(".cm-editor")?.closest("[hidden]")).toBeNull();
-    // Versions are fetched per lifecycle, only once it is opened.
     expect(server.requests.some((r) => r.includes("/versions"))).toBe(false);
 
     await openLifecycle(host, 0);
@@ -151,7 +146,6 @@ describe("history view in the editor", () => {
     const sides = [...host.querySelectorAll("pre")].map((pre) => pre.textContent);
     expect(sides).toEqual(["古い本文\n", "本文\n追記"]);
 
-    // The editor can be typed into beside the history, so the diff follows.
     await typeAtEnd(view, "さらに");
     expect([...host.querySelectorAll("pre")].map((pre) => pre.textContent)).toEqual([
       "古い本文\n",
@@ -341,7 +335,6 @@ describe("restoring a version from the editor", () => {
     expect(patchCalls.map((call) => call.body)).toEqual(["# 見出し\n\n本文\n追記"]);
     expect(restoreCalls).toEqual([{ id: ID, revision: "rev-2", commit: COMMIT }]);
     expect(view.state.doc.toString()).toBe(VERSION.body);
-    // The history starts over, since the restore added a version to it.
     expect(host.querySelectorAll("pre")).toHaveLength(0);
     expect(view.hasFocus).toBe(true);
     expect(host.textContent).toContain("GitHub と一致");
@@ -588,7 +581,6 @@ describe("restoring a version from the editor", () => {
       },
     });
 
-    // Version A is shown while its index check is still pending.
     expect(button(host, "この版を復元").disabled).toBe(true);
 
     const region = host.querySelector('[role="region"][aria-label="変更履歴"]');
@@ -599,7 +591,6 @@ describe("restoring a version from the editor", () => {
     await act(async () => versionButtons[1]!.click());
     await settle();
 
-    // Version B references no draft image, so it does not wait for A's check.
     expect(button(host, "この版を復元").disabled).toBe(false);
     expect(region?.querySelector('[role="status"]')).toBeNull();
     expect(region?.textContent).toContain("別の本文");
@@ -644,7 +635,6 @@ describe("choosing a version in the history", () => {
       await act(async () => button(host, "CLI").click());
       await settle();
 
-      // The chosen version uses the shared selected-row look (ADR-089).
       const versionButton = button(host, "CLI");
       expect(versionButton.getAttribute("aria-pressed")).toBe("true");
       expect(versionButton.className).toContain("border-l-primary");
@@ -653,7 +643,6 @@ describe("choosing a version in the history", () => {
       expect(versionButton.className).not.toContain("underline");
 
       const region = host.querySelector('[role="region"][aria-label="変更履歴"]');
-      // Seconds keep same-minute autosaves distinguishable.
       expect(region?.textContent).toMatch(/\d{1,2}:\d{2}:\d{2}/);
       expect(scrollIntoView).toHaveBeenCalled();
 
@@ -780,8 +769,6 @@ describe("reloading after a failed read (ADR-086 review)", () => {
     return host;
   }
 
-  // Several reload buttons can be on screen at once (the list has one too);
-  // pick the one beside the alert being retried.
   function reloadButtonNear(host: HTMLElement, alertText: string) {
     const alert = [...host.querySelectorAll('[role="alert"]')].find((el) =>
       el.textContent?.includes(alertText),
@@ -843,8 +830,6 @@ describe("reloading after a failed read (ADR-086 review)", () => {
       undefined,
       undefined,
       () => {
-        // The mounting fetch and the tab-open fetch both fail; only the
-        // panel's own reload button (the third call) succeeds.
         backlinkCalls += 1;
         return backlinkCalls <= 2
           ? jsonErr(503, "UPSTREAM_UNAVAILABLE", "GitHub is not available right now.")

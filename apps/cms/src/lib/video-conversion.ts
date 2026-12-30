@@ -1,15 +1,6 @@
-// Browser-side video conversion for editor uploads (ADR-080). `mediabunny`
-// is loaded dynamically when a video is chosen, so it stays out of the
-// initial bundle; the size/format decisions are pure functions so they can
-// be tested without a real encoder.
 import { MAX_VIDEO_UPLOAD_BYTES, scaledSize } from "@cms/api-contract/assets";
 import { type CmsSettings, DEFAULT_CMS_SETTINGS } from "@cms/api-contract/schemas";
 
-/**
- * Why a conversion failed. `unsupported-encoder` and `too-large` repeat
- * identically for the same file in the same browser, so retrying them
- * cannot help; the editor offers a retry only for the other kinds.
- */
 export type VideoConversionErrorKind =
   | "unsupported-encoder"
   | "too-large"
@@ -27,7 +18,6 @@ export class VideoConversionError extends Error {
   }
 }
 
-/** True when the same file would fail the same way every time in this browser. */
 export function isDeterministicVideoConversionError(error: unknown): boolean {
   return (
     error instanceof VideoConversionError &&
@@ -58,9 +48,9 @@ const VIDEO_EXTENSIONS = [
 ] as const;
 
 /**
- * A picked, pasted, or dropped video file. Browsers give some containers
- * (MKV above all) an empty MIME type, so the extension counts too; whether
- * the file can actually be read is the converter's call, not this one's.
+ * Browsers give some containers (MKV above all) an empty MIME type, so the
+ * extension counts too; whether the file can actually be read is the
+ * converter's call, not this one's.
  */
 export function isVideoFile(file: { type: string; name?: string }): boolean {
   if (file.type.startsWith("video/")) {
@@ -71,15 +61,10 @@ export function isVideoFile(file: { type: string; name?: string }): boolean {
 }
 
 export interface VideoConversionPlan {
-  /** Output width in pixels: shrunk to the settings cap, never enlarged, always even (H.264). */
   width: number;
-  /** Output height in pixels, keeping the source aspect ratio. */
   height: number;
-  /** The frame-rate cap, set only when the source is faster than it. */
   frameRate?: number;
-  /** Video bit rate in bits per second. */
   videoBitrate: number;
-  /** Audio bit rate in bits per second. */
   audioBitrate: number;
   videoCodec: "avc";
   audioCodec: "aac";
@@ -91,12 +76,6 @@ function evenFloor(value: number): number {
   return Math.max(2, value - (value % 2));
 }
 
-/**
- * The conversion parameters for one source, from the synced video settings
- * (ADR-041, ADR-073): shrink-only within the edge cap at the source aspect
- * ratio, cap the frame rate without touching slower sources, and encode at
- * the configured bit rates.
- */
 export function planVideoConversion(
   source: { width: number; height: number; frameRate?: number | null },
   video: CmsSettings["video"] = DEFAULT_CMS_SETTINGS.video,
@@ -121,9 +100,7 @@ export function planVideoConversion(
 }
 
 export interface VideoConversionCallbacks {
-  /** Conversion progress as a percentage (0-100). */
   onProgress?: (percent: number) => void;
-  /** Receives the conversion's cancel function while it is being created. */
   registerCancel?: (cancel: () => void) => void;
 }
 
@@ -132,11 +109,6 @@ export interface VideoConversionHandle {
   cancel(): Promise<void>;
 }
 
-/**
- * The narrow slice of conversion this module needs. Keeping it structural
- * lets tests substitute a fake conversion instead of a real encoder, the
- * same reason `ImageConversionEnv` exists (ADR-070, ADR-080).
- */
 export interface VideoConversionEnv {
   createConversion(
     file: File,
@@ -178,8 +150,6 @@ function conversionFailureReason(
 function defaultVideoConversionEnv(): VideoConversionEnv {
   return {
     async createConversion(file, video, callbacks) {
-      // Loaded only now, when a video was actually chosen (ADR-080): the
-      // initial editor bundle must not carry the converter.
       const mediabunny = await import("mediabunny");
 
       const input = new mediabunny.Input({
@@ -252,7 +222,7 @@ function defaultVideoConversionEnv(): VideoConversionEnv {
 
       // A browser that cannot encode H.264 (or AAC for a file that has audio)
       // would silently drop the track; stop before converting instead, with
-      // the reason (ADR-080). A silent file simply has no audio track to lose.
+      // the reason (ADR-080).
       const utilizedTypes = new Set(conversion.utilizedTracks.map((track) => track.type));
       if (!conversion.isValid || !utilizedTypes.has("video")) {
         throw conversionFailureReason(conversion, "video");
@@ -287,7 +257,6 @@ function defaultVideoConversionEnv(): VideoConversionEnv {
 
 export interface ConvertedVideo {
   blob: Blob;
-  /** Hex SHA-256 of `blob`, sent so R2 can verify the streamed body (ADR-080). */
   sha256: string;
 }
 
@@ -310,8 +279,6 @@ export async function convertVideoFile(
     if (error instanceof VideoConversionError) {
       throw error;
     }
-    // The converter's own cancellation error arrives by name only, because
-    // importing its class here would defeat the dynamic load.
     if (error instanceof Error && error.name === "ConversionCanceledError") {
       throw new VideoConversionError("動画の変換をキャンセルしました。", "cancelled");
     }

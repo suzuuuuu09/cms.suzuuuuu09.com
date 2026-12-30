@@ -19,7 +19,6 @@ import {
   watchDeployStatus,
 } from "@/lib/deploy-status-store";
 
-/** What the pre-publish check found, prepared after any unsynced edits are saved (ADR-082). */
 export type PublishPreparation =
   | { kind: "ready"; check: PublicationCheckResult }
   | { kind: "error"; message: string };
@@ -31,14 +30,10 @@ export type PublishOutcome =
 interface PublishArticleDialogProps {
   published: boolean;
   disabled: boolean;
-  /** The open article's ID; labels the dialog and keys its recent deploy status for the list. */
   articleId?: string;
-  /** The open article's title; shown in the dialog, falling back to `articleId` when untitled. */
   articleTitle?: string;
-  /** Saves unsynced edits, then runs the publication check; publishing is refused when saving fails. */
   onPrepare: () => Promise<PublishPreparation>;
   onPublish: () => Promise<PublishOutcome>;
-  /** Reads one pushed commit's deploy state; omitted disables the status display (ADR-083). */
   onLoadDeployStatus?: (commitSha: string) => Promise<DeployStatusResult>;
 }
 
@@ -55,10 +50,6 @@ export function PublishArticleDialog({
   onPublish,
   onLoadDeployStatus,
 }: PublishArticleDialogProps) {
-  // The shared dialog owns its success line; the commit it published is kept
-  // here so this dialog can show its deploy state. The watch itself lives in
-  // the tab-level store, so closing the dialog does not stop it and the
-  // article list can show the same recent result (ADR-086 Decision 4).
   const [publishedSha, setPublishedSha] = useState<string | null>(null);
   const deploySnapshot = useSyncExternalStore(
     subscribeDeployStatuses,
@@ -71,8 +62,6 @@ export function PublishArticleDialog({
     deployEntry && deployEntry.commitSha === publishedSha ? deployEntry.status : null;
 
   const prepare = async (): Promise<ConfirmPreparation<PublicationCheckResult>> => {
-    // A new preparation hides this dialog's previous deploy line; the store
-    // keeps watching that publish for the article list regardless.
     setPublishedSha(null);
     const preparation = await onPrepare();
     return preparation.kind === "ready" ? { kind: "ready", value: preparation.check } : preparation;
@@ -187,7 +176,6 @@ export function PublishArticleDialog({
               <p className="text-sm text-muted-foreground">
                 次の画像が見つからないため公開できません。アップロードするか参照を外してください。
               </p>
-              {/* Red like the Frontmatter issues: these block publishing too. */}
               <ul className="list-disc pl-5 text-sm text-destructive">
                 {check.missingAssets.map((key) => (
                   <li key={key} className="break-all">

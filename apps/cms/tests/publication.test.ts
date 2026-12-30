@@ -79,7 +79,6 @@ describe("publication transitions", () => {
     expect(preparation.frontmatterIssues).toEqual([]);
     expect(preparation.frontmatterRaw).toContain(`updateDate: ${TIMESTAMP}\n`);
     expect(preparation.frontmatterRaw).toContain("publishDate: 2026-01-02\n");
-    // The only line that changed is the added updateDate.
     const before = PUBLISHED_RAW.trimEnd().split("\n");
     const after = preparation.frontmatterRaw.trimEnd().split("\n");
     expect(after.filter((line) => !before.includes(line))).toEqual([`updateDate: ${TIMESTAMP}`]);
@@ -413,7 +412,6 @@ describe("publication on the mock store", () => {
     expect(error.details?.issues).toEqual(
       expect.arrayContaining([expect.objectContaining({ field: "careerDate" })]),
     );
-    // Nothing was published: the draft is still the current version.
     expect(await handlers.getArticle(web, { id: invalid.id, ref: "draft" })).toMatchObject({
       hasDraft: true,
       onMain: false,

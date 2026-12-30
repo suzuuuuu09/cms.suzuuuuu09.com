@@ -2,13 +2,11 @@ import { editFrontmatterField } from "./frontmatter";
 import type { CreatableArticleType } from "./schemas";
 
 export interface ArticleTemplate {
-  /** YAML between the `---` fences, as the file stores it. */
   frontmatterRaw: string;
   body: string;
 }
 
-// Copied byte for byte from portfolio-content/templates (unchanged since 2026-11-11)
-// instead of read from GitHub, because templates/ is outside the CMS-managed tree (ADR-052).
+// Copied byte for byte from portfolio-content/templates (unchanged since 2026-11-11).
 const ARTICLE_TEMPLATES: Record<CreatableArticleType, ArticleTemplate> = {
   blog: {
     frontmatterRaw: [
@@ -55,7 +53,6 @@ export interface NewArticleFields {
   body?: string;
 }
 
-/** Applies the collection's article template; only the given fields override its blanks. */
 export function buildNewArticle(fields: NewArticleFields): ArticleTemplate {
   const template = ARTICLE_TEMPLATES[fields.type];
   const title = fields.title?.trim() || null;
@@ -89,9 +86,7 @@ function normalizeSlugForComparison(slug: string): string {
   let decoded = trimmed;
   try {
     decoded = decodeURIComponent(trimmed);
-  } catch {
-    // A malformed escape cannot equal a valid new slug after decoding, so compare it as is.
-  }
+  } catch {}
   return decoded.toLowerCase();
 }
 

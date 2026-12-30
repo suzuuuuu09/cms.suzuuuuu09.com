@@ -1,7 +1,3 @@
-// Copying a published article's assets from the draft bucket to the public
-// bucket (ADR-083). The copy runs before main moves, so a deploy never
-// starts against images that are not public yet; a copy left behind by a
-// failed publish is removed later by the daily sweep (ADR-108).
 import { extractReferencedAssetKeys, type ReferencingArticle } from "@cms/api-contract/assets";
 import { CmsApiHttpError } from "@cms/api-contract/schemas";
 import type { AssetBucket } from "./asset-upload";
@@ -13,13 +9,10 @@ import type { R2Write, ReservationResult } from "./write-ledger";
 const BODY_SHA256_METADATA_KEY = "sha256";
 
 export interface PublicationAssetPlan {
-  /** Referenced keys only the draft bucket holds; publishing copies them public first. */
   assetsToCopy: string[];
-  /** Referenced keys held by neither bucket; publishing is refused while any remain. */
   missingAssets: string[];
 }
 
-/** Couples the public bucket with its copy tracker so writes cannot bypass sweep protection (ADR-108). */
 export interface PublicStorage {
   bucket: AssetBucket;
   copies: Pick<PublicCopyStore, "protect" | "track">;
@@ -32,12 +25,10 @@ export interface PublicationAssetBuckets {
 
 export interface CopyPublicationAssetsDeps extends PublicationAssetBuckets {
   reserveR2Write: (write: R2Write) => Promise<ReservationResult>;
-  /** Records a copied body in the asset index under the `public` scope (ADR-072, ADR-083). */
   recordAsset?: (entry: IndexedAsset) => Promise<void>;
   now?: () => number;
 }
 
-/** The keys one article references, ordered as the extractor meets them (ADR-072 rules). */
 export function referencedAssetKeys(article: ReferencingArticle): string[] {
   return [...extractReferencedAssetKeys([article]).keys()];
 }
@@ -49,12 +40,6 @@ function missingAssetsError(keys: readonly string[]): CmsApiHttpError {
   });
 }
 
-/**
- * Classifies referenced keys without writing (ADR-083). Without a public
- * bucket a key the draft bucket does not hold is assumed to be an existing
- * published asset and is not inspected: older articles reference images in
- * a public bucket this CMS was never connected to.
- */
 export async function planPublicationAssets(
   keys: readonly string[],
   buckets: PublicationAssetBuckets,
@@ -78,8 +63,6 @@ export async function planPublicationAssets(
   return { assetsToCopy, missingAssets };
 }
 
-// The same refusal as an upload (ADR-067, ADR-068): a reservation the ledger
-// refuses, or cannot judge, means nothing is written.
 async function reserveOrThrow(
   reserveR2Write: CopyPublicationAssetsDeps["reserveR2Write"],
   write: R2Write,
@@ -105,12 +88,6 @@ async function reserveOrThrow(
 
 function noop(): void {}
 
-/**
- * Protects referenced keys against the daily sweep, copies every draft-only
- * referenced asset to the public bucket, tracks it before `put`, and returns
- * `assertStillProtected` for the caller to run right before moving `main`
- * (ADR-080, ADR-083, ADR-108).
- */
 export async function copyPublicationAssets(
   keys: readonly string[],
   deps: CopyPublicationAssetsDeps,
@@ -141,7 +118,6 @@ export async function copyPublicationAssets(
         "asset-cleanup",
       );
     }
-    // A publish that stalled this long could resume after its protection ended (ADR-108).
     assertStillProtected = () => {
       if (now() - startedAt >= PUBLICATION_DEADLINE_MS) {
         throw storageUnavailable(
@@ -161,8 +137,6 @@ export async function copyPublicationAssets(
     return { copied: [], assertStillProtected };
   }
   if (!deps.publicStorage) {
-    // Fail closed: without a public bucket these images cannot be published,
-    // and assuming they exist would ship a page with broken images (ADR-083).
     throw new CmsApiHttpError(
       503,
       "UPSTREAM_MISCONFIGURED",
@@ -185,8 +159,6 @@ export async function copyPublicationAssets(
     if (!object) {
       throw missingAssetsError([key]);
     }
-    // Without the stored SHA-256 the streamed copy cannot be checked, so
-    // stop instead of publishing an unverifiable body (ADR-083).
     const sha256 = object.customMetadata?.[BODY_SHA256_METADATA_KEY]?.trim().toLowerCase();
     if (!sha256 || !/^[0-9a-f]{64}$/.test(sha256)) {
       throw storageUnavailable(
@@ -200,8 +172,6 @@ export async function copyPublicationAssets(
     await reserveOrThrow(deps.reserveR2Write, { bytes: object.size, classAOperations: 1 });
     // Checked before tracking too: a late `track` would clear a claim taken since.
     assertStillProtected();
-    // Track before put so a crash right after R2 accepts the object still leaves
-    // it visible to the daily sweep (ADR-108).
     try {
       await copies.track(key);
     } catch {
@@ -214,9 +184,6 @@ export async function copyPublicationAssets(
     assertStillProtected();
 
     const stored = await publicBucket.put(key, object.body, {
-      // "Write only if nothing is there", as uploads do (ADR-068). R2 checks
-      // the streamed body against `sha256` itself and rejects a mismatch, so
-      // no second read-back is needed to verify the copy (ADR-080).
       onlyIf: { etagDoesNotMatch: "*" },
       httpMetadata: { contentType },
       customMetadata: { [BODY_SHA256_METADATA_KEY]: sha256 },
@@ -244,8 +211,6 @@ export async function copyPublicationAssets(
           uploadedAt: now(),
         });
       } catch (error) {
-        // The copy is already public, so an index failure must not fail the
-        // publish; the index rebuild recovers the row (ADR-072).
         console.error(`Asset '${key}' was copied public but could not be indexed.`, error);
       }
     }

@@ -26,7 +26,6 @@ import { type LintText, TEXTLINT_UNAVAILABLE_HINT } from "./textlint";
 
 const DEFAULT_API_URL = "https://cms-cli.suzuuuuu09.com";
 
-// Read at build time from package.json, so `--version` never reads a file at runtime.
 const VERSION = packageJson.version;
 
 const TYPES = ["blog", "product", "page"] as const satisfies readonly ArticleType[];
@@ -109,7 +108,6 @@ export interface CliDeps {
 interface Output {
   data: unknown;
   meta?: unknown;
-  /** Printed without --json. */
   human: string;
 }
 
@@ -123,7 +121,6 @@ function parse<T extends ParseArgsOptionsConfig>(args: string[], options: T) {
       allowPositionals: true,
     });
 
-    // An unset shell variable must not blank a field; that takes --clear-*.
     for (const [name, value] of Object.entries(parsed.values)) {
       if (value === "" || (Array.isArray(value) && value.includes(""))) {
         throw new UsageError(`--${name} の値が空です。`);
@@ -159,10 +156,6 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/**
- * The fields documentOutput dereferences: header values plus the raw body.
- * Anything else in the payload passes through unchecked.
- */
 function isDocumentLike(data: unknown): data is ArticleDocument {
   return (
     isRecord(data) &&
@@ -180,14 +173,6 @@ interface ApiResponseBody {
   meta?: unknown;
 }
 
-/**
- * Reads a 2xx body. Transport success does not mean the body is ours — a
- * wrong origin or a proxy can answer 200 with HTML — so a JSON parse failure
- * or a shape the command cannot use is UNEXPECTED_RESPONSE, never an
- * INTERNAL_ERROR. Writes also get the unknown-result hint, because the save
- * may already have happened. Settings responses keep their own
- * SETTINGS_UNSUPPORTED handling and do not go through here.
- */
 async function readApiJson(
   response: Response,
   validate: (body: ApiResponseBody) => boolean,
@@ -241,7 +226,6 @@ async function readBody(
 
 async function decodeBody(read: () => Promise<Uint8Array>): Promise<string> {
   try {
-    // Fatal, so a file in another encoding is refused instead of saved as broken text.
     return new TextDecoder("utf-8", { fatal: true }).decode(await read());
   } catch (error) {
     throw new CliError("INPUT_UNREADABLE", "本文を読み込めません。", {
@@ -266,7 +250,6 @@ async function writeNewFile(path: string, body: string): Promise<void> {
   }
 }
 
-// Picked field by field, so a field added to the API does not change the CLI's output.
 function toSummaryOutput(article: ArticleSummary) {
   const { id, type, slug, title, tags, status, hasDraft, revision, updatedAt, updatedBy } = article;
   return { id, type, slug, title, tags, status, hasDraft, revision, updatedAt, updatedBy };
@@ -323,8 +306,6 @@ async function listArticles(args: string[], connect: () => Api): Promise<Output>
     response,
     (body) =>
       Array.isArray(body.data) &&
-      // listOutput dereferences id/status/title per entry; anything less
-      // would crash or print `undefined` instead of failing cleanly.
       body.data.every(
         (item) =>
           isRecord(item) &&
@@ -424,7 +405,6 @@ async function updateArticle(args: string[], connect: () => Api, deps: CliDeps):
   if (Object.values(changes).every((value) => value === undefined)) {
     throw new UsageError("更新する項目を指定してください。");
   }
-  // A failed command in front of the pipe sends nothing, which would wipe the article.
   if (changes.body === "") {
     throw new CliError("EMPTY_BODY", "本文が空なので、更新を中止しました。", {
       hint: "入力を確認してください。本文を空にする操作は Web で行います。",
@@ -490,8 +470,6 @@ async function lintArticle(args: string[], connect: () => Api, deps: CliDeps): P
     body = formatForSave(body);
   }
 
-  // The body never leaves the machine for linting, but the synced rules do
-  // come from the server on every run, so CLI and Web agree (ADR-081).
   const settings = textlintSettingsReadSchema.safeParse(await fetchSettings(connect));
   if (!settings.success) {
     throw new CliError(
@@ -541,8 +519,6 @@ async function uploadImage(args: string[], connect: () => Api, deps: CliDeps): P
     });
   }
 
-  // The server's stored image settings drive every conversion (ADR-077).
-  // Anything else would silently convert with rules the user did not choose.
   const settings = imageSettingsReadSchema.safeParse(await fetchSettings(connect));
   if (!settings.success) {
     throw new CliError(
@@ -574,7 +550,6 @@ async function uploadImage(args: string[], connect: () => Api, deps: CliDeps): P
   try {
     // The RPC client carries a raw body through `init`, past the JSON `args`
     // it builds itself; the converted WebP is the whole request body (ADR-068).
-    // A fresh connection, so the conversion above does not use up the upload's time.
     const response = await connect().assets.$post(
       { query: { articleId } },
       {
@@ -595,7 +570,6 @@ async function uploadImage(args: string[], connect: () => Api, deps: CliDeps): P
     throw error;
   }
 
-  // A 2xx without a key may still have stored the image, so the key to retry with must be shown.
   const key = body?.data?.key;
   if (typeof key !== "string") {
     throw unknownResult("UNEXPECTED_RESPONSE", "API の応答が正しくありません。");
@@ -746,7 +720,7 @@ function readOrigin(env: CliDeps["env"]): string {
 
 function readTimeout(value: string | undefined, defaultSeconds = 30): number {
   const seconds = Number(value ?? defaultSeconds);
-  // Node fires a longer timer at once.
+  // Node fires a timer longer than 2^31-1 ms (about 24.8 days) at once.
   if (!(seconds > 0 && seconds <= 86_400)) {
     throw new UsageError("--timeout には 0 より大きく 86400 以下の秒数を指定してください。");
   }
@@ -758,18 +732,9 @@ function splitCommand(argv: string[]) {
   return { name: argv.slice(0, wordCount).join(" "), args: argv.slice(wordCount) };
 }
 
-/**
- * Fallback --json detection for the paths where parsing never produced
- * values (an unresolved command, or parseArgs itself rejecting the line).
- * Tokens after `--` and values of string options do not count, mirroring
- * parseArgs so `--title --json` cannot switch the output mode by accident.
- */
-function detectJson(argv: string[]): boolean {
+function detectJsonWithoutParsing(argv: string[]): boolean {
   const { name, args } = splitCommand(argv);
   if (!Object.hasOwn(COMMAND_OPTIONS, name)) {
-    // No command means no known option arities, so --json only counts as a
-    // top-level token: before any other option it cannot be an option value
-    // (`cms foo --title --json` must stay human output).
     let seenOption = false;
     for (const token of argv) {
       if (token === "--") {
@@ -817,9 +782,6 @@ interface JsonState {
 async function run(argv: string[], deps: CliDeps, jsonState: JsonState): Promise<Output | string> {
   const { name, args } = splitCommand(argv);
   if (!Object.hasOwn(COMMAND_OPTIONS, name)) {
-    // Like --help: no origin, token, or network is touched. But top-level
-    // --help/--version only succeed when no command words are present;
-    // `cms foo --version` is a usage error, not a successful version print.
     if (argv.length === 0) {
       return `${HELP[""]}\n`;
     }
@@ -836,20 +798,17 @@ async function run(argv: string[], deps: CliDeps, jsonState: JsonState): Promise
         return `${HELP[""]}\n`;
       }
     }
-    jsonState.value = detectJson(argv);
+    jsonState.value = detectJsonWithoutParsing(argv);
     throw new UsageError(`コマンドがありません: ${argv.slice(0, 2).join(" ")}`);
   }
 
   const command = name as CommandName;
   const { values, positionals } = parse(args, COMMAND_OPTIONS[command]);
-  // From here the parsed flag decides JSON output, never a raw token scan:
-  // `--json` as an option value or after `--` must not switch modes.
   jsonState.value = Boolean(values.json);
   if (values.help) {
     return `${HELP[command]}\n`;
   }
 
-  // Bundled docs are read locally only: no origin, token, or network is touched.
   if (command === "docs list") {
     return listDocs(args);
   }
@@ -859,7 +818,6 @@ async function run(argv: string[], deps: CliDeps, jsonState: JsonState): Promise
 
   const timeout = readTimeout(values.timeout);
   const connectTo = (origin: string) => {
-    // Started here, so waiting for stdin does not use up the time.
     const signal = AbortSignal.timeout(timeout);
     return createApi({
       origin,
@@ -900,8 +858,6 @@ async function run(argv: string[], deps: CliDeps, jsonState: JsonState): Promise
       return authStatus(origin, connect);
     case "auth login":
       assertPositionals(positionals, 0);
-      // Waiting for a browser approval (often with 2FA) needs far longer
-      // than the 30s request default; an explicit --timeout still wins.
       await deps.login(origin, AbortSignal.timeout(readTimeout(values.timeout, 300)));
       return { data: { loggedIn: true, apiUrl: origin }, human: "ログインしました。" };
     case "auth logout":
@@ -931,12 +887,6 @@ export interface BunReexecPlan {
   json: boolean;
 }
 
-/**
- * Decides on Node whether a validated `image upload` must be restarted
- * under Bun. The command is really parsed (not scanned for `--help`):
- * help and usage errors stay on Node so they exit 0/2 without Bun, and
- * only an invocation that would actually convert an image crosses over.
- */
 export function imageUploadNeedsBun(
   argv: string[],
   env: Record<string, string | undefined>,
@@ -951,23 +901,16 @@ export function imageUploadNeedsBun(
     if (values.help || positionals.length !== 1 || values.article === undefined) {
       return { needsBun: false, json };
     }
-    // The same origin/timeout validation run() applies before any upload
-    // work, so a bad CMS_API_URL or --timeout is a usage error on Node
-    // (exit 2), not BUN_REQUIRED (exit 1).
     readOrigin(env);
     readTimeout(values.timeout);
     return { needsBun: true, json };
   } catch {
-    // Let runCli on Node report the usage error itself.
-    return { needsBun: false, json: detectJson(argv) };
+    return { needsBun: false, json: detectJsonWithoutParsing(argv) };
   }
 }
 
-/** Runs one command and returns its exit code. */
 export async function runCli(argv: string[], deps: CliDeps): Promise<0 | 1 | 2> {
-  // The parsed --json flag wins once the command is resolved; the scan here
-  // only covers failures before any values exist.
-  const jsonState: JsonState = { value: detectJson(argv) };
+  const jsonState: JsonState = { value: detectJsonWithoutParsing(argv) };
 
   try {
     const output = await run(argv, deps, jsonState);

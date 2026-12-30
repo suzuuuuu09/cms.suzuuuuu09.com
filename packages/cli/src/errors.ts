@@ -17,7 +17,6 @@ export class CliError extends Error {
   }
 }
 
-/** A wrong command line, which exits with 2 instead of 1. */
 export class UsageError extends CliError {
   constructor(message: string) {
     super("USAGE_ERROR", message, {

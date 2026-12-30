@@ -21,11 +21,6 @@ async function rejectionOf(promise: Promise<unknown>): Promise<CmsApiHttpError> 
   )) as CmsApiHttpError;
 }
 
-/**
- * A GitHub store whose draft-only article references one asset, with the
- * draft and public buckets as fakes (ADR-083). `withPublic: false` leaves
- * the public bucket unconfigured, like a deployment before Phase 6.
- */
 async function setup(
   options: { withPublic?: boolean; reserve?: ReservationResult | Error; now?: () => number } = {},
 ) {
@@ -240,8 +235,6 @@ describe("copying referenced assets on publish", () => {
   });
 
   it("publishes a reference no bucket holds when no public bucket is configured", async () => {
-    // Older articles reference images in a public bucket this CMS was never
-    // connected to; with no public bucket they are assumed to exist (ADR-083).
     const github = new FakeGitHub({});
     const handlers = createGitHubArticleHandlers(github, { sleep: async () => {} });
     const created = await handlers.createArticle(web, {

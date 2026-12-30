@@ -5,19 +5,10 @@ import { PUBLIC_ASSET_BASE_URL } from "@/lib/editor-image-blocks";
 
 export type PreviewHtmlRenderer = typeof portfolioRenderPreviewHtml;
 
-/**
- * Authenticated draft-asset URL for one preview asset key (ADR-074).
- * `assetKey` is `assets/<file name>` as produced by the preview renderer.
- */
 function resolvePreviewAssetUrl(assetKey: string): string {
   return `/api/assets?key=${encodeURIComponent(assetKey)}`;
 }
 
-/**
- * The one-time public fallback for a preview media source (ADR-071's rule):
- * only sources that came from the authenticated `/api/assets` resolver map
- * back to their public file name; anything else has no fallback.
- */
 function previewPublicFallbackUrl(src: string | null): string | null {
   if (!src) {
     return null;
@@ -42,8 +33,6 @@ function previewPublicFallbackUrl(src: string | null): string | null {
   return `${PUBLIC_ASSET_BASE_URL}${encodeURIComponent(fileName)}`;
 }
 
-// Loaded on the first preview open only (ADR-074): the shared renderer and
-// its styles stay out of the editor's initial bundle until they are needed.
 let browserModulePromise: Promise<typeof import("@suzuuuuu09/portfolio-core/browser")> | null =
   null;
 let stylesPromise: Promise<unknown> | null = null;
@@ -51,7 +40,6 @@ let katexStylesPromise: Promise<unknown> | null = null;
 
 function loadBrowserModule(): Promise<typeof import("@suzuuuuu09/portfolio-core/browser")> {
   browserModulePromise ??= import("@suzuuuuu09/portfolio-core/browser").catch((error: unknown) => {
-    // A failed load must not wedge later opens on the same rejection.
     browserModulePromise = null;
     throw error;
   });
@@ -75,17 +63,10 @@ function loadKatexStyles(): Promise<unknown> {
 }
 
 interface ArticlePreviewProps {
-  /** Editor body only — Frontmatter is kept apart by the editor (ADR-053). */
   markdown: string;
-  /** Test seam (like EditPage's client): defaults to the shared renderer. */
   renderPreviewHtml?: PreviewHtmlRenderer;
 }
 
-/**
- * One-shot pre-publication preview (ADR-074). Mounted fresh on every open,
- * so the markdown captured at toggle time is rendered exactly once; typing
- * in the hidden editor meanwhile does not re-render it.
- */
 export function ArticlePreview({ markdown, renderPreviewHtml }: ArticlePreviewProps) {
   const [html, setHtml] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -99,7 +80,6 @@ export function ArticlePreview({ markdown, renderPreviewHtml }: ArticlePreviewPr
         const styles = loadPreviewStyles();
         const result = await render(markdown, { resolveAssetUrl: resolvePreviewAssetUrl });
         await styles;
-        // KaTeX's stylesheet is only worth its bytes when the text has math.
         if (result.hasMath) {
           await loadKatexStyles();
         }
@@ -117,8 +97,6 @@ export function ArticlePreview({ markdown, renderPreviewHtml }: ArticlePreviewPr
     };
   }, [markdown, renderPreviewHtml]);
 
-  // Links must never navigate the editor page away (ADR-074), and media must
-  // not leak the CMS page as referrer when it falls back to the public copy.
   // A layout effect, not a passive one: a fast 404 could otherwise fire its
   // `error` before the listener exists and skip the public fallback.
   useLayoutEffect(() => {
@@ -134,8 +112,7 @@ export function ArticlePreview({ markdown, renderPreviewHtml }: ArticlePreviewPr
       anchor.rel = "noopener noreferrer";
     }
     for (const media of root.querySelectorAll("img, video")) {
-      // The attribute, not the property: HTMLVideoElement has no typed
-      // `referrerPolicy`, and the content attribute drives the load either way.
+      // The attribute, not the property: HTMLVideoElement has no typed `referrerPolicy`.
       media.setAttribute("referrerpolicy", "no-referrer");
     }
 

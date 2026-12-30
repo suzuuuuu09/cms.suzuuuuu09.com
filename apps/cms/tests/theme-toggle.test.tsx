@@ -87,7 +87,6 @@ describe("theme toggle", () => {
       update();
       return { ready: Promise.resolve(), finished: Promise.resolve() };
     };
-    // happy-dom has no animation timeline to finish the reveal on.
     const originalAnimate = document.documentElement.animate;
     document.documentElement.animate = (() => ({
       finished: Promise.resolve(),
@@ -95,7 +94,6 @@ describe("theme toggle", () => {
 
     try {
       await act(async () => button.click());
-      // The update ran synchronously inside the transition callback.
       expect(isDark()).toBe(true);
       await act(async () => {
         await Promise.resolve();
@@ -125,7 +123,6 @@ describe("theme toggle", () => {
 
     Element.prototype.getBoundingClientRect = function () {
       if (this === button) {
-        // Simulates a drawer sliding right between click and snapshot ready.
         const left = stage === "click" ? 49 : 195;
         return {
           x: left,

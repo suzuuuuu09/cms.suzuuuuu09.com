@@ -98,7 +98,6 @@ describe("settings on GitHub (ADR-073)", () => {
     expect(github.refs.get("refs/heads/main")).toBe(mainBefore);
     expect(github.messageAt(revision)).toBe("Update CMS settings\n\nCMS-Actor: web");
 
-    // Reading it back through the store returns the same document.
     expect(await handlers.getSettings(cli)).toEqual(saved);
   });
 
@@ -184,8 +183,6 @@ describe("settings on GitHub (ADR-073)", () => {
       revision: null,
       settings: customSettings(80),
     });
-    // `refuse` rejects without moving any ref: a rule/transient refusal, not
-    // another device's save racing this one.
     github.faults.push("refuse");
 
     const error = await rejectionOf(
@@ -296,8 +293,6 @@ describe("http gateway orphan commits (ADR-073)", () => {
     });
   });
 });
-
-// -- HTTP / auth boundary through the mock store --
 
 const testAuth = useTestAuth();
 

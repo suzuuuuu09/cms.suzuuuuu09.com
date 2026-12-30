@@ -415,7 +415,6 @@ describe("article list usability", () => {
       expect(host.textContent).toContain("デプロイ状態不明");
       expect(loadDeployStatus).toHaveBeenCalledTimes(1);
 
-      // Unknown is settled (ADR-083): no further reads are scheduled.
       await act(async () => {
         await vi.advanceTimersByTimeAsync(60_000);
       });
@@ -481,7 +480,6 @@ describe("recent deploy status after the publish dialog closes (ADR-086 Decision
       });
       expect(loadDeployStatus).toHaveBeenCalledTimes(1);
       expect(list.textContent).toContain("デプロイ中");
-      // Routine states are plain words; only a failure gets a badge (ADR-105).
       const badgeLabels = () =>
         [...list.querySelectorAll(".rounded-sm.border")].map((badge) => badge.textContent);
       expect(badgeLabels()).toEqual([]);
@@ -695,8 +693,6 @@ describe("selected states in the indigo accent (ADR-088)", () => {
     const chosenTab = buttonNamed(host, "ブログ");
     expect(chosenTab?.getAttribute("aria-pressed")).toBe("true");
     expect(chosenTab?.className).toContain("text-primary");
-    // Both tab states share one weight so selection never shifts neighbours;
-    // colour and the band carry the selection.
     expect(chosenTab?.className).toContain("font-medium");
     expect(chosenTab?.className).toContain("border-b-2");
     expect(chosenTab?.className).toContain("-mb-px");
@@ -710,8 +706,6 @@ describe("selected states in the indigo accent (ADR-088)", () => {
     expect(currentRow?.className).toContain("aria-[current=page]:bg-accent");
     const title = currentRow?.querySelector("span");
     expect(title?.className).toContain("text-[15px]");
-    // Weight marks the open article too, so the cue is not colour alone
-    // (ADR-100: a quieter step up, medium over the regular rows).
     expect(title?.className).toContain("font-medium");
     expect(title?.className).toContain("line-clamp-2");
     expect(title?.className).toContain("text-accent-foreground");

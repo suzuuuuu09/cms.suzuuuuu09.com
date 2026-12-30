@@ -61,9 +61,6 @@ describe("finding the generated worker", () => {
   });
 });
 
-// A stand-in worker that reports what the in-worker fetch shim did with each
-// URL, so the shim's restriction (ADR-081) is tested through the real
-// worker-thread path rather than a copy of its logic.
 const FAKE_FETCH_WORKER = `
 self.addEventListener("message", async (event) => {
   const data = event.data;
@@ -142,8 +139,6 @@ describe("the in-worker fetch shim", () => {
     await mkdir(workerDir, { recursive: true });
     await writeFile(join(dir, "outside.txt"), "outside-body-xyz");
     await writeFile(join(workerDir, "real-inside.txt"), "inside-body");
-    // A lexical check passes all three links; only the realpath target
-    // distinguishes the two pointing outside from the one staying inside.
     await symlink(join(dir, "outside.txt"), join(workerDir, "linked-outside.txt"));
     await symlink(dir, join(workerDir, "linked-dir"), "dir");
     await symlink(join(workerDir, "real-inside.txt"), join(workerDir, "linked-inside.txt"));
@@ -156,15 +151,11 @@ describe("the in-worker fetch shim", () => {
     expect(reported).toContain("linked-outside.txt:rejected");
     expect(reported).toContain("linked-dir/outside.txt:rejected");
     expect(reported).toContain("linked-inside.txt:200:inside-body");
-    // A missing file still takes the 404 path rather than a refusal.
     expect(reported).toContain("/textlint/nope.dict:404");
     expect(reported).not.toContain("outside-body-xyz");
   });
 });
 
-// A stand-in for the generated worker: records any merged config and echoes
-// it back in the lint result, so the merge-config protocol (ADR-078) is
-// observable without the real 1.3 MB bundle.
 const FAKE_WORKER = `
 globalThis.__merged = null;
 self.addEventListener("message", (event) => {
@@ -200,8 +191,6 @@ self.addEventListener("message", (event) => {
 self.postMessage({ command: "init" });
 `;
 
-// A stand-in worker that reports the environment it can see, so the host's
-// variables leaking into the worker thread is observable.
 const FAKE_ENV_WORKER = `
 self.addEventListener("message", (event) => {
   const data = event.data;
@@ -255,7 +244,6 @@ describe("running a worker file", () => {
         message: JSON.stringify({ rules: { ...rules, __mutatedByWorker: true } }),
       },
     ]);
-    // The worker mutated only its clone; the host's rules are untouched.
     expect(rules).toEqual({ "preset-ai-words-ja": false });
   });
 
@@ -286,8 +274,6 @@ describe("running a worker file", () => {
     await expect(
       runTextlintWorkerFile(workerFile, { text: "hang する文章です。", rules: {} }, 200),
     ).rejects.toMatchObject({ code: "TEXTLINT_FAILED" });
-    // Reaching this assertion at all (and the test process exiting after
-    // the suite) proves terminate() stopped the looped thread.
     expect(performance.now() - startedAt).toBeLessThan(4_000);
   }, 10_000);
 

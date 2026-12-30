@@ -77,8 +77,6 @@ describe.skipIf(!configured)("articles on a real GitHub test repository", () => 
     }
   });
 
-  // ADR-061: history refs are read over REST, and their commits through the same
-  // GraphQL `object(oid:)` lookup as drafts. This checks both reach a discarded lifecycle.
   it("reads a discarded draft back from its history", { timeout: 180_000 }, async () => {
     const gateway = connect();
     const handlers = createGitHubArticleHandlers(gateway);
