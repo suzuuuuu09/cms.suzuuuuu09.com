@@ -145,9 +145,11 @@ function validateTextlintRules(
   }
 }
 
-export const textlintRulesSchema = z
-  .record(z.string(), z.union([z.boolean(), z.record(z.string(), z.unknown())]))
-  .superRefine(validateTextlintRules);
+const textlintRulesRecordSchema = z.record(
+  z.string(),
+  z.union([z.boolean(), z.record(z.string(), z.unknown())]),
+);
+export const textlintRulesSchema = textlintRulesRecordSchema.superRefine(validateTextlintRules);
 
 // The allowlist filter reads "/.../" as a regular expression, and a broken one
 // stops every rule, so only plain single-line phrases are accepted.
@@ -211,6 +213,20 @@ export const cmsSettingsSchema = z
   })
   .strict();
 export type CmsSettings = z.infer<typeof cmsSettingsSchema>;
+
+const { schemaVersion, image, textlint } = cmsSettingsSchema.shape;
+
+/**
+ * What an installed CLI reads (ADR-120). It can be older than the server, so
+ * unknown items and other blocks are ignored; an incompatible change raises
+ * `schemaVersion`. Rule names stay unchecked because the server validated them
+ * and the worker skips the ones it does not bundle.
+ */
+export const imageSettingsReadSchema = z.object({ schemaVersion, image: image.strip() });
+export const textlintSettingsReadSchema = z.object({
+  schemaVersion,
+  textlint: textlint.extend({ rules: textlintRulesRecordSchema }).strip(),
+});
 
 export const DEFAULT_CMS_SETTINGS: CmsSettings = {
   schemaVersion: SETTINGS_SCHEMA_VERSION,

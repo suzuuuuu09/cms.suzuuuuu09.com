@@ -29,6 +29,12 @@ A usage error has code `USAGE_ERROR`, and its hint is `` `cms --help` で使い�
 
 `--timeout` is the deadline for the whole request, defaulting to 30 seconds. Change it in seconds. For `auth login` it also bounds the browser-approval wait, with its own default of 300 seconds, so pass a longer value such as `--timeout 600` when approval may take longer.
 
+## Checking the environment
+
+`cms doctor` checks Node.js, Bun (needed only for image upload), `cloudflared`, the textlint files, the login and API compatibility, and whether this CLI knows every setting on the server. Each line is `OK` or `NG`, the check name, and a detail, with a hint on the next line when there is one. With `--json`, `data` has `ok`, `version`, and `checks` (`name`, `ok`, `detail`, `hint`).
+
+The exit code is 0 even when a check fails, so read `ok`.
+
 ## Common error codes and remedies
 
 - `USAGE_ERROR` (exit code 2): check the message with `cms --help` and `cms docs show <topic>`, then fix the arguments.
@@ -43,6 +49,7 @@ A usage error has code `USAGE_ERROR`, and its hint is `` `cms --help` で使い�
 - `FORBIDDEN_FOR_CLI` (403): the CLI permission does not allow this operation. Publishing, deletion, renaming, history, and similar operations are done on the Web.
 - `EMPTY_BODY`: aborted because the body on update was empty. Check the input. Emptying a body is done on the Web.
 - `INPUT_UNREADABLE`: the body or image file could not be read. Check the file location and, for a body, that it is UTF-8.
+- `OUTPUT_UNWRITABLE`: the body could not be written to `--output`. An existing file is never overwritten; give a new file name in a writable directory.
 - `BUN_REQUIRED` / `IMAGE_UNREADABLE` / `SETTINGS_UNSUPPORTED` / `PAYLOAD_TOO_LARGE`: image upload errors. See `cms docs show image`.
 - `TEXTLINT_UNAVAILABLE` / `TEXTLINT_FAILED`: the textlint worker for linting was not found, or linting failed. Rerun `pnpm --filter @cms/cli install:local`. See `cms docs show article`.
 - `NETWORK_ERROR` / `TIMEOUT`: check the connection, and that `CMS_API_URL` is correct.

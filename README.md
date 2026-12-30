@@ -61,13 +61,14 @@ node scripts/verify-portfolio-core.mjs /path/to/suzuuuuu09-portfolio-core-0.1.0.
 
 ```bash
 pnpm --filter @cms/cli install:local
+cms doctor                                       # 必要なツール・ログイン・設定の対応を確認する
 ```
 
 ```bash
 cms auth login                                   # ブラウザで承認する
 cms article list --query nix --json
 cms article get blog/example.md --json           # revision を控える
-cms article get blog/example.md --raw > body.md  # 本文だけを書き出す
+cms article get blog/example.md --output body.md # 本文だけを新しいファイルに書き出す
 cms article update blog/example.md --revision <値> --file body.md
 cms --version                                            # バージョンとドキュメントへの案内を表示する
 ```

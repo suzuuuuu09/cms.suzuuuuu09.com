@@ -20,7 +20,7 @@ The other CLI commands run on Node.js, but image conversion needs Bun. `cms imag
 
 ## Conversion
 
-Conversion uses the image settings stored on the server, fetched on every run. If the settings format is not supported, it stops with `SETTINGS_UNSUPPORTED` and never falls back to converting with defaults. In that case, update the CLI following the hint.
+Conversion uses the image settings stored on the server, fetched on every run. Settings the CLI does not know are ignored (`cms doctor` reports them). If `schemaVersion` or the `image` settings themselves cannot be read, it stops with `SETTINGS_UNSUPPORTED` and never falls back to converting with defaults. In that case, update the CLI following the hint.
 
 The rules are the same as the Web's:
 

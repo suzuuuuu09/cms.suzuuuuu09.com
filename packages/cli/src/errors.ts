@@ -1,3 +1,5 @@
+export const UPDATE_CLI_HINT = "CLI を更新してください（pnpm --filter @cms/cli install:local）";
+
 export class CliError extends Error {
   readonly code: string;
   readonly hint?: string;

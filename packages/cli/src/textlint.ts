@@ -42,7 +42,7 @@ const DICT_FILENAME = join("kuromoji-dict", "kuromojin.dict");
 const DEFAULT_TIMEOUT_MS = 30_000;
 const REQUEST_ID = 1;
 
-const UNAVAILABLE_HINT =
+export const TEXTLINT_UNAVAILABLE_HINT =
   "`pnpm --filter @cms/cli install:local` を再実行して、校正用のファイルを置き直してください。";
 
 function unavailableError(cause?: unknown): CliError {
@@ -50,7 +50,7 @@ function unavailableError(cause?: unknown): CliError {
     "TEXTLINT_UNAVAILABLE",
     "校正用の textlint ワーカーが見つかりませんでした。",
     {
-      hint: UNAVAILABLE_HINT,
+      hint: TEXTLINT_UNAVAILABLE_HINT,
       cause,
     },
   );
@@ -86,6 +86,12 @@ export function findTextlintDir(
   return candidates.find(
     (dir) => existsSync(join(dir, WORKER_FILENAME)) && existsSync(join(dir, DICT_FILENAME)),
   );
+}
+
+export function findInstalledTextlintDir(
+  env: Record<string, string | undefined>,
+): string | undefined {
+  return findTextlintDir(env, dirname(fileURLToPath(import.meta.url)));
 }
 
 // Runs at the top of the worker thread, before the generated worker code.
@@ -329,9 +335,8 @@ export async function runTextlintWorkerFile(
  * missing — only `article lint` reports TEXTLINT_UNAVAILABLE.
  */
 export function createTextlintLinter(env: Record<string, string | undefined>): LintText {
-  const moduleDir = dirname(fileURLToPath(import.meta.url));
   return async (input) => {
-    const dir = findTextlintDir(env, moduleDir);
+    const dir = findInstalledTextlintDir(env);
     if (dir === undefined) {
       throw unavailableError();
     }

@@ -22,6 +22,7 @@ export const HELP = {
   cms auth login               ブラウザで承認してログインする
   cms auth status              ログインの状態を確認する
   cms auth logout              この端末のログイン情報を消す
+  cms doctor                   必要なツール・ログイン・設定の対応を確認する
   cms docs list                同梱ドキュメントの一覧を表示する
   cms docs show <topic>        同梱ドキュメントを表示する
 
@@ -43,6 +44,7 @@ ${COMMON}
   --type <種別>      blog、product、page
   --tag <タグ>       このタグを持つ記事
   --status <状態>    draft、published、unpublished
+  --has-draft        作業中の下書きがある記事（公開済みの記事を編集中のものも含む）
   --limit <件数>     1〜100（既定 20）
   --cursor <値>      前回の結果の続き（meta.nextCursor）
 
@@ -55,6 +57,9 @@ ${COMMON}
 下書きがあれば下書きを、なければ main の内容を取得します。
 
   --raw              本文だけをそのまま出す（--json とは併用できない）
+  --meta-only        本文を省き、revision と Frontmatter などだけを出す
+  --output <path>    本文だけを新しいファイルに書き出し、残りを出す（既にあるファイルは上書きしない）
+                     --raw、--meta-only、--output は同時に指定できない
   --main             main の内容を取得する
 
 ${COMMON}
@@ -100,6 +105,7 @@ ${COMMON}
 
   --file <path>      未保存の Markdown ファイル（Frontmatter は含めない）。記事IDは不要
   --main             main の内容を校正する（記事IDを指定したときだけ）
+  --formatted        保存時と同じ整形をしてから校正する（行と列は整形後の本文の位置）
 
 ${COMMON}
 
@@ -142,6 +148,15 @@ ${COMMON}
 ${COMMON}
 
 詳細: cms docs show authentication`,
+
+  doctor: `使い方: cms doctor
+
+Node.js・Bun・cloudflared・校正用のファイル・ログイン・サーバーの設定への対応をまとめて確認します。
+問題が見つかっても終了コードは 0 です。--json では data.ok で判定できます。
+
+${COMMON}
+
+詳細: cms docs show error-handling`,
 
   "docs list": `使い方: cms docs list
 

@@ -4,6 +4,7 @@ import { buffer } from "node:stream/consumers";
 import { login, logout, readAccessToken } from "./auth";
 import { createBunImageConverter } from "./bun-image";
 import { imageUploadNeedsBun, runCli } from "./cli";
+import { checkLocalTools } from "./doctor";
 import { createTextlintLinter } from "./textlint";
 
 const argv = process.argv.slice(2);
@@ -44,6 +45,7 @@ if (bunPlan?.needsBun) {
     // Resolved lazily per lint call, so other commands start fine without
     // the generated worker files (ADR-081).
     lintText: createTextlintLinter(process.env),
+    checkLocalTools: () => checkLocalTools(process.env),
     stdout: (text) => process.stdout.write(text),
     stderr: (text) => process.stderr.write(text),
     ...(runningUnderBun ? { convertImage: createBunImageConverter() } : {}),
