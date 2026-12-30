@@ -74,11 +74,11 @@ cms article get blog/example.md --output body.md --json
 \`\`\`
 
 - \`list\` searches titles, slugs, article IDs, and bodies. Articles that match only in the body come last, and the body itself is not in the output. Filters: \`--type\` (\`blog\`, \`product\`, \`page\`), \`--tag\`, and \`--status\` (\`draft\`, \`published\`, \`unpublished\`). \`--limit\` ranges from 1 to 100 and defaults to 20. Use \`--cursor\` to continue.
-- \`--status draft\` means "never published" and includes pages without a working draft. To find articles with a draft in progress, including edits to published ones, use \`--has-draft\`.
+- \`--status draft\` means "never published" and includes pages without a working draft. To find articles with a draft in progress, including edits to published ones, use \`--has-draft\`. If the server is too old to filter, the result is \`FILTER_UNSUPPORTED\`.
 - By default, \`get\` returns the draft if one exists, otherwise the content on \`main\`. Add \`--main\` to explicitly get the content on \`main\`.
 - \`--raw\` outputs only the body. It cannot be combined with \`--json\`.
 - \`--meta-only\` leaves out the body and prints the rest (\`revision\`, \`frontmatterRaw\`, and so on). Use it when only the revision or Frontmatter is needed.
-- \`--output <path>\` writes only the body to a new file, readable only by the owner, and prints the rest plus the absolute path in \`output\`. The file can be edited and passed to \`update --file\`. An existing file is never overwritten: the result is \`OUTPUT_UNWRITABLE\`.
+- \`--output <path>\` writes only the body to a new file, readable only by the owner (except on Windows, where the folder's permissions apply), and prints the rest plus the absolute path in \`output\`. The file can be edited and passed to \`update --file\`. An existing file is never overwritten: the result is \`OUTPUT_UNWRITABLE\`.
 - Only one of \`--raw\`, \`--meta-only\`, and \`--output\` can be specified.
 - A retrieval result includes the \`revision\` used by an update.
 
@@ -248,7 +248,7 @@ A usage error has code \`USAGE_ERROR\`, and its hint is \`\` \`cms --help\` „Åß‰
 
 ## Checking the environment
 
-\`cms doctor\` checks Node.js, Bun (needed only for image upload), \`cloudflared\`, the textlint files, the login and API compatibility, and whether this CLI knows every setting on the server. Each line is \`OK\` or \`NG\`, the check name, and a detail, with a hint on the next line when there is one. With \`--json\`, \`data\` has \`ok\`, \`version\`, and \`checks\` (\`name\`, \`ok\`, \`detail\`, \`hint\`).
+\`cms doctor\` checks Node.js, Bun (needed only for image upload), \`cloudflared\`, the textlint files, the login and API compatibility, and whether this CLI can read and knows every setting on the server. It cannot tell that the CLI is outdated in any other way, such as older bundled linting rules. Each line is \`OK\` or \`NG\`, the check name, and a detail, with a hint on the next line when there is one. With \`--json\`, \`data\` has \`ok\`, \`version\`, and \`checks\` (\`name\`, \`ok\`, \`detail\`, \`hint\`).
 
 The exit code is 0 even when a check fails, so read \`ok\`.
 
@@ -266,6 +266,7 @@ The exit code is 0 even when a check fails, so read \`ok\`.
 - \`FORBIDDEN_FOR_CLI\` (403): the CLI permission does not allow this operation. Publishing, deletion, renaming, history, and similar operations are done on the Web.
 - \`EMPTY_BODY\`: aborted because the body on update was empty. Check the input. Emptying a body is done on the Web.
 - \`INPUT_UNREADABLE\`: the body or image file could not be read. Check the file location and, for a body, that it is UTF-8.
+- \`FILTER_UNSUPPORTED\`: the server does not support \`--has-draft\` yet. Retry after the CMS is deployed.
 - \`OUTPUT_UNWRITABLE\`: the body could not be written to \`--output\`. An existing file is never overwritten; give a new file name in a writable directory.
 - \`BUN_REQUIRED\` / \`IMAGE_UNREADABLE\` / \`SETTINGS_UNSUPPORTED\` / \`PAYLOAD_TOO_LARGE\`: image upload errors. See \`cms docs show image\`.
 - \`TEXTLINT_UNAVAILABLE\` / \`TEXTLINT_FAILED\`: the textlint worker for linting was not found, or linting failed. Rerun \`pnpm --filter @cms/cli install:local\`. See \`cms docs show article\`.

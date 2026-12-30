@@ -5,7 +5,7 @@ import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Worker } from "node:worker_threads";
 import { textlintConfigOverride } from "@cms/api-contract/schemas";
-import { CliError } from "./errors";
+import { CliError, UPDATE_CLI_HINT } from "./errors";
 
 // Local textlint for `cms article lint` (ADR-081): the same worker the Web
 // build generates (ADR-078), run in a worker thread so its browser globals
@@ -58,7 +58,7 @@ function unavailableError(cause?: unknown): CliError {
 
 function failedError(cause?: unknown): CliError {
   return new CliError("TEXTLINT_FAILED", "校正を実行できませんでした。", {
-    hint: "CLI を更新してください（pnpm --filter @cms/cli install:local）",
+    hint: UPDATE_CLI_HINT,
     cause,
   });
 }

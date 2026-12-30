@@ -22,7 +22,7 @@ import { BUNDLED_DOCS, docTopics, findDoc } from "./docs";
 import type { DoctorCheck } from "./doctor";
 import { CliError, UPDATE_CLI_HINT, UsageError } from "./errors";
 import { type CommandName, HELP } from "./help";
-import type { LintText } from "./textlint";
+import { type LintText, TEXTLINT_UNAVAILABLE_HINT } from "./textlint";
 
 const DEFAULT_API_URL = "https://cms-cli.suzuuuuu09.com";
 
@@ -337,7 +337,15 @@ async function listArticles(args: string[], connect: () => Api): Promise<Output>
       typeof body.meta.total === "number" &&
       (body.meta.nextCursor === null || typeof body.meta.nextCursor === "string"),
   );
-  return listOutput(data as ArticleSummary[], meta as ListArticlesMeta);
+  const articles = data as ArticleSummary[];
+  if (values["has-draft"] && articles.some((article) => article.hasDraft !== true)) {
+    throw new CliError(
+      "FILTER_UNSUPPORTED",
+      "サーバーが --has-draft に対応していないため、絞り込めませんでした。",
+      { hint: "CMS のデプロイが終わってから、やり直してください。" },
+    );
+  }
+  return listOutput(articles, meta as ListArticlesMeta);
 }
 
 async function getArticle(args: string[], connect: () => Api): Promise<Output | string> {
@@ -459,7 +467,7 @@ async function lintArticle(args: string[], connect: () => Api, deps: CliDeps): P
       "TEXTLINT_UNAVAILABLE",
       "校正用の textlint ワーカーが見つかりませんでした。",
       {
-        hint: "`pnpm --filter @cms/cli install:local` を再実行して、校正用のファイルを置き直してください。",
+        hint: TEXTLINT_UNAVAILABLE_HINT,
       },
     );
   }
@@ -648,31 +656,63 @@ async function authStatus(origin: string, connect: () => Api): Promise<Output> {
   };
 }
 
-async function checkServer(origin: string, connect: () => Api): Promise<DoctorCheck[]> {
+async function checkServer(
+  env: CliDeps["env"],
+  connectTo: (origin: string) => Api,
+): Promise<DoctorCheck[]> {
   try {
+    const origin = readOrigin(env);
+    const connect = () => connectTo(origin);
     await authStatus(origin, connect);
+
+    return [
+      { name: "api", ok: true, detail: `${origin} にログイン済み` },
+      await checkSettings(connect),
+    ];
   } catch (error) {
     return [failedCheck("api", error)];
   }
-  const api: DoctorCheck = { name: "api", ok: true, detail: `${origin} にログイン済み` };
+}
 
+async function checkSettings(connect: () => Api): Promise<DoctorCheck> {
+  const name = "settings";
+  let settings: unknown;
   try {
-    const known = cmsSettingsSchema.safeParse(await fetchSettings(connect)).success;
-    return [
-      api,
-      known
-        ? { name: "settings", ok: true, detail: "この CLI で読める形式" }
-        : {
-            name: "settings",
-            ok: false,
-            detail:
-              "この CLI が知らない設定があります（校正や画像の変換に反映されないことがあります）",
-            hint: UPDATE_CLI_HINT,
-          },
-    ];
+    settings = await fetchSettings(connect);
   } catch (error) {
-    return [api, failedCheck("settings", error)];
+    return failedCheck(name, error);
   }
+  if (!isRecord(settings)) {
+    return failedCheck(
+      name,
+      new CliError("UNEXPECTED_RESPONSE", "API の応答が正しくありません。", {
+        hint: "接続先（CMS_API_URL）を確認してください。",
+      }),
+    );
+  }
+
+  const blocked = [
+    { command: "cms article lint", schema: textlintSettingsReadSchema },
+    { command: "cms image upload", schema: imageSettingsReadSchema },
+  ].filter(({ schema }) => !schema.safeParse(settings).success);
+  if (blocked.length > 0) {
+    const commands = blocked.map(({ command }) => command).join("、");
+    return {
+      name,
+      ok: false,
+      detail: `設定の形式に対応していません（${commands} が使えません）`,
+      hint: UPDATE_CLI_HINT,
+    };
+  }
+  if (!cmsSettingsSchema.safeParse(settings).success) {
+    return {
+      name,
+      ok: false,
+      detail: "この CLI が知らない設定があります（校正や画像の変換に反映されないことがあります）",
+      hint: UPDATE_CLI_HINT,
+    };
+  }
+  return { name, ok: true, detail: "この CLI で読める形式" };
 }
 
 function failedCheck(name: string, cause: unknown): DoctorCheck {
@@ -680,8 +720,11 @@ function failedCheck(name: string, cause: unknown): DoctorCheck {
   return { name, ok: false, detail: `${code}: ${message}`, hint };
 }
 
-async function runDoctor(origin: string, connect: () => Api, deps: CliDeps): Promise<Output> {
-  const [local, server] = await Promise.all([deps.checkLocalTools(), checkServer(origin, connect)]);
+async function runDoctor(connectTo: (origin: string) => Api, deps: CliDeps): Promise<Output> {
+  const [local, server] = await Promise.all([
+    deps.checkLocalTools(),
+    checkServer(deps.env, connectTo),
+  ]);
   const checks = [...local, ...server];
   const lines = checks.map(({ name, ok, detail, hint }) =>
     [`${ok ? "OK" : "NG"}\t${name}\t${detail}`, ...(hint ? [`\t\t${hint}`] : [])].join("\n"),
@@ -815,9 +858,8 @@ async function run(argv: string[], deps: CliDeps, jsonState: JsonState): Promise
     return showDoc(args);
   }
 
-  const origin = readOrigin(deps.env);
   const timeout = readTimeout(values.timeout);
-  const connect = () => {
+  const connectTo = (origin: string) => {
     // Started here, so waiting for stdin does not use up the time.
     const signal = AbortSignal.timeout(timeout);
     return createApi({
@@ -833,6 +875,14 @@ async function run(argv: string[], deps: CliDeps, jsonState: JsonState): Promise
     });
   };
 
+  if (command === "doctor") {
+    assertPositionals(positionals, 0);
+    return runDoctor(connectTo, deps);
+  }
+
+  const origin = readOrigin(deps.env);
+  const connect = () => connectTo(origin);
+
   switch (command) {
     case "article list":
       return listArticles(args, connect);
@@ -846,9 +896,6 @@ async function run(argv: string[], deps: CliDeps, jsonState: JsonState): Promise
       return lintArticle(args, connect, deps);
     case "image upload":
       return uploadImage(args, connect, deps);
-    case "doctor":
-      assertPositionals(positionals, 0);
-      return runDoctor(origin, connect, deps);
     case "auth status":
       assertPositionals(positionals, 0);
       return authStatus(origin, connect);

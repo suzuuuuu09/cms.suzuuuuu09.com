@@ -243,6 +243,23 @@ describe("reading articles", () => {
     expect(drafts.map((item: { id: string }) => item.id)).toContain(page.id);
   });
 
+  it("fails instead of listing every article when the server ignores --has-draft", async () => {
+    const handlers = createMockArticleHandlers();
+    const { errorCode } = setup(
+      {},
+      {
+        ...handlers,
+        listArticles: (principal, query) =>
+          handlers.listArticles(principal, { ...query, hasDraft: undefined }),
+      },
+    );
+
+    expect(await errorCode("article", "list", "--has-draft")).toEqual({
+      exitCode: 1,
+      code: "FILTER_UNSUPPORTED",
+    });
+  });
+
   it("leaves out only the body with --meta-only", async () => {
     const { cms, data } = setup();
     const { body, ...metadata } = await data("article", "get", "about.md");
@@ -306,21 +323,62 @@ describe("doctor", () => {
     });
   });
 
-  it("reports settings this CLI does not know", async () => {
+  it("reports a bad CMS_API_URL together with the local tools", async () => {
+    const { data, readToken } = setup({
+      checkLocalTools: async () => [node],
+      env: { CMS_API_URL: "http://localhost" },
+    });
+
+    expect(await data("doctor")).toMatchObject({
+      ok: false,
+      checks: [node, { name: "api", ok: false, detail: expect.stringContaining("CMS_API_URL") }],
+    });
+    expect(readToken).not.toHaveBeenCalled();
+  });
+
+  const image = { ...DEFAULT_CMS_SETTINGS.image, quality: 0 };
+  it.each([
+    ["an unknown setting", { ...DEFAULT_CMS_SETTINGS, future: {} }, "知らない設定"],
+    [
+      "an incompatible version",
+      { ...DEFAULT_CMS_SETTINGS, schemaVersion: 2 },
+      "cms article lint、cms image upload が使えません",
+    ],
+    ["an invalid image setting", { ...DEFAULT_CMS_SETTINGS, image }, "（cms image upload が使え"],
+    ["a response without settings", undefined, "UNEXPECTED_RESPONSE"],
+  ])("names what %s breaks", async (_name, settings, detail) => {
     const { data } = setup(
       {},
       {
         ...createMockArticleHandlers(),
-        getSettings: async () => ({
-          revision: "newer",
-          settings: { ...DEFAULT_CMS_SETTINGS, future: {} } as CmsSettings,
-        }),
+        getSettings: async () => ({ revision: "newer", settings: settings as CmsSettings }),
       },
     );
 
-    const { ok, checks } = await data("doctor");
-    expect(ok).toBe(false);
-    expect(checks.at(-1)).toMatchObject({ name: "settings", ok: false });
+    expect(await data("doctor")).toMatchObject({
+      ok: false,
+      checks: [
+        { name: "api", ok: true },
+        { name: "settings", ok: false, detail: expect.stringContaining(detail) },
+      ],
+    });
+  });
+
+  it("keeps the login result when only the settings request fails", async () => {
+    const { data } = setup(
+      {},
+      {
+        ...createMockArticleHandlers(),
+        getSettings: async () => {
+          throw new CmsApiHttpError(422, "INVALID_SETTINGS", "broken");
+        },
+      },
+    );
+
+    expect((await data("doctor")).checks).toMatchObject([
+      { name: "api", ok: true },
+      { name: "settings", ok: false, detail: "INVALID_SETTINGS: broken" },
+    ]);
   });
 });
 

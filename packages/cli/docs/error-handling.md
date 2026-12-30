@@ -31,7 +31,7 @@ A usage error has code `USAGE_ERROR`, and its hint is `` `cms --help` で使い�
 
 ## Checking the environment
 
-`cms doctor` checks Node.js, Bun (needed only for image upload), `cloudflared`, the textlint files, the login and API compatibility, and whether this CLI knows every setting on the server. Each line is `OK` or `NG`, the check name, and a detail, with a hint on the next line when there is one. With `--json`, `data` has `ok`, `version`, and `checks` (`name`, `ok`, `detail`, `hint`).
+`cms doctor` checks Node.js, Bun (needed only for image upload), `cloudflared`, the textlint files, the login and API compatibility, and whether this CLI can read and knows every setting on the server. It cannot tell that the CLI is outdated in any other way, such as older bundled linting rules. Each line is `OK` or `NG`, the check name, and a detail, with a hint on the next line when there is one. With `--json`, `data` has `ok`, `version`, and `checks` (`name`, `ok`, `detail`, `hint`).
 
 The exit code is 0 even when a check fails, so read `ok`.
 
@@ -49,6 +49,7 @@ The exit code is 0 even when a check fails, so read `ok`.
 - `FORBIDDEN_FOR_CLI` (403): the CLI permission does not allow this operation. Publishing, deletion, renaming, history, and similar operations are done on the Web.
 - `EMPTY_BODY`: aborted because the body on update was empty. Check the input. Emptying a body is done on the Web.
 - `INPUT_UNREADABLE`: the body or image file could not be read. Check the file location and, for a body, that it is UTF-8.
+- `FILTER_UNSUPPORTED`: the server does not support `--has-draft` yet. Retry after the CMS is deployed.
 - `OUTPUT_UNWRITABLE`: the body could not be written to `--output`. An existing file is never overwritten; give a new file name in a writable directory.
 - `BUN_REQUIRED` / `IMAGE_UNREADABLE` / `SETTINGS_UNSUPPORTED` / `PAYLOAD_TOO_LARGE`: image upload errors. See `cms docs show image`.
 - `TEXTLINT_UNAVAILABLE` / `TEXTLINT_FAILED`: the textlint worker for linting was not found, or linting failed. Rerun `pnpm --filter @cms/cli install:local`. See `cms docs show article`.

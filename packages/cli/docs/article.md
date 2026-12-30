@@ -25,11 +25,11 @@ cms article get blog/example.md --output body.md --json
 ```
 
 - `list` searches titles, slugs, article IDs, and bodies. Articles that match only in the body come last, and the body itself is not in the output. Filters: `--type` (`blog`, `product`, `page`), `--tag`, and `--status` (`draft`, `published`, `unpublished`). `--limit` ranges from 1 to 100 and defaults to 20. Use `--cursor` to continue.
-- `--status draft` means "never published" and includes pages without a working draft. To find articles with a draft in progress, including edits to published ones, use `--has-draft`.
+- `--status draft` means "never published" and includes pages without a working draft. To find articles with a draft in progress, including edits to published ones, use `--has-draft`. If the server is too old to filter, the result is `FILTER_UNSUPPORTED`.
 - By default, `get` returns the draft if one exists, otherwise the content on `main`. Add `--main` to explicitly get the content on `main`.
 - `--raw` outputs only the body. It cannot be combined with `--json`.
 - `--meta-only` leaves out the body and prints the rest (`revision`, `frontmatterRaw`, and so on). Use it when only the revision or Frontmatter is needed.
-- `--output <path>` writes only the body to a new file, readable only by the owner, and prints the rest plus the absolute path in `output`. The file can be edited and passed to `update --file`. An existing file is never overwritten: the result is `OUTPUT_UNWRITABLE`.
+- `--output <path>` writes only the body to a new file, readable only by the owner (except on Windows, where the folder's permissions apply), and prints the rest plus the absolute path in `output`. The file can be edited and passed to `update --file`. An existing file is never overwritten: the result is `OUTPUT_UNWRITABLE`.
 - Only one of `--raw`, `--meta-only`, and `--output` can be specified.
 - A retrieval result includes the `revision` used by an update.
 

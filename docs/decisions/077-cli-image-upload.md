@@ -29,7 +29,7 @@ Accepted
 
 ### 変換
 
-- 毎回 `GET /api/settings` の画像設定を使う。応答が共有の設定スキーマに合わないときは、変換せず `SETTINGS_UNSUPPORTED` で止めてCLIの更新を案内する（ADR-047）。初期値で代わりにしない。
+- 毎回 `GET /api/settings` の画像設定を使う。応答が共有の設定スキーマに合わないときは、変換せず `SETTINGS_UNSUPPORTED` で止めてCLIの更新を案内する（ADR-047）。初期値で代わりにしない。検証する範囲は[ADR-121](121-cli-tolerant-settings-and-doctor.md)で画像設定だけに狭め、未知の項目は無視するよう置き換えた。
 - 規則はWebと同じにする。長辺が上限以下のWebPはそのまま送り、それ以外は長辺を上限まで縮小（拡大しない）してWebPに変換する。`allowLargerOutput` が `false` で、元がWebPで変換後のほうが大きいときは元のファイルを送る。送る大きさが10MBを超えるときは、送らずに止める。
 - JPEGのEXIFの向きは `Bun.Image` の既定（`autoOrient: true`）で反映する。
 
