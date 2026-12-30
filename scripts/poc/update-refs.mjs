@@ -4,6 +4,7 @@
 //
 // PoC 専用のテストリポジトリにだけ書き込む。本番の portfolio-content には向けない。
 // 秘密鍵・トークン・リポジトリ名は出力しない（このリポジトリは Public）。
+// 秘密鍵はファイルでなく環境変数で受け取る。1Password の `op run` から渡し、ディスクに置かないため。
 import { createPrivateKey } from "node:crypto";
 import { SignJWT } from "jose";
 

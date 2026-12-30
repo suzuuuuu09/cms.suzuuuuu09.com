@@ -15,6 +15,8 @@ export function publicPathOf(article: Pick<ArticleSummary, "id" | "type" | "slug
   return `/${article.type}/${normalizeSlug(article.slug)}`;
 }
 
+// Same normalization the site's duplicate-slug check uses, so `/blog/My%2DPost`
+// and `/blog/my-post` count as the same article.
 function normalizeSlug(slug: string): string {
   const trimmed = slug.trim().replace(/^\/+/, "");
   try {
@@ -49,7 +51,11 @@ interface SourceLine {
 }
 
 // Fence rules: 0-3 leading spaces, a run of 3+ of one character, and a closing run at least
-// as long as the opening one (https://spec.commonmark.org/0.31.2/#fenced-code-blocks).
+// as long as the opening one.
+// formatting.ts's fence detection is not reused: it rejects backticks in a
+// backtick fence's info string, requires a whitespace-only line after the
+// closing run, and treats an unclosed fence as code through end of body,
+// all of which differ from the rules here.
 function fenceRunAt(body: string, line: Pick<SourceLine, "start" | "end">): FenceRun | null {
   let index = line.start;
   let spaces = 0;

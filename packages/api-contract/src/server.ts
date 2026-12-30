@@ -129,10 +129,12 @@ export interface CmsApiHandlers {
   ): Promise<ArticleDocument>;
   updateArticle(principal: CmsApiPrincipal, input: UpdateArticleInput): Promise<ArticleDocument>;
   publishArticle(principal: CmsApiPrincipal, input: PublishArticleInput): Promise<PublishResult>;
+  /** Runs the publish transition and validation without writing (ADR-082, ADR-083). Web only. */
   getPublicationCheck(
     principal: CmsApiPrincipal,
     query: GetPublicationCheckQuery,
   ): Promise<PublicationCheckResult>;
+  /** The deploy state of one pushed commit, read from GitHub Actions without storing it (ADR-083). Web only. */
   getDeployStatus(
     principal: CmsApiPrincipal,
     query: GetDeployStatusQuery,
@@ -162,12 +164,20 @@ export interface CmsApiHandlers {
     principal: CmsApiPrincipal,
     input: UploadAssetInput,
   ): Promise<AssetUploadResult & { created: boolean }>;
+  /**
+   * Reads one private asset back as a stream (ADR-069).
+   * The store rejects keys no upload created, so records never leave the bucket.
+   */
   getAsset(principal: CmsApiPrincipal, query: GetAssetQuery): Promise<AssetDownload>;
   listAssets(principal: CmsApiPrincipal, query: ListAssetsQuery): Promise<IndexedAsset[]>;
+  /** Indexed draft assets no current article references (ADR-072). Web only. */
   listOrphanAssets(principal: CmsApiPrincipal): Promise<IndexedAsset[]>;
+  /** Deletes one unreferenced asset's body and index row (ADR-072). Web only. */
   deleteAsset(principal: CmsApiPrincipal, query: DeleteAssetQuery): Promise<DeleteAssetResult>;
+  /** Rebuilds the draft index scope from R2 (ADR-072). Web only. */
   rebuildAssetIndex(principal: CmsApiPrincipal): Promise<RebuildAssetIndexResult>;
   getSettings(principal: CmsApiPrincipal): Promise<SettingsDocument>;
+  /** Saves the synced settings. Web only (ADR-066, ADR-073). */
   updateSettings(principal: CmsApiPrincipal, input: UpdateSettingsInput): Promise<SettingsDocument>;
 }
 

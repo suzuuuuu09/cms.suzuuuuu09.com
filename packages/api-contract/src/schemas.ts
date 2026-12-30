@@ -171,6 +171,7 @@ export const updateArticleInputSchema = z
     description: descriptionSchema.nullable().optional(),
     category: categorySchema.nullable().optional(),
     emoji: emojiSchema.nullable().optional(),
+    /** Web only: it can rewrite the fields publishing sets (ADR-064). */
     frontmatterRaw: z.string().max(100_000).optional(),
     body: z.string().max(1_000_000).optional(),
   })
@@ -239,6 +240,7 @@ export const referenceIssueSchema = z.object({
 });
 export type ReferenceIssue = z.infer<typeof referenceIssueSchema>;
 
+/** What publishing would do, checked without writing anything (ADR-082, ADR-083). Web only. */
 export const publicationCheckResultSchema = z.object({
   action: z.enum(["publish", "update", "page"]),
   frontmatterIssues: z.array(frontmatterIssueSchema),
@@ -258,6 +260,7 @@ export type GetDeployStatusQuery = z.infer<typeof getDeployStatusQuerySchema>;
 export const deployStatusSchema = z.enum(["pending", "success", "failure", "unknown"]);
 export type DeployStatus = z.infer<typeof deployStatusSchema>;
 
+/** The deploy state of one pushed commit, read live from GitHub Actions (ADR-083). Web only. */
 export const deployStatusResultSchema = z.object({
   status: deployStatusSchema,
   /** The first failed run's page; set only when the status is `failure` and the run has one. */
@@ -353,6 +356,10 @@ export const uploadAssetQuerySchema = z.object({
 });
 export type UploadAssetQuery = z.infer<typeof uploadAssetQuerySchema>;
 
+/**
+ * Only the key's presence is checked here; its format is the store's to
+ * reject, because the accepted shape is the one uploads create (ADR-069).
+ */
 export const getAssetQuerySchema = z.object({
   key: z.string(),
 });

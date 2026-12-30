@@ -7,6 +7,12 @@ const MAX_TITLE_SOURCE_CHARS = 4096;
 
 const IPV4_LITERAL = /^\d+\.\d+\.\d+\.\d+$/;
 
+/**
+ * Whether a URL may be fetched at all (ADR-076): http/https without
+ * credentials, on the default port only, and never an IP literal,
+ * `localhost`, an internal suffix, or a dotless (single-label) host.
+ * DNS results are deliberately not resolved or checked.
+ */
 function isFetchableUrl(parsed: URL): boolean {
   if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
     return false;

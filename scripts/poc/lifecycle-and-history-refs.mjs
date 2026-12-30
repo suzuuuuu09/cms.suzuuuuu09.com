@@ -4,6 +4,7 @@
 //
 // update-refs.mjs と同じく、PoC 専用のテストリポジトリにだけ書き込む。main は動かさない。
 // 秘密鍵・トークン・リポジトリ名は出力しない（このリポジトリは Public）。
+// 秘密鍵は 1Password の `op run` から環境変数で受け取り、ディスクに置かない。
 //
 // ref 名とライフサイクルの扱いは、API が使う本番コードをそのまま読み込む（Node の型除去で .ts を実行する）。
 import { createPrivateKey } from "node:crypto";
@@ -30,6 +31,7 @@ const env = readEnv();
 const runId = new Date().toISOString().replace(/[-:.TZ]/g, "");
 const marker = `poc-${runId}`;
 const results = [];
+// この実行で作成を送った ref の名前。後片付けではこれだけを消し、名前の形が似たほかの ref には触れない。
 const createdRefNames = new Set();
 
 function readEnv() {

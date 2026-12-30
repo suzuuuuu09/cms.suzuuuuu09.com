@@ -78,6 +78,9 @@ export interface ExistingArticleRef {
 
 export type CreateConflict = "slug-in-use" | "file-exists";
 
+// Same normalization as hasDuplicateSlug in suzuuuuu09.com/src/lib/publication-rules.cjs,
+// so the CMS never accepts a slug that the site's publish check would reject as a duplicate.
+// Not imported from portfolio-core because the CMS does not depend on it yet.
 function normalizeSlugForComparison(slug: string): string {
   const trimmed = slug.trim().replace(/^\/+/, "");
   let decoded = trimmed;
