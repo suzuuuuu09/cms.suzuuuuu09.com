@@ -81,6 +81,7 @@
 | [110](110-sweep-by-durable-object-alarm.md) | 公開コピーの掃除を Cron Trigger ではなく Durable Object のアラームで実行する（Cron があると CI のデプロイが止まるため。翌日の分を先に入れ、失敗しても止まらない。ADR-108 の「実行」を置き換え） | Accepted |
 | [111](111-editor-requires-header-slots.md) | 記事エディターはヘッダーの差し込み先を必須にし、従来の操作行をなくす（本番の画面は変えず、テストも本番と同じ差し込み口で描画する。ADR-100 の「差し込み口なしなら従来の操作行を出す」を置き換え） | Accepted |
 | [119](119-allowed-phrases-in-settings.md) | 校正から除外する語句を設定画面で足せるようにする（`textlint.allow` を Web と CLI の校正に使う。正規表現は受け付けない） | Accepted |
+| [120](120-cli-help-in-english.md) | CLIのヘルプを英語にする（ADR-091の「ヘルプは日本語のまま」を置き換える。エラーと実行結果は日本語のまま） | Accepted |
 
 ## 過去のADR（統合済み）
 
@@ -127,6 +128,6 @@
 ## 運用
 
 - `Proposed`、`Accepted`、`Superseded by ADR-XXX`、`Deprecated` を使用する。
-- 判断を変更する場合は新ADRを作り、旧ADRに統合先を記す。削除・番号再利用はしない。次の番号は111。
+- 判断を変更する場合は新ADRを作り、旧ADRに統合先を記す。削除・番号再利用はしない。次の番号は121。
 - 仕様は要件、判断と理由はADR、実装順序は実装計画、未検証事項は未決定事項に記録する。Acceptedは実装済みを意味しない。
 - [テンプレート](template.md)
