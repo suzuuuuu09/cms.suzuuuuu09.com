@@ -43,6 +43,16 @@ describe("searchArticles", () => {
     expect(search({ query: "日記", type: "product" })).toEqual([]);
   });
 
+  it("separates articles with a draft in progress from the others", () => {
+    const items = [
+      article("editing", "2026-03-01", { status: "published" }),
+      article("page", "2026-02-01", { hasDraft: false }),
+    ];
+
+    expect(search({ hasDraft: true }, items)).toEqual(["editing"]);
+    expect(search({ hasDraft: false }, items)).toEqual(["page"]);
+  });
+
   it("lists every article in order for a blank query", () => {
     expect(search({ query: "  " })).toEqual(["diary", "notes", "astro-new", "astro-old"]);
   });

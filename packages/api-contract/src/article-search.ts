@@ -4,6 +4,7 @@ export interface ArticleFilter {
   query?: string;
   type?: ArticleType;
   status?: ArticleStatus;
+  hasDraft?: boolean;
   tag?: string;
 }
 
@@ -20,6 +21,9 @@ export function matchesArticleFilter(article: ArticleSummary, filter: ArticleFil
     return false;
   }
   if (filter.status && article.status !== filter.status) {
+    return false;
+  }
+  if (filter.hasDraft !== undefined && article.hasDraft !== filter.hasDraft) {
     return false;
   }
   if (filter.tag && !article.tags.includes(filter.tag)) {

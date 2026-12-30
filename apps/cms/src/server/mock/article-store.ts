@@ -377,7 +377,12 @@ export function createMockArticleHandlers(options: MockArticleStoreOptions = {})
       query: ListArticlesQuery,
     ): Promise<{ items: ArticleListItem[]; meta: ListArticlesMeta }> {
       if (query.removed) {
-        return listPage(removedDocuments(), { ...query, status: undefined, tag: undefined });
+        return listPage(removedDocuments(), {
+          ...query,
+          status: undefined,
+          hasDraft: undefined,
+          tag: undefined,
+        });
       }
       return listPage(currentDocuments(), query);
     },
