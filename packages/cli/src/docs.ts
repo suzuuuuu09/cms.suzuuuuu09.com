@@ -65,14 +65,21 @@ An article ID is a relative path to a file under the server's managed content. I
 \`\`\`bash
 cms article list --query nix
 cms article list --type blog --status draft --limit 20
+cms article list --has-draft
 cms article get blog/example.md
 cms article get blog/example.md --raw
 cms article get blog/example.md --main
+cms article get blog/example.md --meta-only --json
+cms article get blog/example.md --output body.md --json
 \`\`\`
 
 - \`list\` searches titles, slugs, article IDs, and bodies. Articles that match only in the body come last, and the body itself is not in the output. Filters: \`--type\` (\`blog\`, \`product\`, \`page\`), \`--tag\`, and \`--status\` (\`draft\`, \`published\`, \`unpublished\`). \`--limit\` ranges from 1 to 100 and defaults to 20. Use \`--cursor\` to continue.
+- \`--status draft\` means "never published" and includes pages without a working draft. To find articles with a draft in progress, including edits to published ones, use \`--has-draft\`. If the server is too old to filter, the result is \`FILTER_UNSUPPORTED\`.
 - By default, \`get\` returns the draft if one exists, otherwise the content on \`main\`. Add \`--main\` to explicitly get the content on \`main\`.
 - \`--raw\` outputs only the body. It cannot be combined with \`--json\`.
+- \`--meta-only\` leaves out the body and prints the rest (\`revision\`, \`frontmatterRaw\`, and so on). Use it when only the revision or Frontmatter is needed.
+- \`--output <path>\` writes only the body to a new file, readable only by the owner (except on Windows, where the folder's permissions apply), and prints the rest plus the absolute path in \`output\`. The file can be edited and passed to \`update --file\`. An existing file is never overwritten: the result is \`OUTPUT_UNWRITABLE\`.
+- Only one of \`--raw\`, \`--meta-only\`, and \`--output\` can be specified.
 - A retrieval result includes the \`revision\` used by an update.
 
 To read further results, pass the previous response's \`meta.nextCursor\` as \`--cursor\` unchanged. If \`nextCursor\` is \`null\`, there are no more results.
@@ -147,11 +154,13 @@ The file given to \`--file\` is body-only Markdown, without Frontmatter. A non-U
 cms article lint blog/example.md
 cms article lint blog/example.md --main
 cms article lint --file body.md
+cms article lint --file body.md --formatted
 \`\`\`
 
 - Lints a saved article locally. By default it uses the draft if one exists, otherwise \`main\`, exactly like \`get\`. Add \`--main\` to lint the content on \`main\`.
 - With \`--file\`, lints an unsaved Markdown file without an article ID. An article ID and \`--file\` cannot be specified together. The \`--file\` content is linted as written, without save-time formatting such as CJK spacing.
-- The body is never sent to the server. Only the settings are fetched with \`GET /api/settings\` on every run, and the same rules as the Web are used (a non-empty \`textlint.rules\` is layered over the initial settings, and phrases in \`textlint.allow\` are left out of the warnings). If the server settings do not fit the CLI schema, linting stops with \`SETTINGS_UNSUPPORTED\`.
+- Add \`--formatted\` to apply the save-time formatting first, so the messages match what \`update --file\` would save. Positions then refer to the formatted text, so columns can differ from the file. The file itself is not changed.
+- The body is never sent to the server. Only the settings are fetched with \`GET /api/settings\` on every run, and the same rules as the Web are used (a non-empty \`textlint.rules\` is layered over the initial settings, and phrases in \`textlint.allow\` are left out of the warnings). Settings the CLI does not know are ignored; if \`schemaVersion\` or the \`textlint\` settings themselves cannot be read, linting stops with \`SETTINGS_UNSUPPORTED\`. \`cms doctor\` tells whether the server has settings this CLI does not know.
 - Output is one line per message, in the form \`line:column ruleId message\`. With no messages it prints \`指摘はありません\`. With \`--json\`, \`messages\` contains \`line\`, \`column\`, \`ruleId\`, and \`message\`.
 - The exit code is 0 even when messages are reported. Nothing is auto-fixed or saved.
 - Linting needs the textlint worker and dictionaries placed at install time. If they are not found, the result is \`TEXTLINT_UNAVAILABLE\`; rerun \`pnpm --filter @cms/cli install:local\`.
@@ -185,7 +194,7 @@ The other CLI commands run on Node.js, but image conversion needs Bun. \`cms ima
 
 ## Conversion
 
-Conversion uses the image settings stored on the server, fetched on every run. If the settings format is not supported, it stops with \`SETTINGS_UNSUPPORTED\` and never falls back to converting with defaults. In that case, update the CLI following the hint.
+Conversion uses the image settings stored on the server, fetched on every run. Settings the CLI does not know are ignored (\`cms doctor\` reports them). If \`schemaVersion\` or the \`image\` settings themselves cannot be read, it stops with \`SETTINGS_UNSUPPORTED\` and never falls back to converting with defaults. In that case, update the CLI following the hint.
 
 The rules are the same as the Web's:
 
@@ -237,6 +246,12 @@ A usage error has code \`USAGE_ERROR\`, and its hint is \`\` \`cms --help\` で�
 
 \`--timeout\` is the deadline for the whole request, defaulting to 30 seconds. Change it in seconds. For \`auth login\` it also bounds the browser-approval wait, with its own default of 300 seconds, so pass a longer value such as \`--timeout 600\` when approval may take longer.
 
+## Checking the environment
+
+\`cms doctor\` checks Node.js, Bun (needed only for image upload), \`cloudflared\`, the textlint files, the login and API compatibility, and whether this CLI can read and knows every setting on the server. It cannot tell that the CLI is outdated in any other way, such as older bundled linting rules. Each line is \`OK\` or \`NG\`, the check name, and a detail, with a hint on the next line when there is one. With \`--json\`, \`data\` has \`ok\`, \`version\`, and \`checks\` (\`name\`, \`ok\`, \`detail\`, \`hint\`).
+
+The exit code is 0 even when a check fails, so read \`ok\`.
+
 ## Common error codes and remedies
 
 - \`USAGE_ERROR\` (exit code 2): check the message with \`cms --help\` and \`cms docs show <topic>\`, then fix the arguments.
@@ -251,6 +266,8 @@ A usage error has code \`USAGE_ERROR\`, and its hint is \`\` \`cms --help\` で�
 - \`FORBIDDEN_FOR_CLI\` (403): the CLI permission does not allow this operation. Publishing, deletion, renaming, history, and similar operations are done on the Web.
 - \`EMPTY_BODY\`: aborted because the body on update was empty. Check the input. Emptying a body is done on the Web.
 - \`INPUT_UNREADABLE\`: the body or image file could not be read. Check the file location and, for a body, that it is UTF-8.
+- \`FILTER_UNSUPPORTED\`: the server does not support \`--has-draft\` yet. Retry after the CMS is deployed.
+- \`OUTPUT_UNWRITABLE\`: the body could not be written to \`--output\`. An existing file is never overwritten; give a new file name in a writable directory.
 - \`BUN_REQUIRED\` / \`IMAGE_UNREADABLE\` / \`SETTINGS_UNSUPPORTED\` / \`PAYLOAD_TOO_LARGE\`: image upload errors. See \`cms docs show image\`.
 - \`TEXTLINT_UNAVAILABLE\` / \`TEXTLINT_FAILED\`: the textlint worker for linting was not found, or linting failed. Rerun \`pnpm --filter @cms/cli install:local\`. See \`cms docs show article\`.
 - \`NETWORK_ERROR\` / \`TIMEOUT\`: check the connection, and that \`CMS_API_URL\` is correct.

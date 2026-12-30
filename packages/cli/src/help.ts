@@ -22,6 +22,7 @@ See cms docs list for detailed usage and guidance for agents.
   cms auth login               Log in by approving in the browser
   cms auth status              Check the login status
   cms auth logout              Remove this device's login
+  cms doctor                   Check the required tools, login and settings
   cms docs list                List the bundled docs
   cms docs show <topic>        Show a bundled doc
 
@@ -43,6 +44,7 @@ Exit codes: 0 success, 1 failure, 2 usage error`,
   --type <type>      blog, product, page
   --tag <tag>        Articles with this tag
   --status <status>  draft, published, unpublished
+  --has-draft        Articles with a draft in progress (including edits to published ones)
   --limit <n>        1-100 (default 20)
   --cursor <value>   Continue from the previous result (meta.nextCursor)
 
@@ -55,6 +57,9 @@ Details: cms docs show article`,
 Gets the draft if there is one, otherwise the content on main.
 
   --raw              Print only the body as is (cannot be used with --json)
+  --meta-only        Leave out the body and print the revision, Frontmatter and so on
+  --output <path>    Write only the body to a new file and print the rest (never overwrites)
+                     Only one of --raw, --meta-only and --output can be used
   --main             Get the content on main
 
 ${COMMON}
@@ -100,6 +105,7 @@ The exit code is 0 even with findings. Nothing is fixed or saved automatically.
 
   --file <path>      Unsaved Markdown file (without Frontmatter). No article ID needed
   --main             Proofread the content on main (only with an article ID)
+  --formatted        Apply the save-time formatting first (positions refer to the formatted body)
 
 ${COMMON}
 
@@ -142,6 +148,15 @@ If you are logged in to other apps of the same Access team with cloudflared, you
 ${COMMON}
 
 Details: cms docs show authentication`,
+
+  doctor: `Usage: cms doctor
+
+Checks Node.js, Bun, cloudflared, the proofreading files, the login and the server settings.
+The exit code is 0 even when a check fails. With --json, read data.ok.
+
+${COMMON}
+
+Details: cms docs show error-handling`,
 
   "docs list": `Usage: cms docs list
 

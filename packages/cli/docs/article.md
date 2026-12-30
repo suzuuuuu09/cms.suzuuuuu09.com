@@ -16,14 +16,21 @@ An article ID is a relative path to a file under the server's managed content. I
 ```bash
 cms article list --query nix
 cms article list --type blog --status draft --limit 20
+cms article list --has-draft
 cms article get blog/example.md
 cms article get blog/example.md --raw
 cms article get blog/example.md --main
+cms article get blog/example.md --meta-only --json
+cms article get blog/example.md --output body.md --json
 ```
 
 - `list` searches titles, slugs, article IDs, and bodies. Articles that match only in the body come last, and the body itself is not in the output. Filters: `--type` (`blog`, `product`, `page`), `--tag`, and `--status` (`draft`, `published`, `unpublished`). `--limit` ranges from 1 to 100 and defaults to 20. Use `--cursor` to continue.
+- `--status draft` means "never published" and includes pages without a working draft. To find articles with a draft in progress, including edits to published ones, use `--has-draft`. If the server is too old to filter, the result is `FILTER_UNSUPPORTED`.
 - By default, `get` returns the draft if one exists, otherwise the content on `main`. Add `--main` to explicitly get the content on `main`.
 - `--raw` outputs only the body. It cannot be combined with `--json`.
+- `--meta-only` leaves out the body and prints the rest (`revision`, `frontmatterRaw`, and so on). Use it when only the revision or Frontmatter is needed.
+- `--output <path>` writes only the body to a new file, readable only by the owner (except on Windows, where the folder's permissions apply), and prints the rest plus the absolute path in `output`. The file can be edited and passed to `update --file`. An existing file is never overwritten: the result is `OUTPUT_UNWRITABLE`.
+- Only one of `--raw`, `--meta-only`, and `--output` can be specified.
 - A retrieval result includes the `revision` used by an update.
 
 To read further results, pass the previous response's `meta.nextCursor` as `--cursor` unchanged. If `nextCursor` is `null`, there are no more results.
@@ -98,11 +105,13 @@ The file given to `--file` is body-only Markdown, without Frontmatter. A non-UTF
 cms article lint blog/example.md
 cms article lint blog/example.md --main
 cms article lint --file body.md
+cms article lint --file body.md --formatted
 ```
 
 - Lints a saved article locally. By default it uses the draft if one exists, otherwise `main`, exactly like `get`. Add `--main` to lint the content on `main`.
 - With `--file`, lints an unsaved Markdown file without an article ID. An article ID and `--file` cannot be specified together. The `--file` content is linted as written, without save-time formatting such as CJK spacing.
-- The body is never sent to the server. Only the settings are fetched with `GET /api/settings` on every run, and the same rules as the Web are used (a non-empty `textlint.rules` is layered over the initial settings, and phrases in `textlint.allow` are left out of the warnings). If the server settings do not fit the CLI schema, linting stops with `SETTINGS_UNSUPPORTED`.
+- Add `--formatted` to apply the save-time formatting first, so the messages match what `update --file` would save. Positions then refer to the formatted text, so columns can differ from the file. The file itself is not changed.
+- The body is never sent to the server. Only the settings are fetched with `GET /api/settings` on every run, and the same rules as the Web are used (a non-empty `textlint.rules` is layered over the initial settings, and phrases in `textlint.allow` are left out of the warnings). Settings the CLI does not know are ignored; if `schemaVersion` or the `textlint` settings themselves cannot be read, linting stops with `SETTINGS_UNSUPPORTED`. `cms doctor` tells whether the server has settings this CLI does not know.
 - Output is one line per message, in the form `line:column ruleId message`. With no messages it prints `指摘はありません`. With `--json`, `messages` contains `line`, `column`, `ruleId`, and `message`.
 - The exit code is 0 even when messages are reported. Nothing is auto-fixed or saved.
 - Linting needs the textlint worker and dictionaries placed at install time. If they are not found, the result is `TEXTLINT_UNAVAILABLE`; rerun `pnpm --filter @cms/cli install:local`.

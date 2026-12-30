@@ -677,10 +677,11 @@ export function createGitHubArticleHandlers(
     ): Promise<{ items: ArticleListItem[]; meta: ListArticlesMeta }> {
       return translateErrors(async () => {
         if (query.removed) {
-          // Status and tag describe live articles, so only keyword and type apply here.
+          // Status, draft and tag describe live articles, so only keyword and type apply here.
           return listPage(await removedDocuments(), {
             ...query,
             status: undefined,
+            hasDraft: undefined,
             tag: undefined,
           });
         }

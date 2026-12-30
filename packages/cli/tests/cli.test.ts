@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MAX_ASSET_UPLOAD_BYTES } from "@cms/api-contract/assets";
@@ -60,6 +60,7 @@ function setup(
       login: async () => {},
       logout: async () => {},
       readStdin: async () => new Uint8Array(),
+      checkLocalTools: async () => [],
       stdout: (text) => (stdout += text),
       stderr: (text) => (stderr += text),
       ...overrides,
@@ -227,6 +228,160 @@ describe("editing articles", () => {
   });
 });
 
+describe("reading articles", () => {
+  it("lists only articles with a draft in progress with --has-draft", async () => {
+    const { data } = setup();
+    const page = await data("article", "get", "about.md");
+    expect(page.hasDraft).toBe(false);
+    await data("article", "update", page.id, "--revision", page.revision, "--title", "編集中");
+
+    const all = await data("article", "list", "--limit", "100");
+    const drafts = await data("article", "list", "--limit", "100", "--has-draft");
+
+    expect(drafts).toEqual(all.filter((item: { hasDraft: boolean }) => item.hasDraft));
+    expect(drafts.length).toBeLessThan(all.length);
+    expect(drafts.map((item: { id: string }) => item.id)).toContain(page.id);
+  });
+
+  it("fails instead of listing every article when the server ignores --has-draft", async () => {
+    const handlers = createMockArticleHandlers();
+    const { errorCode } = setup(
+      {},
+      {
+        ...handlers,
+        listArticles: (principal, query) =>
+          handlers.listArticles(principal, { ...query, hasDraft: undefined }),
+      },
+    );
+
+    expect(await errorCode("article", "list", "--has-draft")).toEqual({
+      exitCode: 1,
+      code: "FILTER_UNSUPPORTED",
+    });
+  });
+
+  it("leaves out only the body with --meta-only", async () => {
+    const { cms, data } = setup();
+    const { body, ...metadata } = await data("article", "get", "about.md");
+
+    expect(await data("article", "get", "about.md", "--meta-only")).toEqual(metadata);
+    const { stdout } = await cms("article", "get", "about.md", "--meta-only");
+    expect(stdout).toContain(`revision: ${metadata.revision}`);
+    expect(stdout).not.toContain(body);
+  });
+
+  it("writes the exact body to a private file with --output", async () => {
+    const { data } = setup();
+    const { body, ...metadata } = await data("article", "get", "about.md");
+    const output = join(dir, "body.md");
+
+    expect(await data("article", "get", "about.md", "--output", output)).toEqual({
+      ...metadata,
+      output,
+    });
+    expect(await readFile(output, "utf8")).toBe(body);
+    expect((await stat(output)).mode & 0o777).toBe(0o600);
+  });
+
+  it("never overwrites a file with --output", async () => {
+    const { errorCode } = setup();
+    const output = join(dir, "body.md");
+    await writeFile(output, "編集中の本文");
+
+    expect(await errorCode("article", "get", "about.md", "--output", output)).toEqual({
+      exitCode: 1,
+      code: "OUTPUT_UNWRITABLE",
+    });
+    expect(await readFile(output, "utf8")).toBe("編集中の本文");
+  });
+});
+
+describe("doctor", () => {
+  const node = { name: "node", ok: true, detail: "24.11.0" };
+
+  it("reports the local tools, the login and the settings", async () => {
+    const { cms, data } = setup({ checkLocalTools: async () => [node] });
+
+    expect(await data("doctor")).toMatchObject({
+      ok: true,
+      checks: [node, { name: "api", ok: true }, { name: "settings", ok: true }],
+    });
+    expect((await cms("doctor")).stdout).toContain("OK\tnode\t24.11.0\n");
+  });
+
+  it("reports a missing login together with the local tools, and still exits 0", async () => {
+    const { data } = setup({
+      checkLocalTools: async () => [node],
+      readToken: async () => {
+        throw authRequired();
+      },
+    });
+
+    expect(await data("doctor")).toMatchObject({
+      ok: false,
+      checks: [node, { name: "api", ok: false, hint: expect.stringContaining("cms auth login") }],
+    });
+  });
+
+  it("reports a bad CMS_API_URL together with the local tools", async () => {
+    const { data, readToken } = setup({
+      checkLocalTools: async () => [node],
+      env: { CMS_API_URL: "http://localhost" },
+    });
+
+    expect(await data("doctor")).toMatchObject({
+      ok: false,
+      checks: [node, { name: "api", ok: false, detail: expect.stringContaining("CMS_API_URL") }],
+    });
+    expect(readToken).not.toHaveBeenCalled();
+  });
+
+  const image = { ...DEFAULT_CMS_SETTINGS.image, quality: 0 };
+  it.each([
+    ["an unknown setting", { ...DEFAULT_CMS_SETTINGS, future: {} }, "知らない設定"],
+    [
+      "an incompatible version",
+      { ...DEFAULT_CMS_SETTINGS, schemaVersion: 2 },
+      "cms article lint、cms image upload が使えません",
+    ],
+    ["an invalid image setting", { ...DEFAULT_CMS_SETTINGS, image }, "（cms image upload が使え"],
+    ["a response without settings", undefined, "UNEXPECTED_RESPONSE"],
+  ])("names what %s breaks", async (_name, settings, detail) => {
+    const { data } = setup(
+      {},
+      {
+        ...createMockArticleHandlers(),
+        getSettings: async () => ({ revision: "newer", settings: settings as CmsSettings }),
+      },
+    );
+
+    expect(await data("doctor")).toMatchObject({
+      ok: false,
+      checks: [
+        { name: "api", ok: true },
+        { name: "settings", ok: false, detail: expect.stringContaining(detail) },
+      ],
+    });
+  });
+
+  it("keeps the login result when only the settings request fails", async () => {
+    const { data } = setup(
+      {},
+      {
+        ...createMockArticleHandlers(),
+        getSettings: async () => {
+          throw new CmsApiHttpError(422, "INVALID_SETTINGS", "broken");
+        },
+      },
+    );
+
+    expect((await data("doctor")).checks).toMatchObject([
+      { name: "api", ok: true },
+      { name: "settings", ok: false, detail: "INVALID_SETTINGS: broken" },
+    ]);
+  });
+});
+
 describe("command line", () => {
   it.each([
     ["an unknown command", ["article", "publish"]],
@@ -241,6 +396,8 @@ describe("command line", () => {
     ],
     ["two body sources", ["article", "create", "--type=blog", "--slug=x", "--file=x", "--stdin"]],
     ["--raw with --json", ["article", "get", "about.md", "--raw"]],
+    ["--meta-only with --output", ["article", "get", "about.md", "--meta-only", "--output=x"]],
+    ["doctor with an extra argument", ["doctor", "x"]],
     ["a page as a new article", ["article", "create", "--type", "page", "--slug", "x"]],
     ["a limit out of range", ["article", "list", "--limit", "101"]],
     ["a bad timeout", ["article", "list", "--timeout", "0"]],
@@ -760,6 +917,22 @@ describe("uploading an image", () => {
     expect(received).toEqual([storedImage]);
   });
 
+  it("ignores settings it does not know, in its own block and in others", async () => {
+    const { data, fetchMock, received } = setupImageUpload();
+    const file = await writeImage();
+    const settings = {
+      ...DEFAULT_CMS_SETTINGS,
+      image: { ...DEFAULT_CMS_SETTINGS.image, future: 1 },
+      textlint: "unreadable",
+      future: {},
+    };
+    fetchMock.mockResolvedValueOnce(Response.json({ data: { settings } }));
+
+    await data("image", "upload", file, "--article", ARTICLE_ID);
+
+    expect(received).toEqual([DEFAULT_CMS_SETTINGS.image]);
+  });
+
   it("returns the same key without storing again for the same idempotency key", async () => {
     const { data, storedKeys } = setupImageUpload();
     const file = await writeImage();
@@ -955,6 +1128,49 @@ describe("linting an article", () => {
     const urls = fetchMock.mock.calls.map(([input]) => new Request(input as RequestInfo).url);
     expect(urls).toHaveLength(1);
     expect(new URL(urls[0] ?? "").pathname).toBe("/api/settings");
+  });
+
+  it("lints the text a save would store with --formatted", async () => {
+    const { data, calls } = setupLint([]);
+    const file = join(dir, "draft.md");
+    await writeFile(file, "日本語APIです。\r\n");
+
+    await data("article", "lint", "--file", file, "--formatted");
+
+    expect(calls[0]?.text).toBe("日本語 API です。\n");
+    expect(await readFile(file, "utf8")).toBe("日本語APIです。\r\n");
+  });
+
+  it("ignores settings it does not know, in its own block and in others", async () => {
+    const { data, calls, fetchMock } = setupLint([]);
+    const file = join(dir, "body.md");
+    await writeFile(file, "文章です。\n");
+    const settings = {
+      ...DEFAULT_CMS_SETTINGS,
+      image: "unreadable",
+      textlint: { rules: { "future-rule": false }, allow: ["語句"], future: 1 },
+    };
+    fetchMock.mockResolvedValueOnce(Response.json({ data: { settings } }));
+
+    await data("article", "lint", "--file", file);
+
+    expect(calls).toEqual([
+      { text: "文章です。\n", rules: { "future-rule": false }, allow: ["語句"] },
+    ]);
+  });
+
+  it("stops when the settings have an incompatible version", async () => {
+    const { errorCode, calls, fetchMock } = setupLint([]);
+    const file = join(dir, "body.md");
+    await writeFile(file, "文章です。\n");
+    const settings = { ...DEFAULT_CMS_SETTINGS, schemaVersion: 2 };
+    fetchMock.mockResolvedValueOnce(Response.json({ data: { settings } }));
+
+    expect(await errorCode("article", "lint", "--file", file)).toEqual({
+      exitCode: 1,
+      code: "SETTINGS_UNSUPPORTED",
+    });
+    expect(calls).toEqual([]);
   });
 
   it("passes empty rules through when the stored rules are empty", async () => {

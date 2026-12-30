@@ -1,4 +1,5 @@
-import { readFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
+import { resolve } from "node:path";
 import { parseArgs, type ParseArgsOptionsConfig } from "node:util";
 import { MAX_ASSET_UPLOAD_BYTES, imageReferenceForKey } from "@cms/api-contract/assets";
 import { formatBody } from "@cms/api-contract/formatting";
@@ -9,6 +10,8 @@ import {
   type ArticleType,
   cmsSettingsSchema,
   type CmsSettings,
+  imageSettingsReadSchema,
+  textlintSettingsReadSchema,
   type CreateArticleInput,
   type ListArticlesMeta,
   type UpdateArticleInput,
@@ -16,9 +19,10 @@ import {
 import packageJson from "../package.json";
 import { createApi, UNKNOWN_WRITE_HINT } from "./api";
 import { BUNDLED_DOCS, docTopics, findDoc } from "./docs";
-import { CliError, UsageError } from "./errors";
+import type { DoctorCheck } from "./doctor";
+import { CliError, UPDATE_CLI_HINT, UsageError } from "./errors";
 import { type CommandName, HELP } from "./help";
-import type { LintText } from "./textlint";
+import { type LintText, TEXTLINT_UNAVAILABLE_HINT } from "./textlint";
 
 const DEFAULT_API_URL = "https://cms-cli.suzuuuuu09.com";
 
@@ -60,11 +64,12 @@ const COMMAND_OPTIONS = {
     type: text,
     tag: text,
     status: text,
+    "has-draft": flag,
     limit: text,
     cursor: text,
   },
-  "article get": { raw: flag, main: flag },
-  "article lint": { file: text, main: flag },
+  "article get": { raw: flag, main: flag, "meta-only": flag, output: text },
+  "article lint": { file: text, main: flag, formatted: flag },
   "article create": { type: text, ...CONTENT_OPTIONS },
   "article update": {
     revision: text,
@@ -81,6 +86,7 @@ const COMMAND_OPTIONS = {
   "auth logout": {},
   "docs list": {},
   "docs show": {},
+  doctor: {},
 } as const satisfies Record<CommandName, ParseArgsOptionsConfig>;
 
 export interface CliDeps {
@@ -95,6 +101,7 @@ export interface CliDeps {
     image: CmsSettings["image"],
   ) => Promise<{ bytes: Uint8Array; converted: boolean }>;
   lintText?: LintText;
+  checkLocalTools: () => Promise<DoctorCheck[]>;
   stdout: (text: string) => void;
   stderr: (text: string) => void;
 }
@@ -227,20 +234,37 @@ async function readBody(
     return undefined;
   }
 
-  let body: string;
+  return formatForSave(
+    await decodeBody(() => (file === undefined ? deps.readStdin() : readFile(file))),
+  );
+}
+
+async function decodeBody(read: () => Promise<Uint8Array>): Promise<string> {
   try {
-    const bytes = file === undefined ? await deps.readStdin() : await readFile(file);
     // Fatal, so a file in another encoding is refused instead of saved as broken text.
-    body = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    return new TextDecoder("utf-8", { fatal: true }).decode(await read());
   } catch (error) {
     throw new CliError("INPUT_UNREADABLE", "本文を読み込めません。", {
       hint: "ファイルの場所と、UTF-8 であることを確認してください。",
       cause: error,
     });
   }
+}
 
-  // Same rule as the Web's manual save (ADR-075); the saved body comes back in the output.
+// Same rule as the Web's manual save (ADR-075); the saved body comes back in the output.
+function formatForSave(body: string): string {
   return formatBody(body.replace(/\r\n/g, "\n")).text;
+}
+
+async function writeNewFile(path: string, body: string): Promise<void> {
+  try {
+    await writeFile(path, body, { flag: "wx", mode: 0o600 });
+  } catch (error) {
+    throw new CliError("OUTPUT_UNWRITABLE", "本文をファイルに書き出せませんでした。", {
+      hint: "既にあるファイルは上書きしません。まだないファイル名と、書き込めるフォルダーを指定してください。",
+      cause: error,
+    });
+  }
 }
 
 // Picked field by field, so a field added to the API does not change the CLI's output.
@@ -249,14 +273,20 @@ function toSummaryOutput(article: ArticleSummary) {
   return { id, type, slug, title, tags, status, hasDraft, revision, updatedAt, updatedBy };
 }
 
-function documentOutput(article: ArticleDocument): Output {
-  const { ref, frontmatterRaw, body } = article;
+function metadataOutput(article: ArticleDocument) {
+  const { ref, frontmatterRaw } = article;
   const header = `id: ${article.id}\nrevision: ${article.revision}\nstatus: ${article.status}\nref: ${ref}`;
 
   return {
-    data: { ...toSummaryOutput(article), ref, frontmatterRaw, body },
-    human: `${header}\n\n---\n${frontmatterRaw}---\n${body}`,
+    data: { ...toSummaryOutput(article), ref, frontmatterRaw },
+    human: `${header}\n\n---\n${frontmatterRaw}---\n`,
   };
+}
+
+function documentOutput(article: ArticleDocument): Output {
+  const { data, human } = metadataOutput(article);
+
+  return { data: { ...data, body: article.body }, human: `${human}${article.body}` };
 }
 
 function listOutput(items: ArticleSummary[], meta: ListArticlesMeta): Output {
@@ -287,6 +317,7 @@ async function listArticles(args: string[], connect: () => Api): Promise<Output>
       cursor,
       type: oneOf("type", values.type, TYPES),
       status: oneOf("status", values.status, STATUSES),
+      hasDraft: values["has-draft"] ? "true" : undefined,
     },
   });
   const { data, meta } = await readApiJson(
@@ -306,7 +337,15 @@ async function listArticles(args: string[], connect: () => Api): Promise<Output>
       typeof body.meta.total === "number" &&
       (body.meta.nextCursor === null || typeof body.meta.nextCursor === "string"),
   );
-  return listOutput(data as ArticleSummary[], meta as ListArticlesMeta);
+  const articles = data as ArticleSummary[];
+  if (values["has-draft"] && articles.some((article) => article.hasDraft !== true)) {
+    throw new CliError(
+      "FILTER_UNSUPPORTED",
+      "サーバーが --has-draft に対応していないため、絞り込めませんでした。",
+      { hint: "CMS のデプロイが終わってから、やり直してください。" },
+    );
+  }
+  return listOutput(articles, meta as ListArticlesMeta);
 }
 
 async function getArticle(args: string[], connect: () => Api): Promise<Output | string> {
@@ -316,12 +355,29 @@ async function getArticle(args: string[], connect: () => Api): Promise<Output | 
   if (values.raw && values.json) {
     throw new UsageError("--raw と --json は同時に指定できません。");
   }
+  if ([values.raw, values["meta-only"], values.output].filter(Boolean).length > 1) {
+    throw new UsageError("--raw、--meta-only、--output は同時に指定できません。");
+  }
 
   const ref = values.main ? "main" : "draft";
   const response = await connect().articles.item.$get({ query: { id, ref } });
   const { data } = await readApiJson(response, (body) => isDocumentLike(body.data));
   const document = data as ArticleDocument;
-  return values.raw ? document.body : documentOutput(document);
+
+  if (values.raw) {
+    return document.body;
+  }
+  if (values["meta-only"]) {
+    return metadataOutput(document);
+  }
+  if (values.output !== undefined) {
+    const output = resolve(values.output);
+    await writeNewFile(output, document.body);
+
+    const { data: metadata, human } = metadataOutput(document);
+    return { data: { ...metadata, output }, human: `${human}本文の書き出し先: ${output}` };
+  }
+  return documentOutput(document);
 }
 
 async function createArticle(args: string[], connect: () => Api, deps: CliDeps): Promise<Output> {
@@ -383,6 +439,14 @@ async function updateArticle(args: string[], connect: () => Api, deps: CliDeps):
   return documentOutput(data as ArticleDocument);
 }
 
+async function fetchSettings(connect: () => Api): Promise<unknown> {
+  const response = await connect().settings.$get();
+  const body = (await response.json().catch(() => null)) as {
+    data?: { settings?: unknown };
+  } | null;
+  return body?.data?.settings;
+}
+
 async function lintArticle(args: string[], connect: () => Api, deps: CliDeps): Promise<Output> {
   const { values, positionals } = parse(args, COMMAND_OPTIONS["article lint"]);
   assertPositionals(positionals, 1);
@@ -403,23 +467,15 @@ async function lintArticle(args: string[], connect: () => Api, deps: CliDeps): P
       "TEXTLINT_UNAVAILABLE",
       "校正用の textlint ワーカーが見つかりませんでした。",
       {
-        hint: "`pnpm --filter @cms/cli install:local` を再実行して、校正用のファイルを置き直してください。",
+        hint: TEXTLINT_UNAVAILABLE_HINT,
       },
     );
   }
 
-  // The body is linted as written: unlike a save, 校正 does not apply the
-  // CJK spacing formatting first (ADR-047, ADR-081).
+  const { file } = values;
   let body: string;
-  if (values.file !== undefined) {
-    try {
-      body = new TextDecoder("utf-8", { fatal: true }).decode(await readFile(values.file));
-    } catch (error) {
-      throw new CliError("INPUT_UNREADABLE", "本文を読み込めません。", {
-        hint: "ファイルの場所と、UTF-8 であることを確認してください。",
-        cause: error,
-      });
-    }
+  if (file !== undefined) {
+    body = await decodeBody(() => readFile(file));
   } else {
     const ref = values.main ? "main" : "draft";
     const response = await connect().articles.item.$get({
@@ -431,20 +487,19 @@ async function lintArticle(args: string[], connect: () => Api, deps: CliDeps): P
     );
     body = (data as { body: string }).body;
   }
+  if (values.formatted) {
+    body = formatForSave(body);
+  }
 
   // The body never leaves the machine for linting, but the synced rules do
   // come from the server on every run, so CLI and Web agree (ADR-081).
-  const settingsResponse = await connect().settings.$get();
-  const settingsBody = (await settingsResponse.json().catch(() => null)) as {
-    data?: { settings?: unknown };
-  } | null;
-  const settings = cmsSettingsSchema.safeParse(settingsBody?.data?.settings);
+  const settings = textlintSettingsReadSchema.safeParse(await fetchSettings(connect));
   if (!settings.success) {
     throw new CliError(
       "SETTINGS_UNSUPPORTED",
       "サーバーの設定の形式に対応していないため、校正できませんでした。",
       {
-        hint: "CLI を更新してください（pnpm --filter @cms/cli install:local）",
+        hint: UPDATE_CLI_HINT,
         cause: settings.error,
       },
     );
@@ -489,17 +544,13 @@ async function uploadImage(args: string[], connect: () => Api, deps: CliDeps): P
 
   // The server's stored image settings drive every conversion (ADR-077).
   // Anything else would silently convert with rules the user did not choose.
-  const settingsResponse = await connect().settings.$get();
-  const settingsBody = (await settingsResponse.json().catch(() => null)) as {
-    data?: { settings?: unknown };
-  } | null;
-  const settings = cmsSettingsSchema.safeParse(settingsBody?.data?.settings);
+  const settings = imageSettingsReadSchema.safeParse(await fetchSettings(connect));
   if (!settings.success) {
     throw new CliError(
       "SETTINGS_UNSUPPORTED",
       "サーバーの設定の形式に対応していないため、画像を変換できませんでした。",
       {
-        hint: "CLI を更新してください（pnpm --filter @cms/cli install:local）",
+        hint: UPDATE_CLI_HINT,
         cause: settings.error,
       },
     );
@@ -605,6 +656,86 @@ async function authStatus(origin: string, connect: () => Api): Promise<Output> {
   };
 }
 
+async function checkServer(
+  env: CliDeps["env"],
+  connectTo: (origin: string) => Api,
+): Promise<DoctorCheck[]> {
+  try {
+    const origin = readOrigin(env);
+    const connect = () => connectTo(origin);
+    await authStatus(origin, connect);
+
+    return [
+      { name: "api", ok: true, detail: `${origin} にログイン済み` },
+      await checkSettings(connect),
+    ];
+  } catch (error) {
+    return [failedCheck("api", error)];
+  }
+}
+
+async function checkSettings(connect: () => Api): Promise<DoctorCheck> {
+  const name = "settings";
+  let settings: unknown;
+  try {
+    settings = await fetchSettings(connect);
+  } catch (error) {
+    return failedCheck(name, error);
+  }
+  if (!isRecord(settings)) {
+    return failedCheck(
+      name,
+      new CliError("UNEXPECTED_RESPONSE", "API の応答が正しくありません。", {
+        hint: "接続先（CMS_API_URL）を確認してください。",
+      }),
+    );
+  }
+
+  const blocked = [
+    { command: "cms article lint", schema: textlintSettingsReadSchema },
+    { command: "cms image upload", schema: imageSettingsReadSchema },
+  ].filter(({ schema }) => !schema.safeParse(settings).success);
+  if (blocked.length > 0) {
+    const commands = blocked.map(({ command }) => command).join("、");
+    return {
+      name,
+      ok: false,
+      detail: `設定の形式に対応していません（${commands} が使えません）`,
+      hint: UPDATE_CLI_HINT,
+    };
+  }
+  if (!cmsSettingsSchema.safeParse(settings).success) {
+    return {
+      name,
+      ok: false,
+      detail: "この CLI が知らない設定があります（校正や画像の変換に反映されないことがあります）",
+      hint: UPDATE_CLI_HINT,
+    };
+  }
+  return { name, ok: true, detail: "この CLI で読める形式" };
+}
+
+function failedCheck(name: string, cause: unknown): DoctorCheck {
+  const { code, message, hint } = toCliError(cause);
+  return { name, ok: false, detail: `${code}: ${message}`, hint };
+}
+
+async function runDoctor(connectTo: (origin: string) => Api, deps: CliDeps): Promise<Output> {
+  const [local, server] = await Promise.all([
+    deps.checkLocalTools(),
+    checkServer(deps.env, connectTo),
+  ]);
+  const checks = [...local, ...server];
+  const lines = checks.map(({ name, ok, detail, hint }) =>
+    [`${ok ? "OK" : "NG"}\t${name}\t${detail}`, ...(hint ? [`\t\t${hint}`] : [])].join("\n"),
+  );
+
+  return {
+    data: { ok: checks.every(({ ok }) => ok), version: VERSION, checks },
+    human: [`cms ${VERSION}`, ...lines].join("\n"),
+  };
+}
+
 function readOrigin(env: CliDeps["env"]): string {
   const value = env.CMS_API_URL || DEFAULT_API_URL;
   const url = URL.canParse(value) ? new URL(value) : undefined;
@@ -623,6 +754,11 @@ function readTimeout(value: string | undefined, defaultSeconds = 30): number {
   return Math.ceil(seconds * 1000);
 }
 
+function splitCommand(argv: string[]) {
+  const wordCount = argv[0] === "doctor" ? 1 : 2;
+  return { name: argv.slice(0, wordCount).join(" "), args: argv.slice(wordCount) };
+}
+
 /**
  * Fallback --json detection for the paths where parsing never produced
  * values (an unresolved command, or parseArgs itself rejecting the line).
@@ -630,8 +766,7 @@ function readTimeout(value: string | undefined, defaultSeconds = 30): number {
  * parseArgs so `--title --json` cannot switch the output mode by accident.
  */
 function detectJson(argv: string[]): boolean {
-  const [group, action, ...args] = argv;
-  const name = `${group} ${action}`;
+  const { name, args } = splitCommand(argv);
   if (!Object.hasOwn(COMMAND_OPTIONS, name)) {
     // No command means no known option arities, so --json only counts as a
     // top-level token: before any other option it cannot be an option value
@@ -681,8 +816,7 @@ interface JsonState {
 }
 
 async function run(argv: string[], deps: CliDeps, jsonState: JsonState): Promise<Output | string> {
-  const [group, action, ...args] = argv;
-  const name = `${group} ${action}`;
+  const { name, args } = splitCommand(argv);
   if (!Object.hasOwn(COMMAND_OPTIONS, name)) {
     // Like --help: no origin, token, or network is touched. But top-level
     // --help/--version only succeed when no command words are present;
@@ -724,9 +858,8 @@ async function run(argv: string[], deps: CliDeps, jsonState: JsonState): Promise
     return showDoc(args);
   }
 
-  const origin = readOrigin(deps.env);
   const timeout = readTimeout(values.timeout);
-  const connect = () => {
+  const connectTo = (origin: string) => {
     // Started here, so waiting for stdin does not use up the time.
     const signal = AbortSignal.timeout(timeout);
     return createApi({
@@ -741,6 +874,14 @@ async function run(argv: string[], deps: CliDeps, jsonState: JsonState): Promise
       },
     });
   };
+
+  if (command === "doctor") {
+    assertPositionals(positionals, 0);
+    return runDoctor(connectTo, deps);
+  }
+
+  const origin = readOrigin(deps.env);
+  const connect = () => connectTo(origin);
 
   switch (command) {
     case "article list":
