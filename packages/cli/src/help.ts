@@ -1,6 +1,6 @@
 const COMMON = `Common options:
   --json             Print results as JSON to stdout and errors as JSON to stderr
-  --timeout <sec>    Deadline for all network communication (default 30)
+  --timeout <sec>    Network deadline (default 30; auth login 300)
   --debug            Print a communication log to stderr
   -h, --help         Show help`;
 
