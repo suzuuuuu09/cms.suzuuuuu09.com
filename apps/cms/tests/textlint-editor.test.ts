@@ -333,6 +333,39 @@ describe("textlint warnings in the editor (ADR-078)", () => {
     ]);
   }, 15_000);
 
+  it("recreates the worker with the allowed phrases when they change", async () => {
+    const fakes: FakeWorker[] = [];
+    let allow: string[] | undefined;
+    const view = new EditorView({
+      state: EditorState.create({
+        doc: "本文です",
+        extensions: [
+          textlintExtension({
+            createWorker: () => {
+              const fake = new FakeWorker((request, reply) => reply(lintResult(request.id, [])));
+              fakes.push(fake);
+              return fake;
+            },
+            getAllow: () => allow,
+          }),
+        ],
+      }),
+      parent: document.body,
+    });
+    views.push(view);
+    await waitFor(() => fakes[0]?.lintRequests().length === 1, "first lint");
+    expect(fakes[0]?.mergeConfigRequests()).toEqual([]);
+
+    allow = ["可もなく不可もなく"];
+    await act(async () => {
+      view.dispatch({ changes: { from: 4, to: 4, insert: "。" } });
+    });
+    await waitFor(() => fakes[1]?.lintRequests().length === 1, "lint on recreated worker");
+
+    expect(fakes[0]?.terminated).toBe(true);
+    expect(JSON.stringify(fakes[1]?.mergeConfigRequests())).toContain("可もなく不可もなく");
+  }, 15_000);
+
   it("retries merge-config on the next lint when sending it failed", async () => {
     const fake = new FakeWorker((request, reply) => {
       reply(lintResult(request.id, []));

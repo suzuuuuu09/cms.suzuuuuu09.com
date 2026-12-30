@@ -1,3 +1,4 @@
+import { textlintConfigOverride } from "@cms/api-contract/schemas";
 import { type Diagnostic, linter } from "@codemirror/lint";
 import type { Extension } from "@codemirror/state";
 import { EditorView, ViewPlugin } from "@codemirror/view";
@@ -28,6 +29,8 @@ export interface TextlintExtensionOptions {
    * so a previously merged config (including a reset to {}) cannot linger.
    */
   getRules?: () => TextlintRules | undefined;
+  /** Latest synced phrases to leave out of the warnings, read like the rules. */
+  getAllow?: () => string[] | undefined;
   /** How long to wait for one lint result before giving up on it. */
   timeoutMs?: number;
 }
@@ -101,11 +104,11 @@ export function textlintExtension(options: TextlintExtensionOptions): Extension 
   let worker: TextlintWorkerLike | null = null;
   let workerFailed = false;
   let nextId = 1;
-  // The synced-rules JSON actually applied to the current worker (merged, or
-  // "{}" when none was needed). Null means the current worker has not been
+  // The override JSON actually applied to the current worker (merged, or
+  // "null" when none was needed). Null means the current worker has not been
   // configured yet. Recorded only after a successful send, so a failed
   // merge-config is retried on the next lint.
-  let appliedRulesJson: string | null = null;
+  let appliedOverrideJson: string | null = null;
   const pending = new Map<
     number,
     {
@@ -195,50 +198,47 @@ export function textlintExtension(options: TextlintExtensionOptions): Extension 
       // Nothing to clean up.
     }
     worker = null;
-    appliedRulesJson = null;
+    appliedOverrideJson = null;
   }
 
-  function readSyncedRules(): { rules: TextlintRules; json: string } | null {
-    let rules: TextlintRules | undefined;
+  function readSyncedOverride() {
     try {
-      rules = options.getRules?.();
-    } catch {
-      return null;
-    }
-    const effective = rules ?? {};
-    try {
-      return { rules: effective, json: JSON.stringify(effective) };
+      const override = textlintConfigOverride({
+        rules: options.getRules?.() ?? {},
+        allow: options.getAllow?.(),
+      });
+      return { override, json: JSON.stringify(override) };
     } catch {
       return null;
     }
   }
 
-  // Returns a worker whose config matches the synced rules. A merged config
+  // Returns a worker whose config matches the synced settings. A merged config
   // can only be layered over (assignConfig maps the current config), never
-  // removed, so any change to the synced rules — including back to {} —
+  // removed, so any change to them — including back to the defaults —
   // recreates the worker and re-merges from the built-in defaults.
   function workerForLint(): TextlintWorkerLike | null {
-    const current = readSyncedRules();
+    const current = readSyncedOverride();
     if (!current) {
       return ensureWorker();
     }
-    if (worker && appliedRulesJson !== null && appliedRulesJson !== current.json) {
+    if (worker && appliedOverrideJson !== null && appliedOverrideJson !== current.json) {
       teardownWorker();
     }
     const activeWorker = ensureWorker();
     if (!activeWorker) {
       return null;
     }
-    if (appliedRulesJson === current.json) {
+    if (appliedOverrideJson === current.json) {
       return activeWorker;
     }
-    if (Object.keys(current.rules).length === 0) {
-      appliedRulesJson = current.json;
+    if (current.override === null) {
+      appliedOverrideJson = current.json;
       return activeWorker;
     }
     try {
-      activeWorker.postMessage({ command: "merge-config", textlintrc: { rules: current.rules } });
-      appliedRulesJson = current.json;
+      activeWorker.postMessage({ command: "merge-config", textlintrc: current.override });
+      appliedOverrideJson = current.json;
     } catch {
       // Not recorded as applied: the next lint retries (recreating the
       // worker first if an earlier merge had been applied to it).

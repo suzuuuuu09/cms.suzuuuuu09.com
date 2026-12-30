@@ -133,9 +133,9 @@ async function fillField(host: HTMLElement, labelPart: string, value: string) {
   });
 }
 
-function textlintField(host: HTMLElement): HTMLTextAreaElement {
+function textlintField(host: HTMLElement, labelPart = "textlintのルール"): HTMLTextAreaElement {
   const label = [...dialogOf(host).querySelectorAll("label")].find((item) =>
-    item.textContent?.includes("textlintのルール"),
+    item.textContent?.includes(labelPart),
   );
   const control = label?.control as HTMLTextAreaElement | undefined;
   if (!control) {
@@ -144,8 +144,8 @@ function textlintField(host: HTMLElement): HTMLTextAreaElement {
   return control;
 }
 
-async function fillTextlint(host: HTMLElement, value: string) {
-  const textarea = textlintField(host);
+async function fillTextlint(host: HTMLElement, value: string, labelPart?: string) {
+  const textarea = textlintField(host, labelPart);
   await act(async () => {
     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(
       textarea,
@@ -514,7 +514,10 @@ describe("settings dialog (ADR-073 PR 2)", () => {
           maxEdgePx: 2560,
           maxFps: 24,
         },
-        textlint: { rules: { "ja-no-abusage": false, "preset-ai-words-ja": true } },
+        textlint: {
+          rules: { "ja-no-abusage": false, "preset-ai-words-ja": true },
+          allow: ["猫も杓子も"],
+        },
       }),
     };
     let putCalls = 0;
@@ -546,6 +549,7 @@ describe("settings dialog (ADR-073 PR 2)", () => {
     expect(dialog.textContent).toContain("音声ビットレート: 最新 96 / 自分 64");
     expect(dialog.textContent).toContain("幅・高さの上限: 最新 2560 / 自分 1920");
     expect(dialog.textContent).toContain("最大fps: 最新 24 / 自分 30");
+    expect(dialog.textContent).toContain("校正から除外する語句: 最新 猫も杓子も / 自分 なし");
     expect(dialog.textContent).toContain(
       'textlintのルール: 最新 {"ja-no-abusage":false,"preset-ai-words-ja":true} / 自分 {"preset-ai-words-ja":false}',
     );
@@ -626,6 +630,54 @@ describe("settings dialog (ADR-073 PR 2)", () => {
       revision: "rev-2",
       settings: sent.settings,
     });
+  });
+
+  it("saves the phrases to leave out, one per line, and drops them when cleared", async () => {
+    const { client, requests } = createSettingsFakeClient({
+      get: () => jsonOk(makeDocument()),
+      put: (body) => jsonOk({ revision: "rev-2", settings: body.settings }),
+    });
+    const { host } = await mountDialog(client);
+    const allowLabel = "校正から除外する語句";
+    await openDialog(host);
+    await waitFor(() => !textlintField(host, allowLabel).disabled, "loaded form");
+
+    await fillTextlint(host, " 可もなく不可もなく \n\n猫も杓子も\n猫も杓子も\n", allowLabel);
+    await clickInDialog(host, "保存");
+    await waitFor(() => puts(requests).length === 1, "first save");
+    await waitFor(
+      () => textlintField(host, allowLabel).value === "可もなく不可もなく\n猫も杓子も",
+      "saved phrases shown",
+    );
+
+    await fillTextlint(host, "", allowLabel);
+    await clickInDialog(host, "保存");
+    await waitFor(() => puts(requests).length === 2, "second save");
+
+    const sent = puts(requests).map(
+      (request) => (request.body as { settings: CmsSettings }).settings.textlint,
+    );
+    expect(sent).toEqual([
+      { rules: { "ja-no-abusage": true }, allow: ["可もなく不可もなく", "猫も杓子も"] },
+      { rules: { "ja-no-abusage": true } },
+    ]);
+  });
+
+  it("does not send a phrase that would be read as a regular expression", async () => {
+    const { client, requests } = createSettingsFakeClient({
+      get: () => jsonOk(makeDocument()),
+      put: () => expect.unreachable("a regular expression must not be sent"),
+    });
+    const { host } = await mountDialog(client);
+    const allowLabel = "校正から除外する語句";
+    await openDialog(host);
+    await waitFor(() => !textlintField(host, allowLabel).disabled, "loaded form");
+
+    await fillTextlint(host, "/(/", allowLabel);
+    await clickInDialog(host, "保存");
+
+    expect(dialogOf(host).textContent).toContain("「/」で始まる語句は除外できません。");
+    expect(puts(requests)).toHaveLength(0);
   });
 
   it("does not send textlint rules that are not JSON and shows the error by the field", async () => {

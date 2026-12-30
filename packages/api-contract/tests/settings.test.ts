@@ -19,6 +19,17 @@ function withVideo(patch: Record<string, unknown>) {
 }
 
 describe("cmsSettingsSchema", () => {
+  it("accepts only plain single-line phrases to leave out of the warnings", () => {
+    const accepts = (allow: unknown) =>
+      cmsSettingsSchema.safeParse({ ...defaultCmsSettings(), textlint: { rules: {}, allow } })
+        .success;
+
+    expect(accepts(["可もなく不可もなく", "a", "and/or"])).toBe(true);
+    for (const phrase of ["", " ", "/(/", " 前の空白", "後の空白 ", "改\n行", 1]) {
+      expect(accepts([phrase]), JSON.stringify(phrase)).toBe(false);
+    }
+  });
+
   it("exposes the branch, file, and schema version constants", () => {
     expect(SETTINGS_SCHEMA_VERSION).toBe(1);
     expect(SETTINGS_BRANCH_REF).toBe("refs/heads/cms/settings");

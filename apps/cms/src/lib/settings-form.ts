@@ -22,7 +22,7 @@ export interface VideoForm {
 
 type ImageField = "quality" | "maxLongEdgePx" | "allowLargerOutput";
 type VideoField = "videoBitrateKbps" | "audioBitrateKbps" | "maxEdgePx" | "maxFps";
-type TextlintField = "textlintRules";
+type TextlintField = "textlintAllow" | "textlintRules";
 type Field = ImageField | VideoField | TextlintField;
 export type FieldErrors = Partial<Record<Field, string>>;
 
@@ -34,6 +34,7 @@ const FIELD_MESSAGES: Record<Field, string> = {
   audioBitrateKbps: "音声ビットレートは16〜320の整数で入力してください。",
   maxEdgePx: "幅・高さの上限は160〜3840の整数で入力してください。",
   maxFps: "最大fpsは1〜120の整数で入力してください。",
+  textlintAllow: "「/」で始まる語句は除外できません。",
   textlintRules:
     "textlintのルールは「ルール名: true / false またはオプションのオブジェクト」のJSONで入力してください。空の{}は初期設定のままです。",
 };
@@ -46,6 +47,7 @@ const FIELD_LABELS: Record<Field, string> = {
   audioBitrateKbps: "音声ビットレート",
   maxEdgePx: "幅・高さの上限",
   maxFps: "最大fps",
+  textlintAllow: "校正から除外する語句",
   textlintRules: "textlintのルール",
 };
 
@@ -86,6 +88,18 @@ export function videoFromForm(form: VideoForm, base: CmsSettings["video"]): CmsS
     maxEdgePx: Number(form.maxEdgePx),
     maxFps: Number(form.maxFps),
   };
+}
+
+export function textlintAllowTextFrom(allow: CmsSettings["textlint"]["allow"] = []): string {
+  return allow.join("\n");
+}
+
+export function textlintAllowFrom(text: string): string[] {
+  const phrases = text
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line !== "");
+  return [...new Set(phrases)];
 }
 
 export function textlintRulesTextFrom(rules: CmsSettings["textlint"]["rules"]): string {
@@ -148,6 +162,10 @@ export function validateSettings(
   for (const issue of parsed.error.issues) {
     // Textlint issues sit at ["textlint", "rules", ...], so path[1] alone
     // would not name a form field; their message comes from the issue too.
+    if (issue.path[0] === "textlint" && issue.path[1] === "allow") {
+      errors.textlintAllow = FIELD_MESSAGES.textlintAllow;
+      continue;
+    }
     if (issue.path[0] === "textlint") {
       errors.textlintRules ??= textlintIssueMessage(issue);
       continue;
@@ -182,6 +200,17 @@ export function videoDiffLines(latest: CmsSettings["video"], mine: CmsSettings["
     (field) =>
       `${FIELD_LABELS[field]}: 最新 ${String(latest[field])} / 自分 ${String(mine[field])}`,
   );
+}
+
+export function textlintAllowDiffLines(
+  latest: CmsSettings["textlint"]["allow"] = [],
+  mine: string[],
+): string[] {
+  if (JSON.stringify(latest) === JSON.stringify(mine)) {
+    return [];
+  }
+  const label = (phrases: string[]) => phrases.join("、") || "なし";
+  return [`${FIELD_LABELS.textlintAllow}: 最新 ${label(latest)} / 自分 ${label(mine)}`];
 }
 
 export function textlintDiffLines(
