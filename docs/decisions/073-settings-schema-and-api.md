@@ -103,7 +103,7 @@ Accepted
 
 上書きの重ね方は、生成ワーカーの`assignConfig`（`@textlint/script-compiler` 0.18.5の`lib/CodeGenerator/worker-codegen.js`の生成テンプレート、および`patches/@textlint__script-compiler@0.18.5.patch`）と`@textlint/config-partial-parser`の`parseRules`で確認した。指定したルール（プリセット内のサブルールは正規化された名前で言う）の`options`は初期値のオプションと深くマージされず、丸ごと置き換わる（`{ ...rule, ...override }`で`override.options`が前面に出る）。プリセットのオブジェクトで一部のサブルールだけを指定した場合は、指定しなかったサブルールは初期値のままである。プリセット名への`true`/`false`指定は配下の全サブルールに適用される（patchで照合を直した箇所）。欄の説明文にもこの事実を書く。
 
-保存・409競合時の差分表示（「textlintのルール: 最新 … / 自分 …」の1行、JSONはコンパクトに表示）・「自分の設定で上書きする」・「初期値に戻す」にもtextlintを含めた。上書き時は自分の画像・動画・textlintを最新の上に重ねる。「初期値に戻す」はtextlintを`{}`にするだけで保存はしない。保存した設定は、編集画面の状態更新を通じて開いているエディターの次の校正から反映される（エディターは校正のたびに最新の同期ルールを読み、変わっていたらワーカーを作り直して重ね直す。既存のDOMテスト「recreates the worker when synced rules change, including back to empty」で確認済み）。
+保存・409競合時の差分表示（「textlintのルール: 最新 … / 自分 …」の1行、JSONはコンパクトに表示）・「自分の設定で上書きする」・「初期値に戻す」にもtextlintを含めた。上書き時は自分の画像・動画・textlintを最新の上に重ねる。「初期値に戻す」はtextlintを`{}`にするだけで保存はしない。保存した設定は、編集画面の状態更新を通じて開いているエディターに反映される。中身が変わっていれば、本文を編集しなくても校正し直す（[ADR-078](078-browser-textlint.md)）。エディターは校正のたびに最新の同期ルールを読み、変わっていたらワーカーを作り直して重ね直す。既存のDOMテスト「recreates the worker when synced rules change, including back to empty」で確認済みである。
 
 この追記の範囲はDOMテストまでで、実ブラウザでは未検証である。
 

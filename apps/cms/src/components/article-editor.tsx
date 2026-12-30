@@ -19,6 +19,7 @@ import {
   editFrontmatterField,
   readFrontmatter,
   slugSchema,
+  textlintConfigOverride,
 } from "@cms/api-contract/schemas";
 import { isolateHistory } from "@codemirror/commands";
 import { EditorState, Transaction } from "@codemirror/state";
@@ -2074,9 +2075,12 @@ export function ArticleEditor({
     return dom ? EditorView.findFromDOM(dom) : null;
   }, [handleRef]);
 
+  const textlintOverride = JSON.stringify(
+    textlintConfigOverride({ rules: textlintRules ?? {}, allow: textlintAllow }),
+  );
   useEffect(() => {
     getEditorView()?.dispatch({ effects: textlintSettingsChanged.of(null) });
-  }, [getEditorView, textlintAllow, textlintRules]);
+  }, [getEditorView, textlintOverride]);
 
   const updateImageJob = (jobId: string, patch: Partial<ImageUploadJobView>) => {
     setImageJobs((previous) =>

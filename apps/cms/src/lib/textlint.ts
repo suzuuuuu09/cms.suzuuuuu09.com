@@ -5,7 +5,7 @@ import { EditorView, ViewPlugin } from "@codemirror/view";
 
 // Browser textlint (ADR-078, R-11): the whole body goes to the generated
 // worker, which replies with textlint messages; those become CodeMirror
-// warnings 1 second after typing stops. Nothing here may throw into the
+// warnings 1 second after typing stops or the settings change. Nothing here may throw into the
 // editor: a worker that fails to start, errors, or never answers yields no
 // warnings and editing/saving carries on (ADR-044).
 

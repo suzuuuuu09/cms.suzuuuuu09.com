@@ -443,16 +443,22 @@ describe("textlint warnings in the editor (ADR-078)", () => {
     expect(merges[0]).toEqual({ command: "merge-config", textlintrc: { rules } });
   }, 15_000);
 
-  it("clears an old warning once an allowed phrase arrives, without any typing", async () => {
-    const id = "blog/textlint-late-settings.md";
+  const lateSettings: [string, { textlintRules: TextlintRules; textlintAllow?: string[] }][] = [
+    ["an allowed phrase", { textlintRules: {}, textlintAllow: ["可もなく不可もなく"] }],
+    ["a rule override", { textlintRules: { "no-doubled-joshi": false } }],
+  ];
+
+  async function mountBeforeSettings(id: string) {
     await clearUnsyncedChange(id);
-    const { client } = createFakeClient(async () =>
-      expect.unreachable("nothing was edited, so nothing may be saved"),
+    const { client, patchCalls } = createFakeClient(async () =>
+      jsonOk(makeDoc({ id, revision: "rev-2" })),
     );
+    let lintCount = 0;
     const createWorker = () => {
       const worker: FakeWorker = new FakeWorker((request, reply) => {
-        const allowed = JSON.stringify(worker.mergeConfigRequests()).includes("可もなく不可もなく");
-        reply(lintResult(request.id, allowed ? [] : [ruleMessage([6, 7])]));
+        lintCount += 1;
+        const isOverridden = worker.mergeConfigRequests().length > 0;
+        reply(lintResult(request.id, isOverridden ? [] : [ruleMessage([6, 7])]));
       });
       return worker;
     };
@@ -468,8 +474,34 @@ describe("textlint warnings in the editor (ADR-078)", () => {
     const { view, rerender } = await mountEditor(props);
     await waitFor(() => diagnosticsOf(view).length === 1, "warning before the settings load");
 
-    await rerender({ ...props, textlintRules: {}, textlintAllow: ["可もなく不可もなく"] });
+    return { view, rerender, props, patchCalls, lintCount: () => lintCount };
+  }
 
-    await waitFor(() => diagnosticsOf(view).length === 0, "warning cleared by the settings");
+  it.each(lateSettings)(
+    "clears an old warning once %s arrives, without any typing or saving",
+    async (_name, settings) => {
+      const { view, rerender, props, patchCalls } = await mountBeforeSettings(
+        "blog/textlint-late-settings.md",
+      );
+
+      await rerender({ ...props, ...settings });
+
+      await waitFor(() => diagnosticsOf(view).length === 0, "warning cleared by the settings");
+      expect(patchCalls).toEqual([]);
+    },
+    15_000,
+  );
+
+  it("does not lint again when the settings arrive with the same content", async () => {
+    const { rerender, props, lintCount } = await mountBeforeSettings(
+      "blog/textlint-same-settings.md",
+    );
+    const before = lintCount();
+
+    await rerender({ ...props, textlintRules: {} });
+    await rerender({ ...props, textlintRules: {}, textlintAllow: [] });
+    await act(() => wait(1_500));
+
+    expect(lintCount()).toBe(before);
   }, 15_000);
 });
