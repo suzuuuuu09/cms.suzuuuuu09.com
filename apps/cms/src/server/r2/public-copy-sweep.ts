@@ -9,7 +9,6 @@ import {
 const SHA256_HEX_RE = /^[0-9a-f]{64}$/;
 
 export interface SweepArticle {
-  /** False only for drafts or main articles whose frontmatter explicitly says `isPublish: false`. */
   isPublic: boolean;
   text: string;
 }
@@ -18,7 +17,6 @@ export interface PublicCopySweepDeps {
   publicBucket: AssetBucket;
   draftBucket: AssetBucket;
   copies: Pick<PublicCopyStore, "beginSweep" | "finishSweep">;
-  /** Main and draft texts; must throw rather than return a partial list. */
   readArticles: () => Promise<SweepArticle[]>;
   now?: () => number;
 }

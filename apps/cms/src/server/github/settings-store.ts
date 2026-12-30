@@ -1,5 +1,3 @@
-// Settings on the dedicated `cms/settings` branch (ADR-066, ADR-073).
-// The branch is an orphan: its tree holds only `settings.json`, never articles.
 import {
   type CmsSettings,
   CmsApiHttpError,
@@ -58,8 +56,6 @@ export function createGitHubSettingsStore(gateway: GitHubGateway): GitHubSetting
     return { revision: oid, settings: validated.data };
   }
 
-  // ADR-066: surface the latest settings so the UI can show the difference
-  // and let the user choose. Even an unreadable latest still conflicts.
   async function conflictWithLatest(): Promise<CmsApiHttpError> {
     let latest: SettingsDocument | undefined;
     try {
@@ -85,9 +81,6 @@ export function createGitHubSettingsStore(gateway: GitHubGateway): GitHubSetting
     }
     const settings: CmsSettings = validated.data;
 
-    // Check before creating a commit: a revision that does not exist (or a
-    // deleted branch) would make createCommit fail upstream, while the mock
-    // store answers 409 for any mismatched revision. Match the mock.
     const currentOid = await gateway.readRef(SETTINGS_BRANCH_REF);
     if (currentOid !== input.revision) {
       throw await conflictWithLatest();
@@ -108,9 +101,6 @@ export function createGitHubSettingsStore(gateway: GitHubGateway): GitHubSetting
         throw error;
       }
 
-      // `rejected` does not say why (ADR-055): only a moved ref is a conflict.
-      // An unchanged ref means a rule or transient refusal, not another
-      // device's save, so surface it as unavailable (503) instead of 409.
       const currentOidAfterRejection = await gateway.readRef(SETTINGS_BRANCH_REF);
       if (currentOidAfterRejection !== input.revision) {
         throw await conflictWithLatest();

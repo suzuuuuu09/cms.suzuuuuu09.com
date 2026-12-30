@@ -4,7 +4,6 @@ import type { R2Usage } from "./usage";
 const MAX_STORAGE_BYTES = 8_000_000_000;
 const MAX_CLASS_A_OPERATIONS = 800_000;
 
-// The longest billing month plus a day, because the write happens some time after its reservation.
 const RESERVATION_LIFETIME_MS = 32 * 24 * 60 * 60 * 1000;
 
 export interface R2Write {
@@ -17,7 +16,6 @@ export type ReservationResult =
   | { ok: true; reservationId: number }
   | { ok: false; reason: "storage-limit" | "class-a-limit" | "usage-unavailable" };
 
-/** The part of a Durable Object's `SqlStorage` the ledger uses. */
 export interface LedgerSql {
   exec(query: string, ...params: unknown[]): { toArray(): unknown[] };
 }
@@ -44,7 +42,6 @@ export function createWriteLedger(sql: LedgerSql) {
   );
 
   return {
-    /** Synchronous, so that no other reservation can be judged between the check and the insert. */
     reserve(write: R2Write, usage: R2Usage, now: number): ReservationResult {
       assertValidR2Write(write);
 
@@ -85,10 +82,9 @@ export function createWriteLedger(sql: LedgerSql) {
     },
 
     /**
-     * Gives back only the bytes of one reservation (ADR-096). The row and its
-     * Class A count stay until expiry, because a failed conditional write is
-     * still billed; zeroing the bytes is enough because capacity is judged on
-     * the sums. A missing row (already expired) matches nothing.
+     * The row and its Class A count stay until expiry, because a failed conditional
+     * write is still billed; zeroing the bytes is enough because capacity is judged on
+     * the sums.
      */
     releaseReservedBytes(reservationId: number): void {
       sql.exec("UPDATE reserved_writes SET bytes = 0 WHERE rowid = ?", reservationId);

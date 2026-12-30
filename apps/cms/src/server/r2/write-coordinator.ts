@@ -33,9 +33,6 @@ interface CoordinatorEnv {
  */
 export class WriteCoordinatorObject extends DurableObject<CoordinatorEnv> {
   private readonly ledger = createWriteLedger(this.ctx.storage.sql);
-  // The asset index shares this SQLite store (ADR-072), so no Durable Object
-  // migration is needed. Rebuilding an old table with the composite
-  // (key, scope) key (ADR-092) must be atomic, so it runs in transactionSync.
   private readonly assetIndex = createAssetIndex(this.ctx.storage.sql, (fn) =>
     this.ctx.storage.transactionSync(fn),
   );
@@ -61,9 +58,9 @@ export class WriteCoordinatorObject extends DurableObject<CoordinatorEnv> {
   }
 
   /**
-   * The daily public-copy sweep (ADR-108). A Cron Trigger would block the CI
-   * deploy (ADR-110). The next run is set first and a failure is not rethrown,
-   * because alarm retries stop for good after a few failures.
+   * A Cron Trigger would block the CI deploy (ADR-110). The next run is set first
+   * and a failure is not rethrown, because alarm retries stop for good after a few
+   * failures.
    */
   async alarm(): Promise<void> {
     await this.ctx.storage.setAlarm(nextPublicCopySweepAt(Date.now()));
@@ -100,7 +97,6 @@ export class WriteCoordinatorObject extends DurableObject<CoordinatorEnv> {
     return this.ledger.reserve(write, usage, Date.now());
   }
 
-  /** Only for a write proven never to have reached R2 (ADR-096); keeps its Class A count. */
   async releaseReservedBytes(reservationId: number): Promise<void> {
     this.ledger.releaseReservedBytes(reservationId);
   }
