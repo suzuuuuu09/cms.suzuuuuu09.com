@@ -19,6 +19,7 @@ import {
   editFrontmatterField,
   readFrontmatter,
   slugSchema,
+  textlintConfigOverride,
 } from "@cms/api-contract/schemas";
 import { isolateHistory } from "@codemirror/commands";
 import { EditorState, Transaction } from "@codemirror/state";
@@ -114,7 +115,11 @@ import {
   insertImageReference,
 } from "@/lib/markdown-commands";
 import { linkTitlePasteExtension } from "@/lib/link-title";
-import { textlintExtension, type TextlintWorkerLike } from "@/lib/textlint";
+import {
+  textlintExtension,
+  textlintSettingsChanged,
+  type TextlintWorkerLike,
+} from "@/lib/textlint";
 import { wikiImageBlocks } from "@/lib/editor-image-blocks";
 import { useRemoteEditorSync } from "@/lib/remote-editor-sync";
 import { requestRestore } from "@/lib/restore-version";
@@ -2069,6 +2074,13 @@ export function ArticleEditor({
     const dom = handleRef.current?.getContentDOM();
     return dom ? EditorView.findFromDOM(dom) : null;
   }, [handleRef]);
+
+  const textlintOverride = JSON.stringify(
+    textlintConfigOverride({ rules: textlintRules ?? {}, allow: textlintAllow }),
+  );
+  useEffect(() => {
+    getEditorView()?.dispatch({ effects: textlintSettingsChanged.of(null) });
+  }, [getEditorView, textlintOverride]);
 
   const updateImageJob = (jobId: string, patch: Partial<ImageUploadJobView>) => {
     setImageJobs((previous) =>
