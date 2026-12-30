@@ -4,7 +4,6 @@
 //
 // PoC 専用のテストリポジトリにだけ書き込む。本番の portfolio-content には向けない。
 // 秘密鍵・トークン・リポジトリ名は出力しない（このリポジトリは Public）。
-// 秘密鍵はファイルでなく環境変数で受け取る。1Password の `op run` から渡し、ディスクに置かないため。
 import { createPrivateKey } from "node:crypto";
 import { SignJWT } from "jose";
 
@@ -41,8 +40,6 @@ function redact(text) {
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-// ---- 認証 ----
-
 async function createAppJwt() {
   // GitHub が発行する鍵は PKCS#1 形式なので、jose の importPKCS8 ではなく node:crypto で読む。
   const key = createPrivateKey(env.privateKey);
@@ -64,7 +61,6 @@ async function createInstallationToken() {
     headers: appHeaders,
   });
 
-  // ADR-038 の初期権限に絞ったトークンで試す。App 側の権限が広くても、ここで狭める。
   const token = await fetchJson(`${API}/app/installations/${installation.body.id}/access_tokens`, {
     method: "POST",
     headers: appHeaders,
@@ -76,8 +72,6 @@ async function createInstallationToken() {
 
   return token.body.token;
 }
-
-// ---- API 呼び出し ----
 
 async function fetchJson(url, init) {
   const response = await fetch(url, init);
@@ -118,7 +112,6 @@ function createClient(token) {
       status: response.status,
       rateLimitUsed: Number(response.headers.get("x-ratelimit-used")),
       data: body.data,
-      // 拒否の理由を区別できるかを記録するため、HTTP ステータスも残す（調査メモの項目4）。
       errors: body.errors?.map((error) => ({
         httpStatus: response.status,
         type: error.type,
@@ -135,7 +128,6 @@ function createClient(token) {
     });
   }
 
-  // ref の確認は GraphQL と独立した REST で行い、updateRefs の成否表示だけに頼らない。
   async function readRef(name) {
     const response = await fetch(
       `${API}/repos/${env.owner}/${env.repo}/git/ref/${name.replace(/^refs\//, "")}`,
@@ -145,13 +137,11 @@ function createClient(token) {
     );
     if (response.status === 404) return null;
 
-    // 404 以外の失敗を「ref がない」と扱うと、削除を期待する検証が誤って通るため止める。
     if (!response.ok) {
       throw new Error(`GET ref ${name} -> ${response.status} ${redact(await response.text())}`);
     }
 
     const body = await response.json();
-    // 前方一致で別の ref が返ることがあるため、名前が一致するときだけ採用する。
     return !Array.isArray(body) && body.ref === name ? body.object.sha : null;
   }
 
@@ -164,8 +154,6 @@ const UPDATE_REFS = `
   }
 `;
 
-// ---- 検証の記録 ----
-
 function record(item, title, expected, actual, detail = {}) {
   const passed = JSON.stringify(expected) === JSON.stringify(actual);
   results.push({ item, title, passed, expected, actual, ...detail });
@@ -174,8 +162,6 @@ function record(item, title, expected, actual, detail = {}) {
     console.log(`     expected=${JSON.stringify(expected)} actual=${JSON.stringify(actual)}`);
   if (detail.errors) console.log(`     errors=${JSON.stringify(detail.errors)}`);
 }
-
-// ---- シナリオ ----
 
 async function main() {
   const token = await createInstallationToken();
@@ -224,8 +210,6 @@ async function main() {
   try {
     await runScenarios();
   } finally {
-    // 途中で失敗しても、この実行で作った main 以外の ref を消す。main はテストリポジトリなので進めたままにする。
-    // 1 件の失敗で残りを諦めたり、シナリオ側の元の例外を上書きしたりしないよう、ref ごとに失敗を報告して続ける。
     for (const name of [draft, other, history, historyPublish, historyStale]) {
       await deleteRefIfPresent(name).catch((error) => {
         console.error(`後片付けに失敗: ${name}: ${redact(error.message ?? error)}`);
@@ -247,7 +231,6 @@ async function main() {
   }
 
   async function runScenarios() {
-    // 基準3：Contents write + Metadata read のトークンで作成できるか。基準2：作成。
     let res = await updateRefs([{ name: draft, beforeOid: ZERO_OID, afterOid: mainOid }]);
     record(
       "基準2,3",
@@ -260,7 +243,6 @@ async function main() {
       },
     );
 
-    // 項目5：既存 ref に zero OID 条件で作成を送ると拒否される。
     const c1 = await createCommit(mainOid, "save 1");
     res = await updateRefs([{ name: draft, beforeOid: ZERO_OID, afterOid: c1 }]);
     record(
@@ -273,13 +255,11 @@ async function main() {
       },
     );
 
-    // 条件付き更新（自動保存）。
     res = await updateRefs([{ name: draft, beforeOid: mainOid, afterOid: c1 }]);
     record("項目3", "beforeOid 一致なら更新できる", c1, await github.readRef(draft), {
       errors: res.errors,
     });
 
-    // 古い beforeOid では拒否される。
     const c2 = await createCommit(c1, "save 2");
     res = await updateRefs([{ name: draft, beforeOid: mainOid, afterOid: c2 }]);
     record(
@@ -290,7 +270,6 @@ async function main() {
       { errors: res.errors },
     );
 
-    // 基準1：1 件でも条件が合わなければ、ほかの ref も変わらない。
     await updateRefs([{ name: other, beforeOid: ZERO_OID, afterOid: mainOid }]);
     res = await updateRefs([
       { name: draft, beforeOid: c1, afterOid: c2 },
@@ -308,7 +287,6 @@ async function main() {
       { errors: res.errors },
     );
 
-    // non fast-forward（force 省略）。
     res = await updateRefs([{ name: draft, beforeOid: c1, afterOid: mainOid }]);
     record(
       "項目3",
@@ -318,7 +296,6 @@ async function main() {
       { errors: res.errors },
     );
 
-    // 基準4：refs/heads/ の外に履歴用 ref を作成できるか。
     res = await updateRefs([{ name: history, beforeOid: ZERO_OID, afterOid: c1 }]);
     record(
       "基準4",
@@ -330,7 +307,6 @@ async function main() {
       },
     );
 
-    // 項目17：同じ beforeOid の更新を同時に送ると、片方だけ成功する。
     const c3a = await createCommit(c1, "device A");
     const c3b = await createCommit(c1, "device B");
     const [resA, resB] = await Promise.all([
@@ -358,8 +334,6 @@ async function main() {
     );
     const draftHead = afterRace;
 
-    // 公開：main を進め、履歴 ref を作り、下書きを消す 3 件を 1 回で送る（ADR-040, ADR-045）。
-    // 失敗ケースを先に試す。直前に下書きが進んでいたら、3 件とも変わらない。
     const publishCommit = await createCommit(mainOid, "publish");
     const draftAdvanced = await createCommit(draftHead, "save after publish prepared");
     await updateRefs([{ name: draft, beforeOid: draftHead, afterOid: draftAdvanced }]);
@@ -382,7 +356,6 @@ async function main() {
       { errors: res.errors },
     );
 
-    // 成功ケース。基準2：同じ呼び出しで下書きを削除できる（項目6：force なし）。
     res = await updateRefs([
       { name: "refs/heads/main", beforeOid: mainOid, afterOid: publishCommit },
       { name: historyPublish, beforeOid: ZERO_OID, afterOid: draftAdvanced },
@@ -400,8 +373,6 @@ async function main() {
       { errors: res.errors, rateLimitUsed: res.rateLimitUsed },
     );
 
-    // 項目19：削除後に同じ名前・同じ OID で作り直すと、古い公開準備の条件が一致してしまう。
-    // main は動かさず、旧世代向けの「履歴確保＋下書き削除」が新世代の下書きに通ってしまうかを見る。
     res = await updateRefs([{ name: draft, beforeOid: ZERO_OID, afterOid: draftAdvanced }]);
     record(
       "項目19",
