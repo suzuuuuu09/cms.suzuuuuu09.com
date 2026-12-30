@@ -442,4 +442,34 @@ describe("textlint warnings in the editor (ADR-078)", () => {
     expect(merges.length).toBeGreaterThan(0);
     expect(merges[0]).toEqual({ command: "merge-config", textlintrc: { rules } });
   }, 15_000);
+
+  it("clears an old warning once an allowed phrase arrives, without any typing", async () => {
+    const id = "blog/textlint-late-settings.md";
+    await clearUnsyncedChange(id);
+    const { client } = createFakeClient(async () =>
+      expect.unreachable("nothing was edited, so nothing may be saved"),
+    );
+    const createWorker = () => {
+      const worker: FakeWorker = new FakeWorker((request, reply) => {
+        const allowed = JSON.stringify(worker.mergeConfigRequests()).includes("可もなく不可もなく");
+        reply(lintResult(request.id, allowed ? [] : [ruleMessage([6, 7])]));
+      });
+      return worker;
+    };
+    const props = {
+      articleId: id,
+      articleType: "blog" as const,
+      remote: makeDoc({ id, body: "可もなく不可もなくって感じ。\n" }),
+      client,
+      syncTimings: FAST_TIMINGS,
+      textlintCreateWorker: createWorker,
+    };
+
+    const { view, rerender } = await mountEditor(props);
+    await waitFor(() => diagnosticsOf(view).length === 1, "warning before the settings load");
+
+    await rerender({ ...props, textlintRules: {}, textlintAllow: ["可もなく不可もなく"] });
+
+    await waitFor(() => diagnosticsOf(view).length === 0, "warning cleared by the settings");
+  }, 15_000);
 });

@@ -1,6 +1,6 @@
 import { textlintConfigOverride } from "@cms/api-contract/schemas";
 import { type Diagnostic, linter } from "@codemirror/lint";
-import type { Extension } from "@codemirror/state";
+import { type Extension, StateEffect } from "@codemirror/state";
 import { EditorView, ViewPlugin } from "@codemirror/view";
 
 // Browser textlint (ADR-078, R-11): the whole body goes to the generated
@@ -11,6 +11,9 @@ import { EditorView, ViewPlugin } from "@codemirror/view";
 
 /** Synced rule overrides, as stored in `settings.textlint.rules`. */
 export type TextlintRules = Record<string, boolean | Record<string, unknown>>;
+
+/** Dispatched when the synced settings change, so shown warnings are checked again. */
+export const textlintSettingsChanged = StateEffect.define<null>();
 
 /** The slice of the Worker API this extension needs, so tests can fake it. */
 export interface TextlintWorkerLike {
@@ -276,5 +279,14 @@ export function textlintExtension(options: TextlintExtensionOptions): Extension 
     },
   }));
 
-  return [linter(lintSource, { delay: 1000 }), cleanup];
+  return [
+    linter(lintSource, {
+      delay: 1000,
+      needsRefresh: (update) =>
+        update.transactions.some((tr) =>
+          tr.effects.some((effect) => effect.is(textlintSettingsChanged)),
+        ),
+    }),
+    cleanup,
+  ];
 }
