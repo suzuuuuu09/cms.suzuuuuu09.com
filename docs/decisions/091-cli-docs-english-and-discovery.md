@@ -4,6 +4,8 @@
 
 Accepted
 
+> 注記：ヘルプを日本語のままにする点は、[ADR-120](120-cli-help-in-english.md) が置き換える。それ以外は本ADRが現行である。
+
 ## Date
 
 2026-12-11
