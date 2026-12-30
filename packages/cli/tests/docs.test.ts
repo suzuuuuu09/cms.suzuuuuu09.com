@@ -158,16 +158,14 @@ describe("bundled docs", () => {
 
     const top = await cms("--help");
     expect(top.exitCode).toBe(0);
-    expect(top.stdout).toContain(
-      "詳細な使い方とエージェント向けの説明は cms docs list にあります。",
-    );
+    expect(top.stdout).toContain("See cms docs list for detailed usage and guidance for agents.");
     expect(top.stdout).toContain("cms docs list");
     expect(top.stdout).toContain("cms docs show <topic>");
     expect(top.stdout).toContain("cms article lint <id>");
     expect(top.stdout).toContain("--version");
 
-    expect((await cms("docs", "list", "--help")).stdout).toContain("使い方: cms docs list");
-    expect((await cms("docs", "show", "--help")).stdout).toContain("使い方: cms docs show <topic>");
+    expect((await cms("docs", "list", "--help")).stdout).toContain("Usage: cms docs list");
+    expect((await cms("docs", "show", "--help")).stdout).toContain("Usage: cms docs show <topic>");
 
     const links: [string[], string][] = [
       [["article", "list"], "article"],
@@ -183,7 +181,7 @@ describe("bundled docs", () => {
     for (const [argv, topic] of links) {
       const help = await cms(...argv, "--help");
       expect(help.exitCode).toBe(0);
-      expect(help.stdout).toContain(`詳細: cms docs show ${topic}`);
+      expect(help.stdout).toContain(`Details: cms docs show ${topic}`);
     }
 
     expectNoConnection();
