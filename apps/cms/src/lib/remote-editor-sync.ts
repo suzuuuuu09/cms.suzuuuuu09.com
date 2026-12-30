@@ -32,8 +32,6 @@ function applyMinimalBodyPatch(view: EditorView, nextBody: string) {
     suffix += 1;
   }
 
-  // Never cut between the halves of a surrogate pair (emoji sharing a high
-  // surrogate), or the patch would leave a lone surrogate in the document.
   if (prefix > 0 && isHighSurrogate(current.charCodeAt(prefix - 1))) {
     prefix -= 1;
   }
@@ -48,21 +46,13 @@ function applyMinimalBodyPatch(view: EditorView, nextBody: string) {
       to: current.length - suffix,
       insert: nextBody.slice(prefix, nextBody.length - suffix),
     },
-    // Undo must not revert another device's change and save that as a local edit.
     annotations: Transaction.addToHistory.of(false),
   });
   view.scrollDOM.scrollTop = scrollTop;
 }
 
-/**
- * Keeps the CodeMirror view mounted during remote refreshes, defers remote
- * work while an IME composition is active, and suppresses onMarkdownChange
- * echoes of remote patches.
- */
 export function useRemoteEditorSync() {
   const editorViewRef = useRef<EditorView | null>(null);
-  // Every deferred task runs, in order: each one reads the latest state when
-  // it runs, but a discard's body patch and a later merge are not the same work.
   const deferredTasksRef = useRef<Array<() => void>>([]);
   const applyingRemoteRef = useRef(false);
   const compositionCheckRef = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -88,11 +78,6 @@ export function useRemoteEditorSync() {
   const flushRef = useRef(flushDeferredTasks);
   flushRef.current = flushDeferredTasks;
 
-  /**
-   * Runs remote work that reads and rewrites the editor text once no
-   * composition is active. Running it mid-composition would compute from
-   * text the IME is about to replace and drop what the user is converting.
-   */
   const runWhenNotComposing = useCallback((task: () => void) => {
     deferredTasksRef.current.push(task);
     flushRef.current();

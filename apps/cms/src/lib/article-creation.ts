@@ -3,10 +3,6 @@ import type { CmsErrorCode, CreatableArticleType } from "@cms/api-contract/schem
 export const SLUG_FORMAT_MESSAGE =
   "slug は半角英小文字・数字と、間に挟む1つのハイフンだけで指定してください。";
 
-/**
- * Separates creation rejection reasons because a used slug needs a new slug,
- * whereas an existing file may be the article to open instead.
- */
 export function describeCreateError(
   code: CmsErrorCode | undefined,
   type: CreatableArticleType,

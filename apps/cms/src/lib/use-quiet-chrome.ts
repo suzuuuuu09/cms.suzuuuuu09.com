@@ -1,10 +1,7 @@
 import { type RefObject, useEffect } from "react";
 
-// ADR-100: only where a mouse or trackpad can bring the chrome back. On a
-// touch screen nothing would, so the header stays put there.
 const FINE_POINTER_QUERY = "(hover: hover) and (pointer: fine)";
 const TYPING_ATTRIBUTE = "data-quiet-typing";
-// A twitch of the hand while typing should not bring the header back.
 const POINTER_DISTANCE = 6;
 
 function isTypingKey(event: KeyboardEvent): boolean {
@@ -23,13 +20,6 @@ function isTypingKey(event: KeyboardEvent): boolean {
   );
 }
 
-/**
- * While text is typed into the article (`.article-scroll`), marks the root
- * with data-quiet-typing so the CSS can fade the page chrome
- * (`.quiet-chrome`) out of the way; a pointer move, or focus landing outside
- * the article, brings it straight back. The attribute is set on the DOM, not
- * in React state, so typing never re-renders the page.
- */
 export function useQuietChrome(rootRef: RefObject<HTMLElement | null>) {
   useEffect(() => {
     const root = rootRef.current;

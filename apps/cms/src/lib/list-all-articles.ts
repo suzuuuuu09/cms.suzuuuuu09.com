@@ -3,8 +3,6 @@ import type { ArticleListItem } from "@cms/api-contract/schemas";
 import { formatApiErrorDisplay } from "./api-error-display";
 import { ApiResponseError, parseApiErrorResponse } from "./sync-polling";
 
-// The API pages its results, so the cursor is followed to the end; otherwise
-// articles past the first page could never be opened from the list.
 export async function listAllArticles(
   client: CmsRpcClient,
   { removed = false } = {},

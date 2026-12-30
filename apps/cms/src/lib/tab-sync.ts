@@ -27,7 +27,6 @@ function makeTabId(): string {
     : `tab-${Math.random().toString(36).slice(2)}`;
 }
 
-/** Coordinates open tabs in the same browser so unsynced typing does not collide silently. */
 export function createTabSync(onMessage: (message: TabSyncMessage) => void): TabSyncClient {
   const tabId = makeTabId();
   if (typeof BroadcastChannel === "undefined") {

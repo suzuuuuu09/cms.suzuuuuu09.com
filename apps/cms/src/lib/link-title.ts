@@ -2,19 +2,11 @@ import { type Extension, Prec } from "@codemirror/state";
 import { EditorView, ViewPlugin } from "@codemirror/view";
 import { isInCode } from "@/lib/markdown-commands";
 
-// URL paste/drop title fetching (ADR-076, R-16, the Auto Link Title
-// behaviour): a lone pasted http(s) URL is inserted as-is first, then
-// replaced by `[title](url)` once the server answers. Keeping the URL in
-// place while fetching means a failure or an edit needs no undo machinery.
-
-// `[title](url)` with the title's `\`, `[` and `]` escaped so the fetched
-// text cannot break out of the link text.
 export function markdownLink(title: string, url: string): string {
   const escaped = title.replace(/\\/g, "\\\\").replace(/\[/g, "\\[").replace(/\]/g, "\\]");
   return `[${escaped}](${url})`;
 }
 
-/** The trimmed text when it is exactly one whitespace-free http(s) URL. */
 function singleHttpUrl(text: string): string | null {
   const trimmed = text.trim();
   if (trimmed === "" || /\s/.test(trimmed)) {
@@ -63,7 +55,6 @@ function safeGetData(dataTransfer: DataTransferLike, format: string): string | n
   }
 }
 
-/** A URL range awaiting its title, mapped through edits made meanwhile. */
 interface LinkTitleTracker {
   from: number;
   to: number;
@@ -72,16 +63,8 @@ interface LinkTitleTracker {
 
 export type LinkTitleResolver = (url: string) => Promise<string | null>;
 
-/**
- * Paste and drop of a lone URL become a Markdown link once the title is
- * known (ADR-076). Ctrl/Cmd+Shift+V pastes plain, as does pasting inside
- * code or right after `](` or `<`; anything that is not handled returns
- * false so the editor's default paste/drop keeps working. Image files are
- * left to `imagePasteDropExtension`, which runs at higher precedence.
- */
 export function linkTitlePasteExtension(resolveTitle: LinkTitleResolver): Extension {
   const trackers: LinkTitleTracker[] = [];
-  // Set by a Ctrl/Cmd+Shift+V keydown and consumed by the next paste.
   let plainPaste = false;
 
   function forget(tracker: LinkTitleTracker): void {
@@ -128,8 +111,6 @@ export function linkTitlePasteExtension(resolveTitle: LinkTitleResolver): Extens
         return;
       }
       try {
-        // Only an untouched URL is replaced: if the user edited or deleted
-        // it while the title was in flight, their text stays as it is.
         if (view.state.sliceDoc(tracker.from, tracker.to) !== url) {
           return;
         }
@@ -137,9 +118,7 @@ export function linkTitlePasteExtension(resolveTitle: LinkTitleResolver): Extens
           changes: { from: tracker.from, to: tracker.to, insert: markdownLink(title, url) },
           userEvent: "input",
         });
-      } catch {
-        // The view is gone (editor unmounted while fetching); nothing to do.
-      }
+      } catch {}
     })();
 
     return true;
@@ -221,8 +200,6 @@ export function linkTitlePasteExtension(resolveTitle: LinkTitleResolver): Extens
           return false;
         }
         event.preventDefault();
-        // Not "handled": text drags inside the editor also carry text/plain,
-        // and the editor's own dragover (drop cursor) must still run.
         return false;
       },
     }),

@@ -110,9 +110,6 @@ type TextlintRulesParseResult =
   | { rules: CmsSettings["textlint"]["rules"]; error: null }
   | { rules: null; error: string };
 
-// Field errors are built from the shared schema's issues (their params
-// name the kind of violation), so the dialog and the server reject exactly
-// the same overrides (ADR-073).
 function textlintIssueMessage(issue: ZodIssue): string {
   const params = (issue as ZodIssue & { params?: Record<string, unknown> }).params;
   switch (params?.kind) {
@@ -129,8 +126,6 @@ function textlintIssueMessage(issue: ZodIssue): string {
   }
 }
 
-// Parses the textarea before a candidate is built, so a bad override is
-// reported against the textlint field instead of failing the whole schema.
 export function parseTextlintRules(text: string): TextlintRulesParseResult {
   let parsed: unknown;
   try {
@@ -160,8 +155,6 @@ export function validateSettings(
   }
   const errors: FieldErrors = {};
   for (const issue of parsed.error.issues) {
-    // Textlint issues sit at ["textlint", "rules", ...], so path[1] alone
-    // would not name a form field; their message comes from the issue too.
     if (issue.path[0] === "textlint" && issue.path[1] === "allow") {
       errors.textlintAllow = FIELD_MESSAGES.textlintAllow;
       continue;
@@ -217,15 +210,12 @@ export function textlintDiffLines(
   latest: CmsSettings["textlint"]["rules"],
   mine: CmsSettings["textlint"]["rules"] | null,
 ): string[] {
-  // An unreadable textarea (mid-edit or invalid) must not look like "no
-  // difference": say comparison is impossible instead of dropping the line.
   if (!mine) {
     return [`${FIELD_LABELS.textlintRules}: 入力が不正なため比較できません`];
   }
   if (JSON.stringify(latest) === JSON.stringify(mine)) {
     return [];
   }
-  // Compact JSON keeps the whole override on the single diff line.
   return [
     `${FIELD_LABELS.textlintRules}: 最新 ${JSON.stringify(latest)} / 自分 ${JSON.stringify(mine)}`,
   ];
