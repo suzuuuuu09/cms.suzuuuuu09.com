@@ -1040,6 +1040,7 @@ describe("article history on GitHub", () => {
       removed: true,
       query: "last",
       status: "published",
+      hasDraft: true,
       tag: "unused",
       limit: 20,
     });

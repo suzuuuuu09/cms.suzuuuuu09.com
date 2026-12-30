@@ -41,6 +41,7 @@ import {
   findBacklinks,
   frontmatterForRestore,
   listPage,
+  listRemovedPage,
   type NewArticle,
   newDraftDocument,
   noDraft,
@@ -377,12 +378,7 @@ export function createMockArticleHandlers(options: MockArticleStoreOptions = {})
       query: ListArticlesQuery,
     ): Promise<{ items: ArticleListItem[]; meta: ListArticlesMeta }> {
       if (query.removed) {
-        return listPage(removedDocuments(), {
-          ...query,
-          status: undefined,
-          hasDraft: undefined,
-          tag: undefined,
-        });
+        return listRemovedPage(removedDocuments(), query);
       }
       return listPage(currentDocuments(), query);
     },

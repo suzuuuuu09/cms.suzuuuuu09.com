@@ -251,7 +251,6 @@ async function decodeBody(read: () => Promise<Uint8Array>): Promise<string> {
   }
 }
 
-// Same rule as the Web's manual save (ADR-075); the saved body comes back in the output.
 function formatForSave(body: string): string {
   return formatBody(body.replace(/\r\n/g, "\n")).text;
 }

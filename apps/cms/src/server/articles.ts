@@ -88,6 +88,10 @@ export function listPage(
   };
 }
 
+export function listRemovedPage(docs: ArticleDocument[], query: ListArticlesQuery) {
+  return listPage(docs, { ...query, status: undefined, hasDraft: undefined, tag: undefined });
+}
+
 export function findBacklinks(docs: ArticleDocument[], target: ArticleDocument): ArticleSummary[] {
   const targetPath = publicPathOf(target);
   if (!targetPath) {
