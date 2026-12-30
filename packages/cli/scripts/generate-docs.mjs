@@ -1,23 +1,17 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
-// The order here is the order `cms docs list` prints. Add a topic by adding
-// its Markdown file under docs/ and a line here, then regenerate.
 const TOPICS = ["authentication", "article", "image", "error-handling", "agent-safety"];
 
 const packageDir = join(import.meta.dirname, "..");
 
 // vp pack (tsdown/rolldown) has no `?raw` import, so the Markdown bodies are
-// baked into a TS module instead. The .md files stay the only source to edit;
-// tests compare the generated bodies against them, so a stale module fails.
+// baked into a TS module instead.
 function asTemplateLiteral(text) {
   const escaped = text.replace(/\\/g, "\\\\").replace(/`/g, "\\`").replace(/\$\{/g, "\\${");
   return `\`${escaped}\``;
 }
 
-// Each doc starts with a leading --- block holding only a `description:`
-// line, so `cms docs list` can show when to read each topic without printing
-// the whole body. No YAML dependency is needed for that single line.
 function splitFrontmatter(topic, text) {
   if (!text.startsWith("---\n")) {
     throw new Error(`docs/${topic}.md: missing description frontmatter`);
@@ -48,8 +42,6 @@ const entries = await Promise.all(
       topic,
       await readFile(join(packageDir, "docs", `${topic}.md`), "utf8"),
     );
-    // Written in the shape `vp fmt` produces, so regenerating before a build
-    // does not leave a formatting diff behind.
     return `  [\n    "${topic}",\n    ${JSON.stringify(description)},\n    ${asTemplateLiteral(body)},\n  ],`;
   }),
 );

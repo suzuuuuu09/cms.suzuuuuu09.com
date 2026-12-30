@@ -10,9 +10,6 @@ import { createTextlintLinter } from "./textlint";
 const argv = process.argv.slice(2);
 const runningUnderBun = (globalThis as { Bun?: unknown }).Bun !== undefined;
 
-// Only `image upload` needs Bun (ADR-077); the rest of the CLI stays on
-// Node. The command is parsed on Node first, so --help and usage errors
-// exit 0/2 here without Bun, and only a validated upload is restarted.
 const bunPlan = runningUnderBun ? undefined : imageUploadNeedsBun(argv, process.env);
 
 if (bunPlan?.needsBun) {
@@ -42,8 +39,6 @@ if (bunPlan?.needsBun) {
     login,
     logout,
     readStdin: () => buffer(process.stdin),
-    // Resolved lazily per lint call, so other commands start fine without
-    // the generated worker files (ADR-081).
     lintText: createTextlintLinter(process.env),
     checkLocalTools: () => checkLocalTools(process.env),
     stdout: (text) => process.stdout.write(text),

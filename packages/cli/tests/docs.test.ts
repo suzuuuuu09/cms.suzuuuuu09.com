@@ -112,8 +112,6 @@ describe("bundled docs", () => {
       expect(file.trim()).not.toBe("");
       const shown = await data("docs", "show", topic);
       expect(shown.topic).toBe(topic);
-      // The embedded body is the file on disk minus its frontmatter, so
-      // docs.ts cannot go stale silently.
       expect(file.replace(/^---\n[\s\S]*?\n---\n/, "")).not.toBe(file);
       expect(shown.body).toBe(file.replace(/^---\n[\s\S]*?\n---\n/, ""));
     }

@@ -24,7 +24,6 @@ afterEach(async () => {
   await rm(dir, { recursive: true });
 });
 
-/** The real API routes over the mock store, with every request arriving as the CLI. */
 function setup(
   overrides: Partial<CliDeps> = {},
   handlers: CmsApiHandlers = createMockArticleHandlers(),
@@ -491,7 +490,6 @@ describe("command line", () => {
   it("only accepts --json as a top-level token for an unknown command", async () => {
     const { cms } = setup();
 
-    // `--json` after --title can only be that option's value here.
     const asValue = await cms("foo", "--title", "--json");
     expect(asValue.exitCode).toBe(2);
     expect(asValue.stdout).toBe("");
@@ -525,7 +523,6 @@ describe("image upload Bun restart decision", () => {
         {},
       ),
     ).toEqual({ needsBun: true, json: true });
-    // `--json` as an option value is not JSON mode.
     expect(imageUploadNeedsBun(["image", "upload", "photo.png", "--article=--json"], {})).toEqual({
       needsBun: true,
       json: false,
@@ -685,8 +682,6 @@ describe("auth login timeout", () => {
 
   it("escalates to SIGKILL when cloudflared ignores SIGTERM", async () => {
     const pidFile = join(dir, "cloudflared.pid");
-    // A shell fake starts fast enough that its SIGTERM trap is installed
-    // long before the 1s deadline below, even under parallel test load.
     await writeFile(
       join(dir, "cloudflared"),
       [
@@ -705,8 +700,6 @@ describe("auth login timeout", () => {
     let pid: number | undefined;
     try {
       const pending = login("https://cms-cli.example.com", AbortSignal.timeout(1000));
-      // The fake writes its pid only after installing the SIGTERM handler,
-      // so waiting for the file proves the deadline will exercise escalation.
       for (let attempt = 0; pid === undefined && attempt < 200; attempt++) {
         pid = Number(await readFile(pidFile, "utf8").catch(() => "")) || undefined;
         if (pid === undefined) {
@@ -732,9 +725,7 @@ describe("auth login timeout", () => {
       if (pid !== undefined) {
         try {
           process.kill(pid, "SIGKILL");
-        } catch {
-          // Already gone.
-        }
+        } catch {}
       }
       process.env.PATH = originalPath;
       delete process.env.FAKE_CLOUDFLARED_PID_FILE;
@@ -985,7 +976,6 @@ describe("uploading an image", () => {
       exitCode: 1,
       code: "PAYLOAD_TOO_LARGE",
     });
-    // Only the settings read went out; nothing was uploaded.
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(storedKeys()).toEqual([]);
   });
@@ -1123,7 +1113,6 @@ describe("linting an article", () => {
     const result = await cms("article", "lint", "--file", file);
 
     expect(result.exitCode).toBe(0);
-    // No CJK spacing is applied before linting, unlike a save.
     expect(calls[0]?.text).toBe("日本語APIです。\n");
     const urls = fetchMock.mock.calls.map(([input]) => new Request(input as RequestInfo).url);
     expect(urls).toHaveLength(1);
@@ -1262,7 +1251,6 @@ describe("logout", () => {
     await logout(origin, redirect, signal, dir);
 
     expect((await readdir(dir)).sort()).toEqual(others.sort());
-    // Following the redirect would hide the team host that names the token file.
     expect(redirect).toHaveBeenCalledWith(
       origin,
       expect.objectContaining({ method: "HEAD", redirect: "manual" }),
