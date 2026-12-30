@@ -814,9 +814,12 @@ export function ArticleEditor({
 
   const wikiImageExtension = useMemo(() => wikiImageBlocks(), []);
 
-  // The readOnly prop stops keyboard input, but programmatic
+  // ADR-086 Decision 2: while another tab edits, this tab's document must not
+  // change at all. The readOnly prop stops keyboard input, but programmatic
   // dispatches (toolbar commands, paste handlers) would still land, so user
-  // transactions are filtered out here.
+  // transactions are filtered out here. Remote patches are marked
+  // addToHistory=false by useRemoteEditorSync and must still land, or the
+  // editor would keep showing the pre-lock remote text after unlocking.
   const otherTabEditBlockExtension = useMemo(
     () =>
       EditorState.transactionFilter.of((tr) => {
