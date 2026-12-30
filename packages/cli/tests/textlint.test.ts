@@ -259,6 +259,18 @@ describe("running a worker file", () => {
     expect(rules).toEqual({ "preset-ai-words-ja": false });
   });
 
+  it("sends the allowed phrases even when no rule is overridden", async () => {
+    const workerFile = await writeFakeWorker();
+
+    const messages = await runTextlintWorkerFile(workerFile, {
+      text: "文章です。",
+      rules: {},
+      allow: ["可もなく不可もなく"],
+    });
+
+    expect(messages[0]?.message).toContain("可もなく不可もなく");
+  });
+
   it("fails with TEXTLINT_FAILED when the worker reports an error", async () => {
     const workerFile = await writeFakeWorker();
 

@@ -149,6 +149,32 @@ export const textlintRulesSchema = z
   .record(z.string(), z.union([z.boolean(), z.record(z.string(), z.unknown())]))
   .superRefine(validateTextlintRules);
 
+// The allowlist filter reads "/.../" as a regular expression, and a broken one
+// stops every rule, so only plain single-line phrases are accepted.
+export const textlintAllowSchema = z.array(z.string().regex(/^(?![/\s]).*\S$/));
+
+/**
+ * The config layered over the generated worker's defaults, or null when there
+ * is nothing to override. Overriding a filter replaces its options, so the
+ * bundled patterns are repeated here.
+ */
+export function textlintConfigOverride({ rules, allow = [] }: CmsSettings["textlint"]) {
+  if (Object.keys(rules).length === 0 && allow.length === 0) {
+    return null;
+  }
+
+  return {
+    rules,
+    ...(allow.length > 0
+      ? {
+          filters: {
+            allowlist: { allow: [...textlintrcJson.filters.allowlist.allow, ...allow] },
+          },
+        }
+      : {}),
+  };
+}
+
 export const SETTINGS_SCHEMA_VERSION = 1 as const;
 export const SETTINGS_BRANCH_REF = "refs/heads/cms/settings" as const;
 export const SETTINGS_FILE_PATH = "settings.json" as const;
@@ -178,6 +204,8 @@ export const cmsSettingsSchema = z
     textlint: z
       .object({
         rules: textlintRulesSchema,
+        // Optional: settings saved before ADR-119 do not have it.
+        allow: textlintAllowSchema.optional(),
       })
       .strict(),
   })

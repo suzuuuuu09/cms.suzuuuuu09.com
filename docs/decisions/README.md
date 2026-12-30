@@ -80,6 +80,7 @@
 | [109](109-search-article-bodies.md) | 記事の検索で本文も対象にする（一覧APIが読み込み済みの本文を Web へ渡してブラウザ内で検索し、GitHub API の呼び出しは増やさない。本文だけの一致は後に並べる） | Accepted |
 | [110](110-sweep-by-durable-object-alarm.md) | 公開コピーの掃除を Cron Trigger ではなく Durable Object のアラームで実行する（Cron があると CI のデプロイが止まるため。翌日の分を先に入れ、失敗しても止まらない。ADR-108 の「実行」を置き換え） | Accepted |
 | [111](111-editor-requires-header-slots.md) | 記事エディターはヘッダーの差し込み先を必須にし、従来の操作行をなくす（本番の画面は変えず、テストも本番と同じ差し込み口で描画する。ADR-100 の「差し込み口なしなら従来の操作行を出す」を置き換え） | Accepted |
+| [119](119-allowed-phrases-in-settings.md) | 校正から除外する語句を設定画面で足せるようにする（`textlint.allow` を Web と CLI の校正に使う。正規表現は受け付けない） | Accepted |
 
 ## 過去のADR（統合済み）
 

@@ -30,6 +30,9 @@ import {
   imageFromForm,
   latestFromDetails,
   parseTextlintRules,
+  textlintAllowDiffLines,
+  textlintAllowFrom,
+  textlintAllowTextFrom,
   textlintDiffLines,
   textlintRulesTextFrom,
   type VideoForm,
@@ -55,6 +58,7 @@ const ERROR_FIELD_LABELS: ReadonlyArray<readonly [keyof FieldErrors, string]> = 
   ["audioBitrateKbps", "音声ビットレート"],
   ["maxEdgePx", "幅・高さの上限"],
   ["maxFps", "最大fps"],
+  ["textlintAllow", "校正から除外する語句"],
   ["textlintRules", "textlintのルール"],
 ];
 
@@ -87,12 +91,16 @@ export function SettingsDialog({ client, onSettingsChange }: SettingsDialogProps
   const audioBitrateId = `${uid}-audio-bitrate`;
   const maxEdgeId = `${uid}-max-edge`;
   const maxFpsId = `${uid}-max-fps`;
+  const textlintAllowId = `${uid}-textlint-allow`;
   const textlintRulesId = `${uid}-textlint-rules`;
 
   const [loaded, setLoaded] = useState<SettingsDocument | null>(null);
   const [form, setForm] = useState<ImageForm>(() => formFromImage(DEFAULT_CMS_SETTINGS.image));
   const [videoForm, setVideoForm] = useState<VideoForm>(() =>
     formFromVideo(DEFAULT_CMS_SETTINGS.video),
+  );
+  const [textlintAllowText, setTextlintAllowText] = useState(() =>
+    textlintAllowTextFrom(DEFAULT_CMS_SETTINGS.textlint.allow),
   );
   const [textlintRulesText, setTextlintRulesText] = useState(() =>
     textlintRulesTextFrom(DEFAULT_CMS_SETTINGS.textlint.rules),
@@ -136,6 +144,7 @@ export function SettingsDialog({ client, onSettingsChange }: SettingsDialogProps
       setLoaded(parsed.data);
       setForm(formFromImage(parsed.data.settings.image));
       setVideoForm(formFromVideo(parsed.data.settings.video));
+      setTextlintAllowText(textlintAllowTextFrom(parsed.data.settings.textlint.allow));
       setTextlintRulesText(textlintRulesTextFrom(parsed.data.settings.textlint.rules));
       onSettingsChange?.(parsed.data);
     } catch {
@@ -163,13 +172,16 @@ export function SettingsDialog({ client, onSettingsChange }: SettingsDialogProps
     base: CmsSettings,
     textlintRules: CmsSettings["textlint"]["rules"],
   ): CmsSettings => {
+    const allow = textlintAllowFrom(textlintAllowText);
+
     // The form supplies image, video and the parsed textlint override; the
     // base only carries the fixed formats and schema version through.
     return {
       ...base,
       image: imageFromForm(form, base.image),
       video: videoFromForm(videoForm, base.video),
-      textlint: { rules: textlintRules },
+      // An empty list is left out so a CLI from before ADR-119 still reads it.
+      textlint: { rules: textlintRules, ...(allow.length > 0 ? { allow } : {}) },
     };
   };
 
@@ -203,6 +215,7 @@ export function SettingsDialog({ client, onSettingsChange }: SettingsDialogProps
       setLoaded(document);
       setForm(formFromImage(document.settings.image));
       setVideoForm(formFromVideo(document.settings.video));
+      setTextlintAllowText(textlintAllowTextFrom(document.settings.textlint.allow));
       setTextlintRulesText(textlintRulesTextFrom(document.settings.textlint.rules));
       setConflict(null);
       setFieldErrors({});
@@ -267,6 +280,7 @@ export function SettingsDialog({ client, onSettingsChange }: SettingsDialogProps
     setLoaded(latest);
     setForm(formFromImage(latest.settings.image));
     setVideoForm(formFromVideo(latest.settings.video));
+    setTextlintAllowText(textlintAllowTextFrom(latest.settings.textlint.allow));
     setTextlintRulesText(textlintRulesTextFrom(latest.settings.textlint.rules));
     setConflict(null);
     setFieldErrors({});
@@ -278,6 +292,7 @@ export function SettingsDialog({ client, onSettingsChange }: SettingsDialogProps
   const handleReset = () => {
     setForm(formFromImage(DEFAULT_CMS_SETTINGS.image));
     setVideoForm(formFromVideo(DEFAULT_CMS_SETTINGS.video));
+    setTextlintAllowText(textlintAllowTextFrom(DEFAULT_CMS_SETTINGS.textlint.allow));
     setTextlintRulesText(textlintRulesTextFrom(DEFAULT_CMS_SETTINGS.textlint.rules));
     setFieldErrors({});
     setSaved(false);
@@ -294,6 +309,7 @@ export function SettingsDialog({ client, onSettingsChange }: SettingsDialogProps
       videoForm.audioBitrateKbps !== String(loaded.settings.video.audioBitrateKbps) ||
       videoForm.maxEdgePx !== String(loaded.settings.video.maxEdgePx) ||
       videoForm.maxFps !== String(loaded.settings.video.maxFps) ||
+      textlintAllowText !== textlintAllowTextFrom(loaded.settings.textlint.allow) ||
       textlintRulesText !== textlintRulesTextFrom(loaded.settings.textlint.rules));
 
   const requestClose = () => {
@@ -322,6 +338,10 @@ export function SettingsDialog({ client, onSettingsChange }: SettingsDialogProps
       ? [
           ...imageDiffLines(conflict.settings.image, mineImage),
           ...videoDiffLines(conflict.settings.video, mineVideo),
+          ...textlintAllowDiffLines(
+            conflict.settings.textlint.allow,
+            textlintAllowFrom(textlintAllowText),
+          ),
           ...textlintDiffLines(conflict.settings.textlint.rules, mineTextlint),
         ]
       : [];
@@ -572,6 +592,34 @@ export function SettingsDialog({ client, onSettingsChange }: SettingsDialogProps
               </div>
 
               <h3 className="text-sm font-semibold">textlint</h3>
+
+              <div className="flex flex-col gap-1">
+                <label htmlFor={textlintAllowId} className={FIELD_LABEL_CLASS}>
+                  校正から除外する語句
+                </label>
+                <p id={`${textlintAllowId}-description`} className={FIELD_HINT_CLASS}>
+                  1行に1つずつ書きます。その語句の中への指摘だけを消します。
+                </p>
+                <textarea
+                  id={textlintAllowId}
+                  rows={3}
+                  spellCheck={false}
+                  value={textlintAllowText}
+                  disabled={settingsDisabled}
+                  aria-describedby={
+                    fieldErrors.textlintAllow
+                      ? `${textlintAllowId}-error`
+                      : `${textlintAllowId}-description`
+                  }
+                  onChange={(event) => setTextlintAllowText(event.target.value)}
+                  className={FIELD_CLASS}
+                />
+                {fieldErrors.textlintAllow && (
+                  <p id={`${textlintAllowId}-error`} className={FIELD_ERROR_CLASS}>
+                    {fieldErrors.textlintAllow}
+                  </p>
+                )}
+              </div>
 
               <div className="flex flex-col gap-1">
                 <label htmlFor={textlintRulesId} className={FIELD_LABEL_CLASS}>

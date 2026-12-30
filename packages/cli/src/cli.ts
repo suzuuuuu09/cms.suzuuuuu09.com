@@ -450,7 +450,7 @@ async function lintArticle(args: string[], connect: () => Api, deps: CliDeps): P
     );
   }
 
-  const messages = await lintText({ text: body, rules: settings.data.textlint.rules });
+  const messages = await lintText({ text: body, ...settings.data.textlint });
   const human =
     messages.length === 0
       ? "指摘はありません"

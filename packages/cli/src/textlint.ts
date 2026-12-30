@@ -4,6 +4,7 @@ import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Worker } from "node:worker_threads";
+import { textlintConfigOverride } from "@cms/api-contract/schemas";
 import { CliError } from "./errors";
 
 // Local textlint for `cms article lint` (ADR-081): the same worker the Web
@@ -28,6 +29,8 @@ export type TextlintRules = Record<string, boolean | Record<string, unknown>>;
 export interface LintTextInput {
   text: string;
   rules: TextlintRules;
+  /** Phrases the warnings leave out, as stored in `settings.textlint.allow`. */
+  allow?: string[];
 }
 
 export type LintText = (input: LintTextInput) => Promise<LintMessage[]>;
@@ -221,7 +224,7 @@ function toLintMessages(messages: unknown[]): LintMessage[] {
 }
 
 /**
- * Runs one lint pass with the worker at `workerFile`. Non-empty synced rules
+ * Runs one lint pass with the worker at `workerFile`. Synced overrides
  * are merged over the built-in config first, exactly like the Web editor.
  * The worker is terminated on every outcome — success, worker error, and
  * timeout alike — so no timers or threads outlive the lint.
@@ -309,8 +312,9 @@ export async function runTextlintWorkerFile(
     try {
       // postMessage structured-clones its argument, so the worker receives a
       // copy of the rules and cannot mutate the host's objects.
-      if (Object.keys(input.rules).length > 0) {
-        worker.postMessage({ command: "merge-config", textlintrc: { rules: input.rules } });
+      const override = textlintConfigOverride(input);
+      if (override !== null) {
+        worker.postMessage({ command: "merge-config", textlintrc: override });
       }
       worker.postMessage({ command: "lint", id: REQUEST_ID, text: input.text, ext: ".md" });
     } catch (error) {

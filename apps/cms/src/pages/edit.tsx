@@ -1110,6 +1110,11 @@ export default function EditPage({
                     ? syncedSettings.document.settings.textlint.rules
                     : undefined
                 }
+                textlintAllow={
+                  syncedSettings.status === "ready"
+                    ? syncedSettings.document.settings.textlint.allow
+                    : undefined
+                }
                 videoSettings={
                   syncedSettings.status === "ready"
                     ? syncedSettings.document.settings.video

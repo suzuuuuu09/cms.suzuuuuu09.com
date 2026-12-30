@@ -7,6 +7,7 @@
 - `settings-save` は設定を保存し、開き直しても残る。
 - `settings-validate` は範囲外の値を項目別と上部のエラーで断る。
 - `settings-textlint` は `{"prh": false}` で `githubを` の警告を消す。
+- `settings-allow` は除外した語句の中の警告だけを消す。
 - `settings-reset` は入力欄を初期値へ戻す（保存するまで反映されない）。
 - `settings-confirm` は未保存で閉じるときにブラウザ標準の confirm を出す。
 
@@ -25,6 +26,7 @@ Preconditions:
 - **範囲外を断る。** `$V browser find label '画質（1〜100）' fill 0`、`$V browser click 'dialog[open] button[type="submit"]'`。`dialog[open]` 内に「画質は1〜100の整数で入力してください。」と「1 件の項目を直してください。」が出る。`$V api 'settings'` の `quality` は `75` のまま。
 - **保存して開き直す。** `$V browser find label '画質（1〜100）' fill 80`、`$V browser click 'dialog[open] button[type="submit"]'`、`wait 1000`。`dialog[open] [role="status"]` に「保存しました。」が出る。`$V api 'settings'` が `"quality":80` と `"revision":"mock-settings:v1"` を返す。`$V browser find role button click --name 閉じる --exact` のあと開き直しても `80` が残る。
 - **textlint を上書き。** ダイアログを閉じ、本文の末尾に `githubを使います。` を入れて `wait 6000`。[編集して保存する](edit-and-save.md) の「校正」の方法で、警告の下線 `g` が出ることを確かめる。`設定` を開き、`find label 'textlintのルール（初期設定への上書き）' fill '{"prh": false}'`、`click 'dialog[open] button[type="submit"]'`、`wait 1000`。`$V api 'settings'` に `"prh":false` が入る。閉じて本文の末尾に文を足し、`wait 6000`。`g` の下線が消える。
+- **語句を除外。** 本文に `可もなく不可もなくでした。` と `彼も犬も来た。` を入れ、両方に下線が出ることを確かめる。`設定` を開き、`find label '校正から除外する語句' fill '可もなく不可もなく'` で保存する。閉じて本文の末尾に文を足し、`wait 6000`。前者の下線だけが消える。
 - **初期値に戻す。** `設定` を開き、`$V browser find role button click --name '初期値に戻す（保存が必要です）' --exact`。`画質（1〜100）` が `75`、textlint が `{}` に戻る。この時点では `$V api 'settings'` は変わらない。
 - **未保存で閉じる。** 続けて `$V browser find role button click --name 閉じる --exact`。ブラウザ標準の confirm（「保存していない変更があります。破棄して閉じますか？」）が出る。`$V browser dialog dismiss` で開いたまま残り、再度 `閉じる` のあと `$V browser dialog accept` で保存せず閉じる。
 

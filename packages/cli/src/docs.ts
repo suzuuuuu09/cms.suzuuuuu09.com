@@ -151,7 +151,7 @@ cms article lint --file body.md
 
 - Lints a saved article locally. By default it uses the draft if one exists, otherwise \`main\`, exactly like \`get\`. Add \`--main\` to lint the content on \`main\`.
 - With \`--file\`, lints an unsaved Markdown file without an article ID. An article ID and \`--file\` cannot be specified together. The \`--file\` content is linted as written, without save-time formatting such as CJK spacing.
-- The body is never sent to the server. Only the settings are fetched with \`GET /api/settings\` on every run, and the same rules as the Web are used (a non-empty \`textlint.rules\` is layered over the initial settings). If the server settings do not fit the CLI schema, linting stops with \`SETTINGS_UNSUPPORTED\`.
+- The body is never sent to the server. Only the settings are fetched with \`GET /api/settings\` on every run, and the same rules as the Web are used (a non-empty \`textlint.rules\` is layered over the initial settings, and phrases in \`textlint.allow\` are left out of the warnings). If the server settings do not fit the CLI schema, linting stops with \`SETTINGS_UNSUPPORTED\`.
 - Output is one line per message, in the form \`line:column ruleId message\`. With no messages it prints \`指摘はありません\`. With \`--json\`, \`messages\` contains \`line\`, \`column\`, \`ruleId\`, and \`message\`.
 - The exit code is 0 even when messages are reported. Nothing is auto-fixed or saved.
 - Linting needs the textlint worker and dictionaries placed at install time. If they are not found, the result is \`TEXTLINT_UNAVAILABLE\`; rerun \`pnpm --filter @cms/cli install:local\`.

@@ -329,6 +329,8 @@ interface ArticleEditorProps {
   imageSettings?: CmsSettings["image"];
   /** Synced textlint rule overrides (ADR-073); merged over the built-in config when non-empty (ADR-078). */
   textlintRules?: CmsSettings["textlint"]["rules"];
+  /** Synced phrases the textlint warnings leave out (ADR-119). */
+  textlintAllow?: CmsSettings["textlint"]["allow"];
   /** Worker factory for textlint (ADR-078); tests inject a fake, production uses the generated worker. */
   textlintCreateWorker?: () => TextlintWorkerLike;
   /** Synced video settings (ADR-073, ADR-080); the defaults apply until they load. */
@@ -500,6 +502,7 @@ export function ArticleEditor({
   client,
   imageSettings,
   textlintRules,
+  textlintAllow,
   textlintCreateWorker,
   videoSettings,
   videoConversionEnv,
@@ -543,6 +546,8 @@ export function ArticleEditor({
   // once, so it reads the latest synced rules and worker factory through refs.
   const textlintRulesRef = useRef(textlintRules);
   textlintRulesRef.current = textlintRules;
+  const textlintAllowRef = useRef(textlintAllow);
+  textlintAllowRef.current = textlintAllow;
   const textlintCreateWorkerRef = useRef(textlintCreateWorker);
   textlintCreateWorkerRef.current = textlintCreateWorker;
   // The video queue reads its settings and converter the same way (ADR-080).
@@ -938,6 +943,7 @@ export function ArticleEditor({
               textlintCreateWorkerRef.current?.() ??
               (new Worker("/textlint/textlint-worker.js") as unknown as TextlintWorkerLike),
             getRules: () => textlintRulesRef.current,
+            getAllow: () => textlintAllowRef.current,
           })
         : null,
     [hasClient],
