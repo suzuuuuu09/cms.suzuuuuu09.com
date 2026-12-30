@@ -3,7 +3,6 @@ import type { CmsApiPrincipal } from "@cms/api-contract/server";
 import { describe, expect, it } from "vite-plus/test";
 import { createMockArticleHandlers } from "@/server/mock/article-store";
 
-// The mock is the store whenever GitHub is not configured, so it answers like the GitHub store.
 const web: CmsApiPrincipal = { actor: "web", email: "owner@example.com", aud: "web-aud" };
 const PUBLISHED_ID = "product/sample-project.md";
 const DRAFT_ONLY_ID = "blog/phase0-hello-world.md";

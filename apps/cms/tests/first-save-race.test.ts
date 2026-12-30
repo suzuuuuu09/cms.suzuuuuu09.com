@@ -25,7 +25,6 @@ const FILE = [
 
 type Handlers = ReturnType<typeof createGitHubArticleHandlers>;
 
-/** Runs `between` after the first updateRefs, whose answer is then lost. */
 class LosesFirstAnswer extends FakeGitHub {
   between: (() => Promise<void>) | null = null;
 
@@ -41,7 +40,6 @@ class LosesFirstAnswer extends FakeGitHub {
   }
 }
 
-/** Runs `between` just before the first draft is written, as another device would. */
 class MovesBeforeFirstUpdate extends FakeGitHub {
   between: (() => Promise<void>) | null = null;
 

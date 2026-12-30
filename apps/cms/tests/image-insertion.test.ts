@@ -61,7 +61,6 @@ describe("insertImageReference (ADR-070)", () => {
   });
 
   it("keeps a cursor after the insert point at its mapped position", () => {
-    // Cursor after で; the reference inserted at 1 pushes it 13 chars right.
     const view = openEditor("本文で|す");
 
     expect(insertImageReference(view, 1, "assets/a-1.webp")).toBe(true);
@@ -82,7 +81,6 @@ describe("insertImageReference (ADR-070)", () => {
     const tracker: ImageInsertTracker = { pos: 2 };
     const view = openEditor("本文|です", [imageInsertTrackerExtension(() => [tracker])]);
 
-    // The user types before the insert point while the upload runs.
     view.dispatch({
       changes: { from: 0, to: 0, insert: "追記：" },
       selection: { anchor: 3 },

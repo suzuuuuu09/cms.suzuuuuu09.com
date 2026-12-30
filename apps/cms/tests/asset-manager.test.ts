@@ -148,8 +148,6 @@ describe("asset manager over the index (ADR-072)", () => {
 
   it("still sees a published draft as an orphan once no article references it (ADR-092)", async () => {
     const { index, manager } = setup({ articles: [] });
-    // Publishing records the same key under "public" while the draft object
-    // stays in the draft bucket (ADR-083); neither row may overwrite the other.
     await index.record(entry(KEY_A, 1000));
     await index.record({ ...entry(KEY_A, 2000), scope: "public" });
 
@@ -304,7 +302,6 @@ describe("asset manager over the index (ADR-072)", () => {
       { bytes: 0, classAOperations: 1 },
       { bytes: 0, classAOperations: 1 },
     ]);
-    // The second page was never listed: its reservation came first.
     expect(bucket.listCalls).toHaveLength(1);
     expect(await index.list()).toEqual([entry("assets/stale-post-9000.webp", 9000)]);
   });
@@ -359,7 +356,6 @@ describe("asset manager over the index (ADR-072)", () => {
 
   it("rebuilds an .mp4 into the index with a video content type (ADR-080)", async () => {
     const { bucket, index, manager } = setup();
-    // Stored without metadata: the type falls back to what the key promises.
     bucket.seed(VIDEO_KEY, "video-bytes", undefined, undefined, new Date(4000));
 
     const result = await manager.rebuildAssetIndex();

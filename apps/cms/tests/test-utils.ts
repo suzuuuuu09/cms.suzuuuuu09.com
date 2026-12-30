@@ -33,7 +33,6 @@ export async function waitFor(
     await tick();
   }
 
-  // The last tick may be the one that made the check pass.
   if (check()) {
     return;
   }

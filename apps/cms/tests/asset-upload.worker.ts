@@ -1,7 +1,3 @@
-// Test-only worker (ADR-068, ADR-069): runs the real uploader and
-// downloader against a real local bucket binding, so the conditional-put
-// and get behaviour is exercised by workerd itself rather than by the fake
-// in fake-asset-bucket.ts.
 import { CmsApiHttpError } from "@cms/api-contract/schemas";
 import { createAssetDownloader } from "../src/server/r2/asset-download";
 import { createAssetUploader, type AssetBucket } from "../src/server/r2/asset-upload";
@@ -25,7 +21,6 @@ function downloaderFor(env: Env) {
 }
 
 function uploaderFor(env: Env) {
-  // Built per request because the bucket only exists on the request environment.
   return createAssetUploader({
     bucket: env.BUCKET,
     reserveR2Write: async (write) => {
@@ -94,8 +89,6 @@ export default {
 
     if (url.pathname === "/upload" && request.method === "POST") {
       try {
-        // A video arrives as the request stream itself, with its declared
-        // length and hash; nothing is buffered here either (ADR-080).
         const isVideo = request.headers.get("content-type")?.trim().toLowerCase() === "video/mp4";
         const lengthHeader = request.headers.get("content-length")?.trim() ?? null;
         const result = await uploaderFor(env)(

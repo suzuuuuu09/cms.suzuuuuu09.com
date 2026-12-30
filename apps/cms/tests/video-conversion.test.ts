@@ -18,7 +18,6 @@ function videoSettings(overrides: Partial<CmsSettings["video"]> = {}): CmsSettin
 
 describe("planVideoConversion (ADR-080)", () => {
   it("shrinks only over the edge cap, keeping the ratio and even dimensions for H.264", () => {
-    // 1920x1080 at a 1200px cap is 1200x675; 675 is odd, so it rounds down.
     expect(planVideoConversion({ width: 1920, height: 1080 })).toMatchObject({
       width: 1200,
       height: 674,

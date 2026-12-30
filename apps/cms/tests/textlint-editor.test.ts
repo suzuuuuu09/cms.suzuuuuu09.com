@@ -13,11 +13,9 @@ import { wait, waitFor as sharedWaitFor } from "./test-utils";
 type WorkerReply = (data: Record<string, unknown>) => void;
 type LintResponder = (request: Record<string, unknown>, reply: WorkerReply) => void;
 
-/** Records every message and answers lint requests through the responder. */
 class FakeWorker implements TextlintWorkerLike {
   readonly messages: Array<Record<string, unknown>> = [];
   terminated = false;
-  /** Number of upcoming merge-config sends that should throw. */
   mergeFailures = 0;
   #listeners = new Set<(event: { data: unknown }) => void>();
 
@@ -102,8 +100,6 @@ function diagnosticsOf(view: EditorView): ShownDiagnostic[] {
   return shown;
 }
 
-// Attempts at 25ms keep the previous 4s budget, but as a count of polls
-// rather than a wall-clock deadline that loaded timers could shrink.
 async function waitFor(
   predicate: () => boolean,
   description: string,
@@ -146,13 +142,11 @@ describe("textlint warnings in the editor (ADR-078)", () => {
     const doc = "壊れる文章です。ゲートが開く。\n";
     const fake = new FakeWorker((request, reply) => {
       const text = String(request.text ?? "");
-      // The second lint (after the append below) reports nothing.
       const messages = text.includes("追加") ? [] : [ruleMessage([0, 3]), ruleMessage([8, 11])];
       reply(lintResult(request.id, messages));
     });
     const view = openEditor(doc, () => fake);
 
-    // The 1 second delay has not elapsed yet, so nothing is sent.
     await wait(150);
     expect(fake.lintRequests()).toEqual([]);
 
@@ -169,7 +163,6 @@ describe("textlint warnings in the editor (ADR-078)", () => {
     expect(firstRequest).toMatchObject({ command: "lint", text: doc, ext: ".md" });
     expect(typeof firstRequest?.id).toBe("number");
 
-    // Editing re-lints after the delay and the warnings follow the text.
     await act(async () => {
       view.dispatch({
         changes: { from: doc.length, to: doc.length, insert: "追加" },
@@ -192,7 +185,6 @@ describe("textlint warnings in the editor (ADR-078)", () => {
     const [first] = fake.lintRequests();
     expect(first).toBeDefined();
 
-    // A result with an unknown id is ignored outright.
     replies.get(first?.id)?.(
       lintResult(999_999, [ruleMessage([0, 3], "rule/wrong-id", "別idの結果")]),
     );
@@ -210,7 +202,6 @@ describe("textlint warnings in the editor (ADR-078)", () => {
     await waitFor(() => diagnosticsOf(view).length === 1, "new diagnostic");
     expect(diagnosticsOf(view)[0]?.message).toContain("rule/new");
 
-    // The first request finally answers; its result belongs to the old text.
     replies.get(first?.id)?.(lintResult(first?.id, [ruleMessage([0, 2], "rule/old", "古い結果")]));
     await wait(300);
     const shown = diagnosticsOf(view);
@@ -240,7 +231,6 @@ describe("textlint warnings in the editor (ADR-078)", () => {
       throw new Error("Worker is not available");
     });
 
-    // Past the first lint attempt (1 second delay).
     await wait(1_300);
     expect(diagnosticsOf(view)).toEqual([]);
 
@@ -263,7 +253,6 @@ describe("textlint warnings in the editor (ADR-078)", () => {
     });
     expect(view.state.doc.toString()).toBe("壊れる文章です編集");
 
-    // The linter still runs for the new text after the timeout.
     await waitFor(() => fake.lintRequests().length === 2, "second lint request");
     expect(diagnosticsOf(view)).toEqual([]);
   }, 15_000);
@@ -392,7 +381,6 @@ describe("textlint warnings in the editor (ADR-078)", () => {
       command: "merge-config",
       textlintrc: { rules },
     });
-    // No merge had been applied yet, so the same worker is reused.
     expect(fake.terminated).toBe(false);
   }, 15_000);
 

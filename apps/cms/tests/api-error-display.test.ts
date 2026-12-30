@@ -33,8 +33,6 @@ describe("API error display (ADR-086 Decision 5)", () => {
   });
 
   it("falls back to the Japanese next step when the server hint is English", () => {
-    // The server hint is shared with the CLI and written in English, so
-    // showing it as-is would put English on screen.
     const text = formatApiErrorDisplay({
       code: "SLUG_ALREADY_USED",
       hint: "Choose a different slug.",

@@ -38,9 +38,6 @@ export interface TestAuth {
   signAccessJwt(options: SignAccessJwtOptions): Promise<string>;
 }
 
-// Registers its own beforeAll (mirroring editor-harness's afterEach) so a
-// test file only declares the constants it overrides; the returned context
-// is populated once that hook runs.
 export function useTestAuth(overrides: TestAuthOptions = {}): TestAuth {
   const issuer = overrides.issuer ?? TEST_ISSUER;
   const webAud = overrides.webAud ?? TEST_WEB_AUD;

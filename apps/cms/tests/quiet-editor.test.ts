@@ -5,8 +5,6 @@ import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 import { ResponsivePane, usePane } from "@/components/responsive-pane";
 import { useQuietChrome } from "@/lib/use-quiet-chrome";
 
-// ADR-100: the 記事情報 pane starts closed until the user opens it, and the
-// page chrome steps back while the article is typed into.
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const cleanups: Array<() => void> = [];
@@ -17,7 +15,6 @@ beforeEach(() => {
   localStorage.clear();
   finePointer = true;
   window.matchMedia = ((query: string) => ({
-    // Wide screen, and a mouse unless a test says otherwise.
     matches: query.includes("pointer: fine") ? finePointer : true,
     media: query,
     addEventListener() {},
@@ -110,7 +107,6 @@ describe("useQuietChrome (ADR-100)", () => {
     press(body, "あ", { isComposing: true });
     expect(root.hasAttribute("data-quiet-typing")).toBe(true);
 
-    // The first move only records where the pointer is; a twitch stays quiet.
     movePointer(100, 100);
     movePointer(102, 101);
     expect(root.hasAttribute("data-quiet-typing")).toBe(true);

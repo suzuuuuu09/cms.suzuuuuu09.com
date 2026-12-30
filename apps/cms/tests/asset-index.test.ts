@@ -13,8 +13,6 @@ function ledgerSql(db: DatabaseSync): LedgerSql {
 }
 
 function openIndex() {
-  // The in-memory DB needs no real transaction, but the runner is still passed
-  // explicitly because createAssetIndex requires one (ADR-092).
   return createAssetIndex(ledgerSql(new DatabaseSync(":memory:")), (fn) => fn());
 }
 
@@ -92,7 +90,6 @@ describe("draft asset index in SQLite (ADR-072)", () => {
     expect(index.list({ scope: "public" })).toEqual([{ ...asset(key, 2000, "public"), size: 42 }]);
     expect(index.list().map((entry) => entry.scope)).toEqual(["public", "draft"]);
 
-    // Re-recording one scope refreshes only that scope's row.
     index.record({ ...asset(key, 3000), size: 7 });
 
     expect(index.list({ scope: "draft" })).toEqual([{ ...asset(key, 3000), size: 7 }]);
@@ -143,7 +140,6 @@ describe("draft asset index in SQLite (ADR-072)", () => {
     db.prepare(
       "INSERT INTO asset_index (key, scope, size, content_type, uploaded_at) VALUES (?, ?, ?, ?, ?)",
     ).run("assets/public-post-2000.webp", "public", 200, "image/webp", 2000);
-    // A leftover from an interrupted earlier attempt must not block the migration.
     db.exec("CREATE TABLE asset_index_new (key TEXT)");
 
     const sql = ledgerSql(db);
@@ -159,8 +155,6 @@ describe("draft asset index in SQLite (ADR-072)", () => {
       { ...asset("assets/public-post-2000.webp", 2000, "public"), size: 200 },
     ]);
 
-    // The migrated table has the composite key, so the same key can now be
-    // recorded in the other scope instead of overwriting the kept row.
     index.record(asset("assets/draft-post-1000.webp", 3000, "public"));
 
     expect(index.list({ scope: "draft" })).toEqual([asset("assets/draft-post-1000.webp", 1000)]);
@@ -169,7 +163,6 @@ describe("draft asset index in SQLite (ADR-072)", () => {
       "assets/public-post-2000.webp",
     ]);
 
-    // Opening the migrated table again does not run the migration a second time.
     const reopened = createAssetIndex(sql, (fn) => {
       transactions += 1;
       fn();

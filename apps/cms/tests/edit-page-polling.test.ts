@@ -204,7 +204,6 @@ async function mountEditPage(
     );
   });
 
-  // Wait for initial async fetches + IndexedDB resume to render the editor.
   for (let i = 0; i < 60 && !host.querySelector(".cm-content"); i += 1) {
     await act(() => wait(10));
   }
@@ -240,8 +239,6 @@ describe("EditPage common polling and selective refetch", () => {
   it("checks the open article on the first poll when the sync state could not be read on opening", async () => {
     await clearUnsyncedChange("blog/open.md");
     const backend = new FakeBackend();
-    // Every sync-state read fails until the change below is in place, so the
-    // first successful poll is the one without a baseline.
     backend.syncStateOverride = () => jsonErr(503, "UPSTREAM_UNAVAILABLE", "Down");
     const { host } = await mountEditPage(backend, { pollIntervalMs: 50 });
 
@@ -296,7 +293,6 @@ describe("EditPage common polling and selective refetch", () => {
     expect(backend.counts.backlinks).toBe(before.backlinks);
     expect(host.querySelector(".cm-content")?.textContent).toContain("CLIから更新");
 
-    // Clicking the backlinks tab fetches backlinks on demand.
     const backlinksTab = [...host.querySelectorAll("button")].find(
       (b) => b.textContent === "バックリンク",
     );
@@ -312,14 +308,12 @@ describe("EditPage common polling and selective refetch", () => {
     const backend = new FakeBackend();
     await mountEditPage(backend, { pollIntervalMs: 50 });
 
-    // Unrelated main publish: mainVersion changes, open article revision does not.
     const before = { ...backend.counts };
     backend.mainVersion = "main-v2";
     await act(() => wait(80));
     expect(backend.counts.list).toBe(before.list + 1);
     expect(backend.counts.item).toBe(before.item);
 
-    // Main change affecting the open article (e.g., published / updated on main).
     backend.mainVersion = "main-v3";
     backend.docs.set(
       "blog/open.md",
@@ -344,7 +338,6 @@ describe("EditPage common polling and selective refetch", () => {
       typeText(view, "未保存テキスト");
     });
 
-    // Simulate remote deletion / discard of the open article.
     backend.docs.delete("blog/open.md");
     backend.mainVersion = "main-v2";
 
@@ -372,7 +365,6 @@ describe("EditPage common polling and selective refetch", () => {
     expect(backend.counts.patch).toBe(1);
     expect(backend.counts.item).toBe(beforeItem);
 
-    // Nor the list, so what was just saved has to be searchable without it (ADR-109).
     expect(backend.counts.list).toBe(1);
     const search = host.querySelector<HTMLInputElement>('input[type="search"]')!;
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
@@ -491,7 +483,6 @@ describe("EditPage common polling and selective refetch", () => {
     const backend = new FakeBackend();
     const { host } = await mountEditPage(backend, { pollIntervalMs: 40, remoteSaveDelayMs: 50 });
 
-    // Polling receives 401 -> stops polling AND stops editor GitHub autosave while preserving IndexedDB.
     backend.syncStateOverride = () => jsonErr(401, "UNAUTHORIZED", "Session expired");
     await act(() => wait(60));
 
@@ -507,9 +498,7 @@ describe("EditPage common polling and selective refetch", () => {
     expect(backend.counts.patch).toBe(0);
     expect((await loadUnsyncedChange("blog/open.md"))?.body).toContain("401後");
 
-    // When listAllArticles fails with 503 during poll, baseline must NOT advance so next poll retries.
     const backendListFail = new FakeBackend();
-    // The first scenario left an unsynced edit of the same article behind.
     await clearUnsyncedChange("blog/open.md");
     const listFailPage = await mountEditPage(backendListFail, { pollIntervalMs: 40 });
     backendListFail.docs.set(
@@ -525,14 +514,11 @@ describe("EditPage common polling and selective refetch", () => {
       return jsonErr(401, "UNAUTHORIZED", "List expired");
     };
 
-    // The first failing poll (503) keeps the baseline, so a later poll retries the list.
-    // Waiting on the counts rather than fixed sleeps keeps the 40ms backoff from racing them.
     for (let i = 0; i < 40 && listFailures < 1; i += 1) {
       await act(() => wait(5));
     }
     expect(listFailPage.host.textContent).toContain("再試行");
 
-    // The retry hits 401 on the list and stops polling instead of staying in backoff.
     for (let i = 0; i < 60 && listFailures < 2; i += 1) {
       await act(() => wait(5));
     }
@@ -541,8 +527,6 @@ describe("EditPage common polling and selective refetch", () => {
     await act(() => wait(120));
     expect(backendListFail.counts.syncState).toBe(stoppedSyncCount);
     expect(listFailPage.host.textContent).toContain("認証が切れています");
-    // ADR-086 Decision 4: with an article open, the editor shows the auth
-    // notice once; the page-level polling banner must not duplicate it.
     expect(listFailPage.host.textContent?.match(/認証が切れています/g)).toHaveLength(1);
   });
 
@@ -557,8 +541,6 @@ describe("EditPage common polling and selective refetch", () => {
 
     const { host } = await mountEditPage(backend, { pollIntervalMs: 60_000 });
 
-    // The editor can be ready while the list is still in flight; the list
-    // must say it is loading rather than claim there are no articles.
     expect(host.querySelector(".cm-content")).not.toBeNull();
     expect(host.textContent).toContain("読み込み中…");
     expect(host.textContent).not.toContain("この種別の記事はありません。");
@@ -580,8 +562,6 @@ describe("EditPage common polling and selective refetch", () => {
     const view = EditorView.findFromDOM(contentDom);
     if (!view) throw new Error("view missing");
 
-    // Fail the device save so the page-level leave guard is armed, then let
-    // storage work again for the discard's own save and clear.
     const putSpy = vi.spyOn(IDBObjectStore.prototype, "put").mockImplementation(() => {
       throw new DOMException("broken", "UnknownError");
     });
@@ -608,8 +588,6 @@ describe("EditPage common polling and selective refetch", () => {
     });
 
     expect(backend.counts.discard).toBe(1);
-    // Only the discard's own confirmation: the navigation that follows it is
-    // part of the same confirmed operation, not a second question.
     expect(confirm).toHaveBeenCalledTimes(1);
     expect(window.location.href).toContain("/edit?id=blog%2Fopen.md");
   });

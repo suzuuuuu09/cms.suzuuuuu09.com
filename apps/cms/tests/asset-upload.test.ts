@@ -99,13 +99,11 @@ describe("uploading one WebP image to the private bucket (ADR-068)", () => {
     expect(record.inputSha256).toMatch(/^[0-9a-f]{64}$/);
     expect(Object.keys(record).sort()).toEqual(["assetKey", "inputSha256"]);
 
-    // The stored body carries the hash a retry needs to recognise its own write.
     expect(bucket.customMetadataOf(EXPECTED_KEY)).toEqual({
       sha256: await sha256Hex(BODY),
     });
     expect(bucket.objects.get(EXPECTED_KEY)?.body).toEqual(BODY);
 
-    // The record is written first, so a lost body write can be completed by a retry.
     expect(bucket.puts.map((put) => put.key)).toEqual([recordKey, EXPECTED_KEY]);
     expect(bucket.puts.every((put) => put.options.onlyIf.etagDoesNotMatch === "*")).toBe(true);
 
@@ -179,7 +177,6 @@ describe("uploading one WebP image to the private bucket (ADR-068)", () => {
   it("completes a record-only upload by reserving the body alone and keeping the key", async () => {
     const { bucket, reserve, upload } = setup();
     const first = await upload(input());
-    // The first attempt died between the record and the body.
     bucket.objects.delete(first.key);
     bucket.puts.length = 0;
     reserve.calls.length = 0;
@@ -201,7 +198,6 @@ describe("uploading one WebP image to the private bucket (ADR-068)", () => {
 
     expectError(error, 409, "ASSET_CONFLICT");
     expect(bucket.objects.get(EXPECTED_KEY)?.body).toEqual(existing);
-    // The reservation was made and kept, but no further write followed the lost one.
     expect(reserve.calls).toHaveLength(1);
     expect(bucket.puts.map((put) => put.key)).toEqual([
       expect.stringMatching(/^idempotency\/assets\//),
@@ -237,7 +233,6 @@ describe("uploading one WebP image to the private bucket (ADR-068)", () => {
 
     expectError(error, 409, "ASSET_CONFLICT");
     expect(reserve.calls).toHaveLength(1);
-    // This attempt stored nothing, so its reserved bytes are given back (ADR-096).
     expect(reserve.released).toEqual([1]);
     expect(bucket.puts).toHaveLength(1);
     expect(bucket.puts[0]?.key).toMatch(/^idempotency\/assets\//);
@@ -475,7 +470,6 @@ describe("uploading one MP4 video as a stream (ADR-080)", () => {
 
     expectError(error, 400, "VALIDATION_ERROR");
     expect(reserve.calls).toHaveLength(1);
-    // R2 stored nothing for this attempt, so its reserved bytes are given back (ADR-096).
     expect(reserve.released).toEqual([1]);
     expect(bucket.objects.has(VIDEO_KEY)).toBe(false);
     expect([...bucket.objects.keys()].filter((k) => k.startsWith("idempotency/assets/"))).toEqual(
@@ -488,9 +482,6 @@ describe("uploading one MP4 video as a stream (ADR-080)", () => {
   it("gives back the retry's reserved bytes when R2 rejects the declared hash on a record-only retry (ADR-096)", async () => {
     const bucket = new FakeAssetBucket();
     const workingPut = bucket.put.bind(bucket);
-    // The first attempt declares a hash that does not match the body, but the
-    // body write fails with a storage error before R2 can judge the hash, so
-    // only the idempotency record survives into the retry.
     bucket.put = async (key, value, options) => {
       if (key === VIDEO_KEY) {
         throw new Error("storage backend exploded");
@@ -521,9 +512,7 @@ describe("uploading one MP4 video as a stream (ADR-080)", () => {
 
     expectError(error, 400, "VALIDATION_ERROR");
     expect(reserve.calls).toEqual([{ bytes: VIDEO_BODY.byteLength, classAOperations: 1 }]);
-    // The first attempt reserved id 1 and was not released; id 2 is this retry's.
     expect(reserve.released).toEqual([2]);
-    // Unlike a new upload, the pre-existing record is not deleted (ADR-080).
     expect(bucket.objects.has(recordKey)).toBe(true);
     expect(bucket.deletes).toEqual([]);
     expect(bucket.objects.has(VIDEO_KEY)).toBe(false);
@@ -543,8 +532,6 @@ describe("uploading one MP4 video as a stream (ADR-080)", () => {
       console.error = originalError;
     }
 
-    // The caller's wrong declaration is the failure to report; a failed
-    // release only leaves the bytes reserved until expiry.
     expectError(error, 400, "VALIDATION_ERROR");
     expect(reserve.released).toEqual([1]);
     const recordKey = bucket.puts[0]?.key ?? "";
@@ -569,16 +556,12 @@ describe("uploading one MP4 video as a stream (ADR-080)", () => {
       caught = error;
     }
 
-    // Not the caller's mistake: the original exception surfaces as-is,
-    // never as a 400 about the declared hash (ADR-080). The body write may
-    // still have reached R2, so the reservation is not given back (ADR-096).
+    // The body write may still have reached R2, so the reservation is not given back (ADR-096).
     expect(reserve.released).toEqual([]);
     expect(caught).toBeInstanceOf(Error);
     expect(caught).not.toBeInstanceOf(CmsApiHttpError);
     expect((caught as Error).message).toBe("storage backend exploded");
 
-    // The record this call wrote stays, so the same operation can retry
-    // and complete the body under the recorded key.
     const recordKey = bucket.puts[0]?.key ?? "";
     expect(bucket.objects.has(recordKey)).toBe(true);
     expect(bucket.objects.has(VIDEO_KEY)).toBe(false);

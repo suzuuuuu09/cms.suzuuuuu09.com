@@ -1,8 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vite-plus/test";
 
-// happy-dom has no media-query cascade, so the touch, contrast, and motion
-// rules are checked in the CSS source, as in preview-link-arrow-css.test.ts.
 const css = readFileSync(new URL("../src/styles/globals.css", import.meta.url), "utf8").replace(
   /\/\*[\s\S]*?\*\//g,
   "",
@@ -37,8 +35,6 @@ function oklchVar(block: string, name: string): [number, number, number] {
 
 const clamp01 = (value: number) => Math.min(1, Math.max(0, value));
 
-// oklch -> OKLab -> linear sRGB -> gamma-encoded sRGB, then back to linear
-// for the WCAG relative luminance. Out-of-gamut channels clamp to 0..1.
 function relativeLuminance([l, c, hue]: [number, number, number]): number {
   const radians = (hue * Math.PI) / 180;
   const a = c * Math.cos(radians);
@@ -84,15 +80,11 @@ const TEXT_PAIRS: ReadonlyArray<readonly [string, string]> = [
   ["accent-foreground", "accent"],
   ["destructive", "background"],
   ["destructive-foreground", "destructive"],
-  // The primary ink is also text: the chosen type tab and links in the editor body.
   ["primary", "background"],
-  // The open article's row: its meta line sits on the accent tint.
   ["muted-foreground", "accent"],
 ];
 
 const NON_TEXT_PAIRS: ReadonlyArray<readonly [string, string]> = [
-  // Status dots and focus rings sit on the card-coloured badge and inputs,
-  // and the unsynced dot on the secondary badge, not only on the page.
   ["ring", "background"],
   ["ring", "card"],
   ["success", "card"],
@@ -110,9 +102,6 @@ describe("coarse-pointer touch targets (ADR-086 Decision 6)", () => {
   });
 });
 
-// ADR-088 Decision 3: the values themselves are free to change, so the test
-// computes the WCAG ratios from whatever globals.css declares instead of
-// pinning exact oklch() strings.
 describe("text and non-text contrast (WCAG AA)", () => {
   for (const { label, block } of THEMES) {
     for (const [foreground, background] of TEXT_PAIRS) {
@@ -130,8 +119,6 @@ describe("text and non-text contrast (WCAG AA)", () => {
   }
 });
 
-// ADR-090 Decision 6: editor links are underlined indigo text; the
-// package's external-link arrow is removed from the editor body.
 describe("editor body links (ADR-090 Decision 6)", () => {
   it("underlines editor links and drops the external-link arrow", () => {
     expect(blockOf(/\.cm-atomic-link\s*\{/)).toMatch(/text-decoration:\s*underline;/);

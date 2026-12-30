@@ -17,8 +17,6 @@ import { wait, waitFor as sharedWaitFor } from "./test-utils";
 const ARTICLE_ID = "blog/article-preview.md";
 const SECOND_ARTICLE_ID = "blog/article-preview-second.md";
 
-// Holds the editor's IndexedDB resume lookup until the test releases it, so
-// the loading window (toggle disabled, no editor handle) is deterministic.
 const resumeGate = vi.hoisted(() => {
   let held: Promise<void> | null = null;
   let releaseHeld: (() => void) | null = null;
@@ -59,7 +57,6 @@ function jsonOkWithMeta<T>(data: T) {
   });
 }
 
-/** An EditPage client serving one article with the given body. */
 function createPreviewClient(body: string, articleId: string = ARTICLE_ID): CmsRpcClient {
   const doc = makeDoc({
     id: articleId,
@@ -147,9 +144,6 @@ async function mountEditPage(
   return { host, rerender: renderPage };
 }
 
-// The first preview open dynamically imports the shared renderer, which is
-// slower than the editor's own mount, so it gets more attempts than the
-// shared default.
 async function waitFor(check: () => boolean, description: string): Promise<void> {
   return sharedWaitFor(check, description, { attempts: 1_000 });
 }
@@ -183,8 +177,6 @@ async function openPreview(host: HTMLElement): Promise<HTMLElement> {
   await act(async () => {
     previewToggle(host).click();
   });
-  // An image-only body renders no text, so existence of the rendered
-  // container — not its text — is the settled signal.
   await waitFor(
     () => previewRegion(host).querySelector(".markdown-content") !== null,
     "preview to render",
@@ -251,7 +243,6 @@ describe("pre-publication preview in the editor (ADR-074)", () => {
       expect(img.getAttribute("src")).toBe(`${PUBLIC_ASSET_BASE_URL}a.webp`);
       expect(img.referrerPolicy).toBe("no-referrer");
 
-      // The public copy failing too must not trigger another replacement.
       await act(async () => {
         img.dispatchEvent(new Event("error"));
       });
@@ -277,7 +268,6 @@ describe("pre-publication preview in the editor (ADR-074)", () => {
       expect(video.getAttribute("src")).toBe(`${PUBLIC_ASSET_BASE_URL}v.mp4`);
       expect(video.getAttribute("referrerpolicy")).toBe("no-referrer");
 
-      // The public copy failing too must not trigger another replacement.
       await act(async () => {
         video.dispatchEvent(new Event("error"));
       });
@@ -289,9 +279,6 @@ describe("pre-publication preview in the editor (ADR-074)", () => {
     "falls back a video <source> to the public URL once and reloads the video",
     { timeout: 30_000 },
     async () => {
-      // The shared renderer emits the video's `src` itself and strips raw
-      // `<source src>` media, so this shape is fed through the injected
-      // renderer to pin the preview's source-element handling.
       let loadCalls = 0;
       const originalLoad = HTMLVideoElement.prototype.load;
       HTMLVideoElement.prototype.load = function () {
@@ -318,7 +305,6 @@ describe("pre-publication preview in the editor (ADR-074)", () => {
         expect(video.getAttribute("referrerpolicy")).toBe("no-referrer");
         expect(loadCalls).toBe(1);
 
-        // A second failure from the public copy changes nothing further.
         await act(async () => {
           source.dispatchEvent(new Event("error"));
         });
@@ -365,18 +351,14 @@ describe("pre-publication preview in the editor (ADR-074)", () => {
       const view = editorView(host);
       await typeAtEnd(view, "追記テキスト");
 
-      // The preview captures the body as it stands at toggle time, unsynced
-      // typing included.
       const content = await openPreview(host);
       expect(content.textContent).toContain("追記テキスト");
 
       await closePreview(host);
       expect(host.querySelector('[aria-label="公開前プレビュー"]')).toBeNull();
       expect(previewToggle(host).getAttribute("aria-pressed")).toBe("false");
-      // The editor was hidden, not remounted: the typed text is still there…
       expect(editorView(host).state.doc.toString()).toContain("追記テキスト");
 
-      // …and so is its undo history.
       await act(async () => {
         undo(editorView(host));
       });
@@ -449,8 +431,6 @@ describe("pre-publication preview in the editor (ADR-074)", () => {
         "rev-1",
       );
 
-      // While the resumed body is still loading there is no editor handle,
-      // so the toggle must stay disabled instead of previewing remote text.
       resumeGate.hold();
       const { host, rerender } = await mountEditPage(remoteBody, undefined, ARTICLE_ID, false);
       await waitFor(() => {
@@ -469,8 +449,6 @@ describe("pre-publication preview in the editor (ADR-074)", () => {
       expect(content.textContent).toContain("リモート本文");
       await closePreview(host);
 
-      // Switching articles disables the toggle again until that editor's
-      // resumed body is on screen, then re-enables it.
       resumeGate.hold();
       await rerender("# 2記事目\n\n2記事目の本文\n", SECOND_ARTICLE_ID);
       await waitFor(() => {

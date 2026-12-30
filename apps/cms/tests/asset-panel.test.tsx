@@ -38,7 +38,6 @@ interface FakeHandlers {
   patch?: (body: Record<string, unknown>) => Promise<Response> | Response;
 }
 
-/** Routes every asset endpoint (and the editor's article PATCH) to the test's fakes. */
 function createAssetFakeClient(handlers: FakeHandlers) {
   const requests: RecordedRequest[] = [];
   const client: CmsRpcClient = createCmsRpcClient("http://cms.local", {
@@ -136,7 +135,6 @@ function orphanRequests(requests: RecordedRequest[]) {
   return requests.filter((request) => request.url.pathname === "/api/assets/orphans");
 }
 
-/** A response the test resolves by hand, to control arrival order precisely. */
 function deferredResponse() {
   let resolve!: (response: Response) => void;
   const promise = new Promise<Response>((resolvePromise) => {
@@ -195,7 +193,6 @@ describe("asset panel (ADR-072 PR 2)", () => {
       typeIntoSearch(host, "alpha");
     });
     await settle(50);
-    // The 200ms debounce has not elapsed yet.
     expect(listRequests(requests)).toHaveLength(1);
 
     await waitFor(
@@ -238,7 +235,6 @@ describe("asset panel (ADR-072 PR 2)", () => {
     expect(onInsert).toHaveBeenCalledWith(ASSET_A.key);
     expect(host.textContent).toContain("コードブロックやインラインコード内には挿入できません。");
 
-    // A successful insert clears the notice again.
     await rerender({ onInsert: () => true });
     await act(async () => {
       exactButton(host, "挿入", itemFor(host, "alpha-photo-1000.webp")).click();
@@ -268,7 +264,6 @@ describe("asset panel (ADR-072 PR 2)", () => {
     await waitFor(() => host.textContent?.includes("beta-photo-2000.webp") ?? false, "orphans");
     expect(requests.some((request) => request.url.pathname === "/api/assets/orphans")).toBe(true);
     expect(host.textContent).not.toContain("alpha-photo-1000.webp");
-    // Deletion is offered only in orphan mode.
     expect(() => exactButton(host, "削除", itemFor(host, "beta-photo-2000.webp"))).not.toThrow();
 
     await act(async () => {
@@ -402,7 +397,6 @@ describe("asset panel (ADR-072 PR 2)", () => {
     expect(host.querySelector('[role="alert"]')?.textContent).toContain(
       "索引を再構築できませんでした",
     );
-    // A refused rebuild changes nothing on the server, so no reload follows.
     await settle(50);
     expect(listRequests(requests)).toHaveLength(1);
   });
@@ -414,7 +408,6 @@ describe("asset panel (ADR-072 PR 2)", () => {
       list: () => jsonOk([ASSET_A, ASSET_B]),
       orphans: () => {
         orphanCalls += 1;
-        // The second orphan fetch stays in flight until the test resolves it.
         return orphanCalls === 1 ? jsonOk([ASSET_B]) : stale.promise;
       },
       deleteAsset: (url) => jsonOk({ deleted: true, key: url.searchParams.get("key") ?? "" }),
@@ -427,7 +420,6 @@ describe("asset panel (ADR-072 PR 2)", () => {
     });
     await waitFor(() => host.textContent?.includes("beta-photo-2000.webp") ?? false, "orphans");
 
-    // Searching starts a second orphan fetch that has not answered yet.
     await act(async () => {
       typeIntoSearch(host, "beta");
     });
@@ -442,7 +434,6 @@ describe("asset panel (ADR-072 PR 2)", () => {
     await waitFor(() => host.textContent?.includes("削除しました。") ?? false, "deletion");
     expect(host.textContent).not.toContain("beta-photo-2000.webp");
 
-    // The stale answer still lists the deleted asset; it must be discarded.
     await act(async () => {
       stale.resolve(jsonOk([ASSET_B]));
       await wait(50);
@@ -473,7 +464,6 @@ describe("asset panel (ADR-072 PR 2)", () => {
       "rebuild request",
     );
 
-    // Switching to orphan mode while the rebuild runs fetches under the new mode.
     await act(async () => {
       exactButton(host, "未使用を確認").click();
     });
@@ -490,7 +480,6 @@ describe("asset panel (ADR-072 PR 2)", () => {
     );
     await waitFor(() => orphanRequests(requests).length === 2, "reload after rebuild");
 
-    // The reload uses the latest (orphan) conditions, never the pre-switch list mode.
     expect(listRequests(requests)).toHaveLength(1);
     expect(host.textContent).toContain("beta-photo-2000.webp");
     expect(host.textContent).not.toContain("alpha-photo-1000.webp");
@@ -599,7 +588,6 @@ describe("asset panel in the editor (ADR-072 PR 2)", () => {
       syncTimings: { ...FAST_TIMINGS, remoteSaveDelayMs: 5_000, remoteSaveMaxWaitMs: 5_000 },
     });
     await settle();
-    // The panel stays idle until its tab is selected.
     expect(listRequests(requests)).toHaveLength(0);
 
     await act(async () => {

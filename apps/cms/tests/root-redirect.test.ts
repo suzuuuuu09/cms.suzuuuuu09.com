@@ -2,9 +2,6 @@ import { existsSync } from "node:fs";
 import { describe, expect, it } from "vite-plus/test";
 import voidConfig from "../void.config";
 
-// ADR-086 Decision 1: the root used to serve the Phase 0 PoC page, whose
-// "Publish (Web Only)" button published without the editor's confirmation
-// dialog. The PoC page is deleted and "/" redirects to the editor instead.
 // Void evaluates routing.redirects before the Worker, so the redirect is
 // the observable behavior; the config is its only declaration.
 describe("root redirect (ADR-086)", () => {
