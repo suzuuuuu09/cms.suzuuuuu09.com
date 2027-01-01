@@ -139,7 +139,29 @@ describe("publishing an article from the editor", () => {
     expect(fake.publishCalls).toHaveLength(0);
   });
 
-  it("republishes with today's date only when the option is chosen", async () => {
+  it("keeps the old publishDate unless the option is chosen", async () => {
+    const id = "blog/publish-keep-date.md";
+    const { host, fake } = await mountPublicationEditor(id, "unpublished", {
+      patch: async () => expect.unreachable("nothing to save"),
+      publicationCheck: async () =>
+        jsonOk({
+          action: "publish",
+          keptPublishDate: "2026-01-02",
+          frontmatterIssues: [],
+          referenceIssues: [],
+          assetsToCopy: [],
+          missingAssets: [],
+        }),
+      publish: async () => jsonErr(503, "UPSTREAM_UNAVAILABLE", "down"),
+    });
+
+    const dialog = await openDialog(host, "公開");
+    await clickDialogButton(dialog, "公開する");
+
+    expect(fake.publishCalls).toEqual([{ id, revision: "rev-1" }]);
+  });
+
+  it("republishes with today's date when the option is chosen, even over an unreadable date", async () => {
     const id = "blog/publish-redate.md";
     let answer: (response: Response) => void = () => {};
     const pending = new Promise<Response>((resolve) => {

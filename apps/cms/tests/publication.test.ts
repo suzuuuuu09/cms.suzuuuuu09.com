@@ -520,10 +520,17 @@ describe("publication on the mock store", () => {
       title: "Redated",
       category: "tech",
     });
+    await handlers.publishArticle(web, { id: created.id, revision: created.revision });
+    const live = await handlers.getArticle(web, { id: created.id, ref: "draft" });
+    await handlers.unpublishArticle(web, { id: created.id, revision: live.revision });
+    const unpublished = await handlers.getArticle(web, { id: created.id, ref: "draft" });
     const dated = await handlers.updateArticle(web, {
       id: created.id,
-      revision: created.revision,
-      frontmatterRaw: created.frontmatterRaw.replace("publishDate:", "publishDate: 2020-01-02"),
+      revision: unpublished.revision,
+      frontmatterRaw: unpublished.frontmatterRaw.replace(
+        /^publishDate: .*$/m,
+        "publishDate: 2020-01-02",
+      ),
     });
     expect(await handlers.getPublicationCheck(web, { id: created.id })).toMatchObject({
       keptPublishDate: "2020-01-02",
