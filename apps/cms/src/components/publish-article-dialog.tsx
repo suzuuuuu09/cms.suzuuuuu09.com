@@ -11,7 +11,7 @@ import {
   type ConfirmPreparation,
 } from "@/components/confirm-action-dialog";
 import { Button } from "@/components/ui/button";
-import { ACTION_LINK_CLASS } from "@/components/ui/styles";
+import { ACTION_LINK_CLASS, FIELD_HINT_CLASS } from "@/components/ui/styles";
 import { DEPLOY_STATUS_UNKNOWN_REASON, NETWORK_ERROR_MESSAGE } from "@/lib/api-error-display";
 import {
   getDeployStatusSnapshot,
@@ -27,13 +27,17 @@ export type PublishOutcome =
   | { kind: "success"; commitSha: string }
   | { kind: "error"; message: string; stale?: boolean; issues?: FrontmatterIssueInput[] };
 
+export interface PublishOptions {
+  resetPublishDate: boolean;
+}
+
 interface PublishArticleDialogProps {
   published: boolean;
   disabled: boolean;
   articleId?: string;
   articleTitle?: string;
   onPrepare: () => Promise<PublishPreparation>;
-  onPublish: () => Promise<PublishOutcome>;
+  onPublish: (options: PublishOptions) => Promise<PublishOutcome>;
   onLoadDeployStatus?: (commitSha: string) => Promise<DeployStatusResult>;
 }
 
@@ -51,6 +55,7 @@ export function PublishArticleDialog({
   onLoadDeployStatus,
 }: PublishArticleDialogProps) {
   const [publishedSha, setPublishedSha] = useState<string | null>(null);
+  const [resetPublishDate, setResetPublishDate] = useState(false);
   const deploySnapshot = useSyncExternalStore(
     subscribeDeployStatuses,
     getDeployStatusSnapshot,
@@ -63,12 +68,18 @@ export function PublishArticleDialog({
 
   const prepare = async (): Promise<ConfirmPreparation<PublicationCheckResult>> => {
     setPublishedSha(null);
+    setResetPublishDate(false);
     const preparation = await onPrepare();
     return preparation.kind === "ready" ? { kind: "ready", value: preparation.check } : preparation;
   };
 
+  const blockingIssues = (check: PublicationCheckResult) =>
+    resetPublishDate
+      ? check.frontmatterIssues.filter((issue) => issue.field !== "publishDate")
+      : check.frontmatterIssues;
+
   const publish = async (): Promise<ConfirmOutcome> => {
-    const outcome = await onPublish();
+    const outcome = await onPublish({ resetPublishDate });
     if (outcome.kind === "success") {
       setPublishedSha(outcome.commitSha);
       if (onLoadDeployStatus) {
@@ -118,19 +129,34 @@ export function PublishArticleDialog({
       successLabel="main に反映しました"
       confirmLabel={published ? "更新を公開" : "公開する"}
       confirmingLabel="公開中…"
-      canConfirm={(check) =>
-        check.frontmatterIssues.length === 0 && check.missingAssets.length === 0
-      }
+      canConfirm={(check) => blockingIssues(check).length === 0 && check.missingAssets.length === 0}
       onPrepare={prepare}
       onAction={publish}
     >
       {(check, controls) => (
         <>
-          {check.frontmatterIssues.length > 0 && (
+          {check.keptPublishDate !== undefined && publishedSha === null && (
+            <label className="flex min-h-11 items-start gap-2 text-sm">
+              <input
+                type="checkbox"
+                className="mt-1 shrink-0"
+                checked={resetPublishDate}
+                onChange={(event) => setResetPublishDate(event.target.checked)}
+              />
+              <span className="flex min-w-0 flex-col">
+                公開日を今日にする
+                <span className={`${FIELD_HINT_CLASS} break-words`}>
+                  選ばないと {check.keptPublishDate} のままです。
+                </span>
+              </span>
+            </label>
+          )}
+
+          {blockingIssues(check).length > 0 && (
             <div className="flex flex-col items-start gap-1">
               <h3 className="text-sm font-semibold">公開できない理由</h3>
               <ul className="list-disc pl-5 text-sm text-destructive">
-                {check.frontmatterIssues.map((issue, index) => (
+                {blockingIssues(check).map((issue, index) => (
                   <li key={index}>{issueText(issue)}</li>
                 ))}
               </ul>

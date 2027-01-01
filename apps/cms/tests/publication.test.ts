@@ -118,6 +118,63 @@ describe("publication transitions", () => {
     expect(preparation.frontmatterRaw).not.toContain("updateDate:");
   });
 
+  it("dates a republished article to this publish only when asked, even over an unreadable date", () => {
+    for (const publishDate of ["2026-01-02", "2026年1月2日"]) {
+      const mainRaw = PUBLISHED_RAW.replace("isPublish: true", "isPublish: false").replace(
+        "2026-01-02",
+        publishDate,
+      );
+      const prepare = (resetPublishDate?: boolean) =>
+        preparePublication({
+          id: "blog/live-post.md",
+          type: "blog",
+          frontmatterRaw: mainRaw,
+          body: "Body.\n",
+          mainFrontmatterRaw: mainRaw,
+          mainArticles: [mainArticle("blog/live-post.md", mainRaw)],
+          now: NOW,
+          resetPublishDate,
+        });
+
+      expect(prepare().keptPublishDate).toBe(publishDate);
+      const reset = prepare(true);
+      expect(reset.frontmatterIssues).toEqual([]);
+      expect(reset.keptPublishDate).toBeUndefined();
+      expect(reset.frontmatterRaw).toBe(
+        mainRaw.replace("isPublish: false", "isPublish: true").replace(publishDate, TIMESTAMP),
+      );
+    }
+  });
+
+  it("never moves the publishDate of an article that is live", () => {
+    const preparation = preparePublication({
+      id: "blog/live-post.md",
+      type: "blog",
+      frontmatterRaw: PUBLISHED_RAW,
+      body: "Body.\n",
+      mainFrontmatterRaw: PUBLISHED_RAW,
+      mainArticles: [mainArticle("blog/live-post.md", PUBLISHED_RAW)],
+      now: NOW,
+      resetPublishDate: true,
+    });
+
+    expect(preparation.frontmatterRaw).toContain("publishDate: 2026-01-02\n");
+    expect(preparation.keptPublishDate).toBeUndefined();
+  });
+
+  it("offers no date to keep on a first publish", () => {
+    const preparation = preparePublication({
+      id: "blog/draft-post.md",
+      type: "blog",
+      frontmatterRaw: `${DRAFT_RAW}publishDate:\n`,
+      body: "Body.\n",
+      mainArticles: [],
+      now: NOW,
+    });
+
+    expect(preparation.keptPublishDate).toBeUndefined();
+  });
+
   it("keeps the publication dates when unpublishing", () => {
     const raw = prepareUnpublish(PUBLISHED_RAW, NOW);
 
@@ -209,6 +266,24 @@ describe("publication transitions", () => {
         expect(new Set(frontmatterIssues.map((issue) => issue.field))).toEqual(new Set([field]));
         const messages = frontmatterIssues.map((issue) => issue.message);
         expect(messages).toEqual([...new Set(messages)]);
+      });
+    }
+  });
+
+  it("shows how to write a date that cannot be read", () => {
+    for (const field of ["publishDate", "updateDate", "careerDate"]) {
+      const { frontmatterIssues } = preparePublication({
+        id: "blog/a.md",
+        type: "blog",
+        frontmatterRaw: `${DRAFT_RAW}careerTitle: Career\n${field === "careerDate" ? "" : "careerDate: 2026-01-01\n"}${field}: 2026-01-01T9:00+09:00\n`,
+        body: "Body.\n",
+        mainArticles: [],
+        now: NOW,
+      });
+
+      expect(frontmatterIssues).toContainEqual({
+        field,
+        message: expect.stringContaining("2027-01-01T09:00+09:00"),
       });
     }
   });
@@ -417,6 +492,34 @@ describe("publication on the mock store", () => {
       onMain: false,
       revision: edited.revision,
     });
+  });
+
+  it("republishes with a new date through the store when asked", async () => {
+    const handlers = createMockArticleHandlers();
+    const created = await handlers.createArticle(web, {
+      type: "blog",
+      slug: "redated",
+      title: "Redated",
+      category: "tech",
+    });
+    const dated = await handlers.updateArticle(web, {
+      id: created.id,
+      revision: created.revision,
+      frontmatterRaw: created.frontmatterRaw.replace("publishDate:", "publishDate: 2020-01-02"),
+    });
+    expect(await handlers.getPublicationCheck(web, { id: created.id })).toMatchObject({
+      keptPublishDate: "2020-01-02",
+    });
+
+    await handlers.publishArticle(web, {
+      id: created.id,
+      revision: dated.revision,
+      resetPublishDate: true,
+    });
+
+    const main = await handlers.getArticle(web, { id: created.id, ref: "main" });
+    expect(main.frontmatterRaw).toMatch(/^publishDate: 20\d\d-/m);
+    expect(main.frontmatterRaw).not.toContain("2020-01-02");
   });
 
   it("unpublishes main only and keeps an editing draft", async () => {

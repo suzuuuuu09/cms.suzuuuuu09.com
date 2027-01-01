@@ -29,7 +29,7 @@ Accepted
 | 初回公開 | isPublish=true、publishDate・publishedOnceを既存規則に従い設定 |
 | 公開済み記事更新 | updateDateを既存規則に従い更新 |
 | 非公開化 | isPublish=false、公開日・更新日保持 |
-| 再公開 | isPublish=true、初回公開日保持 |
+| 再公開 | isPublish=true、初回公開日保持（確認画面で選んだときだけ公開した日時に変える。[ADR-122](122-reset-publish-date-on-republish.md)） |
 | 削除 | 参照影響を提示し明示確認後にMarkdownのみ削除 |
 | 固定ページ | 自動保存では公開せず明示操作でmainへ反映。記事用フラグ・日付を強制しない |
 
