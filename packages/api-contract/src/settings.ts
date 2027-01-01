@@ -134,6 +134,20 @@ export const textlintRulesSchema = textlintRulesRecordSchema.superRefine(validat
 // match an empty string never returns.
 export const textlintAllowSchema = z.array(z.string().regex(/^(?![/\s]).*\S$/));
 
+// The worker matches overrides by subrule, so a boolean for a whole preset
+// would be ignored (https://github.com/textlint/editor/issues/87).
+function expandPresetBooleans(rules: CmsSettings["textlint"]["rules"]) {
+  return Object.fromEntries(
+    Object.entries(rules).map(([ruleId, value]) => {
+      const subrules = TEXTLINT_PRESET_SUBRULES[ruleId];
+      if (typeof value !== "boolean" || !subrules) {
+        return [ruleId, value];
+      }
+      return [ruleId, Object.fromEntries(subrules.map((subrule) => [subrule, value]))];
+    }),
+  );
+}
+
 /** Overriding a filter replaces its options, so the bundled patterns are repeated here. */
 export function textlintConfigOverride({ rules, allow = [] }: CmsSettings["textlint"]) {
   if (Object.keys(rules).length === 0 && allow.length === 0) {
@@ -141,7 +155,7 @@ export function textlintConfigOverride({ rules, allow = [] }: CmsSettings["textl
   }
 
   return {
-    rules,
+    rules: expandPresetBooleans(rules),
     ...(allow.length > 0
       ? {
           filters: {

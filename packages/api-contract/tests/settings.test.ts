@@ -8,6 +8,7 @@ import {
   SETTINGS_SCHEMA_VERSION,
   settingsDocumentSchema,
   updateSettingsInputSchema,
+  textlintConfigOverride,
 } from "../src/settings";
 
 function withImage(patch: Record<string, unknown>) {
@@ -203,5 +204,20 @@ describe("cmsSettingsSchema", () => {
     expect(updateSettingsInputSchema.safeParse({ settings: defaultCmsSettings() }).success).toBe(
       false,
     );
+  });
+});
+
+describe("textlintConfigOverride", () => {
+  it("applies a boolean for a whole preset to each of its subrules", () => {
+    const override = textlintConfigOverride({
+      rules: { "preset-ai-words-ja": false, prh: false, "preset-japanese": { "max-ten": true } },
+      allow: [],
+    });
+
+    expect(override?.rules).toEqual({
+      "preset-ai-words-ja": { "no-ai-words": false, "no-short-topic-comma": false },
+      prh: false,
+      "preset-japanese": { "max-ten": true },
+    });
   });
 });

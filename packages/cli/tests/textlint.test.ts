@@ -1,6 +1,7 @@
 import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vite-plus/test";
 import { findTextlintDir, runTextlintWorkerFile } from "../src/textlint";
 
@@ -15,9 +16,9 @@ afterEach(async () => {
 });
 
 async function writeWorkerFiles(base: string): Promise<void> {
-  await mkdir(join(base, "kuromoji-dict"), { recursive: true });
+  await mkdir(base, { recursive: true });
   await writeFile(join(base, "textlint-worker.js"), "// fake worker");
-  await writeFile(join(base, "kuromoji-dict", "kuromojin.dict"), "dictionary-bytes");
+  await writeFile(join(base, "kuromojin.0123abcd.dict"), "dictionary-bytes");
 }
 
 describe("finding the generated worker", () => {
@@ -66,9 +67,9 @@ self.addEventListener("message", async (event) => {
   const data = event.data;
   if (data.command !== "lint") return;
   const urls = [
-    "/textlint/kuromoji-dict/kuromojin.dict",
-    "kuromoji-dict/kuromojin.dict",
-    "/textlint/nope.dict",
+    new URL("kuromojin.0123abcd.dict", self.location).href,
+    "kuromojin.0123abcd.dict",
+    "nope.dict",
     "https://example.com/kuromojin.dict",
     "http://example.com/kuromojin.dict",
     "file:///etc/passwd",
@@ -76,9 +77,9 @@ self.addEventListener("message", async (event) => {
     "//example.com/kuromojin.dict",
     "/etc/passwd",
     "../outside.txt",
-    "/textlint/../outside.txt",
-    "/textlint/%2e%2e/outside.txt",
+    new URL("../outside.txt", self.location).href,
     "%2e%2e/outside.txt",
+    "%2e%2e%2foutside.txt",
     "linked-outside.txt",
     "linked-dir/outside.txt",
     "linked-inside.txt",
@@ -105,8 +106,7 @@ self.addEventListener("message", async (event) => {
 describe("the in-worker fetch shim", () => {
   it("serves only files inside the worker directory and refuses every other URL", async () => {
     const workerDir = join(dir, "worker");
-    await mkdir(join(workerDir, "kuromoji-dict"), { recursive: true });
-    await writeFile(join(workerDir, "kuromoji-dict", "kuromojin.dict"), "dictionary-bytes");
+    await writeWorkerFiles(workerDir);
     await writeFile(join(dir, "outside.txt"), "outside-body-xyz");
     const workerFile = join(workerDir, "textlint-worker.js");
     await writeFile(workerFile, FAKE_FETCH_WORKER);
@@ -114,9 +114,10 @@ describe("the in-worker fetch shim", () => {
     const messages = await runTextlintWorkerFile(workerFile, { text: "文章です。", rules: {} });
     const reported = messages[0]?.message ?? "";
 
-    expect(reported).toContain("/textlint/kuromoji-dict/kuromojin.dict:200:dictionary-bytes");
-    expect(reported).toContain("kuromoji-dict/kuromojin.dict:200:dictionary-bytes");
-    expect(reported).toContain("/textlint/nope.dict:404");
+    const dictUrl = pathToFileURL(join(workerDir, "kuromojin.0123abcd.dict")).href;
+    expect(reported).toContain(`${dictUrl}:200:dictionary-bytes`);
+    expect(reported).toContain("\nkuromojin.0123abcd.dict:200:dictionary-bytes");
+    expect(reported).toContain("nope.dict:404");
     for (const url of [
       "https://example.com/kuromojin.dict",
       "http://example.com/kuromojin.dict",
@@ -125,9 +126,9 @@ describe("the in-worker fetch shim", () => {
       "//example.com/kuromojin.dict",
       "/etc/passwd",
       "../outside.txt",
-      "/textlint/../outside.txt",
-      "/textlint/%2e%2e/outside.txt",
+      pathToFileURL(join(dir, "outside.txt")).href,
       "%2e%2e/outside.txt",
+      "%2e%2e%2foutside.txt",
     ]) {
       expect(reported).toContain(url + ":rejected");
     }
@@ -151,7 +152,7 @@ describe("the in-worker fetch shim", () => {
     expect(reported).toContain("linked-outside.txt:rejected");
     expect(reported).toContain("linked-dir/outside.txt:rejected");
     expect(reported).toContain("linked-inside.txt:200:inside-body");
-    expect(reported).toContain("/textlint/nope.dict:404");
+    expect(reported).toContain("nope.dict:404");
     expect(reported).not.toContain("outside-body-xyz");
   });
 });
@@ -232,7 +233,7 @@ describe("running a worker file", () => {
 
   it("sends merge-config before linting when the synced rules are not empty", async () => {
     const workerFile = await writeFakeWorker();
-    const rules = { "preset-ai-words-ja": false };
+    const rules = { prh: false };
 
     const messages = await runTextlintWorkerFile(workerFile, { text: "文章です。", rules });
 
@@ -244,7 +245,7 @@ describe("running a worker file", () => {
         message: JSON.stringify({ rules: { ...rules, __mutatedByWorker: true } }),
       },
     ]);
-    expect(rules).toEqual({ "preset-ai-words-ja": false });
+    expect(rules).toEqual({ prh: false });
   });
 
   it("sends the allowed phrases even when no rule is overridden", async () => {

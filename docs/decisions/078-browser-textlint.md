@@ -51,3 +51,14 @@ ADR-044の設定に含まれる `textlint-rule-preset-ai-words-ja@1.2.1` は、�
 - ビルドにwebpack（script-compilerの依存）が加わり、ビルド時間が延びる。
 - 初回の校正は、同じオリジンの辞書（`kuromojin.dict`、実測4,835,848 bytes）の読み込みを含むため遅い。以降はブラウザのHTTPキャッシュとワーカーの再利用で短くなる。現在のkuromojinの辞書ローダーはfetchのみで、IndexedDBへのキャッシュは行わない。
 - 実ブラウザ・スマホでの読み込み時間と端末負荷は、本番で確認するまで未検証とする。
+
+## 追記（2027-01-01）：script-compiler 0.19.0 への移行でパッチを外した
+
+`@textlint/script-compiler` 0.19.0 に、`__esModule` のアンラップ（[textlint/editor#135](https://github.com/textlint/editor/pull/135)）、辞書をCDNから読まない構成（textlint/editor#138）、`prh` を上書きしても辞書を残す修正（textlint/editor#140）が入った。「ワーカーの生成」と「実行」の次の点を、この追記で置き換える。
+
+- **パッチと完全固定をやめる。** 依存は `^0.19.0` とし、ほかの依存と同じく `pnpm-lock.yaml` で固定する。
+- **辞書は script-compiler が出力する。** ワーカーと同じディレクトリの `kuromojin.<ハッシュ>.dict` で、ワーカーは自分のURLを基準に読む。kuromojin パッケージからのコピーと `kuromoji-dict/` はなくした。生成後に、ワーカーと辞書の両方があることを確かめる。
+- **プリセット名への boolean 指定は、送る前に展開する。** 上流では未対応（[textlint/editor#87](https://github.com/textlint/editor/issues/87)）のため、`textlintConfigOverride`（`packages/api-contract/src/settings.ts`）が配下の全サブルールへの指定に直してから `merge-config` へ渡す。WebとCLIで共通である。保存する設定の形は変わらない。
+- **直接の開発依存を減らす。** 生成コードは、kernel などを script-compiler 自身の依存から読むようになった。`@textlint/config-partial-parser` と `@textlint/textlint-plugin-text` は外し、テストで使う `@textlint/kernel`・`@textlint/module-interop`・`@textlint/textlint-plugin-markdown` だけを残す。
+
+`portfolio-content` のMarkdown 38件を変更前後のワーカーで校正し、初期設定の指摘159件がすべて同じことを確かめた。プリセットと `prh` の上書き、除外する語句を含む7通りの設定も、10件で同じ結果だった。開発サーバーのChromiumで、校正の警告が出ることも確かめた。

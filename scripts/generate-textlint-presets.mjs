@@ -20,7 +20,7 @@ function presetSubrules(presetKey) {
   const loaded = cmsRequire(entryFile);
   // Presets ship in both shapes: plain CommonJS (exporting { rules }) and
   // __esModule CommonJS (exporting { default: { rules } }), the same split
-  // the script-compiler patch unwraps in the generated worker.
+  // script-compiler unwraps in the generated worker.
   const preset = loaded && loaded.__esModule ? loaded.default : loaded;
   const rules = preset?.rules;
   if (!rules || typeof rules !== "object") {
