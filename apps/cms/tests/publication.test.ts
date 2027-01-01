@@ -146,6 +146,24 @@ describe("publication transitions", () => {
     }
   });
 
+  it("drops the old updateDate with the old publishDate, so it cannot precede the new one", () => {
+    const mainRaw = `${PUBLISHED_RAW.replace("isPublish: true", "isPublish: false")}updateDate: 2026-01-03\n`;
+    const { frontmatterRaw, frontmatterIssues } = preparePublication({
+      id: "blog/live-post.md",
+      type: "blog",
+      frontmatterRaw: mainRaw,
+      body: "Body.\n",
+      mainFrontmatterRaw: mainRaw,
+      mainArticles: [mainArticle("blog/live-post.md", mainRaw)],
+      now: NOW,
+      resetPublishDate: true,
+    });
+
+    expect(frontmatterIssues).toEqual([]);
+    expect(frontmatterRaw).toContain(`publishDate: ${TIMESTAMP}\n`);
+    expect(frontmatterRaw).toMatch(/^updateDate:$/m);
+  });
+
   it("never moves the publishDate of an article that is live", () => {
     const preparation = preparePublication({
       id: "blog/live-post.md",

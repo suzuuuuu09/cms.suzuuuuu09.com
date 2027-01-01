@@ -73,9 +73,10 @@ export function PublishArticleDialog({
     return preparation.kind === "ready" ? { kind: "ready", value: preparation.check } : preparation;
   };
 
+  const datesSetByReset = ["publishDate", "updateDate"];
   const blockingIssues = (check: PublicationCheckResult) =>
     resetPublishDate
-      ? check.frontmatterIssues.filter((issue) => issue.field !== "publishDate")
+      ? check.frontmatterIssues.filter((issue) => !datesSetByReset.includes(issue.field ?? ""))
       : check.frontmatterIssues;
 
   const publish = async (): Promise<ConfirmOutcome> => {
@@ -141,6 +142,7 @@ export function PublishArticleDialog({
                 type="checkbox"
                 className="mt-1 shrink-0"
                 checked={resetPublishDate}
+                disabled={controls.submitting}
                 onChange={(event) => setResetPublishDate(event.target.checked)}
               />
               <span className="flex min-w-0 flex-col">

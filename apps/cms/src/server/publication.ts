@@ -64,7 +64,7 @@ const COLLECTION_ISSUE_FIELDS: Record<string, string> = {
 const DATE_FIELDS = new Set(["publishDate", "updateDate", "careerDate"]);
 
 const INVALID_DATE_MESSAGE =
-  "日付の形式が正しくありません。「2027-01-01」か「2027-01-01T09:00+09:00」のように、月・日・時・分を2桁で書いてください。";
+  "日付は「2027-01-01」か「2027-01-01T09:00+09:00」のように書いてください。月・日・時・分は2桁です。";
 
 function isFixedPage(id: string): boolean {
   return (MANAGED_FIXED_PAGES as readonly string[]).includes(id);
@@ -100,6 +100,9 @@ function applyTransition(
   }
   if (action === "publish" && resetPublishDate) {
     input.publishDate = null;
+    if (fields.updateDate !== undefined) {
+      input.updateDate = null;
+    }
   }
 
   const result = computePublicationTransition(action, input, { now });

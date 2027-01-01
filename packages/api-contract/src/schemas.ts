@@ -210,7 +210,7 @@ export type UpdateArticleInput = z.infer<typeof updateArticleInputSchema>;
 export const publishArticleInputSchema = z.object({
   id: articleIdSchema,
   revision: z.string().min(1, "Revision is required."),
-  /** Replaces a kept `publishDate` with the time of this publish; ignored when updating a published article (ADR-122). */
+  /** Replaces a kept `publishDate` with the time of this publish and blanks `updateDate`; ignored when updating a published article (ADR-122). */
   resetPublishDate: z.boolean().optional(),
 });
 export type PublishArticleInput = z.infer<typeof publishArticleInputSchema>;
