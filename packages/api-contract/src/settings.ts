@@ -139,10 +139,10 @@ export const textlintAllowSchema = z.array(z.string().regex(/^(?![/\s]).*\S$/));
 function expandPresetBooleans(rules: CmsSettings["textlint"]["rules"]) {
   return Object.fromEntries(
     Object.entries(rules).map(([ruleId, value]) => {
-      const subrules = TEXTLINT_PRESET_SUBRULES[ruleId];
-      if (typeof value !== "boolean" || !subrules) {
+      if (typeof value !== "boolean" || !Object.hasOwn(TEXTLINT_PRESET_SUBRULES, ruleId)) {
         return [ruleId, value];
       }
+      const subrules = TEXTLINT_PRESET_SUBRULES[ruleId] ?? [];
       return [ruleId, Object.fromEntries(subrules.map((subrule) => [subrule, value]))];
     }),
   );

@@ -220,4 +220,10 @@ describe("textlintConfigOverride", () => {
       "preset-japanese": { "max-ten": true },
     });
   });
+
+  it("passes an unknown rule through, even one named like an object method", () => {
+    const rules = { constructor: false };
+
+    expect(textlintConfigOverride({ rules, allow: [] })?.rules).toEqual(rules);
+  });
 });

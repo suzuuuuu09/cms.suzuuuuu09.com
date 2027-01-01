@@ -1,4 +1,4 @@
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, globSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
@@ -25,7 +25,7 @@ export interface LintTextInput {
 export type LintText = (input: LintTextInput) => Promise<LintMessage[]>;
 
 const WORKER_FILENAME = "textlint-worker.js";
-const DICT_FILENAME_PATTERN = /^kuromojin\..+\.dict$/;
+const DICT_FILENAME_PATTERN = "kuromojin.*.dict";
 const DEFAULT_TIMEOUT_MS = 30_000;
 const REQUEST_ID = 1;
 
@@ -67,7 +67,7 @@ export function findTextlintDir(
   return candidates.find(
     (dir) =>
       existsSync(join(dir, WORKER_FILENAME)) &&
-      readdirSync(dir).some((name) => DICT_FILENAME_PATTERN.test(name)),
+      globSync(DICT_FILENAME_PATTERN, { cwd: dir }).length > 0,
   );
 }
 
