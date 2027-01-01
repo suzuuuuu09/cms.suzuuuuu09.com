@@ -1,12 +1,14 @@
 import {
   type ArticleType,
   BLOG_CATEGORIES,
+  CAREER_PAGE_ID,
   checkDraftFrontmatter,
   editFrontmatterField,
   isBlogCategory,
   readFrontmatter,
 } from "@cms/api-contract/schemas";
 import { useEffect, useRef, useState } from "react";
+import { CareerField } from "@/components/career-field";
 import { Button } from "@/components/ui/button";
 import {
   ACTION_LINK_CLASS,
@@ -164,6 +166,7 @@ function ListField({ id, value, onCommit, suggestions = [] }: ListFieldProps) {
 }
 
 interface FrontmatterPanelProps {
+  articleId: string;
   articleType: ArticleType;
   frontmatterRaw: string;
   remoteFrontmatterRaw: string;
@@ -173,6 +176,7 @@ interface FrontmatterPanelProps {
 }
 
 export function FrontmatterPanel({
+  articleId,
   articleType,
   frontmatterRaw,
   remoteFrontmatterRaw,
@@ -199,7 +203,10 @@ export function FrontmatterPanel({
   const editable = EDITABLE_FIELDS[articleType];
   const editableKeys = new Set(editable.map((field) => field.key));
   const fields = read.ok ? read.fields : {};
-  const otherKeys = Object.keys(fields).filter((key) => !editableKeys.has(key));
+  const hasCareer = articleId === CAREER_PAGE_ID;
+  const otherKeys = Object.keys(fields).filter(
+    (key) => !editableKeys.has(key) && !(hasCareer && key === "career"),
+  );
 
   const yamlRef = useRef<HTMLTextAreaElement>(null);
   const pendingYamlFocusRef = useRef(false);
@@ -349,6 +356,14 @@ export function FrontmatterPanel({
               </div>
             );
           })}
+
+          {hasCareer && (
+            <CareerField
+              career={fields.career}
+              frontmatterRaw={frontmatterRaw}
+              onChange={onChange}
+            />
+          )}
 
           {otherKeys.length > 0 && (
             <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 border-t border-border pt-3">
