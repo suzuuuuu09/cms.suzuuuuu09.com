@@ -5,7 +5,7 @@ import type { FrontmatterIssue } from "./frontmatter";
 export const CAREER_PAGE_ID = "profile.md";
 
 const EARLIEST_DATE = "1900-01-01";
-const DATE_ONLY_RE = /^\d{4}-\d{1,2}-\d{1,2}$/;
+const YAML_TIMESTAMP_RE = /^\d{4}-\d{1,2}-\d{1,2}(?:(?:t|\s+)\d{1,2}:\d{2}:\d{2}.*)?$/i;
 
 const dateSchema = (label: string) => {
   const message = `${label}は「2027-01-01」のように、${EARLIEST_DATE}以降の日付で書いてください。`;
@@ -15,7 +15,7 @@ const dateSchema = (label: string) => {
 const textSchema = (label: string) =>
   z
     .string(`${label}を文字で入力してください。`)
-    .refine((text) => !DATE_ONLY_RE.test(text.trim()), `${label}を日付だけにはできません。`);
+    .refine((text) => !YAML_TIMESTAMP_RE.test(text.trim()), `${label}を日付だけにはできません。`);
 
 const careerItemSchema = z
   .looseObject({
@@ -27,6 +27,10 @@ const careerItemSchema = z
   .refine((item) => !item.end || item.start <= item.end, {
     message: "終了日は開始日以降にしてください。",
   });
+
+export function isCalendarDate(text: string): boolean {
+  return z.iso.date().safeParse(text).success;
+}
 
 export function checkCareer(career: unknown): FrontmatterIssue[] {
   if (!Array.isArray(career)) {

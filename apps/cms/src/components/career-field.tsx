@@ -1,4 +1,8 @@
-import { editFrontmatterField, removeFrontmatterItem } from "@cms/api-contract/schemas";
+import {
+  editFrontmatterField,
+  isCalendarDate,
+  removeFrontmatterItem,
+} from "@cms/api-contract/schemas";
 import { useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { FIELD_CLASS, FIELD_HINT_CLASS, FIELD_LABEL_CLASS } from "@/components/ui/styles";
@@ -20,6 +24,11 @@ function textOf(value: unknown): string {
   return typeof value === "string" || typeof value === "number" ? String(value) : "";
 }
 
+function inputTypeFor(type: "date" | "text", value: string) {
+  const wouldLookBlank = type === "date" && value !== "" && !isCalendarDate(value);
+  return wouldLookBlank ? "text" : type;
+}
+
 interface CareerFieldProps {
   career: unknown;
   frontmatterRaw: string;
@@ -30,12 +39,18 @@ export function CareerField({ career, frontmatterRaw, onChange }: CareerFieldPro
   const id = useId();
   const addButtonRef = useRef<HTMLButtonElement>(null);
   const [openIndex, setOpenIndex] = useState<number | null>(null);
+  const [listVersion, setListVersion] = useState(0);
   const [knownRaw, setKnownRaw] = useState(frontmatterRaw);
+
+  const resetItems = () => {
+    setOpenIndex(null);
+    setListVersion((version) => version + 1);
+  };
 
   const changedElsewhere = frontmatterRaw !== knownRaw;
   if (changedElsewhere) {
     setKnownRaw(frontmatterRaw);
-    setOpenIndex(null);
+    resetItems();
   }
 
   const edit = (raw: string) => {
@@ -58,7 +73,7 @@ export function CareerField({ career, frontmatterRaw, onChange }: CareerFieldPro
 
   const remove = (index: number) => {
     edit(removeFrontmatterItem(frontmatterRaw, ["career", index]));
-    setOpenIndex(null);
+    resetItems();
     addButtonRef.current?.focus();
   };
 
@@ -81,12 +96,12 @@ export function CareerField({ career, frontmatterRaw, onChange }: CareerFieldPro
         <>
           {items.map((item, index) => (
             <details
-              key={index}
+              key={`${listVersion}-${index}`}
               open={index === openIndex}
               className="rounded-lg border border-border"
             >
               <summary
-                className="cursor-pointer rounded-lg px-3 py-2.5 break-words focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="cursor-pointer rounded-lg px-3 py-2.5 break-words pointer-coarse:py-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 onClick={(event) => {
                   event.preventDefault();
                   setOpenIndex(index === openIndex ? null : index);
@@ -106,7 +121,7 @@ export function CareerField({ career, frontmatterRaw, onChange }: CareerFieldPro
                     </label>
                     <input
                       id={`${id}-${index}-${field.key}`}
-                      type={field.type}
+                      type={inputTypeFor(field.type, textOf(item[field.key]))}
                       autoFocus={field.key === "start" && index === openIndex}
                       className={FIELD_CLASS}
                       value={textOf(item[field.key])}

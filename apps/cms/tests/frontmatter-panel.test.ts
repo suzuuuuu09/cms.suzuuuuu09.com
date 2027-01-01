@@ -335,6 +335,33 @@ career:
     expect(document.activeElement?.textContent).toBe("経歴を追加");
   });
 
+  it("does not carry a half-typed date over to the item that takes a removed item's place", () => {
+    const blankDates = "career:\n  - start:\n    title: a\n  - start:\n    title: b\n";
+    const { host } = renderPanel(blankDates, undefined, [], false, profile);
+    openItem(host, 0);
+    const removedInput = input(host, "開始日");
+
+    click(host, "この経歴を削除");
+    openItem(host, 0);
+
+    expect(input(host, "題名").value).toBe("b");
+    expect(input(host, "開始日")).not.toBe(removedInput);
+  });
+
+  it("shows a date the date picker would leave blank", () => {
+    const { host } = renderPanel(
+      "career:\n  - start: 2025-04\n    title: a\n",
+      undefined,
+      [],
+      false,
+      profile,
+    );
+
+    openItem(host, 0);
+
+    expect(input(host, "開始日")).toMatchObject({ type: "text", value: "2025-04" });
+  });
+
   it("leaves a career it cannot show as a list to the YAML editor", () => {
     const { host } = renderPanel("career: text\n", undefined, [], false, profile);
 

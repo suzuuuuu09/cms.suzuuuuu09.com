@@ -678,6 +678,10 @@ describe("career of profile.md", () => {
       "a title the site would read as a date",
       "career:\n  - start: 2026-03-16\n    title: 2026-04-01\n",
     ],
+    [
+      "a note the site would read as a time",
+      "career:\n  - start: 2026-03-16\n    title: 入会\n    description: 2026-04-01T09:00:00+09:00\n",
+    ],
     ["a blank list", "career:\n"],
     ["a blank title", "career:\n  - start: 2026-03-16\n    title:\n"],
     ["a blank start", "career:\n  - start:\n    title: 入会\n"],
