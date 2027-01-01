@@ -1,5 +1,7 @@
 import {
   type ArticleType,
+  CAREER_PAGE_ID,
+  checkCareer,
   checkDraftFrontmatter,
   CmsApiHttpError,
   type DeployStatusResult,
@@ -199,6 +201,10 @@ export function validatePublicationFrontmatter(input: {
         message: isInvalidDate ? INVALID_DATE_MESSAGE : issue.message,
       });
     }
+  }
+
+  if (id === CAREER_PAGE_ID) {
+    issues.push(...checkCareer(fields.career));
   }
 
   if (type === "blog" || type === "product") {

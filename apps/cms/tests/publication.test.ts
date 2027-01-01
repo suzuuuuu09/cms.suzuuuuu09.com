@@ -648,3 +648,35 @@ describe("publication on the mock store", () => {
     expect(error.code).toBe("NOT_ON_MAIN");
   });
 });
+
+describe("career of profile.md", () => {
+  const issuesOf = (frontmatterRaw: string) =>
+    preparePublication({
+      id: "profile.md",
+      type: "page",
+      frontmatterRaw,
+      body: "Body.\n",
+      mainArticles: [],
+      now: NOW,
+    }).frontmatterIssues;
+
+  it("accepts a page without a career and items with blank optional fields", () => {
+    expect(issuesOf("title: Profile\n")).toEqual([]);
+    expect(
+      issuesOf("career:\n  - start: 2026-03-16\n    end:\n    title: 入会\n    description:\n"),
+    ).toEqual([]);
+  });
+
+  it.each([
+    ["a blank list", "career:\n"],
+    ["a blank title", "career:\n  - start: 2026-03-16\n    title:\n"],
+    ["a blank start", "career:\n  - start:\n    title: 入会\n"],
+    ["a date that does not exist", "career:\n  - start: 2026-02-30\n    title: 入会\n"],
+    [
+      "an end before the start",
+      "career:\n  - start: 2026-03-16\n    end: 2025-01-01\n    title: 入会\n",
+    ],
+  ])("stops publishing %s", (_, frontmatterRaw) => {
+    expect(issuesOf(frontmatterRaw)).toEqual([expect.objectContaining({ field: "career" })]);
+  });
+});

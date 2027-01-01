@@ -66,10 +66,29 @@ function parseEditableDocument(raw: string) {
   return doc;
 }
 
-/** Sets one field in place; `null` leaves a blank `key:` instead of removing it. */
-export function editFrontmatterField(raw: string, key: string, value: unknown): string {
+export type FrontmatterPath = readonly [string, ...(string | number)[]];
+
+/**
+ * Sets one field in place; `null` leaves a blank `key:` instead of removing it.
+ * A path reaches inside a list, leaving the other items' lines as they are.
+ */
+export function editFrontmatterField(
+  raw: string,
+  key: string | FrontmatterPath,
+  value: unknown,
+): string {
   const doc = parseEditableDocument(raw);
-  doc.set(key, value);
+  if (typeof key === "string") {
+    doc.set(key, value);
+  } else {
+    doc.setIn(key, doc.createNode(value));
+  }
+  return doc.toString(KEEP_EXISTING_STYLE);
+}
+
+export function removeFrontmatterItem(raw: string, path: FrontmatterPath): string {
+  const doc = parseEditableDocument(raw);
+  doc.deleteIn(path);
   return doc.toString(KEEP_EXISTING_STYLE);
 }
 

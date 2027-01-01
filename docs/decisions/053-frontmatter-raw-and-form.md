@@ -45,7 +45,7 @@ R-03（Frontmatter のフォーム編集と YAML 直接編集の切り替え）�
 - フォームで編集できる項目は次のとおりとする。
   - blog：title, slug, author, emoji, description, category（選択式）, tags, careerDate, careerTitle
   - product：title, author, slug, tags, thumbnail, carousel, description
-  - 固定ページ：title
+  - 固定ページ：title（`profile.md` は [ADR-123](123-career-in-profile.md) で career を追加した）
 - `isPublish`・`publishDate`・`updateDate`・`publishedOnce`・`modifiedDate` は公開操作で設定する項目（[ADR-040](040-publication-and-references.md)）のため、フォームでは表示だけにする。未知の項目も表示だけにし、どちらも YAML 直接編集で変更する。YAML 直接編集で変えた管理項目は、公開時の検証（Phase 5）で扱う。
 - 公開したことがある記事の slug 欄は読み取り専用にする。
 - YAML が文法エラーのあいだはフォームに切り替えず、エラーの行を表示する。原文は自動で直さない。

@@ -3522,6 +3522,7 @@ export function ArticleEditor({
           {/* Hidden rather than unmounted, so a half-typed YAML edit survives a look at the outline. */}
           <div className="tab-panel" hidden={sideTab !== "frontmatter"}>
             <FrontmatterPanel
+              articleId={articleId}
               articleType={articleType}
               frontmatterRaw={frontmatterRaw}
               remoteFrontmatterRaw={remoteFrontmatterRaw}

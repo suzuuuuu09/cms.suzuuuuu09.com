@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import type { ArticleType } from "@cms/api-contract/schemas";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vite-plus/test";
@@ -19,6 +20,10 @@ function renderPanel(
   remoteRaw = initialRaw,
   tagSuggestions: string[] = [],
   isPublishedOnMain = false,
+  page: { articleId: string; articleType: ArticleType } = {
+    articleId: "blog/a.md",
+    articleType: "blog",
+  },
 ) {
   const host = document.createElement("div");
   document.body.append(host);
@@ -28,7 +33,7 @@ function renderPanel(
   const render = () =>
     root.render(
       createElement(FrontmatterPanel, {
-        articleType: "blog",
+        ...page,
         frontmatterRaw: state.raw,
         remoteFrontmatterRaw: remoteRaw,
         isPublishedOnMain,
@@ -240,5 +245,73 @@ describe("tag suggestions", () => {
     click(host, "astro");
 
     expect(state.raw).toBe("title: a\ntags:\n  - astro\n  - cms\n");
+  });
+});
+
+describe("career in profile.md", () => {
+  const profile = { articleId: "profile.md", articleType: "page" } as const;
+  const raw = `title: Profile
+career:
+  # 高校
+  - start: 2022-04-06
+    end: 2025-03-01
+    title: 高校 入学
+    url: keep-me
+  - start: 2025-04-04
+    title: 大学 入学
+`;
+  const openItem = (host: HTMLElement, index: number) =>
+    act(() => host.querySelectorAll("summary")[index]?.click());
+
+  it("rewrites only the edited line of one item", () => {
+    const { host, state } = renderPanel(raw, raw, [], false, profile);
+
+    openItem(host, 0);
+    typeInto(input(host, "題名"), "名電高校 入学");
+
+    expect(state.raw).toBe(raw.replace("高校 入学", "名電高校 入学"));
+  });
+
+  it("adds an item to a page that has no career yet, then a second one", () => {
+    const { host, state } = renderPanel("title: Profile\n", undefined, [], false, profile);
+
+    click(host, "経歴を追加");
+    typeInto(input(host, "開始日"), "2026-03-16");
+    typeInto(input(host, "題名"), "入会");
+    click(host, "経歴を追加");
+
+    expect(state.raw).toBe(
+      "title: Profile\ncareer:\n" +
+        "  - start: 2026-03-16\n    end:\n    title: 入会\n    description:\n" +
+        "  - start:\n    end:\n    title:\n    description:\n",
+    );
+  });
+
+  it("removes only the chosen item", () => {
+    const { host, state } = renderPanel(raw, raw, [], false, profile);
+
+    openItem(host, 1);
+    const buttons = Array.from(host.querySelectorAll("button")).filter(
+      (button) => button.textContent === "この経歴を削除",
+    );
+    act(() => buttons[1]?.click());
+
+    expect(state.raw).toBe(raw.slice(0, raw.indexOf("  - start: 2025-04-04")));
+  });
+
+  it("leaves a career it cannot show as a list to the YAML editor", () => {
+    const { host } = renderPanel("career: text\n", undefined, [], false, profile);
+
+    expect(host.textContent).toContain("YAML で編集してください");
+    expect(() => click(host, "経歴を追加")).toThrow();
+  });
+
+  it("is not offered on other pages", () => {
+    const { host } = renderPanel("title: About\n", undefined, [], false, {
+      articleId: "about.md",
+      articleType: "page",
+    });
+
+    expect(() => click(host, "経歴を追加")).toThrow();
   });
 });
