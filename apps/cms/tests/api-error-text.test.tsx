@@ -39,7 +39,6 @@ describe("ApiErrorText (ADR-086 Decision 5)", () => {
     expect(code).toBeDefined();
     expect(code?.className).toContain("text-xs");
     expect(code?.className).toContain("text-muted-foreground");
-    // The sentence itself stays at reading size, outside the small code.
     expect(code?.textContent).toBe("（REVISION_CONFLICT）");
   });
 

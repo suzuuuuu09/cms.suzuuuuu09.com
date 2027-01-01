@@ -1,5 +1,3 @@
-// Articles on GitHub: main holds published state, `refs/heads/draft/<id>` holds
-// one draft lifecycle per article (ADR-055, ADR-059).
 import {
   type ArticleDocument,
   type ArticleListItem,
@@ -50,6 +48,7 @@ import {
   frontmatterForRestore,
   joinArticleFile,
   listPage,
+  listRemovedPage,
   type NewArticle,
   newDraftDocument,
   noDraft,
@@ -104,13 +103,10 @@ const ACTOR_TRAILER = "CMS-Actor";
 const MAIN_REF = "refs/heads/main";
 const DRAFT_REF_PREFIX = "refs/heads/draft/";
 
-// Re-sends after a refusal that left every ref unchanged. Longer waits are left
-// to the 30-second autosave and the client's retry, so a request never holds the Worker long.
 const RETRY_DELAYS_MS = [1000, 2000];
 
 interface StoredArticle {
   main?: { doc: ArticleDocument; commitOid: string };
-  /** `lifecycleId` is `null` when the head was not written by the CMS. */
   draft?: { doc: ArticleDocument; headOid: string; lifecycleId: string | null };
 }
 
@@ -118,25 +114,17 @@ interface DraftCommit {
   subject: string;
   actor: CmsActorType;
   text: string;
-  /** The version a restore copies. */
   restoredFrom?: string;
 }
 
 export interface GitHubArticleStoreOptions {
   now?: () => Date;
   sleep?: (ms: number) => Promise<void>;
-  /**
-   * Where image uploads go (ADR-068) and downloads read from (ADR-069).
-   * Without a bucket both answer 503, which is also what an unconfigured
-   * deployment does.
-   */
   assetUpload?: Pick<
     AssetUploadDeps,
     "bucket" | "reserveR2Write" | "releaseReservedBytes" | "recordAsset" | "randomSuffix"
   > & {
-    /** Index backing for list/orphan/delete/rebuild (ADR-072). */
     assetIndex?: AssetIndexStore;
-    /** Public bucket and copy tracker for publishing (ADR-083, ADR-108); absent stays unconfigured. */
     publicStorage?: PublicStorage;
   };
 }
@@ -154,8 +142,6 @@ function actorOf(commitMessage: string): CmsActorType {
   return match?.[1] === "cli" ? "cli" : "web";
 }
 
-// Every content commit repeats the lifecycle trailer, so a discard reads the
-// lifecycle from the head instead of walking back to the empty commit (ADR-061).
 function contentCommitMessage(
   { subject, actor, restoredFrom }: DraftCommit,
   lifecycleId: string | null,
@@ -305,7 +291,6 @@ export function createGitHubArticleHandlers(
 
     drafts.forEach((ref, index) => {
       const read = reads[index];
-      // A draft without the file is a deletion in progress (Phase 5); main still shows the article.
       if (!read?.file) {
         return;
       }
@@ -342,8 +327,6 @@ export function createGitHubArticleHandlers(
     return { article, mainOid };
   }
 
-  // The asset key is named from the frontmatter the editor would see, draft
-  // first, so a slug edited in the draft is the one the image is named by.
   const { uploadAsset, getAsset, assetManager, planPublicationAssets, copyPublicationAssets } =
     createAssetStack({
       bucket: options.assetUpload?.bucket,
@@ -361,7 +344,6 @@ export function createGitHubArticleHandlers(
       },
       loadAllArticles: async () => {
         const { articles } = await loadAll();
-        // Main and draft texts alike: a reference in either keeps the asset.
         return allDocuments(articles);
       },
     });
@@ -374,7 +356,6 @@ export function createGitHubArticleHandlers(
       .filter((doc): doc is ArticleDocument => doc !== undefined);
   }
 
-  /** Main texts only: publication checks judge slugs and references on main (ADR-082). */
   function mainArticleTexts(articles: Map<string, StoredArticle>): MainArticleText[] {
     return Array.from(articles.values()).flatMap((stored) =>
       stored.main
@@ -390,14 +371,12 @@ export function createGitHubArticleHandlers(
     );
   }
 
-  /** Main and draft texts alike, since a new slug must be free in both. */
   function allDocuments(articles: Map<string, StoredArticle>): ArticleDocument[] {
     return Array.from(articles.values()).flatMap((stored) =>
       [stored.main?.doc, stored.draft?.doc].filter((doc) => doc !== undefined),
     );
   }
 
-  /** The lifecycle commit (ADR-055) then the content commit; returns the content commit. */
   async function startDraft(id: string, mainOid: string, commit: DraftCommit) {
     const lifecycleId = createLifecycleId(now());
     const lifecycleOid = await gateway.createCommit({
@@ -412,10 +391,6 @@ export function createGitHubArticleHandlers(
     });
   }
 
-  /**
-   * Creates the draft ref of an article that has none. `mainRevision` is what main held when
-   * `mainOid` was read, `undefined` for an article that was not on main.
-   */
   async function openDraft(
     id: string,
     { mainOid, mainRevision: readRevision }: { mainOid: string; mainRevision: string | undefined },
@@ -428,8 +403,6 @@ export function createGitHubArticleHandlers(
       return [{ name, beforeOid: ZERO_OID, afterOid: headOid }];
     };
 
-    // An absent draft may also mean that the lost update landed and the draft was closed since.
-    // Re-sending the same commits would reopen that lifecycle, so each attempt opens its own (ADR-101).
     await applyRefUpdates(id, await prepareUpdates(), prepareUpdates);
 
     // "No draft" also holds after another device published and closed one, so main is read
@@ -447,7 +420,6 @@ export function createGitHubArticleHandlers(
     throw failure;
   }
 
-  /** The article's revision on main now; reads no file while main is still at `knownOid`. */
   async function currentMainRevision(
     id: string,
     knownOid: string,
@@ -488,10 +460,6 @@ export function createGitHubArticleHandlers(
     });
   }
 
-  /**
-   * A head the CMS did not write has no lifecycle. A marker commit on top gives
-   * it one, so the history keeps the text that head holds (ADR-061).
-   */
   async function ensureLifecycle(
     id: string,
     { headOid, lifecycleId }: { headOid: string; lifecycleId: string | null },
@@ -508,7 +476,6 @@ export function createGitHubArticleHandlers(
     return { headOid: markerOid, lifecycleId: created };
   }
 
-  /** Commits onto the draft, starting one from main if there is none; returns the new head. */
   async function saveDraft(
     id: string,
     { article, mainOid }: { article: StoredArticle; mainOid: string },
@@ -519,7 +486,6 @@ export function createGitHubArticleHandlers(
       return openDraft(id, { mainOid, mainRevision: article.main?.doc.revision }, commit);
     }
 
-    // A restore replaces the whole text, so what it replaces must stay listed as a version.
     const parent =
       commit.restoredFrom === undefined ? article.draft : await ensureLifecycle(id, article.draft);
     const headOid = await gateway.createCommit({
@@ -547,10 +513,7 @@ export function createGitHubArticleHandlers(
     };
   }
 
-  /**
-   * ADR-055: after any failure, re-read the refs instead of trusting the error.
-   * `prepareResend` replaces the updates before each re-send.
-   */
+  /** ADR-055: after any failure, re-read the refs instead of trusting the error. */
   async function applyRefUpdates(
     id: string,
     firstUpdates: RefUpdate[],
@@ -586,10 +549,6 @@ export function createGitHubArticleHandlers(
     }
   }
 
-  /**
-   * The head's lifecycle, newest first: parents are followed while they carry
-   * the head's lifecycle ID. A head without one stands alone (ADR-061).
-   */
   async function lifecycleCommits(headOid: string): Promise<CommitInfo[]> {
     const loaded = new Map<string, CommitInfo>();
     const chain: CommitInfo[] = [];
@@ -632,7 +591,6 @@ export function createGitHubArticleHandlers(
       gateway.listRefs(HISTORY_REF_PREFIX),
     ]);
 
-    // Lifecycle IDs sort by time, so the greatest is the latest.
     const latest = new Map<string, { lifecycleId: string; oid: string }>();
     for (const ref of historyRefs) {
       const parsed = parseHistoryRefName(ref.name);
@@ -656,7 +614,6 @@ export function createGitHubArticleHandlers(
       if (!read) {
         throw new GitHubError("unavailable", "A history head could not be read.");
       }
-      // A head without the file still lists its ID, so its history stays reachable.
       const file = read.file ?? { path: id, blobOid: "", text: "" };
       return documentFromFile(id, file, () => ({
         status: statusFromMain(undefined),
@@ -677,13 +634,7 @@ export function createGitHubArticleHandlers(
     ): Promise<{ items: ArticleListItem[]; meta: ListArticlesMeta }> {
       return translateErrors(async () => {
         if (query.removed) {
-          // Status, draft and tag describe live articles, so only keyword and type apply here.
-          return listPage(await removedDocuments(), {
-            ...query,
-            status: undefined,
-            hasDraft: undefined,
-            tag: undefined,
-          });
+          return listRemovedPage(await removedDocuments(), query);
         }
         const { articles } = await loadAll();
         return listPage(currentDocuments(articles), query);
@@ -782,7 +733,6 @@ export function createGitHubArticleHandlers(
         }
 
         const next = applyUpdate(current, input);
-        // ADR-047: an unchanged save still checks the revision but commits nothing.
         if (next.frontmatterRaw === current.frontmatterRaw && next.body === current.body) {
           return current;
         }
@@ -816,7 +766,6 @@ export function createGitHubArticleHandlers(
         if (!current) {
           throw notFound(input.id);
         }
-        // Before the revision: a main-only article has nothing to discard, whatever revision was sent.
         if (!article.draft) {
           throw noDraft(input.id);
         }
@@ -827,7 +776,6 @@ export function createGitHubArticleHandlers(
         const { headOid } = article.draft;
         const { headOid: historyOid, lifecycleId } = await ensureLifecycle(input.id, article.draft);
 
-        // One atomic update: the history ref never exists without the draft gone, or the reverse (ADR-061).
         await applyRefUpdates(input.id, [
           {
             name: historyRefName(input.id, lifecycleId),
@@ -892,7 +840,6 @@ export function createGitHubArticleHandlers(
         const commits = await lifecycleCommits(headOid);
         const oldest = commits.at(-1);
         if (oldest) {
-          // The empty commit that opens a new article's lifecycle has no file to show.
           const [read] = await gateway.readFiles([{ commitOid: oldest.oid, path: query.id }]);
           if (!read?.file) {
             commits.pop();
@@ -925,7 +872,6 @@ export function createGitHubArticleHandlers(
         }
         const fileName = input.id.split("/").at(-1) ?? input.id;
         const fallbackSlug = fileName.replace(/\.md$/, "");
-        // A removed article is created again, so its slug must still be free (#127).
         if (!current) {
           const { articles } = await loadAll();
           assertRestoreSlugAvailable(
@@ -935,9 +881,6 @@ export function createGitHubArticleHandlers(
           );
         }
 
-        // Without main there is no published text to inherit a slug lock from,
-        // so the restored draft is checked as a new article, not as an edit
-        // of the current draft, whose publishedOnce may be the thing removed.
         const previous = article.main !== undefined ? current : undefined;
         assertSavableFrontmatter(validated.type, version.frontmatterRaw, previous);
         const frontmatterRaw = frontmatterForRestore(
@@ -1026,11 +969,10 @@ export function createGitHubArticleHandlers(
           mainFrontmatterRaw: stored.main?.doc.frontmatterRaw,
           mainArticles: mainArticleTexts(articles),
           now: now(),
+          resetPublishDate: input.resetPublishDate,
         });
         assertPublishable(preparation);
 
-        // Referenced assets go public before main moves, so the deploy never
-        // starts against images that are not public yet (ADR-083).
         const { assertStillProtected } = await copyPublicationAssets(
           referencedAssetKeys({
             id: input.id,
@@ -1040,8 +982,6 @@ export function createGitHubArticleHandlers(
         );
 
         const text = joinArticleFile(preparation.frontmatterRaw, current.body);
-        // Closing the lifecycle first gives the publish commit its trailer and
-        // the history ref its head (ADR-055, ADR-082).
         let lifecycleId: string | null = null;
         let historyOid: string | undefined;
         if (stored.draft) {
@@ -1116,6 +1056,7 @@ export function createGitHubArticleHandlers(
         );
         return {
           action: preparation.action,
+          keptPublishDate: preparation.keptPublishDate,
           frontmatterIssues: preparation.frontmatterIssues,
           referenceIssues: preparation.referenceIssues,
           assetsToCopy: plan.assetsToCopy,
@@ -1143,7 +1084,6 @@ export function createGitHubArticleHandlers(
         if (!current) {
           throw notFound(input.id);
         }
-        // The state check comes before the revision, as with discarding (ADR-061).
         const mainRead = article.main ? readFrontmatter(article.main.doc.frontmatterRaw) : null;
         if (!article.main || !mainRead?.ok || mainRead.fields.isPublish !== true) {
           throw notPublished(input.id);
@@ -1168,7 +1108,6 @@ export function createGitHubArticleHandlers(
           ),
           files: [{ path: input.id, text }],
         });
-        // Main alone moves; a draft keeps editing against the unpublished text (ADR-055).
         await applyRefUpdates(input.id, [
           { name: MAIN_REF, beforeOid: mainOid, afterOid: commitOid },
         ]);
@@ -1194,9 +1133,6 @@ export function createGitHubArticleHandlers(
           throw revisionConflict(input.id);
         }
 
-        // The history head is the draft's lifecycle when there is a draft,
-        // else an empty lifecycle commit on main, exactly as ensureLifecycle
-        // treats a head the CMS did not write (ADR-061, ADR-082).
         const ensured = article.draft
           ? await ensureLifecycle(input.id, article.draft)
           : await ensureLifecycle(input.id, { headOid: mainOid, lifecycleId: null });

@@ -14,7 +14,6 @@ afterEach(() => {
   }
 });
 
-// Mirrors how the editor owns the YAML: the field only reports new text.
 function renderTitleField(initialRaw: string, onEnter = vi.fn()) {
   const host = document.createElement("div");
   document.body.append(host);

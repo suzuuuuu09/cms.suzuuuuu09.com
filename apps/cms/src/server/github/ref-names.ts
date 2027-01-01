@@ -1,5 +1,3 @@
-// Draft and history ref names, and the lifecycle that tells drafts apart (ADR-055).
-//
 // This module imports nothing so that the PoC script (scripts/poc) can load it
 // with Node's type stripping and exercise the exact names the API will use.
 
@@ -15,7 +13,6 @@ export const HISTORY_REF_PREFIX = "refs/history/";
 const ALWAYS_ESCAPED = new Set([" ", "~", "^", ":", "?", "*", "[", "\\", "%"]);
 
 function escapeChar(char: string): string {
-  // Only ASCII is ever escaped, so one byte per character is enough.
   return `%${char.charCodeAt(0).toString(16).toUpperCase().padStart(2, "0")}`;
 }
 
@@ -45,9 +42,8 @@ function encodeComponent(component: string, isLast: boolean): string {
 }
 
 /**
- * Turns an article ID into the part of a ref name that identifies it. Non-ASCII
- * stays as UTF-8 so names remain readable; only what `git check-ref-format`
- * rejects, and `%` itself, become `%XX`. Reversible by {@link decodeArticleIdFromRef}.
+ * Non-ASCII stays as UTF-8 so names remain readable; only what `git check-ref-format`
+ * rejects, and `%` itself, become `%XX`.
  */
 export function encodeArticleIdForRef(articleId: string): string {
   const components = articleId.split("/");
@@ -66,7 +62,6 @@ export function draftRefName(articleId: string): string {
   return `${DRAFT_REF_PREFIX}${encodeArticleIdForRef(articleId)}`;
 }
 
-/** Prefix that lists every lifecycle of one article; the trailing `/` keeps `a.md` from matching `a.md2`. */
 export function historyRefPrefix(articleId: string): string {
   return `${HISTORY_REF_PREFIX}${encodeArticleIdForRef(articleId)}/`;
 }
@@ -83,9 +78,7 @@ export function isLifecycleId(value: string): boolean {
 }
 
 /**
- * `<UTC YYYYMMDDTHHMMSSZ>-<6 random chars>`. Sorting the IDs sorts lifecycles by
- * time. Not the commit OID: two drafts made from the same main in the same
- * second would share it.
+ * Not the commit OID: two drafts made from the same main in the same second would share it.
  */
 export function createLifecycleId(now: Date = new Date()): string {
   const timestamp = now
@@ -93,7 +86,6 @@ export function createLifecycleId(now: Date = new Date()): string {
     .replace(/[-:]/g, "")
     .replace(/\.\d{3}Z$/, "Z");
 
-  // Modulo bias over 256 is irrelevant here: the suffix only separates IDs within one second.
   const random = [...crypto.getRandomValues(new Uint8Array(6))]
     .map((byte) => RANDOM_ALPHABET[byte % RANDOM_ALPHABET.length])
     .join("");
@@ -124,14 +116,12 @@ export function lifecycleIdOf(commitMessage: string): string | null {
   return id !== null && isLifecycleId(id) ? id : null;
 }
 
-/** `20261206T093000Z-abc123` → `2026-12-06T09:30:00.000Z`. */
 export function lifecycleStartedAt(lifecycleId: string): string {
   const [, y, mo, d, h, mi, sec] =
     /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z/.exec(lifecycleId) ?? [];
   return `${y}-${mo}-${d}T${h}:${mi}:${sec}.000Z`;
 }
 
-/** Splits `refs/history/<encoded ID>/<lifecycle ID>`; `null` for anything else. */
 export function parseHistoryRefName(
   name: string,
 ): { articleId: string; lifecycleId: string } | null {
@@ -148,7 +138,6 @@ export function parseHistoryRefName(
   return { articleId: decodeArticleIdFromRef(rest.slice(0, slash)), lifecycleId };
 }
 
-/** Message of the empty commit that opens a lifecycle, so that its OID differs from every other lifecycle's. */
 export function lifecycleCommitMessage(articleId: string, lifecycleId: string): string {
   return `Start draft of ${articleId}\n\n${LIFECYCLE_TRAILER}: ${lifecycleId}\n`;
 }

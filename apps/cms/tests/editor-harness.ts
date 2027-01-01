@@ -1,4 +1,3 @@
-// Shared by the DOM tests of ArticleEditor; registers its own cleanup hook.
 import type { AtomicCodeMirrorEditorHandle } from "@atomic-editor/editor";
 import { createCmsRpcClient } from "@cms/api-contract/client";
 import {
@@ -58,7 +57,6 @@ export function createFakeClient(
   postImpl?: (body: Record<string, unknown>) => Promise<Response> | Response,
   getItemImpl?: (id: string) => Promise<Response> | Response,
   discardImpl?: (body: Record<string, unknown>) => Promise<Response> | Response,
-  /** Any other GET, such as the history endpoints; gets the whole URL for its query. */
   getImpl?: (url: URL) => Promise<Response> | Response,
   restoreImpl?: (body: Record<string, unknown>) => Promise<Response> | Response,
   duplicateImpl?: (body: Record<string, unknown>) => Promise<Response> | Response,
@@ -172,7 +170,6 @@ export type EditorProps = Parameters<typeof ArticleEditor>[0];
 type MountEditorProps = Omit<EditorProps, "editorHandleRef" | "statusSlot" | "menuSlot"> &
   Partial<Pick<EditorProps, "statusSlot" | "menuSlot">>;
 
-/** A stand-in for the edit page: the header slots and the editor's own container in one host. */
 export function createEditorHost() {
   const host = document.createElement("div");
   const statusSlot = document.createElement("div");
@@ -184,7 +181,6 @@ export function createEditorHost() {
   return { host, container, slots: { statusSlot, menuSlot } };
 }
 
-/** The header status, which is a save button only while an unsynced change can be pushed. */
 export function statusSaveButton(scope: HTMLElement): HTMLButtonElement | undefined {
   return [...scope.querySelectorAll<HTMLButtonElement>("button")].find((button) =>
     button.getAttribute("aria-label")?.startsWith("今すぐ GitHub に保存"),

@@ -1,6 +1,3 @@
-// One converted image or video into the private bucket (ADR-068, ADR-080).
-// Every write is reserved through the write coordinator first, because R2
-// bills past the free tier instead of stopping (ADR-056, ADR-067).
 import { ASSET_KEY_RE, MAX_VIDEO_UPLOAD_BYTES } from "@cms/api-contract/assets";
 import { CmsApiHttpError, readFrontmatter } from "@cms/api-contract/schemas";
 import type { UploadAssetInput } from "@cms/api-contract/server";
@@ -16,19 +13,12 @@ const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 export { ASSET_KEY_RE };
 const BODY_SHA256_METADATA_KEY = "sha256";
 
-/** The metadata of the stored body that a retry reads back to recognise its own write. */
 export interface AssetObjectHead {
   customMetadata?: Record<string, string>;
 }
 
-/**
- * What a bucket `get` returns: the body as a stream (a download passes it
- * through unread, ADR-069) plus the metadata it was stored with. An upload
- * reads only `text()`, for the idempotency record.
- */
 export interface AssetObjectBody {
   body: ReadableStream<Uint8Array>;
-  /** The stored body's byte length; a publication copy reserves from it without buffering (ADR-083). */
   size: number;
   httpMetadata?: { contentType?: string };
   customMetadata?: Record<string, string>;
@@ -48,7 +38,6 @@ export interface AssetPutOptions {
   sha256?: string;
 }
 
-/** One object as a bucket `list` page reports it. */
 export interface AssetListObject {
   key: string;
   size: number;
@@ -64,10 +53,8 @@ export interface AssetListResult {
 }
 
 /**
- * The part of a bucket binding this upload uses. A conditional `put` that loses
- * its precondition resolves to `null` instead of throwing, on the real binding too.
- * `delete` and `list` stay optional (ADR-072) so existing fake buckets in tests
- * keep working unchanged; the asset manager refuses work they cannot do.
+ * A conditional `put` that loses its precondition resolves to `null` instead of
+ * throwing, on the real binding too.
  */
 export interface AssetBucket {
   head(key: string): Promise<AssetObjectHead | null>;
@@ -84,26 +71,10 @@ export interface AssetBucket {
 export interface AssetUploadDeps {
   bucket?: AssetBucket;
   reserveR2Write: (write: R2Write) => Promise<ReservationResult>;
-  /**
-   * Gives back the bytes of a reservation whose write provably stored nothing
-   * in R2 (ADR-096). Optional like `recordAsset`: without it the reservation
-   * simply stays counted until it expires, as before ADR-096.
-   */
   releaseReservedBytes?: (reservationId: number) => Promise<void>;
-  /** The article's current frontmatter, or `null` when it does not exist. */
   loadArticleFrontmatterRaw: (articleId: string) => Promise<string | null>;
-  /**
-   * Records a stored body in the asset index (ADR-072). Best-effort: the body
-   * is already in R2, so a failure here is logged and the upload still
-   * succeeds; the rebuild API can recover the index afterwards.
-   */
   recordAsset?: (entry: IndexedAsset) => Promise<void>;
   now?: () => number;
-  /**
-   * The 8-hex-char suffix separating two keys minted in the same
-   * millisecond (ADR-094). Injectable like `now`, so tests are deterministic;
-   * production draws it from Web Crypto.
-   */
   randomSuffix?: () => string;
 }
 
@@ -127,13 +98,11 @@ function validationError(message: string, hint: string): CmsApiHttpError {
 }
 
 /**
- * Whether a bucket `put` failed because R2 rejected the declared SHA-256.
  * Both halves are required: workerd throws a plain `Error` naming the
  * mismatch and ending in error code (10037) — verified against Miniflare —
  * while a storage or network failure throws something else entirely, and
  * must stay a server failure rather than be blamed on the caller's
- * declaration (ADR-080). The wording alone is not enough: another error
- * that merely quotes it must not be read as R2's checksum verdict.
+ * declaration (ADR-080).
  */
 function isSha256MismatchError(error: unknown): boolean {
   return (
@@ -187,8 +156,6 @@ function parseRecord(text: string): IdempotencyRecord | null {
 function frontmatterSlug(frontmatterRaw: string, articleId: string): string {
   const read = readFrontmatter(frontmatterRaw);
   const slug = read.ok ? read.fields.slug : undefined;
-  // The filename fallback the article list uses would invent a slug for fixed
-  // pages here, so only a real frontmatter slug may name an asset (ADR-068).
   if (typeof slug !== "string" || !SLUG_RE.test(slug)) {
     throw new CmsApiHttpError(
       422,
@@ -211,8 +178,6 @@ export function createAssetUploader(deps: AssetUploadDeps) {
     try {
       result = await deps.reserveR2Write(write);
     } catch {
-      // A thrown reservation means the ledger could not be read, so the usage
-      // is unknown and nothing may be written (ADR-067).
       throw storageUnavailable(
         "The R2 write could not be reserved.",
         "Retry later; nothing was stored.",
@@ -229,11 +194,6 @@ export function createAssetUploader(deps: AssetUploadDeps) {
     return result.reservationId;
   }
 
-  // Gives back one reservation's bytes, but only on paths where R2 provably
-  // stored nothing (ADR-096). A release failure must never replace the error
-  // the caller is about to see: at worst the bytes stay reserved until expiry,
-  // which only refuses later writes sooner, while masking the real failure
-  // would mislead the caller about what happened to their upload.
   async function releaseReservationQuietly(reservationId: number): Promise<void> {
     if (!deps.releaseReservedBytes) {
       return;
@@ -259,10 +219,6 @@ export function createAssetUploader(deps: AssetUploadDeps) {
     return stored !== null;
   }
 
-  // A video body is streamed straight into R2 (ADR-080): the Worker never
-  // buffers it, and the `sha256` put option makes R2 itself reject a body
-  // whose bytes do not match the hash the browser declared. workerd throws
-  // on a mismatch instead of returning null, so callers map that one failure.
   async function putVideoBody(
     bucket: AssetBucket,
     assetKey: string,
@@ -278,12 +234,6 @@ export function createAssetUploader(deps: AssetUploadDeps) {
     return stored !== null;
   }
 
-  // Best-effort removal of an idempotency record this call just wrote. Only
-  // a *new* video upload whose declared hash R2 rejected cleans up
-  // (ADR-080): the record would otherwise pin the operation to a body R2
-  // refused, and the same key could never be retried with the corrected
-  // hash. Any other failure keeps the record, exactly as the image path
-  // does, so the retry can complete the body under the recorded key.
   async function deleteRecordQuietly(bucket: AssetBucket, recordKey: string): Promise<void> {
     if (!bucket.delete) {
       return;
@@ -298,9 +248,6 @@ export function createAssetUploader(deps: AssetUploadDeps) {
     }
   }
 
-  // The body is already stored, so an index failure must not fail the upload:
-  // the caller already owns a key it can reference, and rebuild recovers the
-  // index (ADR-072).
   async function recordStoredAsset(
     assetKey: string,
     entry: { size: number; normalizedContentType: string },
@@ -334,9 +281,6 @@ export function createAssetUploader(deps: AssetUploadDeps) {
     }
     const idempotencyKey = input.idempotencyKey;
 
-    // Images are buffered and hashed here (ADR-068); a video is hashed by the
-    // browser and streamed to R2, which checks the declared hash itself
-    // (ADR-080). Both feed the same idempotency record below.
     interface PreparedUpload {
       kind: "image" | "video";
       normalizedContentType: "image/webp" | "video/mp4";
@@ -422,11 +366,6 @@ export function createAssetUploader(deps: AssetUploadDeps) {
       );
     }
 
-    // A video `put` that R2 rejects for a hash mismatch throws instead of
-    // returning null; that one failure is the caller's wrong declaration,
-    // not a server fault (ADR-080). Every other failure — an R2 outage, a
-    // dropped stream — propagates untouched, as it does for images, so a
-    // storage failure is never reported as the caller's mistake.
     function shaMismatchError(): CmsApiHttpError {
       return validationError(
         "The declared SHA-256 does not match the uploaded video.",
@@ -438,8 +377,6 @@ export function createAssetUploader(deps: AssetUploadDeps) {
       return prepared.kind === "video" && isSha256MismatchError(error) ? shaMismatchError() : error;
     }
 
-    // Conflict wording keeps the image path's original text (ADR-068); only
-    // a video names the stored thing generically.
     const storedNoun = prepared.kind === "video" ? "asset" : "image";
     const differentAsset = () =>
       conflict(
@@ -487,8 +424,6 @@ export function createAssetUploader(deps: AssetUploadDeps) {
         throw differentAsset();
       }
 
-      // The record survived an earlier attempt that never stored the body, so
-      // only the body is owed now: one Class A operation, under the same key.
       const reservationId = await reserveOrThrow({ bytes: prepared.size, classAOperations: 1 });
       let completed: boolean;
       try {
@@ -509,10 +444,6 @@ export function createAssetUploader(deps: AssetUploadDeps) {
       return { key: record.assetKey, created: false };
     }
 
-    // Only a new operation needs a slug to name its asset, so the article is
-    // read after the record miss: a retry must return its recorded result
-    // even when the article was deleted or its slug changed meanwhile
-    // (ADR-068 processing order, ADR-047).
     const frontmatterRaw = await deps.loadArticleFrontmatterRaw(articleId);
     if (frontmatterRaw === null) {
       throw new CmsApiHttpError(404, "NOT_FOUND", `Article '${articleId}' was not found.`);
@@ -533,10 +464,6 @@ export function createAssetUploader(deps: AssetUploadDeps) {
       httpMetadata: { contentType: "application/json" },
     });
     if (recordStored === null) {
-      // A parallel retry stored its record first. Writing the body anyway
-      // could store it under a key the winning record does not name. This
-      // attempt stored nothing, so its reserved bytes are given back
-      // (ADR-096); the Class A count stays, as R2 billed the attempt.
       await releaseReservationQuietly(reservationId);
       throw conflict(
         "This upload is already in progress under the same Idempotency-Key.",
@@ -548,16 +475,8 @@ export function createAssetUploader(deps: AssetUploadDeps) {
     try {
       stored = await prepared.putPreparedBody(bucket, assetKey);
     } catch (error) {
-      // R2 refused this new video's body for a hash mismatch: remove the
-      // record written above so no idempotency record remains for a body
-      // that was never stored, and the corrected upload can retry under a
-      // fresh key (ADR-080). Any other failure keeps the record — the retry
-      // then completes the body under the recorded key, as for images.
       if (prepared.kind === "video" && isSha256MismatchError(error)) {
         await deleteRecordQuietly(bucket, recordKey);
-        // R2 refused the body and the record just written is removed again,
-        // so nothing of this attempt remains stored and its reserved bytes
-        // are given back (ADR-096).
         await releaseReservationQuietly(reservationId);
         throw shaMismatchError();
       }

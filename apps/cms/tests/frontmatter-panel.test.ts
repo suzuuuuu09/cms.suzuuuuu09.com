@@ -14,7 +14,6 @@ afterEach(() => {
   }
 });
 
-// Mirrors how the editor owns the YAML: the panel only reports new text.
 function renderPanel(
   initialRaw: string,
   remoteRaw = initialRaw,
@@ -235,7 +234,6 @@ describe("tag suggestions", () => {
     const box = input(host, "タグ") as HTMLTextAreaElement;
 
     typeInto(box, "as\ncms");
-    // Moving the caret up a line, as an arrow key would.
     act(() => {
       box.focus();
       box.setSelectionRange(1, 1);

@@ -29,7 +29,6 @@ const DELETE_BATCH = 25;
 
 const env = readEnv();
 const runId = new Date().toISOString().replace(/[-:.TZ]/g, "");
-// この実行で作る記事IDの印。ほかの実行や実在の記事の ref と名前が重ならないようにする。
 const marker = `poc-${runId}`;
 const results = [];
 // この実行で作成を送った ref の名前。後片付けではこれだけを消し、名前の形が似たほかの ref には触れない。
@@ -57,8 +56,6 @@ function redact(text) {
 }
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-
-// ---- 認証（update-refs.mjs と同じ。ADR-038 の初期権限に絞ったトークンを使う） ----
 
 async function createInstallationToken() {
   // GitHub が発行する鍵は PKCS#1 形式なので、jose の importPKCS8 ではなく node:crypto で読む。
@@ -137,8 +134,6 @@ function createClient(token) {
   return { graphql, rest, headers };
 }
 
-// ---- 検証の記録 ----
-
 function record(item, title, expected, actual, detail = {}) {
   const passed = JSON.stringify(expected) === JSON.stringify(actual);
   results.push({ item, title, passed, expected, actual, ...detail });
@@ -149,13 +144,10 @@ function record(item, title, expected, actual, detail = {}) {
   if (detail.errors) console.log(`     errors=${JSON.stringify(detail.errors)}`);
 }
 
-// 期待値を決めずに GitHub の挙動を記録するだけの項目（名前の長さの上限など）。
 function observe(item, title, actual) {
   results.push({ item, title, observed: actual });
   console.log(`OBSERVE [${item}] ${title}: ${JSON.stringify(actual)}`);
 }
-
-// ---- シナリオ ----
 
 async function main() {
   const github = createClient(await createInstallationToken());
@@ -192,7 +184,7 @@ async function main() {
   }
 
   // GraphQL の ref(qualifiedName:) は refs/history/ の ref を見つけられなかった（1 回目の実行）ため、
-  // REST で読む。名前の日本語や %XX はパスの要素ごとに URL エンコードする。
+  // REST で読む。
   async function readRef(name) {
     const path = name
       .replace(/^refs\//, "")
@@ -204,13 +196,11 @@ async function main() {
     });
     if (response.status === 404) return null;
 
-    // 404 以外の失敗を「ref がない」と扱うと、拒否や削除の検証が誤って通るため止める。
     if (!response.ok) {
       throw new Error(`read ${name} -> ${response.status} ${redact(await response.text())}`);
     }
 
     const body = await response.json();
-    // 前方一致で別の ref が返ることがあるため、名前が一致するときだけ採用する。
     return !Array.isArray(body) && body.ref === name ? body.object.sha : null;
   }
 
@@ -221,13 +211,12 @@ async function main() {
       }`,
       { owner: env.owner, repo: env.repo, name },
     );
-    // 読み取りの失敗を「ref がない」と扱うと、拒否や削除の検証が誤って通るため止める。
     if (result.errors) throw new Error(`read ${name}: ${JSON.stringify(result.errors)}`);
     return result.data.repository.ref?.target.oid ?? null;
   }
 
-  // 接頭辞で一覧を取る。GraphQL の refs(refPrefix:) は refs/history/ の ref を返さなかった（2 回目の実行）
-  // ため REST の matching-refs を使う。名前は GraphQL と揃えて接頭辞を除いた部分にする。
+  // GraphQL の refs(refPrefix:) は refs/history/ の ref を返さなかった（2 回目の実行）
+  // ため REST の matching-refs を使う。
   async function listRefs(refPrefix) {
     const path = refPrefix
       .replace(/^refs\//, "")
@@ -312,7 +301,6 @@ async function main() {
     return result.data.repository.object;
   }
 
-  // ライフサイクルを開く空のコミット。ADR-055 の決定どおり、最新の main を親にし、木は変えない。
   async function openLifecycle(articleId, lifecycleId) {
     return createCommit(lifecycleCommitMessage(articleId, lifecycleId), mainTree, mainOid);
   }
@@ -323,8 +311,6 @@ async function main() {
     await manyHistoryScenario();
     await refNameScenarios();
   } finally {
-    // 後片付けの失敗は終了コードに反映する。検証が通っていても、テスト用の ref が残った実行は失敗とする。
-    // シナリオ側の例外を上書きしないよう、ここでは投げずに記録する。
     await cleanUp().catch((error) => {
       console.error(`後片付けに失敗: ${redact(error.message ?? error)}`);
       process.exitCode = 1;
@@ -337,7 +323,6 @@ async function main() {
   console.log(JSON.stringify({ runId, results }, null, 2));
   if (failed > 0) process.exitCode = 1;
 
-  // 項目19 の対策（下書きライフサイクルの識別）と、ライフサイクルを閉じる操作の原子性。
   async function lifecycleScenarios() {
     const article = `blog/${marker} 取り違え.md`;
     const draft = draftRefName(article);
@@ -348,10 +333,8 @@ async function main() {
     record("ライフサイクル", "空のコミットを先頭に下書きを作成できる", l1, await readRef(draft), {
       errors: res.errors,
     });
-    // 下書きを閉じる前に読む。閉じた後では REST も GraphQL も null を返し、比べても意味がない。
     const draftReadableByGraphql = (await readRefByGraphql(draft)) === l1;
 
-    // 公開・破棄に当たる「履歴 ref の作成＋下書きの削除」を 1 回で送る。
     const history1 = historyRefName(article, id1);
     res = await updateRefs([
       { name: history1, beforeOid: ZERO_OID, afterOid: l1 },
@@ -373,7 +356,6 @@ async function main() {
       },
     );
 
-    // 前回の PoC の項目19 と同じ状況：同じ名前・同じ main から、すぐに下書きを作り直す。
     const id2 = createLifecycleId();
     const l2 = await openLifecycle(article, id2);
     record(
@@ -384,7 +366,6 @@ async function main() {
     );
     await updateRefs([{ name: draft, beforeOid: ZERO_OID, afterOid: l2 }]);
 
-    // 旧ライフサイクル向けの自動保存（旧端末から遅れて届いたもの）。
     const staleSave = await createCommit("stale save", mainTree, l1);
     res = await updateRefs([{ name: draft, beforeOid: l1, afterOid: staleSave }]);
     record(
@@ -395,8 +376,6 @@ async function main() {
       { errors: res.errors },
     );
 
-    // 旧ライフサイクル向けの閉じる操作。前回の PoC ではこれが通り、新しい下書きが消えた。
-    // 履歴 ref は未使用の名前にして、下書き側の条件だけで拒否されることを確かめる。
     const staleHistory = historyRefName(article, createLifecycleId());
     res = await updateRefs([
       { name: staleHistory, beforeOid: ZERO_OID, afterOid: l1 },
@@ -414,7 +393,6 @@ async function main() {
       { errors: res.errors },
     );
 
-    // 既存の履歴 ref を上書きする閉じる操作は、下書きの削除ごと拒否される。
     res = await updateRefs([
       { name: history1, beforeOid: ZERO_OID, afterOid: l2 },
       { name: draft, beforeOid: l2, afterOid: ZERO_OID },
@@ -432,13 +410,11 @@ async function main() {
     );
   }
 
-  // 復元：履歴にある記事ファイルだけを今の下書きへ戻し、ほかのファイルは今のまま残す（ADR-045）。
   async function restoreScenario() {
     const article = `blog/${marker}-restore.md`;
     const other = `blog/${marker}-other.md`;
     const draft = draftRefName(article);
 
-    // 閉じたライフサイクル：記事は v1。
     const oldId = createLifecycleId();
     const oldStart = await openLifecycle(article, oldId);
     const v1 = await createCommit(
@@ -449,7 +425,6 @@ async function main() {
     const history = historyRefName(article, oldId);
     await updateRefs([{ name: history, beforeOid: ZERO_OID, afterOid: v1 }]);
 
-    // 今のライフサイクル：記事は v2、ほかのファイルも変わっている。
     const currentStart = await openLifecycle(article, createLifecycleId());
     const current = await createCommit(
       "save v2",
@@ -461,7 +436,6 @@ async function main() {
     );
     await updateRefs([{ name: draft, beforeOid: ZERO_OID, afterOid: current }]);
 
-    // 履歴 ref のコミットから記事の blob を取り、今の下書きの木にだけ差し込む。
     const historyHead = await readRef(history);
     const oldBlob = await readObject(`${historyHead}:${article}`);
     const currentCommit = await readObject(current);
@@ -491,7 +465,6 @@ async function main() {
     );
   }
 
-  // 履歴一覧：1 記事の履歴が 100 件を超えても、接頭辞の検索で全件を時刻順に取得できるか。
   async function manyHistoryScenario() {
     const article = `blog/${marker}-many.md`;
     const start = Date.now();
@@ -503,10 +476,8 @@ async function main() {
       beforeOid: ZERO_OID,
       afterOid: mainOid,
     }));
-    // 接頭辞を延ばした名前の記事。履歴一覧に混ざらないことを確かめる。
     const decoy = historyRefName(`${article}2`, lifecycleIds[0]);
 
-    // 1 回で送れる ref 数の上限（前回の項目8）を見るため、まず全件を 1 回で送る。
     let res = await updateRefs([
       ...updates,
       { name: decoy, beforeOid: ZERO_OID, afterOid: mainOid },
@@ -545,7 +516,6 @@ async function main() {
     });
   }
 
-  // 項目10 の残り：記事IDを変換した ref 名が GitHub で使えるか。名前の長さと Unicode の正規化形。
   async function refNameScenarios() {
     const ids = {
       日本語と空白: `blog/${marker} 日本語の記事 タイトル と 空白.md`,
@@ -571,7 +541,6 @@ async function main() {
       );
     }
 
-    // 正規化形だけが違う同じ見た目のファイル名。別の ref として扱われるか、同じ ref に寄せられるか。
     const nfc = `blog/${marker}-が.md`.normalize("NFC");
     const nfd = nfc.normalize("NFD");
     const nfdTarget = await openLifecycle(nfd, createLifecycleId());
@@ -592,11 +561,10 @@ async function main() {
     });
 
     // 名前の長さの上限。1 回目の実行で、ファイル名の部分（ref 名の 1 要素）が 199 バイトなら通り、
-    // 254 バイトなら拒否された。その間を詰める。履歴 ref ではこの要素がディレクトリになるので別に試す。
+    // 254 バイトなら拒否された。その間を詰める。
     const byteTargets = [220, 240, 245, 250, 251, 253];
     const probes = [
       ...byteTargets.map((bytes) => ["下書き ref", "x".repeat(bytes - marker.length - 3)]),
-      // marker は 21 バイトなので、残り 225 バイトを 3 バイトの文字で埋めて 249 バイトにする。
       ["下書き ref", "あ".repeat(75)],
       ...[240, 250, 251].map((bytes) => ["履歴 ref", "x".repeat(bytes - marker.length - 3)]),
     ];
@@ -619,7 +587,6 @@ async function main() {
     }
   }
 
-  // この実行で作成を送った ref のうち、残っているものを消す。main は触らない。
   async function cleanUp() {
     const targets = [];
     for (const prefix of ["refs/heads/draft/", "refs/history/"]) {

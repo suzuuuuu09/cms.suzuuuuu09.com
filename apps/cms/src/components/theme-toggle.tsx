@@ -88,11 +88,8 @@ function measureRevealGeometry(
 export function ThemeToggle() {
   // null until read after mount: the server cannot know this device's theme.
   const [dark, setDark] = useState<boolean | null>(null);
-  // Marks the one view transition this reveal belongs to, so a superseded
-  // transition finishing late cannot strip the attribute from its successor.
   const transitionTokenRef = useRef(0);
 
-  // Follows the device until a choice is stored; a stored choice wins.
   useEffect(() => {
     const media = window.matchMedia("(prefers-color-scheme: dark)");
     const follow = () => {
@@ -116,8 +113,6 @@ export function ThemeToggle() {
       disabled={dark === null}
       onClick={(event) => {
         const next = dark ? "light" : "dark";
-        // One update: the stored choice, the class and the icon swap all land
-        // inside the view transition's snapshot (flushSync below).
         const apply = () => {
           saveThemePreference(next);
           applyTheme(next);
@@ -155,9 +150,8 @@ export function ThemeToggle() {
         // Removed only once the snapshots are gone: any earlier and the
         // browser's default crossfade would start on them.
         void transition.finished.catch(() => {}).finally(cleanup);
-        // The new snapshot is revealed by a circle growing from the button.
-        // Rejects when skipped (a second press, a hidden tab); the theme has
-        // changed by then, so there is nothing left to do.
+        // Rejects when skipped (a second press, a hidden tab); the theme has changed
+        // by then, so there is nothing left to do.
         void transition.ready
           .then(() => {
             const { x, y, radius } = measureRevealGeometry(button, fallbackRect, probe, probeName);

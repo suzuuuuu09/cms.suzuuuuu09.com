@@ -88,8 +88,6 @@ overrides:
         },
         devDependencies: {
           "@types/node": "24.19.4",
-          // Pinned to the miniflare/workerd pair already in the CMS lockfile via @cloudflare/vite-plugin,
-          // so this check exercises the same local runtime without adding a new dependency.
           miniflare: "5.20261123.1-beta",
           typescript: "5.9.3",
           "vite-plus": "1.8.0",
@@ -504,8 +502,8 @@ console.log("Runtime verification passed.");
   assert.ok(workerJsFiles.length > 0, "Expected Worker JS bundle");
   assertCleanBundle(workerJsFiles, "Worker bundle");
 
-  // No nodejs_compat flag: the Workers-facing subpaths must run on plain workerd.
-  // Run from a child process so Miniflare is resolved from the temporary consumer workspace.
+  // The Workers-facing subpaths must run on plain workerd, and compatibility dates from
+  // 2026-08-04 turn nodejs_compat on by default.
   writeFileSync(
     join(workspaceDir, "verify-workerd.mjs"),
     `import assert from "node:assert/strict";

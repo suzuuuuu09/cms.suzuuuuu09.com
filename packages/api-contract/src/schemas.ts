@@ -84,7 +84,6 @@ export const listArticlesQuerySchema = z.object({
   hasDraft: z.stringbool().optional(),
   /** Lists removed articles instead: IDs with history but no draft or main file (ADR-061). Web only. */
   removed: z.stringbool().optional(),
-  /** Adds each article's body, so the web list can search it without another request (ADR-109). */
   includeBody: z.stringbool().optional(),
   limit: z.coerce.number().int().min(1).max(100).default(20),
   cursor: z.string().optional(),
@@ -120,7 +119,6 @@ const FIELD_TYPES = {
   emoji: ["blog"],
 } as const satisfies Record<string, readonly ArticleType[]>;
 
-/** Keeps a single-field edit from adding a field the article's type does not have (ADR-064). */
 function rejectFieldsOfOtherTypes(
   type: ArticleType,
   data: Partial<Record<keyof typeof FIELD_TYPES, unknown>>,
@@ -212,6 +210,8 @@ export type UpdateArticleInput = z.infer<typeof updateArticleInputSchema>;
 export const publishArticleInputSchema = z.object({
   id: articleIdSchema,
   revision: z.string().min(1, "Revision is required."),
+  /** Replaces a kept `publishDate` with the time of this publish and blanks `updateDate`; ignored when updating a published article (ADR-122). */
+  resetPublishDate: z.boolean().optional(),
 });
 export type PublishArticleInput = z.infer<typeof publishArticleInputSchema>;
 
@@ -245,6 +245,8 @@ export type ReferenceIssue = z.infer<typeof referenceIssueSchema>;
 /** What publishing would do, checked without writing anything (ADR-082, ADR-083). Web only. */
 export const publicationCheckResultSchema = z.object({
   action: z.enum(["publish", "update", "page"]),
+  /** The `publishDate` publishing would keep; absent when it sets a new one or leaves the date alone (ADR-122). */
+  keptPublishDate: z.string().optional(),
   frontmatterIssues: z.array(frontmatterIssueSchema),
   referenceIssues: z.array(referenceIssueSchema),
   /** Referenced keys only the draft bucket holds; publishing copies them to the public bucket first (ADR-083). */
@@ -303,7 +305,6 @@ export type DiscardDraftInput = z.infer<typeof discardDraftInputSchema>;
 
 export const discardDraftResultSchema = z.object({
   id: articleIdSchema,
-  /** The lifecycle that was closed into its history ref (ADR-055). */
   lifecycleId: z.string(),
   /** What the article is after the discard: its main version, or `null` for a draft that never reached main. */
   article: articleDocumentSchema.nullable(),
@@ -337,7 +338,6 @@ export const versionSummarySchema = z.object({
   commit: z.string(),
   committedDate: z.string(),
   actor: actorTypeSchema,
-  /** The version a restore copied, from the `CMS-Restored-From` trailer. */
   restoredFrom: z.string().nullable(),
 });
 export type VersionSummary = z.infer<typeof versionSummarySchema>;
@@ -374,7 +374,6 @@ export const assetUploadResultSchema = z.object({
 });
 export type AssetUploadResult = z.infer<typeof assetUploadResultSchema>;
 
-/** Which bucket an indexed asset lives in (ADR-072); only `draft` is written yet. */
 export const assetScopeSchema = z.enum(["draft", "public"]);
 export type AssetScope = z.infer<typeof assetScopeSchema>;
 

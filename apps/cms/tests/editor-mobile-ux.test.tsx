@@ -66,9 +66,8 @@ beforeEach(() => {
   }) as unknown as typeof window.matchMedia;
 });
 
-// Fires the width-query listeners, as a rotation/resize that crosses a
-// breakpoint would. Other queries (CodeMirror's, for example) are left
-// alone: their listeners expect events shaped for them.
+// Other queries (CodeMirror's, for example) are left alone: their listeners expect events
+// shaped for them.
 function fireMediaChange() {
   for (const entry of mediaQueryEntries) {
     if (!entry.query.includes("min-width")) {
@@ -133,8 +132,6 @@ async function mountPublishedEditor(
   return { ...mounted, statusSlot: slots.statusSlot, menuSlot: slots.menuSlot };
 }
 
-// The slots edit.tsx renders into its header (ADR-090): standalone elements
-// the editor portals into, removed with the rest of the test's DOM.
 function createHeaderSlots() {
   const statusSlot = document.createElement("div");
   const menuSlot = document.createElement("div");
@@ -146,8 +143,6 @@ function createHeaderSlots() {
   return { statusSlot, menuSlot };
 }
 
-// On a phone the side sheet opens from the "…" menu in the header slot
-// (ADR-090 Decision 3), not from a button in the editor's own row.
 async function openPhoneArticleInfo(menuSlot: HTMLElement) {
   await clickButton(menuSlot.querySelector<HTMLElement>("summary") ?? undefined);
   await clickButton(buttonByText(menuSlot, "記事情報"));
@@ -165,14 +160,12 @@ describe("editor top bar on a narrow screen (ADR-086 Decision 6)", () => {
     await clickButton(summary ?? undefined);
     expect(details?.open).toBe(true);
 
-    // A pointerdown on the body, outside the menu, closes it.
     await act(async () => {
       host.querySelector(".cm-editor")?.dispatchEvent(new Event("pointerdown", { bubbles: true }));
       await wait(20);
     });
     expect(details?.open).toBe(false);
 
-    // Esc closes it and returns focus to the summary.
     await clickButton(summary ?? undefined);
     expect(details?.open).toBe(true);
     await act(async () => {
@@ -187,19 +180,15 @@ describe("editor top bar on a narrow screen (ADR-086 Decision 6)", () => {
     await clickButton(summary ?? undefined);
     await clickButton(buttonByText(details as HTMLElement, "更新を公開"));
     expect(details?.open).toBe(true);
-    // The open one is the publish dialog, not the (closed) duplicate
-    // dialog that now precedes it in the menu.
     const dialog = details?.querySelector<HTMLDialogElement>("dialog[open]");
     expect(dialog?.open).toBe(true);
 
-    // A pointerdown inside the open dialog does not close the dialog.
     await act(async () => {
       dialog?.dispatchEvent(new Event("pointerdown", { bubbles: true }));
       await wait(20);
     });
     expect(dialog?.open).toBe(true);
 
-    // Cancelling the dialog closes the menu and returns focus to the summary.
     const cancel = Array.from(dialog?.querySelectorAll("button") ?? []).find(
       (button) => button.textContent === "キャンセル",
     );
@@ -213,13 +202,10 @@ describe("editor top bar on a narrow screen (ADR-086 Decision 6)", () => {
     screenWide = true;
     const { host, statusSlot, menuSlot } = await mountPublishedEditor("blog/mobile-ux-pc-row.md");
 
-    // The status is quiet text in the header, and there is no 保存 button:
-    // autosave runs, and the status itself pushes while a change waits.
     const status = statusSlot.querySelector('[role="status"]');
     expect(status?.textContent).toContain("GitHub と一致");
     expect(buttonByText(host, "保存")).toBeUndefined();
 
-    // 公開 and 記事情報 sit in the row itself, outside the "…" menu.
     const details = menuSlot.querySelector("details");
     expect(details).not.toBeNull();
     const publishTrigger = buttonByText(menuSlot, "更新を公開");
@@ -230,7 +216,6 @@ describe("editor top bar on a narrow screen (ADR-086 Decision 6)", () => {
     expect(details?.contains(articleInfo ?? null)).toBe(false);
     expect(articleInfo?.getAttribute("aria-expanded")).toBe("false");
 
-    // The rarer actions, and image/video upload, stay behind "…".
     const grouped = Array.from(details?.querySelectorAll("button") ?? []).map(
       (button) => button.textContent,
     );
@@ -254,9 +239,6 @@ describe("editor top bar on a narrow screen (ADR-086 Decision 6)", () => {
   it("hides the top image/video buttons below lg and gives the badge short and long forms", async () => {
     const { host, statusSlot } = await mountPublishedEditor("blog/mobile-ux-compact-topbar.md");
 
-    // ADR-087/090: image/video live only in the keyboard toolbar below lg,
-    // and the editor's top row (保存 included) is not rendered there at all.
-    // (The side sheet's own 画像 tab is a different button and stays.)
     expect(host.querySelector('button[aria-label="画像をアップロード"]')).toBeNull();
     expect(host.querySelector('button[aria-label="動画をアップロード"]')).toBeNull();
     expect(buttonByText(host, "保存")).toBeUndefined();
@@ -268,13 +250,9 @@ describe("editor top bar on a narrow screen (ADR-086 Decision 6)", () => {
     const badge = badges[0];
 
     expect(badge?.getAttribute("aria-live")).toBe("polite");
-    // Only the phone's short form carries the long text as a tooltip; the PC
-    // badge already shows it (ADR-087 leaves the PC look unchanged).
     expect(badge?.getAttribute("title")).toBeNull();
 
     const forms = Array.from(badge?.querySelectorAll("span") ?? []);
-    // Short form shown below lg, long form shown at lg, and the long form
-    // kept sr-only below lg so announcements still carry the details.
     expect(
       forms.some(
         (span) =>
@@ -297,11 +275,8 @@ describe("editor top bar on a narrow screen (ADR-086 Decision 6)", () => {
       ),
     ).toBe(true);
 
-    // ADR-088: synced badge is a plain rounded pill with a success status dot.
     expect(badge?.className).toContain("rounded-full");
     expect(statusSlot.querySelector("button")).toBeNull();
-    // The dot sits inside an aria-hidden 8px box that also carries the
-    // matched-state pulse ring.
     const dot = forms.find((span) => span.className.includes("bg-success"));
     expect(dot?.closest("[aria-hidden='true']")).not.toBeNull();
     expect(dot?.parentElement?.className).toContain("h-2");
@@ -335,8 +310,6 @@ describe("phone header slots (ADR-090 Decisions 1-3)", () => {
       menuSlot: slots.menuSlot,
     });
 
-    // Synced with GitHub: the status is a plain badge, not a button, and the
-    // editor's own top row (保存・その他) is not rendered at all.
     await waitFor(
       () => slots.statusSlot.textContent?.includes("GitHub と一致") ?? false,
       "synced status in the header slot",
@@ -348,7 +321,6 @@ describe("phone header slots (ADR-090 Decisions 1-3)", () => {
     expect(buttonByText(host, "保存")).toBeUndefined();
     expect(host.querySelector("summary")).toBeNull();
 
-    // An unsynced edit turns the status itself into the save button.
     await typeAtEnd(view, "追記");
     await waitFor(
       () =>
@@ -358,7 +330,6 @@ describe("phone header slots (ADR-090 Decisions 1-3)", () => {
     );
     const button = statusSaveButton(slots.statusSlot);
     expect(button?.querySelector("svg")).not.toBeNull();
-    // The live region wraps the button; the button itself is not one.
     expect(button?.closest('[role="status"]')).not.toBeNull();
     expect(button?.hasAttribute("role")).toBe(false);
 
@@ -388,7 +359,6 @@ describe("phone header slots (ADR-090 Decisions 1-3)", () => {
       );
 
     act(() => render({ statusSlot: null, menuSlot: null }));
-    // Long enough for the stored text to load, so only the missing slots hold the editor back.
     await act(() => wait(100));
     expect(host.textContent).toBe("読み込み中…");
 
@@ -406,10 +376,8 @@ describe("phone header slots (ADR-090 Decisions 1-3)", () => {
     const slots = createHeaderSlots();
     const { host } = await mountPublishedEditor("blog/mobile-ux-phone-menu.md", slots);
 
-    // The editor's own top row stays out of the phone layout entirely.
     expect(buttonByText(host, "保存")).toBeUndefined();
     expect(buttonByText(host, "記事情報")).toBeUndefined();
-    // The toolbar's editing group wraps the editor cell only, not this row.
     expect(host.querySelector('[role="toolbar"]')?.parentElement?.className).toContain(
       "group/editing",
     );
@@ -448,7 +416,6 @@ describe("phone header slots (ADR-090 Decisions 1-3)", () => {
       "削除",
       "下書きを破棄",
     ]);
-    // Menu rows run the full width of the menu, left-aligned.
     const infoButton = Array.from(box?.querySelectorAll("button") ?? []).find(
       (button) => button.textContent === "記事情報",
     );
@@ -534,24 +501,18 @@ describe("phone header slots (ADR-090 Decisions 1-3)", () => {
         (button) => button.textContent?.trim() === "保存",
       ),
     ).toBe(false);
-    // The title span is hidden while an article is open, at every width
-    // since ADR-100: the title heads the body instead.
     const titleSpan = [...(header?.querySelectorAll("span") ?? [])].find(
       (span) => span.textContent === "スマホの記事",
     );
     expect(titleSpan?.className).toContain("hidden");
     expect(titleSpan?.className).not.toContain("lg:block");
-    // The preview toggle is icon-only on the phone, labelled for AT.
     const previewToggle = header?.querySelector<HTMLButtonElement>("button[aria-pressed]");
     expect(previewToggle?.getAttribute("aria-label")).toBe("プレビュー");
-    // The icon now swaps between two mounted faces; the text label is the
-    // span carrying the text.
     const previewLabel = [...(previewToggle?.querySelectorAll("span") ?? [])].find(
       (span) => span.textContent?.trim() === "プレビュー",
     );
     expect(previewLabel?.className).toContain("sr-only");
 
-    // Settings and theme appear exactly once, inside the article-list drawer.
     expect(header?.querySelector('button[aria-label="設定"]')).toBeNull();
     const settingsButtons = [...host.querySelectorAll('button[aria-label="設定"]')];
     expect(settingsButtons).toHaveLength(1);
@@ -580,7 +541,6 @@ describe("phone Markdown toolbar", () => {
     });
 
     const toolbar = host.querySelector<HTMLElement>('[role="toolbar"]');
-    // ADR-090 Decision 5: hidden until the editing group holds focus.
     expect(toolbar?.classList.contains("hidden")).toBe(true);
     expect(toolbar?.className).toContain("group-focus-within/editing:flex");
     expect(toolbar?.className).toContain("lg:hidden");
@@ -675,7 +635,6 @@ describe("focus handoff around the side sheet and history", () => {
       syncTimings: FAST_TIMINGS,
     });
 
-    // The desktop pane may start closed from an earlier choice; open it.
     const pane = host.querySelector<HTMLElement>('aside[aria-label="記事情報"]');
     if (pane?.hidden) {
       await clickButton(buttonByText(host, "記事情報"));
@@ -763,7 +722,6 @@ describe("Frontmatter guidance from the editor", () => {
     expect(host.textContent).toContain("記事情報で修正");
     expect(document.activeElement?.id).toBe("frontmatter-category");
 
-    // The status-row button offers the same jump after focus has moved on.
     (document.activeElement as HTMLElement)?.blur();
     await clickButton(buttonByText(host, "記事情報で修正"));
     expect(document.activeElement?.id).toBe("frontmatter-category");
@@ -872,8 +830,6 @@ describe("phone preview and the article-info sheet (#108)", () => {
   function expectSheetOpenVisibleAndPreviewClosed(host: HTMLElement) {
     const dialog = sheetDialog(host);
     expect(dialog?.open).toBe(true);
-    // Not inside the display:none preview wrapper: no ancestor carries the
-    // `hidden` class that edit.tsx puts on the editor under the preview.
     for (let node: HTMLElement | null = dialog ?? null; node; node = node.parentElement) {
       expect(node.classList.contains("hidden")).toBe(false);
     }
@@ -901,7 +857,6 @@ describe("phone preview and the article-info sheet (#108)", () => {
     });
     const { host, patchCalls } = await mountPhoneEditPage(id, () => patchGate);
 
-    // An unsynced edit turns the header status into the manual-save button.
     const contentDom = host.querySelector<HTMLElement>(".cm-content");
     const view = contentDom ? EditorView.findFromDOM(contentDom) : null;
     expect(view).not.toBeNull();
@@ -909,9 +864,6 @@ describe("phone preview and the article-info sheet (#108)", () => {
     const header = host.querySelector<HTMLElement>("header") as HTMLElement;
     await waitFor(() => statusSaveButton(header) !== undefined, "status save button");
 
-    // Start the save, open the preview while it is in flight, then let the
-    // server answer with a frontmatter refusal (#108): the panel must come
-    // back to the editor instead of opening invisibly underneath it.
     await clickButton(statusSaveButton(header));
     await waitFor(() => patchCalls.length === 1, "manual save to reach the server");
     await openPreview(host);

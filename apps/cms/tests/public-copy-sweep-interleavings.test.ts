@@ -1,5 +1,3 @@
-// Runs the real publish and the real sweep against each other in every order of
-// the calls that touch shared state, with one pause at every possible point (ADR-108).
 import type { CmsApiPrincipal } from "@cms/api-contract/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { createGitHubArticleHandlers } from "@/server/github/article-store";
@@ -21,7 +19,6 @@ const DAY = 24 * 60 * MINUTE;
 type ActorName = "publish" | "sweep";
 type Start = "unused copy is due" | "nothing copied yet";
 
-/** Makes an actor stop before each shared call until the schedule lets it make one more. */
 class Actor {
   private resume: (() => void) | undefined;
   private notifyIdle: (() => void) | undefined;
@@ -35,7 +32,6 @@ class Actor {
     return call();
   };
 
-  /** Runs until the next shared call or the end. */
   async run(start: () => void): Promise<void> {
     const idle = new Promise<void>((resolve) => {
       this.notifyIdle = resolve;
@@ -119,7 +115,6 @@ async function playSchedule(start: Start, choices: number[], pauseMs: number) {
   const [ref] = await github.listRefs("refs/heads/draft/");
   let published = false;
   await publish.run(() => {
-    // Gated before it begins, so a publish can also start after the pause.
     void publish
       .gate(() => handlers.publishArticle(web, { id: ARTICLE, revision: `v1:d:${ref?.oid}` }))
       .then(
@@ -127,7 +122,6 @@ async function playSchedule(start: Start, choices: number[], pauseMs: number) {
           published = true;
         },
         (error: { status?: number }) => {
-          // Only a refusal the design names may end a publish.
           if (error.status !== 503) {
             throw error;
           }
@@ -162,8 +156,6 @@ async function playSchedule(start: Start, choices: number[], pauseMs: number) {
     void runSweep(sweep.gate).finally(sweep.finish);
   });
 
-  // Replays the given choices, then always takes the first option, and reports
-  // how many options each step had so the caller can enumerate the rest.
   const optionCounts: number[] = [];
   const steps: string[] = [];
   let paused = false;
@@ -199,7 +191,6 @@ async function playSchedule(start: Start, choices: number[], pauseMs: number) {
     }
   }
 
-  // Whatever the order was, later daily sweeps settle on the right answer.
   for (let day = 0; day < 3; day += 1) {
     clock += DAY;
     await runSweep((call) => call());
@@ -242,7 +233,6 @@ describe("publishing while the sweep runs (ADR-108)", () => {
       it(`never loses an image in use, in any order: ${start}, ${label} pause`, async () => {
         const outcomes = await playEverySchedule(start, pauseMs);
 
-        // Both endings must occur, or the schedules never reached the race.
         expect(outcomes.published).toBeGreaterThan(0);
         if (start === "unused copy is due" || pauseMs > 10 * MINUTE) {
           expect(outcomes.refused).toBeGreaterThan(0);

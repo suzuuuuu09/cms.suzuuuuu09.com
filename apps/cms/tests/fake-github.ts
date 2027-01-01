@@ -21,25 +21,21 @@ interface FakeCommit {
   committedDate: string;
 }
 
-/** What the next updateRefs does instead of answering normally. */
 export type UpdateRefsFault =
   | "lose-response" // applies, then the answer never arrives
-  | "refuse" // changes nothing
-  | ((fake: FakeGitHub) => void); // runs first (another device), then GitHub answers normally
+  | "refuse"
+  | ((fake: FakeGitHub) => void);
 
 export class FakeGitHub implements GitHubGateway {
   readonly refs = new Map<string, string>();
   readonly commits = new Map<string, FakeCommit>();
   readonly faults: UpdateRefsFault[] = [];
   createdCommits = 0;
-  /** The push runs `listRunsForCommit` reports, whatever commit was asked about (ADR-083). */
   workflowRuns: WorkflowRunInfo[] = [];
   /** When set, runs read as unreadable, like a 403 without the Actions permission. */
   workflowRunsHidden = false;
-  /** Every commit SHA `listRunsForCommit` was asked about, in call order. */
   readonly runListCalls: string[] = [];
   commitPageReads = 0;
-  /** Small so that tests cross page boundaries. */
   commitPageSize = 3;
   bodyReads = 0;
   private nextOid = 1;
@@ -173,7 +169,6 @@ export class FakeGitHub implements GitHubGateway {
   }
 
   async createCommit({ parentOid, message, files }: NewCommit) {
-    // A null parent is an orphan: start from an empty tree, not main's (ADR-073).
     const next = new Map(parentOid === null ? [] : this.commit(parentOid).files);
     for (const file of files) {
       if (file.text === null) {

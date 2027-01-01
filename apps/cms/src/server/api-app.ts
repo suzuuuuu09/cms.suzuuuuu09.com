@@ -8,8 +8,6 @@ import { createGitHubArticleHandlers } from "./github/article-store";
 import { createHttpGitHubGateway, loadGitHubAppConfigFromEnv } from "./github/http-gateway";
 import { createMockArticleHandlers } from "./mock/article-store";
 import { assetBucketFromEnv, publicAssetBucketFromEnv } from "./r2/buckets-from-env";
-// The one way to ask for an R2 write reservation (ADR-056, ADR-067). Node-side
-// tests mock this module, since its Durable Object binding only exists in a Worker.
 import {
   reserveR2Write,
   releaseReservedBytes,
@@ -34,7 +32,6 @@ export function createCmsServerApi({ resolveConfig, handlers }: CreateCmsServerA
   return createCmsApiApp({
     hooks,
     handlers: handlers ?? createMockArticleHandlers(),
-    // Wrapped so the Worker never calls an unbound global fetch (ADR-076).
     fetchLinkTitle: createLinkTitleFetcher((input, init) => fetch(input, init)),
   });
 }
@@ -51,7 +48,6 @@ function createHandlersFromEnv(env: Record<string, unknown>): CmsApiHandlers {
   try {
     config = loadGitHubAppConfigFromEnv(env);
   } catch (error) {
-    // Thrown from each handler so the API's error handler answers it as JSON.
     const fail = async (): Promise<never> => {
       throw error;
     };
@@ -84,7 +80,6 @@ function createHandlersFromEnv(env: Record<string, unknown>): CmsApiHandlers {
     };
   }
 
-  // The index lives in the write coordinator's SQLite (ADR-072).
   const assetIndex: AssetIndexStore = {
     record: (entry) => recordIndexedAsset(entry),
     remove: (key, scope) => deleteIndexedAsset(key, scope),

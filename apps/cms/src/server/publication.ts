@@ -1,7 +1,3 @@
-// Publication transitions and checks shared by the GitHub and mock stores
-// (ADR-082). The date rules are portfolio-core's; this module only decides
-// which action main implies, writes the managed fields back into the raw
-// YAML, and collects the publish-time violations.
 import {
   type ArticleType,
   checkDraftFrontmatter,
@@ -31,7 +27,6 @@ import type { WorkflowRunInfo } from "./github/gateway";
 
 export type PublicationCheckAction = "publish" | "update" | "page";
 
-/** One article as it stands on main, for slug and reference checks. */
 export interface MainArticleText {
   id: string;
   type: ArticleType;
@@ -41,10 +36,9 @@ export interface MainArticleText {
 
 export interface PublicationPreparation {
   action: PublicationCheckAction;
-  /** Frontmatter after the transition; unchanged for a fixed page. */
   frontmatterRaw: string;
-  /** The transition timestamp (JST), or the check instant for a fixed page. */
   timestamp: string;
+  keptPublishDate?: string;
   frontmatterIssues: FrontmatterIssue[];
   referenceIssues: ContentReferenceIssue[];
 }
@@ -67,6 +61,11 @@ const COLLECTION_ISSUE_FIELDS: Record<string, string> = {
   "product.update-date.invalid": "updateDate",
 };
 
+const DATE_FIELDS = new Set(["publishDate", "updateDate", "careerDate"]);
+
+const INVALID_DATE_MESSAGE =
+  "日付は「2027-01-01」か「2027-01-01T09:00+09:00」のように書いてください。月・日・時・分は2桁です。";
+
 function isFixedPage(id: string): boolean {
   return (MANAGED_FIXED_PAGES as readonly string[]).includes(id);
 }
@@ -84,27 +83,28 @@ function isPublishedOnMain(mainFrontmatterRaw: string | undefined): boolean {
   return fields?.isPublish === true;
 }
 
-/**
- * Applies a portfolio-core transition and writes back only the managed
- * fields whose value it actually changed, so an update touches the
- * `updateDate` line and never reformats `publishDate` (ADR-082).
- */
 function applyTransition(
   frontmatterRaw: string,
   action: "publish" | "update" | "unpublish",
   now: Date,
+  resetPublishDate = false,
 ): { frontmatterRaw: string; timestamp: string } {
   const fields = fieldsOf(frontmatterRaw);
   if (fields === null) {
-    // The publish check reports the YAML error; there is nothing to edit (ADR-053).
     return { frontmatterRaw, timestamp: formatPublicationTimestamp(now) };
   }
 
-  // "update" requires a published input, but the action came from main: a
-  // draft that predates main's publication (or had isPublish edited off)
-  // still counts as an update of the published article.
-  const input =
-    action === "update" && fields.isPublish !== true ? { ...fields, isPublish: true } : fields;
+  const input = { ...fields };
+  if (action === "update") {
+    input.isPublish = true;
+  }
+  if (action === "publish" && resetPublishDate) {
+    input.publishDate = null;
+    if (fields.updateDate !== undefined) {
+      input.updateDate = null;
+    }
+  }
+
   const result = computePublicationTransition(action, input, { now });
   if (!result.ok) {
     return { frontmatterRaw, timestamp: formatPublicationTimestamp(now) };
@@ -119,7 +119,6 @@ function applyTransition(
   return { frontmatterRaw: next, timestamp: result.timestamp };
 }
 
-/** The transition applied to main's own frontmatter when unpublishing. */
 export function prepareUnpublish(mainFrontmatterRaw: string, now: Date): string {
   return applyTransition(mainFrontmatterRaw, "unpublish", now).frontmatterRaw;
 }
@@ -154,7 +153,6 @@ function mainSlugEntries(mainArticles: readonly MainArticleText[]): PublicationE
   }));
 }
 
-/** Reference entries are built from main only: a draft target is never resolved against other drafts. */
 export function mainReferenceEntries(
   mainArticles: readonly MainArticleText[],
 ): ContentReferenceEntry[] {
@@ -167,17 +165,11 @@ export function mainReferenceEntries(
       basename: fileName,
       slug: typeof fields.slug === "string" ? fields.slug : fileName.replace(/\.md$/, ""),
       title: typeof fields.title === "string" ? fields.title : "",
-      // A fixed page on main is live even though it carries no isPublish flag.
       isPublish: article.type === "page" ? true : fields.isPublish === true,
     };
   });
 }
 
-/**
- * Every publish-time violation of the transitioned frontmatter: the draft
- * check, portfolio-core's published schema, the collection rules (the
- * career pair included), and a slug duplicate on main (ADR-082).
- */
 export function validatePublicationFrontmatter(input: {
   id: string;
   type: ArticleType;
@@ -201,7 +193,11 @@ export function validatePublicationFrontmatter(input: {
   if (!parsed.success) {
     for (const issue of parsed.error.issues) {
       const field = issue.path.map(String).join(".");
-      issues.push({ field: field === "" ? null : field, message: issue.message });
+      const isInvalidDate = DATE_FIELDS.has(field) && issue.code !== "custom";
+      issues.push({
+        field: field === "" ? null : field,
+        message: isInvalidDate ? INVALID_DATE_MESSAGE : issue.message,
+      });
     }
   }
 
@@ -209,7 +205,7 @@ export function validatePublicationFrontmatter(input: {
     for (const issue of getCollectionFrontmatterIssues(type, fields)) {
       issues.push({
         field: COLLECTION_ISSUE_FIELDS[issue.code] ?? null,
-        message: issue.message,
+        message: issue.code.endsWith("-date.invalid") ? INVALID_DATE_MESSAGE : issue.message,
       });
     }
 
@@ -231,20 +227,20 @@ export function validatePublicationFrontmatter(input: {
   return dedupeIssues(issues);
 }
 
-/**
- * The publish decision for one article: which transition main implies, the
- * frontmatter it produces, and every check publishing runs (ADR-082).
- * Reference problems are warnings and never join `frontmatterIssues`.
- */
+function keptPublishDateOf(frontmatterRaw: string): string | undefined {
+  const publishDate = fieldsOf(frontmatterRaw)?.publishDate ?? "";
+  return String(publishDate).trim() || undefined;
+}
+
 export function preparePublication(input: {
   id: string;
   type: ArticleType;
-  /** The version being published: the draft when there is one, else main. */
   frontmatterRaw: string;
   body: string;
   mainFrontmatterRaw?: string;
   mainArticles: readonly MainArticleText[];
   now: Date;
+  resetPublishDate?: boolean;
 }): PublicationPreparation {
   const { id, type, frontmatterRaw, body, mainFrontmatterRaw, mainArticles, now } = input;
   const action: PublicationCheckAction = isFixedPage(id)
@@ -256,12 +252,16 @@ export function preparePublication(input: {
   const transitioned =
     action === "page"
       ? { frontmatterRaw, timestamp: formatPublicationTimestamp(now) }
-      : applyTransition(frontmatterRaw, action, now);
+      : applyTransition(frontmatterRaw, action, now, input.resetPublishDate);
+
+  const keptPublishDate =
+    action === "publish" && !input.resetPublishDate ? keptPublishDateOf(frontmatterRaw) : undefined;
 
   return {
     action,
     frontmatterRaw: transitioned.frontmatterRaw,
     timestamp: transitioned.timestamp,
+    ...(keptPublishDate === undefined ? {} : { keptPublishDate }),
     frontmatterIssues: validatePublicationFrontmatter({
       id,
       type,
@@ -278,7 +278,6 @@ export function preparePublication(input: {
   };
 }
 
-/** Refuses a publish whose check came back with violations (ADR-040, ADR-082). */
 export function assertPublishable(preparation: PublicationPreparation): void {
   if (preparation.frontmatterIssues.length > 0) {
     throw new CmsApiHttpError(422, "INVALID_FRONTMATTER", "Frontmatter cannot be published.", {
@@ -290,12 +289,6 @@ export function assertPublishable(preparation: PublicationPreparation): void {
 
 const NON_FAILURE_CONCLUSIONS = new Set(["success", "skipped", "neutral"]);
 
-/**
- * Folds one commit's workflow runs into the deploy status the publish dialog
- * shows (ADR-083): no runs or any run still going is `pending`, a completed
- * run that did not succeed is `failure` (first such run's URL), unreadable
- * runs are `unknown`.
- */
 export function deployStatusFromRuns(runs: readonly WorkflowRunInfo[] | null): DeployStatusResult {
   if (runs === null) {
     return { status: "unknown", runUrl: null };

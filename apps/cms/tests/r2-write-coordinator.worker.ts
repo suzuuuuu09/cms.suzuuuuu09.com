@@ -1,7 +1,6 @@
 import { WriteCoordinatorObject } from "../src/server/r2/write-coordinator";
 import type { SweepResult } from "../src/server/r2/public-copies";
 
-/** Adds only what a test cannot reach from outside: the alarm time and the tracking rows. */
 export class TestWriteCoordinator extends WriteCoordinatorObject {
   async nextSweepAt(): Promise<number | null> {
     return this.ctx.storage.getAlarm();

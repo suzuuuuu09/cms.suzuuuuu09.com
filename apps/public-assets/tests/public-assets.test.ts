@@ -1,7 +1,3 @@
-// The delivery worker (ADR-084) against a real local bucket and Cache
-// API, so the range and cache behaviour is exercised by workerd itself
-// rather than assumed. The test wrapper counts bucket reads; seeding does
-// not go through the counter.
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -245,8 +241,6 @@ describe("public asset delivery worker (ADR-084)", () => {
     expect(await suffix.text()).toBe(text.slice(-4));
     expect((await counts(started)).gets).toHaveLength(3);
 
-    // A full GET caches the body, after which the same range is answered
-    // from the cache with no bucket read at all.
     const full = await started.dispatchFetch(assetUrl(filename));
     expect(full.status).toBe(200);
     expect(await full.text()).toBe(text);
@@ -402,9 +396,6 @@ describe("public asset delivery worker (ADR-084)", () => {
     await seed(started, key, text, "video/mp4");
     await resetCounts(started);
 
-    // The ranged get itself fails on workerd for a range starting at or
-    // past the end, so the total is unknown within the one allowed read
-    // and the completion is left open.
     for (const range of ["bytes=999999-", "bytes=32-41"]) {
       const res = await started.dispatchFetch(assetUrl(filename), {
         headers: { Range: range },
@@ -415,8 +406,6 @@ describe("public asset delivery worker (ADR-084)", () => {
     }
     expect((await counts(started)).gets).toEqual([key, key]);
 
-    // A suffix larger than the object is not out of range: the whole
-    // object is the requested span.
     const suffix = await started.dispatchFetch(assetUrl(filename), {
       headers: { Range: "bytes=-9999" },
     });
@@ -469,9 +458,6 @@ describe("public asset delivery worker (ADR-084)", () => {
     });
 
     expect(res.status).toBe(416);
-    // workerd throws a ranged get on an empty object, so the total is
-    // unknown within the one allowed read and left open (ADR-084); what
-    // matters here is that no 206 with an empty span is invented.
     expect(res.headers.get("content-range")).toBe("bytes */*");
     expect(await res.text()).toBe("");
     expect((await counts(started)).gets).toEqual([key]);

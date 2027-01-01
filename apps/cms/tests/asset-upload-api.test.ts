@@ -22,7 +22,6 @@ vi.mock("../durable-objects/write-coordinator", () => ({
   trackPublicCopy: async () => {},
 }));
 
-// The mock draft's frontmatter slug (apps/cms/src/server/mock/article-store.ts).
 const ARTICLE_ID = "blog/phase0-hello-world.md";
 const NOW = 1_700_000_000_000;
 const EXPECTED_KEY = `assets/phase0-hello-world-${NOW}-0123abcd.webp`;
@@ -192,8 +191,6 @@ describe("POST /api/assets over HTTP (ADR-068)", () => {
     const app = createApp(bucket, reserve);
     const token = await testAuth.signAccessJwt(TEST_WEB_AUD);
 
-    // The body itself is small; only the declaration is over the limit, so a
-    // 413 here can only come from rejecting on Content-Length before reading.
     const res = await webUpload(app, token, {
       contentLength: String(MAX_ASSET_UPLOAD_BYTES + 1),
     });
@@ -218,14 +215,9 @@ describe("POST /api/assets over HTTP (ADR-068)", () => {
 
     let pulls = 0;
     const chunk = new Uint8Array(1_000_000);
-    // Never closes: if the server kept reading, this request would never
-    // answer, so finishing at all proves it stopped at the limit. The pull
-    // count only bounds how far past the 11th chunk (the one that takes the
-    // running total over 10 MB) the transport read ahead before the stop.
     const body = new ReadableStream<Uint8Array>({
       pull(controller) {
         pulls += 1;
-        // Ten 1 MB chunks reach the limit exactly; the next byte is over it.
         controller.enqueue(pulls === 11 ? new Uint8Array(1) : chunk);
       },
     });

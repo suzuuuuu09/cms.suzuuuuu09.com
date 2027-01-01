@@ -3,8 +3,7 @@
 // `etagDoesNotMatch: "*"` fails with `null` when the key exists, `head`
 // returns stored custom metadata, `get` returns the body as a fresh stream
 // with its stored content type and etag, and nothing is overwritten by a
-// lost race. Reads are recorded so a test can count what a request spent
-// (ADR-069 allows a download exactly one `get` and no `head`).
+// lost race.
 import type {
   AssetBucket,
   AssetObjectBody,
@@ -49,7 +48,6 @@ async function readStreamBytes(stream: ReadableStream<Uint8Array>): Promise<Uint
   return bytes;
 }
 
-/** One-chunk stream of the given bytes, as a request body would arrive (ADR-080). */
 export function streamOfBytes(bytes: Uint8Array): ReadableStream<Uint8Array> {
   return new ReadableStream<Uint8Array>({
     start(controller) {
@@ -59,7 +57,6 @@ export function streamOfBytes(bytes: Uint8Array): ReadableStream<Uint8Array> {
   });
 }
 
-/** Bytes with a WebP signature in front of a distinguishing payload. */
 export function webpBytes(payload: string): Uint8Array<ArrayBuffer> {
   const head = new TextEncoder().encode("RIFF----WEBP");
   const tail = new TextEncoder().encode(payload);
@@ -72,17 +69,11 @@ export function webpBytes(payload: string): Uint8Array<ArrayBuffer> {
 export class FakeAssetBucket implements AssetBucket {
   readonly objects = new Map<string, StoredObject>();
   readonly puts: RecordedPut[] = [];
-  /** Every key a `get` was asked for, hit or miss, in call order. */
   readonly gets: string[] = [];
-  /** Every key a `head` was asked for, hit or miss, in call order. */
   readonly heads: string[] = [];
-  /** Runs when a `get` misses, so a test can store what a parallel writer stored. */
   onGetMiss: ((key: string) => void) | undefined;
-  /** Every key `delete` was asked for, in call order (ADR-072). */
   readonly deletes: string[] = [];
-  /** Every `list` call's options, in call order (ADR-072). */
   readonly listCalls: Array<{ prefix?: string; cursor?: string }> = [];
-  /** Page size `list` walks with; cursors are offsets encoded as strings. */
   listPageSize = 1000;
   etagSequence = 0;
 
@@ -108,10 +99,6 @@ export class FakeAssetBucket implements AssetBucket {
     return `"fake-etag-${this.etagSequence}"`;
   }
 
-  /**
-   * Stores without a condition, to set up a collision the upload must not
-   * overwrite, or a body a download test reads back.
-   */
   seed(
     key: string,
     body: Uint8Array | string,
@@ -217,18 +204,11 @@ export class FakeAssetBucket implements AssetBucket {
 
 export interface FakeReserve {
   calls: R2Write[];
-  /** Every reservation id a release was asked to give back, in call order (ADR-096). */
   released: number[];
   reserveR2Write: (write: R2Write) => Promise<ReservationResult>;
   releaseReservedBytes: (reservationId: number) => Promise<void>;
 }
 
-/**
- * A reservation stand-in that records every write it was asked to allow.
- * Successful reservations get sequential ids from 1, like the ledger's rowid;
- * pass `releaseError` to make releasing throw, for the paths that must keep
- * the original upload error instead (ADR-096).
- */
 export function fakeReserve(
   result: ReservationResult | Error = { ok: true, reservationId: 1 },
   releaseError?: Error,

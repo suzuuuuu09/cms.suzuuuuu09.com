@@ -1,5 +1,3 @@
-// Article rules shared by every store behind CmsApiHandlers, so the mock and
-// GitHub answer the same request the same way.
 import {
   type ArticleDocument,
   type ArticleListItem,
@@ -28,7 +26,6 @@ export function cloneDocument(doc: ArticleDocument): ArticleDocument {
   return { ...doc, tags: [...doc.tags] };
 }
 
-// The list shows what the YAML says, so a YAML-only edit is reflected there too.
 export function summaryFields(frontmatterRaw: string, fallbackSlug: string) {
   const read = readFrontmatter(frontmatterRaw);
   const fields = read.ok ? read.fields : {};
@@ -39,7 +36,6 @@ export function summaryFields(frontmatterRaw: string, fallbackSlug: string) {
   };
 }
 
-/** Publication state lives on main; a draft never changes it until it is published. */
 export function statusFromMain(mainFrontmatterRaw: string | undefined): ArticleStatus {
   if (mainFrontmatterRaw === undefined) {
     return "draft";
@@ -69,7 +65,6 @@ export function toSummary(doc: ArticleDocument): ArticleSummary {
   };
 }
 
-/** `docs` holds each article once, as its draft if it has one. */
 export function listPage(
   docs: ArticleDocument[],
   query: ListArticlesQuery,
@@ -86,6 +81,10 @@ export function listPage(
     items,
     meta: { total: all.length, nextCursor: nextOffset < all.length ? String(nextOffset) : null },
   };
+}
+
+export function listRemovedPage(docs: ArticleDocument[], query: ListArticlesQuery) {
+  return listPage(docs, { ...query, status: undefined, hasDraft: undefined, tag: undefined });
 }
 
 export function findBacklinks(docs: ArticleDocument[], target: ArticleDocument): ArticleSummary[] {
@@ -110,10 +109,6 @@ export function versionNotFound(id: string): CmsApiHttpError {
   });
 }
 
-/**
- * Refuses a restore unless the article is still what the user compared the
- * version with; a `null` revision means no article had this ID (ADR-061).
- */
 export function assertRestorable(
   id: string,
   current: ArticleDocument | undefined,
@@ -127,7 +122,6 @@ export function assertRestorable(
   }
 }
 
-/** `existing` holds every article on main and in drafts. */
 function assertNoCreateConflict(
   existing: Iterable<ArticleDocument>,
   type: CreatableArticleType,
@@ -155,16 +149,10 @@ function assertNoCreateConflict(
   return id;
 }
 
-/** `existing` holds every article on main and in drafts. */
 export function assertCreatable(existing: Iterable<ArticleDocument>, input: CreateArticleInput) {
   return assertNoCreateConflict(existing, input.type, input.slug);
 }
 
-/**
- * Restoring a removed article creates a new draft under a slug another
- * article may have taken meanwhile, so the create-time check applies (#127).
- * A fixed page's identity is its file name, not a creatable slug.
- */
 export function assertRestoreSlugAvailable(
   existing: Iterable<ArticleDocument>,
   type: ArticleType,
@@ -183,7 +171,6 @@ export interface NewArticle {
   body: string;
 }
 
-/** `existing` is as for `assertCreatable`; `source` is the draft, or main without one. */
 export function buildDuplicate(
   existing: Iterable<ArticleDocument>,
   source: ArticleDocument | undefined,
@@ -203,7 +190,6 @@ export function buildDuplicate(
   }
 
   const id = assertCreatable(existing, { type, slug: input.slug });
-  // Main can hold YAML the CMS never checked, which cannot be edited field by field.
   assertSavableFrontmatter(type, frontmatterRaw);
 
   return {
@@ -215,14 +201,12 @@ export function buildDuplicate(
   };
 }
 
-/** The document every store answers with right after creating a draft. */
 export function newDraftDocument(
   { slug, ...article }: NewArticle,
   metadata: Pick<ArticleDocument, "revision" | "updatedAt" | "updatedBy">,
 ): ArticleDocument {
   return {
     ...article,
-    // Title stays blank rather than filled with the slug, so the missing title stays visible.
     ...summaryFields(article.frontmatterRaw, slug),
     ...metadata,
     status: "draft",
@@ -244,7 +228,6 @@ export function revisionConflict(id: string): CmsApiHttpError {
   });
 }
 
-/** Refuses frontmatter a draft cannot hold; `previous` is the article it replaces, if any. */
 export function assertSavableFrontmatter(
   type: ArticleType,
   raw: string,
@@ -260,13 +243,6 @@ export function assertSavableFrontmatter(
   }
 }
 
-/**
- * A version restored onto an article main does not hold becomes a new draft,
- * so publication fields a formerly published text carries would make it look
- * published or lock its slug; reset them as duplication does (#127). Callers
- * validate the version first, because the reset re-parses the YAML. A fixed
- * page needs no reset: its file name is its identity, not its frontmatter.
- */
 export function frontmatterForRestore(
   type: ArticleType,
   frontmatterRaw: string,
@@ -281,7 +257,6 @@ export function frontmatterForRestore(
   });
 }
 
-/** The text an update would save, after the same validation every store applies. */
 export function applyUpdate(
   current: ArticleDocument,
   input: UpdateArticleInput,
@@ -315,13 +290,7 @@ export function applyUpdate(
 
 const FENCE = "---\n";
 
-/**
- * Splits a Markdown file at its `---` fences. A file without a frontmatter block
- * yields an empty `frontmatterRaw` and joins back unchanged. CRLF comes back as LF.
- */
 export function splitArticleFile(original: string): { frontmatterRaw: string; body: string } {
-  // ADR-050 normalizes CRLF to LF; without it a CRLF file's YAML would be read as body
-  // and a metadata edit would add a second frontmatter block.
   const text = original.replace(/\r\n/g, "\n");
   if (!text.startsWith(FENCE)) {
     return { frontmatterRaw: "", body: text };
@@ -331,7 +300,6 @@ export function splitArticleFile(original: string): { frontmatterRaw: string; bo
   let close = 0;
   if (!rest.startsWith(FENCE)) {
     const newlineBeforeFence = rest.indexOf(`\n${FENCE}`);
-    // A frontmatter-only file may end at the closing `---` without a newline.
     if (newlineBeforeFence === -1 && rest.endsWith("\n---")) {
       return { frontmatterRaw: rest.slice(0, -"---".length), body: "" };
     }
@@ -347,8 +315,6 @@ export function splitArticleFile(original: string): { frontmatterRaw: string; bo
 // ponytail: an empty `---\n---\n` block joins back without fences; no article uses one.
 export function joinArticleFile(frontmatterRaw: string, body: string): string {
   if (frontmatterRaw === "") {
-    // Without the empty block, a body that opens with its own `---` block would be
-    // read back as frontmatter and could set the fields publishing owns (ADR-064).
     const readBack = splitArticleFile(body);
     return readBack.body === body.replace(/\r\n/g, "\n") ? body : `${FENCE}${FENCE}${body}`;
   }

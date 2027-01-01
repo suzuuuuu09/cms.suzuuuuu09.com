@@ -58,7 +58,6 @@ class FakeXhr {
 
 interface FakeVideoConverter {
   env: VideoConversionEnv;
-  /** Resolves a deferred conversion with the given blob (default: the fake MP4). */
   finish: (blob?: Blob) => void;
   cancelled: () => boolean;
   createCalls: () => number;
@@ -134,8 +133,6 @@ async function waitForXhr(index: number): Promise<FakeXhr> {
 }
 
 function jobRow(host: HTMLElement, fileName: string): HTMLDivElement {
-  // A job is two rows (name/status, then progress/buttons), so the job
-  // container is the parent of the name row the filename span sits in.
   const row = [...host.querySelectorAll("span")]
     .find((span) => span.textContent === fileName)
     ?.closest("div")?.parentElement;

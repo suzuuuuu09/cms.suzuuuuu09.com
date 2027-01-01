@@ -57,10 +57,6 @@ export function login(origin: string, signal: AbortSignal): Promise<void> {
       stdio: ["ignore", process.stderr, process.stderr],
     });
 
-    // The browser approval wait is the deadline too: ending cloudflared here
-    // keeps `auth login` from hanging until the user kills it by hand.
-    // Whichever settles first wins, so a child that already exited 0 is not
-    // flipped to TIMEOUT by a deadline firing right afterwards.
     let settled = false;
     let killTimer: ReturnType<typeof setTimeout> | undefined;
     const onAbort = () => {

@@ -1,4 +1,3 @@
-/** A check that draws itself in (stroke-dashoffset, see globals.css). */
 export function AnimatedCheck({ className }: { className?: string }) {
   return (
     <svg

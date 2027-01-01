@@ -10,7 +10,6 @@ afterEach(() => {
 });
 
 function runHeadScript() {
-  // Runs as the page head runs it: as source text, without this module's scope.
   new Function(themeHeadScript)();
 }
 

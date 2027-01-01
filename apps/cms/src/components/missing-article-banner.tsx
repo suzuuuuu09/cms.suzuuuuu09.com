@@ -40,7 +40,6 @@ export function MissingArticleBanner({
         <p className={FIELD_ERROR_CLASS}>
           この記事はリモートで見つかりません（削除または移動されました）。
         </p>
-        {/* Same destination as the button, so only one of them is shown. */}
         {onOpenList ? (
           <Button size="sm" variant="outline" onClick={onOpenList}>
             記事一覧を開く
@@ -94,7 +93,6 @@ export function MissingArticleBanner({
           // A recreation in flight would still save these edits after a discard.
           disabled={recreating}
           onClick={() => {
-            // The edits exist nowhere else once discarded.
             if (
               window.confirm("端末内の未同期の変更を破棄します。元に戻せません。よろしいですか？")
             ) {

@@ -28,7 +28,6 @@ interface NewArticleDialogProps {
   onCreated: (articleId: string) => void;
 }
 
-// Shown names match the article list tabs; the stored values stay blog/product.
 const TYPE_LABELS: Record<CreatableArticleType, string> = {
   blog: "ブログ",
   product: "作品",
@@ -87,7 +86,6 @@ export function NewArticleDialog({ client, onCreated }: NewArticleDialogProps) {
         }}
       >
         <Plus className="h-4 w-4" />
-        {/* The phone drawer has no room for the words beside the heading and the other buttons. */}
         <span className="max-lg:sr-only">新規作成</span>
       </Button>
 
@@ -95,7 +93,6 @@ export function NewArticleDialog({ client, onCreated }: NewArticleDialogProps) {
         dialogRef={dialogRef}
         aria-labelledby="new-article-heading"
         onClose={() => openerRef.current?.focus()}
-        // Closing now would not stop the request, which then opens the new article unexpectedly.
         closeDisabled={submitting}
       >
         <form onSubmit={(event) => void handleSubmit(event)}>

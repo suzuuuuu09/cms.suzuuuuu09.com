@@ -1,5 +1,3 @@
-// The upload, download, and manager wiring both article stores need, so a
-// store supplies only how it reads articles and its clock.
 import { createAssetDownloader } from "./asset-download";
 import {
   createAssetManager,
@@ -16,7 +14,6 @@ import {
 
 export interface AssetStackDeps {
   bucket?: AssetUploadDeps["bucket"];
-  /** The public bucket paired with its sweep-protection tracker (ADR-083, ADR-108). */
   publicStorage?: PublicStorage;
   reserveR2Write?: AssetUploadDeps["reserveR2Write"];
   releaseReservedBytes?: AssetUploadDeps["releaseReservedBytes"];
@@ -41,7 +38,6 @@ export function createAssetStack(deps: AssetStackDeps) {
     bucket: deps.bucket,
     reserveR2Write,
     releaseReservedBytes: deps.releaseReservedBytes,
-    // Uploads feed the same index the manager lists from (ADR-072).
     recordAsset: deps.recordAsset ?? (async (entry) => assetIndex.record(entry)),
     now: deps.now,
     randomSuffix: deps.randomSuffix,
@@ -57,7 +53,6 @@ export function createAssetStack(deps: AssetStackDeps) {
     loadAllArticles: deps.loadAllArticles,
   });
 
-  // Publication copies feed the same index under the `public` scope (ADR-083).
   const recordCopiedAsset = deps.recordAsset ?? (async (entry) => assetIndex.record(entry));
   const planPublication = (keys: readonly string[]) =>
     planPublicationAssets(keys, { draftBucket: deps.bucket, publicStorage: deps.publicStorage });

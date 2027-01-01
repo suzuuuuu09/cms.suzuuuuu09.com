@@ -105,8 +105,6 @@ describe("saving frontmatter as YAML text", () => {
   });
 
   it("refuses a single-field update of broken YAML and keeps the stored text", async () => {
-    // Broken YAML can sit on main (written outside the CMS); the mock store
-    // cannot hold it, so this goes through the GitHub store sharing applyUpdate.
     const brokenFile =
       "---\ntitle: a\nbad: key: value\nslug: broken\ncustomUnknownField: keep me\n---\nBody.\n";
     const github = new FakeGitHub({ "blog/broken.md": brokenFile });

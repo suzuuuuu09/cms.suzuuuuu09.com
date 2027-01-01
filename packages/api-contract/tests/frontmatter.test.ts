@@ -218,8 +218,6 @@ describe("checkDraftFrontmatter", () => {
   });
 });
 
-// Real articles may be private drafts and this repository is public, so they are
-// only read from a local checkout and never copied into fixtures.
 const realContentDir = process.env.CMS_EDITOR_POC_CONTENT_DIR;
 
 function listRealArticles(contentDir: string): string[] {

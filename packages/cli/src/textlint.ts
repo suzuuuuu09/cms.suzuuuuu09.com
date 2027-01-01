@@ -7,15 +7,6 @@ import { Worker } from "node:worker_threads";
 import { textlintConfigOverride } from "@cms/api-contract/schemas";
 import { CliError, UPDATE_CLI_HINT } from "./errors";
 
-// Local textlint for `cms article lint` (ADR-081): the same worker the Web
-// build generates (ADR-078), run in a worker thread so its browser globals
-// stay out of the CLI's own global scope and a hung worker can always be
-// stopped with terminate(). Messages cross the thread boundary by structured
-// clone, so the worker never sees live host objects (the synced rules are
-// copied, not referenced). The worker code is built from the lockfile at
-// build time and placed next to the CLI (or in the data dir) by
-// `install:local`; it is never downloaded at runtime.
-
 export interface LintMessage {
   line: number;
   column: number;
@@ -23,13 +14,11 @@ export interface LintMessage {
   message: string;
 }
 
-/** Synced rule overrides, as stored in `settings.textlint.rules`. */
 export type TextlintRules = Record<string, boolean | Record<string, unknown>>;
 
 export interface LintTextInput {
   text: string;
   rules: TextlintRules;
-  /** Phrases the warnings leave out, as stored in `settings.textlint.allow`. */
   allow?: string[];
 }
 
@@ -37,8 +26,6 @@ export type LintText = (input: LintTextInput) => Promise<LintMessage[]>;
 
 const WORKER_FILENAME = "textlint-worker.js";
 const DICT_FILENAME = join("kuromoji-dict", "kuromojin.dict");
-// The first lint also loads the kuromoji dictionary (~4.8 MB), so the timeout
-// is generous; the Web worker uses the same budget (ADR-078).
 const DEFAULT_TIMEOUT_MS = 30_000;
 const REQUEST_ID = 1;
 
@@ -67,12 +54,6 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/**
- * Where the generated worker and dictionary live: `textlint/` next to this
- * module (the CLI build output), then `<data dir>/cms/textlint/` where
- * `install:local` put them. The data dir is `$XDG_DATA_HOME` when set to an
- * absolute path, otherwise `~/.local/share`.
- */
 export function findTextlintDir(
   env: Record<string, string | undefined>,
   moduleDir: string,
@@ -94,18 +75,8 @@ export function findInstalledTextlintDir(
   return findTextlintDir(env, dirname(fileURLToPath(import.meta.url)));
 }
 
-// Runs at the top of the worker thread, before the generated worker code.
-// The worker fetches its dictionary from the same-origin path the pnpm patch
-// baked in (`/textlint/kuromoji-dict/kuromojin.dict`, ADR-078), so the fetch
-// shim serves exactly that shape — and plain relative paths — from the
-// worker's own directory, and refuses everything else: absolute URLs
-// (http:, file:, data:, ...), protocol-relative URLs, other absolute paths,
-// and anything that resolves outside the directory. The lexical check alone
-// would follow a symlink inside the directory to a file outside it, so the
-// realpath target is checked against the real worker directory too. Nothing
-// is fetched from the network. The bundle is a single file, so importScripts
-// is only feature-detected by webpack (to derive its public path from
-// location) and never actually called.
+// The bundle is a single file, so importScripts is only feature-detected by
+// webpack (to derive its public path from location) and never actually called.
 const WORKER_SHIM = String.raw`
 const { parentPort, workerData } = require("node:worker_threads");
 const fs = require("node:fs");
@@ -229,12 +200,6 @@ function toLintMessages(messages: unknown[]): LintMessage[] {
   return result;
 }
 
-/**
- * Runs one lint pass with the worker at `workerFile`. Synced overrides
- * are merged over the built-in config first, exactly like the Web editor.
- * The worker is terminated on every outcome — success, worker error, and
- * timeout alike — so no timers or threads outlive the lint.
- */
 export async function runTextlintWorkerFile(
   workerFile: string,
   input: LintTextInput,
@@ -254,9 +219,6 @@ export async function runTextlintWorkerFile(
     try {
       worker = new Worker(`${WORKER_SHIM}\n${code}`, {
         eval: true,
-        // Empty env: the host shell may hold tokens, and the generated
-        // worker and its bundled rules need no host environment to lint
-        // (the same code runs in a browser worker on the Web).
         env: {},
         workerData: { workerDir, workerFile: absoluteWorkerFile },
       });
@@ -305,7 +267,6 @@ export async function runTextlintWorkerFile(
         const error = msg.error;
         fail(isRecord(error) && "cause" in error ? error.cause : error);
       }
-      // "init" and anything else need no action.
     });
     worker.on("error", (error) => fail(error));
     worker.on("messageerror", (error) => fail(error));
@@ -329,11 +290,6 @@ export async function runTextlintWorkerFile(
   });
 }
 
-/**
- * The real linter wired into the CLI. The worker directory is looked up per
- * call, so starting the CLI never fails just because the generated files are
- * missing — only `article lint` reports TEXTLINT_UNAVAILABLE.
- */
 export function createTextlintLinter(env: Record<string, string | undefined>): LintText {
   return async (input) => {
     const dir = findInstalledTextlintDir(env);

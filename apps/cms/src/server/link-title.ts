@@ -1,8 +1,3 @@
-// Server-side page-title fetching for pasted URLs (ADR-076). All limits
-// below follow the ADR: only public-looking http(s) hosts, manual redirect
-// following with the same checks per hop, one overall deadline, and at most
-// the first 512 KiB of an HTML response. Every failure answers `null` so
-// the editor simply keeps the pasted URL.
 import { decodeHTML } from "entities";
 
 const MAX_REDIRECTS = 5;
@@ -101,7 +96,6 @@ function charsetFromContentType(contentType: string): string | null {
   return label ? label.trim() : null;
 }
 
-/** Decodes bytes as Latin-1 so ASCII markup stays readable for prescanning. */
 function latin1OfFirst(bytes: Uint8Array, limit: number): string {
   const slice = bytes.subarray(0, Math.min(bytes.length, limit));
   let text = "";
@@ -137,9 +131,7 @@ function decoderFor(label: string | null): TextDecoder {
   if (label) {
     try {
       return new TextDecoder(label);
-    } catch {
-      // An encoding the runtime does not know falls back to UTF-8 (ADR-076).
-    }
+    } catch {}
   }
   return new TextDecoder("utf-8");
 }
@@ -168,12 +160,6 @@ function matchesTagNeedle(html: string, index: number, needle: string): boolean 
   return true;
 }
 
-/**
- * Finds a tag needle such as `<title` or `</title` case-insensitively.
- * Resuming `indexOf("<")` from each candidate keeps the scan linear in
- * the body size, unlike a regex that retries from every `<title` when
- * no closing tag follows (quadratic on hostile input).
- */
 function findTagStart(html: string, needle: string, from: number): number {
   let index = html.indexOf("<", from);
   while (index !== -1) {
@@ -222,9 +208,6 @@ function extractTitle(html: string): string | null {
         cursor += 1;
       }
       if (html.charAt(cursor) === ">") {
-        // Bound the tag-stripping and entity-decoding work by real title
-        // lengths: a hostile body can pad `<title>` with far more fake
-        // markup than any genuine title contains.
         const raw = html.slice(
           contentStart,
           Math.min(closeStart, contentStart + MAX_TITLE_SOURCE_CHARS),
@@ -259,8 +242,6 @@ export function createLinkTitleFetcher(
         return null;
       }
 
-      // One deadline shared by every hop, so a slow redirect chain cannot
-      // stretch the total wait (ADR-076).
       const signal = AbortSignal.timeout(TIMEOUT_MS);
 
       for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
@@ -286,10 +267,7 @@ export function createLinkTitleFetcher(
           }
           try {
             await response.body?.cancel();
-          } catch {
-            // The redirect body is never read; failing to cancel it must
-            // not stop the check of the next hop.
-          }
+          } catch {}
           current = next;
           continue;
         }

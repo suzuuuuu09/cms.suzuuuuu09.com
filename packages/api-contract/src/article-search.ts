@@ -8,14 +8,12 @@ export interface ArticleFilter {
   tag?: string;
 }
 
-/** A listed article; `body` is there only when the list was asked for it (ADR-109). */
 export type ArticleListItem = ArticleSummary & { body?: string };
 
 function searchTextOf(filter: ArticleFilter): string {
   return filter.query?.trim().toLowerCase() ?? "";
 }
 
-/** The body is not looked at, so the `[[` completion offers articles by name only. */
 export function matchesArticleFilter(article: ArticleSummary, filter: ArticleFilter): boolean {
   if (filter.type && article.type !== filter.type) {
     return false;
@@ -39,11 +37,6 @@ export function matchesArticleFilter(article: ArticleSummary, filter: ArticleFil
   );
 }
 
-/**
- * Shared by the API (which the CLI goes through) and the web list, so both find
- * the same articles for the same conditions. Articles that match only in their
- * body come after the others, so they never push a title match down (ADR-109).
- */
 export function searchArticles<T extends ArticleListItem>(
   articles: T[],
   filter: ArticleFilter,
@@ -70,7 +63,6 @@ export function searchArticles<T extends ArticleListItem>(
   return [...named, ...bodyOnly];
 }
 
-// The API's order and the web list's default order, kept as one so they agree.
 export function compareByRecentUpdate(a: ArticleSummary, b: ArticleSummary): number {
   return b.updatedAt.localeCompare(a.updatedAt);
 }

@@ -198,15 +198,12 @@ describe("wikiImageBlocks rendering", () => {
     expect(images[0]?.getAttribute("src")).toBe(DRAFT_PUBLIC_URL);
     expect(images[0]?.referrerPolicy).toBe("no-referrer");
 
-    // A second error exhausts the candidates: no third attempt is made.
     fireError(images[0] as HTMLImageElement);
     expect(widgetImages(view)).toHaveLength(0);
     expect(view.dom.querySelector(".cm-wiki-image-placeholder")?.textContent).toBe(
       `画像を読み込めません: ${DRAFT_BASENAME}`,
     );
 
-    // A fresh mount over the same text (scrolled back into view) goes
-    // straight to the placeholder instead of re-requesting /api/assets.
     const remounted = openEditor(`![[${DRAFT_BASENAME}]]`);
     expect(widgetImages(remounted)).toHaveLength(0);
     expect(remounted.dom.querySelector(".cm-wiki-image-placeholder")?.textContent).toBe(
@@ -251,9 +248,6 @@ describe("wikiImageBlocks rendering", () => {
     const view = openEditor(`本文\n![[${DRAFT_BASENAME}]]\n後文`);
     expect(widgetImages(view)).toHaveLength(1);
 
-    // The fence lands at the start of the preceding line, so the embed
-    // line itself is untouched: only the boundary-marker check can
-    // trigger the rescan that hides the widget.
     view.dispatch({ changes: { from: 0, to: 0, insert: "```" } });
     expect(widgetImages(view)).toHaveLength(0);
 
@@ -274,9 +268,6 @@ describe("wikiImageBlocks rendering", () => {
     const view = openEditor(`![[${DRAFT_BASENAME}]]`);
     expect(widgetImages(view)).toHaveLength(1);
 
-    // The widget sits at line.to, so deleting the `!` at position 0 does
-    // not overlap it, and the post-change line keeps no `![[` either:
-    // only checking the pre-change line drops the stale widget.
     view.dispatch({ changes: { from: 0, to: 1, insert: "" } });
 
     expect(view.state.doc.toString()).toBe(`[[${DRAFT_BASENAME}]]`);
@@ -285,8 +276,6 @@ describe("wikiImageBlocks rendering", () => {
   });
 
   it("sets referrerPolicy before assigning a public src", () => {
-    // Observe the policy at the moment `src` is assigned, not just after:
-    // a policy set afterwards would already have missed the load.
     let owner: object | null = HTMLImageElement.prototype;
     let descriptor: PropertyDescriptor | undefined;
     while (owner && !descriptor) {

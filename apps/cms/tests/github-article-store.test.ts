@@ -147,7 +147,6 @@ describe("articles on GitHub", () => {
       joinArticleFile(original.frontmatterRaw, "Edited body.\n"),
     );
     expect(github.fileAt("refs/heads/main", PUBLISHED_ID)).toBe(PUBLISHED_FILE);
-    // Two commits: the empty lifecycle commit, then the edit.
     expect(github.createdCommits).toBe(2);
   });
 
@@ -200,7 +199,6 @@ describe("articles on GitHub", () => {
       body: "Same.\n",
     });
 
-    // The draft is closed (as publishing or discarding will do) and started again with the same text.
     github.refs.delete(draftRefName(PUBLISHED_ID));
     await handlers.updateArticle(web, {
       id: PUBLISHED_ID,
@@ -342,7 +340,6 @@ describe("articles on GitHub", () => {
     });
 
     const created = await handlers.createArticle(web, { type: "blog", slug: "fresh" });
-    // Unmanaged draft ref (outside blog/, product/, managed pages) must be ignored.
     github.refs.set("refs/heads/draft/notes/ignore.md", github.refs.get("refs/heads/main") ?? "");
 
     const afterCreate = await handlers.getSyncState(web);
@@ -357,7 +354,7 @@ describe("articles on GitHub", () => {
       revision: created.revision,
       body: "Updated body.\n",
     });
-    expect(github.bodyReads).toBe(beforeReads + 1); // only updateArticle's loadOne readFiles
+    expect(github.bodyReads).toBe(beforeReads + 1);
 
     const afterUpdate = await handlers.getSyncState(web);
     expect(github.bodyReads).toBe(beforeReads + 1);
@@ -381,9 +378,6 @@ describe("publishing on GitHub", () => {
     return handlers.updateArticle(web, { id: PUBLISHED_ID, revision: main.revision, body });
   }
 
-  // A CLI save that lands while a Web operation is between its read and its
-  // updateRefs: the commit is built beforehand, and the fault only moves the
-  // draft ref onto it at the moment GitHub would apply the Web update.
   async function cliSaveCommit(github: FakeGitHub, body: string) {
     const draftHead = github.refs.get(draftRefName(PUBLISHED_ID)) ?? "";
     const { frontmatterRaw } = splitArticleFile(
@@ -415,7 +409,6 @@ describe("publishing on GitHub", () => {
     expect(github.messageAt(result.commitSha)).toContain("CMS-Actor: web");
     expect(github.messageAt(result.commitSha)).toContain("CMS-Lifecycle:");
 
-    // Only the published file changed between the old and new main trees.
     const before = github.commits.get(oldMain)?.files ?? new Map();
     const after = github.commits.get(result.commitSha)?.files ?? new Map();
     const changed = [...after.keys()].filter((path) => after.get(path) !== before.get(path));
@@ -534,7 +527,6 @@ describe("publishing on GitHub", () => {
     expect(github.refs.get(draftRefName(PUBLISHED_ID))).toBe(cliOid);
     expect(await github.listRefs(historyRefPrefix(PUBLISHED_ID))).toEqual([]);
 
-    // The CLI save is still the draft, so retrying with its revision publishes it.
     const latest = await handlers.getArticle(web, { id: PUBLISHED_ID, ref: "draft" });
     expect(latest).toMatchObject({
       body: "CLI body.\n",
@@ -599,6 +591,25 @@ describe("publishing on GitHub", () => {
     expect(github.createdCommits).toBe(createdBefore);
   });
 
+  it("offers the kept publishDate of an unpublished article and replaces it when asked", async () => {
+    const { github, handlers } = setup();
+    const live = await handlers.getArticle(web, { id: PUBLISHED_ID, ref: "draft" });
+    await handlers.unpublishArticle(web, { id: PUBLISHED_ID, revision: live.revision });
+    const unpublished = await handlers.getArticle(web, { id: PUBLISHED_ID, ref: "draft" });
+
+    const check = await handlers.getPublicationCheck(web, { id: PUBLISHED_ID });
+    expect(check.keptPublishDate).toBe("2026-01-02");
+
+    const result = await handlers.publishArticle(web, {
+      id: PUBLISHED_ID,
+      revision: unpublished.revision,
+      resetPublishDate: true,
+    });
+    const mainText = github.fileAt("refs/heads/main", PUBLISHED_ID);
+    expect(mainText).toContain("isPublish: true\n");
+    expect(mainText).toContain(`publishDate: ${result.publishedAt}\n`);
+  });
+
   it("unpublishes main and leaves the draft alone", async () => {
     const { github, handlers } = setup();
     const draft = await editPublished(handlers, "Edited body.\n");
@@ -647,8 +658,6 @@ describe("publishing on GitHub", () => {
     expect(github.fileAt("refs/heads/main", PUBLISHED_ID)).toBeUndefined();
     const historyRefs = await github.listRefs(historyRefPrefix(PUBLISHED_ID));
     expect(historyRefs).toHaveLength(1);
-    // The history head is the empty lifecycle commit on the old main, whose
-    // tree still holds the deleted file.
     expect(github.parentOf(historyRefs[0]?.oid ?? "")).toBe(oldMain);
     expect(github.fileAt(historyRefs[0]?.name ?? "", PUBLISHED_ID)).toBe(PUBLISHED_FILE);
 
@@ -867,7 +876,6 @@ describe("discarding a draft on GitHub", () => {
 });
 
 describe("article history on GitHub", () => {
-  // Lifecycle IDs order by the second they start, so each step gets its own minute.
   function setupWithClock() {
     const github = new FakeGitHub({ [PUBLISHED_ID]: PUBLISHED_FILE });
     let minutes = 0;
@@ -925,7 +933,6 @@ describe("article history on GitHub", () => {
       }),
     );
 
-    // Five commits on pages of three, served oldest first: parentage, not page order, decides.
     expect(github.commitPageReads).toBeGreaterThan(1);
     expect(bodies).toEqual(["Four.", "Three.", "Two.", "One.", "Hello body.\n"]);
     expect(versions[0]).toMatchObject({ actor: "web", restoredFrom: null });
@@ -1030,7 +1037,6 @@ describe("article history on GitHub", () => {
       });
       await handlers.discardDraft(web, { id: created.id, revision: renamed.revision });
     }
-    // Recreated under the same ID: it exists again, so it is not removed.
     await handlers.createArticle(web, { type: "blog", slug: "back" });
     const edited = await saveBodies(handlers, PUBLISHED_ID, ["Edit."]);
     await handlers.discardDraft(web, { id: PUBLISHED_ID, revision: edited.revision });
@@ -1040,6 +1046,7 @@ describe("article history on GitHub", () => {
       removed: true,
       query: "last",
       status: "published",
+      hasDraft: true,
       tag: "unused",
       limit: 20,
     });
@@ -1602,7 +1609,6 @@ describe("http gateway workflow runs", () => {
     const gateway = gatewayWithRunsFetch(requestedUrls, tokenBodies, requestAuth);
 
     const runs = await gateway.listRunsForCommit("abc123");
-    // A main-token operation afterwards still issues the unchanged token.
     expect(await gateway.readRef("refs/heads/main")).toBe("abc123");
 
     expect(requestedUrls).toContain(

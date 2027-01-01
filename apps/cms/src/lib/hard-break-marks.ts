@@ -11,11 +11,6 @@ import { isInCode } from "@/lib/markdown-commands";
 const HARD_BREAK = /\S( {2,})$/;
 const hardBreakMark = Decoration.mark({ class: "cm-hard-break" });
 
-/**
- * Marks the two trailing spaces of a hard line break (R-19) so they show as `↵`,
- * as the Obsidian `enter2.css` snippet did. Only a decoration: the spaces stay
- * in the text exactly as typed.
- */
 function markHardBreaks(view: EditorView): DecorationSet {
   const builder = new RangeSetBuilder<Decoration>();
   const { state } = view;

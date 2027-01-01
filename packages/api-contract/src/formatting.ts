@@ -8,9 +8,8 @@ const HTML_TAG_PATTERN = /<\/?[A-Za-z][^<>]*>|<![A-Za-z][^<>]*>|<\?[^<>]*\?>/y;
 const BARE_URL_PATTERN = /https?:\/\/\S+/y;
 const DEFINITION_PATTERN = /\[([^\]\n]+)\]:/y;
 
-// Symbols that may follow a CJK character directly, and symbols that may precede one directly.
-const AFTER_CJK = new Set("-+'\"([¥$");
-const BEFORE_CJK = new Set("-+;:'\"°%$)]");
+const SPACED_AFTER_CJK = new Set("-+'\"([¥$");
+const SPACED_BEFORE_CJK = new Set("-+;:'\"°%$)]");
 
 const ASCII_PUNCTUATION = new Set(`!"#$%&'()*+,-./:;<=>?@[\\]^_\`{|}~`);
 
@@ -262,8 +261,6 @@ function linkEnd(
     return inlineDestinationEnd(body, bracketClose + 1);
   }
   if (following === "[") {
-    // Full and collapsed references are link nodes even when their label
-    // has no definition, so they are always protected.
     const labelClose = findClosingBracket(body, bracketClose + 2);
     return labelClose === -1 ? null : labelClose + 1;
   }
@@ -430,8 +427,7 @@ function scanProtectedRanges(
 }
 
 function collectProtectedRanges(body: string): ProtectedRange[] {
-  // Definitions can follow their uses, so collect their labels in a first
-  // pass (shortcut references stay plain text there) and protect them in the second.
+  // Definitions can follow their uses.
   const definitionLabels = new Set<string>();
   scanProtectedRanges(body, new Set(), definitionLabels);
   return scanProtectedRanges(body, definitionLabels, null);
@@ -462,8 +458,6 @@ export function formatCjkSpacing(body: string): { text: string; edits: TextEdit[
     }
   };
 
-  // Boundaries between the nearest non-space characters: any characters in
-  // between are U+0020 spaces by construction, so a newline or tab breaks the pair.
   const units: Array<{ character: string; start: number; end: number }> = [];
   for (let i = 0; i < body.length;) {
     const character = charAt(body, i);
@@ -477,8 +471,10 @@ export function formatCjkSpacing(body: string): { text: string; edits: TextEdit[
       continue;
     }
     if (left !== null) {
-      const followingWordOrSymbol = isAsciiWord(unit.character) || AFTER_CJK.has(unit.character);
-      const precedingWordOrSymbol = isAsciiWord(left.character) || BEFORE_CJK.has(left.character);
+      const followingWordOrSymbol =
+        isAsciiWord(unit.character) || SPACED_AFTER_CJK.has(unit.character);
+      const precedingWordOrSymbol =
+        isAsciiWord(left.character) || SPACED_BEFORE_CJK.has(left.character);
       const isBoundary =
         (isCjk(left.character) && followingWordOrSymbol) ||
         (isCjk(unit.character) && precedingWordOrSymbol);
@@ -672,8 +668,6 @@ function collectZwspProtectedRanges(
         continue;
       }
 
-      // Preserve the destination/reference side from the closing `]`, while
-      // letting prose inside the label/alt text be stripped (keeping nested constructs).
       ranges.push({ start: bracketClose, end: range.end });
       const nested = collectZwspProtectedRanges(body.slice(contentStart, bracketClose), false);
       for (const subRange of nested) {
@@ -703,8 +697,6 @@ function collectZwspProtectedRanges(
     }
   }
 
-  // Indented code is preserved only for U+200B stripping; ADR-075 intentionally
-  // does not protect it during CJK spacing.
   if (includeIndentedCode) {
     const fencedRanges = protectedRanges.filter((range) => range.kind === "fencedCode");
     ranges.push(...collectIndentedCodeRanges(body, fencedRanges));
@@ -743,8 +735,6 @@ export function formatBody(body: string): { text: string; edits: TextEdit[] } {
     return spacingResult;
   }
 
-  // Map stripped edits back to original coordinates so removed U+200B characters
-  // touching an edit boundary are absorbed into that edit instead of colliding.
   const mappedEdits: TextEdit[] = spacingResult.edits.map((edit) => ({
     from: edit.from === 0 ? 0 : kept[edit.from - 1]! + 1,
     to: edit.to === stripped.length ? body.length : kept[edit.to]!,

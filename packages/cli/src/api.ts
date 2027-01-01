@@ -50,7 +50,6 @@ export function createApi(options: ApiOptions) {
       const startedAt = performance.now();
       const log = (result: string | number) => {
         const ms = Math.round(performance.now() - startedAt);
-        // The path only: a query can hold what the user searched for.
         debug(`${request.method} ${origin}${pathname} ${result} ${ms}ms attempt=${attempt}`);
       };
 

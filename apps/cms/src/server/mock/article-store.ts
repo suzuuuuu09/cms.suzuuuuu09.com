@@ -41,6 +41,7 @@ import {
   findBacklinks,
   frontmatterForRestore,
   listPage,
+  listRemovedPage,
   type NewArticle,
   newDraftDocument,
   noDraft,
@@ -67,25 +68,17 @@ import { referencedAssetKeys, type PublicStorage } from "../r2/publication-asset
 export { createInMemoryAssetIndex };
 
 export interface MockArticleStoreOptions {
-  /**
-   * Where image uploads go (ADR-068) and downloads read from (ADR-069).
-   * Without a bucket both answer 503, which is also what an unconfigured
-   * deployment does.
-   */
   assetUpload?: Pick<
     AssetUploadDeps,
     "bucket" | "reserveR2Write" | "releaseReservedBytes" | "now" | "randomSuffix" | "recordAsset"
   > & {
-    /** Index backing for list/orphan/delete/rebuild (ADR-072); in-memory when omitted. */
     assetIndex?: AssetIndexStore;
-    /** Public bucket and copy tracker for publishing (ADR-083, ADR-108); absent stays unconfigured. */
     publicStorage?: PublicStorage;
   };
 }
 
 interface MockLifecycle {
   lifecycleId: string;
-  /** Oldest first. */
   versions: ArticleVersion[];
 }
 
@@ -93,7 +86,6 @@ interface StoredMockArticle {
   draft?: ArticleDocument;
   main?: ArticleDocument;
   version: number;
-  /** The editing lifecycle; present exactly when `draft` is. */
   lifecycle?: MockLifecycle;
 }
 
@@ -124,7 +116,6 @@ function toVersionSummary({ commit, committedDate, actor, restoredFrom }: Articl
   return { commit, committedDate, actor, restoredFrom };
 }
 
-/** Records a saved draft as a version, opening a lifecycle the way GitHub does (ADR-055). */
 function recordVersion(
   entry: StoredMockArticle,
   doc: ArticleDocument,
@@ -132,7 +123,6 @@ function recordVersion(
   restoredFrom: string | null = null,
 ) {
   if (!entry.lifecycle) {
-    // GitHub's lifecycle commit sits on main, so an edited main article starts with main's text.
     entry.lifecycle = {
       lifecycleId: createLifecycleId(),
       versions: entry.main ? [versionFrom(entry.main, "web")] : [],
@@ -236,7 +226,6 @@ function buildSeedRecords(): Map<string, StoredMockArticle> {
   ]);
 }
 
-/** A discarded new draft, so the removed-article list has something to show. */
 function buildSeedHistory(): Map<string, MockLifecycle[]> {
   const id = "blog/discarded-idea.md";
   const doc: ArticleDocument = {
@@ -262,10 +251,8 @@ function buildSeedHistory(): Map<string, MockLifecycle[]> {
 
 export function createMockArticleHandlers(options: MockArticleStoreOptions = {}): CmsApiHandlers {
   const records = buildSeedRecords();
-  /** Discarded lifecycles per article ID, oldest first. Kept after the record is gone. */
   const history = buildSeedHistory();
   let mainVersion = 1;
-  // Synced settings (ADR-073): null revision until first saved, like the GitHub branch.
   let settingsState: SettingsDocument = { revision: null, settings: defaultCmsSettings() };
   let settingsVersion = 0;
 
@@ -334,7 +321,6 @@ export function createMockArticleHandlers(options: MockArticleStoreOptions = {})
     );
   }
 
-  /** Main and draft texts alike, since a new slug must be free in both. */
   function allDocuments(): ArticleDocument[] {
     return Array.from(records.values())
       .flatMap((entry) => [entry.draft, entry.main])
@@ -377,12 +363,7 @@ export function createMockArticleHandlers(options: MockArticleStoreOptions = {})
       query: ListArticlesQuery,
     ): Promise<{ items: ArticleListItem[]; meta: ListArticlesMeta }> {
       if (query.removed) {
-        return listPage(removedDocuments(), {
-          ...query,
-          status: undefined,
-          hasDraft: undefined,
-          tag: undefined,
-        });
+        return listRemovedPage(removedDocuments(), query);
       }
       return listPage(currentDocuments(), query);
     },
@@ -595,7 +576,6 @@ export function createMockArticleHandlers(options: MockArticleStoreOptions = {})
       }
       const fileName = input.id.split("/").at(-1) ?? input.id;
       const fallbackSlug = fileName.replace(/\.md$/, "");
-      // A removed article is created again, so its slug must still be free (#127).
       if (!current) {
         assertRestoreSlugAvailable(
           allDocuments(),
@@ -604,9 +584,6 @@ export function createMockArticleHandlers(options: MockArticleStoreOptions = {})
         );
       }
 
-      // Without main there is no published text to inherit a slug lock from,
-      // so the restored draft is checked as a new article, not as an edit
-      // of the current draft, whose publishedOnce may be the thing removed.
       const previous = entry.main !== undefined ? current : undefined;
       assertSavableFrontmatter(validated.type, frontmatterRaw, previous);
       const restoredFrontmatterRaw = frontmatterForRestore(
@@ -655,8 +632,6 @@ export function createMockArticleHandlers(options: MockArticleStoreOptions = {})
         throw revisionConflict(input.id);
       }
 
-      // The same transition and validation as the GitHub store (ADR-082), so
-      // the mock cannot publish an article main would refuse.
       const preparation = preparePublication({
         id: input.id,
         type: current.type,
@@ -665,10 +640,10 @@ export function createMockArticleHandlers(options: MockArticleStoreOptions = {})
         mainFrontmatterRaw: entry.main?.frontmatterRaw,
         mainArticles: mainArticleTexts(),
         now: new Date(),
+        resetPublishDate: input.resetPublishDate,
       });
       assertPublishable(preparation);
 
-      // The same copy as the GitHub store, before main changes (ADR-083).
       const { assertStillProtected } = await copyPublicationAssets(
         referencedAssetKeys({
           id: input.id,
@@ -732,6 +707,7 @@ export function createMockArticleHandlers(options: MockArticleStoreOptions = {})
       );
       return {
         action: preparation.action,
+        keptPublishDate: preparation.keptPublishDate,
         frontmatterIssues: preparation.frontmatterIssues,
         referenceIssues: preparation.referenceIssues,
         assetsToCopy: plan.assetsToCopy,
@@ -740,7 +716,6 @@ export function createMockArticleHandlers(options: MockArticleStoreOptions = {})
     },
 
     async getDeployStatus() {
-      // The mock store has no GitHub to read runs from, so the state stays unknown.
       return { status: "unknown" as const, runUrl: null };
     },
 
@@ -795,8 +770,6 @@ export function createMockArticleHandlers(options: MockArticleStoreOptions = {})
       }
 
       const nextVersion = entry.version + 1;
-      // Keep the deleted text in history, as the GitHub store's history ref
-      // does, so the removed list and restore work the same way (ADR-082).
       const lifecycle = entry.draft
         ? (entry.lifecycle ?? {
             lifecycleId: createLifecycleId(),

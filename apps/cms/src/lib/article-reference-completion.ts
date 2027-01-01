@@ -35,7 +35,6 @@ export function articleReferenceCompletion(source: () => ArticleSummary[]) {
 
 export function completeArticleReference(context: CompletionContext, articles: ArticleSummary[]) {
   const typed = context.matchBefore(/\[\[[^\]\n]*$/);
-  // In code, `[[` is just text the article shows.
   if (!typed || isInCode(context.state, context.pos)) {
     return null;
   }
@@ -50,8 +49,6 @@ export function completeArticleReference(context: CompletionContext, articles: A
     .slice(0, MAX_OPTIONS)
     .map(({ article, path }) => ({
       label: article.title || article.id,
-      // Still offered, since a post and the work it covers are often written
-      // together, but marked: the URL stays dead until the article is published.
       detail: article.status === "published" ? path : `${path}（未公開）`,
       type: "text",
       apply: (view: EditorView, _completion: Completion, from: number, to: number) =>

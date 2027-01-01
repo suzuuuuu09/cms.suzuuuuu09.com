@@ -1,9 +1,6 @@
 // Uploads one converted image to POST /api/assets (ADR-068) through
 // XMLHttpRequest (ADR-070): fetch cannot report upload progress, and an
-// explicit abort is what the editor's cancel button needs. One prepared
-// operation keeps its bytes and idempotency key, so the user's manual
-// retry after a failure or cancel repeats the same operation (ADR-047
-// forbids automatic retries).
+// explicit abort is what the editor's cancel button needs.
 import {
   CMS_API_VERSION,
   CMS_CLIENT_API_VERSION_HEADER,
@@ -14,7 +11,6 @@ import { formatApiErrorDisplay } from "@/lib/api-error-display";
 export interface AssetUploadProgress {
   loaded: number;
   total: number;
-  /** 0-100 when the browser can measure the body, otherwise null. */
   percent: number | null;
 }
 
@@ -24,7 +20,6 @@ export interface AssetUploadProgressEventLike {
   lengthComputable: boolean;
 }
 
-/** The slice of XMLHttpRequest this client uses; tests substitute a fake. */
 export interface AssetUploadXhr {
   open(method: string, url: string, async: boolean): void;
   setRequestHeader(name: string, value: string): void;
@@ -46,11 +41,6 @@ export class AssetUploadError extends Error {
   readonly status?: number;
   readonly code?: string;
   readonly reason?: string;
-  /**
-   * False when resending the same bytes under the same idempotency key cannot
-   * succeed (a 409 conflict): the stored asset is never overwritten, so the
-   * user must pick the file again for a fresh upload instead of retrying.
-   */
   readonly canRetry: boolean;
 
   constructor(
@@ -68,7 +58,6 @@ export class AssetUploadError extends Error {
   }
 }
 
-/** The Japanese reason shown for a server refusal (ADR-070, ADR-080). */
 function describeAssetUploadError(input: {
   status: number;
   code?: string;
@@ -114,8 +103,6 @@ function describeAssetUploadError(input: {
   if (input.status === 400) {
     return "アップロードの内容が正しくありませんでした。";
   }
-  // No scene-specific sentence above: fall back to the shared Japanese
-  // wording for the code instead of the server's English message.
   return input.code
     ? formatApiErrorDisplay({ code: input.code, hint: input.hint })
     : `アップロードに失敗しました（HTTP ${input.status}）。`;
@@ -182,19 +169,13 @@ export class AssetUploader {
     this.#createIdempotencyKey = options.createIdempotencyKey ?? defaultIdempotencyKey;
   }
 
-  /**
-   * One upload operation: the same bytes and key go out on every `send`,
-   * so a manual retry cannot create a second asset (ADR-068).
-   */
   prepare(
     blob: Blob,
     articleId: string,
     options: {
       idempotencyKey?: string;
-      /** Defaults to the blob's image type; a video passes `video/mp4` (ADR-080). */
       contentType?: string;
       media?: "image" | "video";
-      /** Hex SHA-256 of a video blob, sent for R2 to check (ADR-080). */
       contentSha256?: string;
     } = {},
   ): PreparedAssetUpload {
@@ -252,8 +233,6 @@ export class AssetUploader {
                   status: xhr.status,
                   code: parsed.code,
                   reason: parsed.reason,
-                  // A conflict keeps the stored asset: the same key and bytes
-                  // would only be refused again (ADR-068).
                   canRetry: xhr.status !== 409 && parsed.code !== "ASSET_CONFLICT",
                 },
               ),
@@ -272,7 +251,6 @@ export class AssetUploader {
           };
 
           xhr.open("POST", url, true);
-          // Same-origin cookie auth, like the RPC client (ADR-070).
           xhr.withCredentials = true;
           xhr.setRequestHeader("Content-Type", contentType);
           xhr.setRequestHeader("Idempotency-Key", idempotencyKey);

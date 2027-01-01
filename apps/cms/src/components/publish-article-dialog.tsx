@@ -11,7 +11,7 @@ import {
   type ConfirmPreparation,
 } from "@/components/confirm-action-dialog";
 import { Button } from "@/components/ui/button";
-import { ACTION_LINK_CLASS } from "@/components/ui/styles";
+import { ACTION_LINK_CLASS, FIELD_HINT_CLASS } from "@/components/ui/styles";
 import { DEPLOY_STATUS_UNKNOWN_REASON, NETWORK_ERROR_MESSAGE } from "@/lib/api-error-display";
 import {
   getDeployStatusSnapshot,
@@ -19,7 +19,6 @@ import {
   watchDeployStatus,
 } from "@/lib/deploy-status-store";
 
-/** What the pre-publish check found, prepared after any unsynced edits are saved (ADR-082). */
 export type PublishPreparation =
   | { kind: "ready"; check: PublicationCheckResult }
   | { kind: "error"; message: string };
@@ -28,17 +27,17 @@ export type PublishOutcome =
   | { kind: "success"; commitSha: string }
   | { kind: "error"; message: string; stale?: boolean; issues?: FrontmatterIssueInput[] };
 
+export interface PublishOptions {
+  resetPublishDate: boolean;
+}
+
 interface PublishArticleDialogProps {
   published: boolean;
   disabled: boolean;
-  /** The open article's ID; labels the dialog and keys its recent deploy status for the list. */
   articleId?: string;
-  /** The open article's title; shown in the dialog, falling back to `articleId` when untitled. */
   articleTitle?: string;
-  /** Saves unsynced edits, then runs the publication check; publishing is refused when saving fails. */
   onPrepare: () => Promise<PublishPreparation>;
-  onPublish: () => Promise<PublishOutcome>;
-  /** Reads one pushed commit's deploy state; omitted disables the status display (ADR-083). */
+  onPublish: (options: PublishOptions) => Promise<PublishOutcome>;
   onLoadDeployStatus?: (commitSha: string) => Promise<DeployStatusResult>;
 }
 
@@ -55,11 +54,8 @@ export function PublishArticleDialog({
   onPublish,
   onLoadDeployStatus,
 }: PublishArticleDialogProps) {
-  // The shared dialog owns its success line; the commit it published is kept
-  // here so this dialog can show its deploy state. The watch itself lives in
-  // the tab-level store, so closing the dialog does not stop it and the
-  // article list can show the same recent result (ADR-086 Decision 4).
   const [publishedSha, setPublishedSha] = useState<string | null>(null);
+  const [resetPublishDate, setResetPublishDate] = useState(false);
   const deploySnapshot = useSyncExternalStore(
     subscribeDeployStatuses,
     getDeployStatusSnapshot,
@@ -71,15 +67,20 @@ export function PublishArticleDialog({
     deployEntry && deployEntry.commitSha === publishedSha ? deployEntry.status : null;
 
   const prepare = async (): Promise<ConfirmPreparation<PublicationCheckResult>> => {
-    // A new preparation hides this dialog's previous deploy line; the store
-    // keeps watching that publish for the article list regardless.
     setPublishedSha(null);
+    setResetPublishDate(false);
     const preparation = await onPrepare();
     return preparation.kind === "ready" ? { kind: "ready", value: preparation.check } : preparation;
   };
 
+  const datesSetByReset = ["publishDate", "updateDate"];
+  const blockingIssues = (check: PublicationCheckResult) =>
+    resetPublishDate
+      ? check.frontmatterIssues.filter((issue) => !datesSetByReset.includes(issue.field ?? ""))
+      : check.frontmatterIssues;
+
   const publish = async (): Promise<ConfirmOutcome> => {
-    const outcome = await onPublish();
+    const outcome = await onPublish({ resetPublishDate });
     if (outcome.kind === "success") {
       setPublishedSha(outcome.commitSha);
       if (onLoadDeployStatus) {
@@ -129,19 +130,35 @@ export function PublishArticleDialog({
       successLabel="main に反映しました"
       confirmLabel={published ? "更新を公開" : "公開する"}
       confirmingLabel="公開中…"
-      canConfirm={(check) =>
-        check.frontmatterIssues.length === 0 && check.missingAssets.length === 0
-      }
+      canConfirm={(check) => blockingIssues(check).length === 0 && check.missingAssets.length === 0}
       onPrepare={prepare}
       onAction={publish}
     >
       {(check, controls) => (
         <>
-          {check.frontmatterIssues.length > 0 && (
+          {check.keptPublishDate !== undefined && publishedSha === null && (
+            <label className="flex min-h-11 items-start gap-2 text-sm">
+              <input
+                type="checkbox"
+                className="mt-1 shrink-0"
+                checked={resetPublishDate}
+                disabled={controls.submitting}
+                onChange={(event) => setResetPublishDate(event.target.checked)}
+              />
+              <span className="flex min-w-0 flex-col">
+                公開日を今日にする
+                <span className={`${FIELD_HINT_CLASS} break-words`}>
+                  選ばないと {check.keptPublishDate} のままです。
+                </span>
+              </span>
+            </label>
+          )}
+
+          {blockingIssues(check).length > 0 && (
             <div className="flex flex-col items-start gap-1">
               <h3 className="text-sm font-semibold">公開できない理由</h3>
               <ul className="list-disc pl-5 text-sm text-destructive">
-                {check.frontmatterIssues.map((issue, index) => (
+                {blockingIssues(check).map((issue, index) => (
                   <li key={index}>{issueText(issue)}</li>
                 ))}
               </ul>
@@ -187,7 +204,6 @@ export function PublishArticleDialog({
               <p className="text-sm text-muted-foreground">
                 次の画像が見つからないため公開できません。アップロードするか参照を外してください。
               </p>
-              {/* Red like the Frontmatter issues: these block publishing too. */}
               <ul className="list-disc pl-5 text-sm text-destructive">
                 {check.missingAssets.map((key) => (
                   <li key={key} className="break-all">

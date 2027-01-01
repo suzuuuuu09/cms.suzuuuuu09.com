@@ -34,7 +34,6 @@ const GITHUB_ENV = {
   GITHUB_CONTENT_REPO: "repo",
 };
 
-/** A content repository whose main has no articles, so every tracked copy is unused. */
 async function answerAsEmptyGitHub(request: { url: string; text(): Promise<string> }) {
   const { pathname } = new URL(request.url);
   if (pathname.endsWith("/installation")) {
@@ -172,7 +171,6 @@ describe("R2 write coordinator on workerd", () => {
     const results = await Promise.all(Array.from({ length: 5 }, () => reserve(HALF_THE_LIMIT)));
 
     expect(results.filter((result) => result.ok)).toHaveLength(2);
-    // Each accepted reservation carries the id its bytes can later be released by (ADR-096).
     const reservationIds = results.flatMap((result) => (result.ok ? [result.reservationId] : []));
     expect(reservationIds.every((id) => Number.isSafeInteger(id) && id > 0)).toBe(true);
     expect(new Set(reservationIds).size).toBe(reservationIds.length);
@@ -270,7 +268,6 @@ describe("the daily public copy sweep on workerd (ADR-110)", () => {
     client.publicCopies<number | null>({ action: "nextSweepAt" });
 
   async function waitForSweep(client: Client) {
-    // The next run is scheduled only once the alarm has fired.
     await vi.waitFor(
       async () => {
         expect(await nextSweepAt(client)).toBe(nextPublicCopySweepAt(Date.now()));
@@ -321,7 +318,6 @@ describe("the daily public copy sweep on workerd (ADR-110)", () => {
   });
 
   it("stays scheduled and deletes nothing when a sweep fails", async () => {
-    // Without the GitHub settings, a production sweep throws.
     const client = await startObservedWorker();
     const bucket = await trackUnusedCopy(client);
 

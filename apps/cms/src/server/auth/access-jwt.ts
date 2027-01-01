@@ -89,10 +89,6 @@ function parseLocalJwks(raw: string): JSONWebKeySet {
   return parsed as JSONWebKeySet;
 }
 
-/**
- * Loads and strictly validates Cloudflare Access auth configuration from Worker env.
- * Fails closed (`500 AUTH_CONFIG_INVALID`) on missing, partial, or ambiguous settings.
- */
 export function loadAccessAuthConfigFromEnv(env: Record<string, unknown>): AccessAuthConfig {
   const webAud = getNonEmptyString(env, "WEB_ACCESS_AUD");
   const cliAud = getNonEmptyString(env, "CLI_ACCESS_AUD");
@@ -304,7 +300,6 @@ export function createAccessAuthHooks(resolveConfig: AccessAuthConfigResolver): 
         );
       }
 
-      // Prevent ambient browser cookies from acting as CLI credentials.
       if (classified.actor === "cli" && extracted.source !== "header") {
         throw new CmsApiHttpError(
           401,
@@ -347,8 +342,6 @@ export function createAccessAuthHooks(resolveConfig: AccessAuthConfigResolver): 
         // Safe methods can still spend server resources (e.g. fetching an
         // arbitrary URL for link-title) on the strength of the ambient Web
         // cookie, and same-origin GETs carry no Origin header to check.
-        // Reject only an explicit cross-site/same-site browser read here;
-        // header-less and CLI requests are left to authenticate.
         if (
           principal?.actor === "web" &&
           secFetchSite !== undefined &&

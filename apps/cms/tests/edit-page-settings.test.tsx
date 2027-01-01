@@ -18,7 +18,6 @@ import { wait, waitFor } from "./test-utils";
 
 const ARTICLE_ID = "blog/edit-page-settings.md";
 
-// The upload transport, replaced with a recording fake (ADR-070).
 class FakeXhr {
   static instances: FakeXhr[] = [];
   upload: { onprogress: ((event: { loaded: number; total: number }) => void) | null } = {
@@ -63,7 +62,6 @@ interface ConversionRecords {
   canvases: Array<{ width: number; height: number }>;
 }
 
-/** Records what conversion asks the canvas for, so tests can see the settings it used. */
 function stubImagePlatform(bitmap: { width: number; height: number }): ConversionRecords {
   const records: ConversionRecords = { qualities: [], canvases: [] };
   vi.stubGlobal("createImageBitmap", async () => ({
@@ -119,7 +117,6 @@ function jsonOkWithMeta<T>(data: T) {
   });
 }
 
-/** An EditPage client: the article endpoints plus the test's settings handlers. */
 function createEditPageClient(handlers: SettingsHandlers): CmsRpcClient {
   const doc = makeDoc({ id: ARTICLE_ID });
   const { body: _body, frontmatterRaw: _frontmatterRaw, ref: _ref, ...summary } = doc;
@@ -197,8 +194,6 @@ async function mountEditPage(client: CmsRpcClient) {
 }
 
 function dialogOf(host: HTMLElement): HTMLDialogElement {
-  // The page renders other dialogs (the navigation pane); the settings one
-  // is the open dialog, or the one holding the image settings fields.
   const dialogs = [...host.querySelectorAll<HTMLDialogElement>("dialog")];
   const dialog =
     dialogs.find((candidate) => candidate.open) ??
@@ -294,8 +289,6 @@ describe("synced settings in the edit page (ADR-073 PR 2)", () => {
     const staleDocument = settingsDocument("rev-1", { quality: 75 });
     const putBodies: Array<Record<string, unknown>> = [];
     const client = createEditPageClient({
-      // The first GET (the page's initial read) stays pending until the test
-      // resolves it; the dialog's own GET answers at once.
       get: (call) => (call === 1 ? initialPending : jsonOk(dialogDocument)),
       put: (body) => {
         putBodies.push(body);
@@ -334,7 +327,6 @@ describe("synced settings in the edit page (ADR-073 PR 2)", () => {
       buttonByText(dialogOf(host), "閉じる").click();
     });
 
-    // The page's first read finally answers, with the older settings it fetched.
     await act(async () => {
       resolveInitial(jsonOk(staleDocument));
       await wait(50);
@@ -343,7 +335,6 @@ describe("synced settings in the edit page (ADR-073 PR 2)", () => {
     await pastePng(host, "photo.png");
     await waitFor(() => FakeXhr.instances.length >= 1, "converted upload to start");
 
-    // Conversion still uses the saved quality, not the stale initial read.
     expect(records.qualities).toEqual([0.95]);
   });
 });

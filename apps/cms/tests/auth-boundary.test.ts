@@ -361,7 +361,6 @@ describe("Access JWT authentication, actor separation, and origin boundary", () 
     const updated = (await updateRes.json()) as { data: { revision: string; updatedBy: string } };
     expect(updated.data.updatedBy).toBe("cli");
 
-    // CLI cannot rewrite the whole YAML, which holds the fields publishing sets (ADR-064)
     const rawRes = await app.request(`https://${TEST_CLI_HOST}/api/articles/item`, {
       method: "PATCH",
       headers: {
@@ -379,7 +378,6 @@ describe("Access JWT authentication, actor separation, and origin boundary", () 
       "FORBIDDEN_FOR_CLI",
     );
 
-    // CLI cannot publish
     const publishRes = await app.request(`https://${TEST_CLI_HOST}/api/articles/publish`, {
       method: "POST",
       headers: {
@@ -396,7 +394,6 @@ describe("Access JWT authentication, actor separation, and origin boundary", () 
       "FORBIDDEN_FOR_CLI",
     );
 
-    // Nor run the publication check, unpublish, or delete (ADR-082)
     const publicationCheckRes = await app.request(
       `https://${TEST_CLI_HOST}/api/articles/publication-check?id=${created.data.id}`,
       { headers: { "cf-access-jwt-assertion": cliToken } },
@@ -406,7 +403,6 @@ describe("Access JWT authentication, actor separation, and origin boundary", () 
       "FORBIDDEN_FOR_CLI",
     );
 
-    // Nor read the deploy status (ADR-083)
     const deployStatusRes = await app.request(
       `https://${TEST_CLI_HOST}/api/articles/deploy-status?commitSha=abc123`,
       { headers: { "cf-access-jwt-assertion": cliToken } },
@@ -431,7 +427,6 @@ describe("Access JWT authentication, actor separation, and origin boundary", () 
       );
     }
 
-    // CLI cannot discard a draft either (ADR-061)
     const discardRes = await app.request(`https://${TEST_CLI_HOST}/api/articles/discard`, {
       method: "POST",
       headers: {
@@ -448,7 +443,6 @@ describe("Access JWT authentication, actor separation, and origin boundary", () 
       "FORBIDDEN_FOR_CLI",
     );
 
-    // Nor duplicate an article (ADR-063)
     const duplicateRes = await app.request(`https://${TEST_CLI_HOST}/api/articles/duplicate`, {
       method: "POST",
       headers: {
@@ -466,7 +460,6 @@ describe("Access JWT authentication, actor separation, and origin boundary", () 
       "FORBIDDEN_FOR_CLI",
     );
 
-    // Nor restore a version (ADR-061)
     const commit = "0".repeat(40);
     const restoreRes = await app.request(`https://${TEST_CLI_HOST}/api/articles/restore`, {
       method: "POST",
@@ -481,7 +474,6 @@ describe("Access JWT authentication, actor separation, and origin boundary", () 
       "FORBIDDEN_FOR_CLI",
     );
 
-    // Nor read history, including the removed-article list (ADR-061)
     for (const path of [
       `/api/articles/history?id=${created.data.id}`,
       `/api/articles/history/versions?id=${created.data.id}`,
@@ -497,13 +489,11 @@ describe("Access JWT authentication, actor separation, and origin boundary", () 
       );
     }
 
-    // CLI token sent as cookie-only is rejected
     const cookieOnly = await app.request(`https://${TEST_CLI_HOST}/api/session`, {
       headers: { cookie: `CF_Authorization=${cliToken}` },
     });
     expect(cookieOnly.status).toBe(401);
 
-    // CLI mutation carrying a browser Origin header is rejected
     const withBrowserOrigin = await app.request(`https://${TEST_CLI_HOST}/api/articles`, {
       method: "POST",
       headers: {
@@ -518,7 +508,6 @@ describe("Access JWT authentication, actor separation, and origin boundary", () 
       "ORIGIN_MISMATCH",
     );
 
-    // Host-to-aud mismatches
     const cliToWebHost = await app.request(`https://${TEST_WEB_HOST}/api/session`, {
       headers: { "cf-access-jwt-assertion": cliToken },
     });
@@ -955,7 +944,6 @@ describe("Access JWT authentication, actor separation, and origin boundary", () 
       { headers: webHeaders },
     );
     expect(deployStatusRes.status).toBe(200);
-    // The mock store has no GitHub runs to read, so the state is unknown (ADR-083).
     expect(await deployStatusRes.json()).toEqual({
       data: { status: "unknown", runUrl: null },
     });
@@ -1004,7 +992,6 @@ describe("Access JWT authentication, actor separation, and origin boundary", () 
     );
     expect(goneRes.status).toBe(404);
 
-    // A career pair with one half stops publishing with 422 (ADR-082).
     const invalidCreate = await app.request(`https://${TEST_WEB_HOST}/api/articles`, {
       method: "POST",
       headers: webHeaders,

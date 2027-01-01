@@ -8,7 +8,6 @@ import { cn } from "@/lib/utils";
 export interface OutlineHeading {
   level: number;
   text: string;
-  /** Document position of the heading line, to move the cursor there. */
   from: number;
 }
 
@@ -17,8 +16,6 @@ const HEADING_NODE = /^(ATXHeading|SetextHeading)([1-6])$/;
 /**
  * True on touch-first devices, where focusing the editor after an outline
  * jump would open the on-screen keyboard over the heading being read.
- * Callers that also close a sheet on the way back use this to keep that
- * return focus from reopening the keyboard (ADR-086 / mobile editor).
  */
 export function isCoarsePointer(): boolean {
   return (
@@ -32,8 +29,6 @@ export function isCoarsePointer(): boolean {
 // later headings would be missing until scrolled to.
 const FULL_PARSE_BUDGET_MS = 50;
 
-// From the syntax tree rather than lines starting with `#`, so `#` lines in
-// code blocks and front-matter-like text are not taken for headings.
 export function readOutline(state: EditorState): OutlineHeading[] {
   const headings: OutlineHeading[] = [];
 
@@ -77,8 +72,6 @@ export function useOutline() {
       ViewPlugin.define((view) => {
         viewRef.current = view;
 
-        // Most keystrokes leave the headings as they were; publishing an equal
-        // list would still re-render the editor's whole side pane.
         let published = "";
         const publish = (state: EditorState) => {
           const next = readOutline(state);

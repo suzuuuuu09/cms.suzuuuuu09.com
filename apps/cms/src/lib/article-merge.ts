@@ -5,7 +5,6 @@ import type { ArticleContent, RemoteArticle } from "@/lib/unsynced-changes";
 
 export interface MergeInput {
   articleType: ArticleType;
-  // Missing for records saved before base text was kept (Phase 2).
   base: ArticleContent | undefined;
   local: ArticleContent;
   remote: ArticleContent;
@@ -34,13 +33,10 @@ export type MergeOutcome = { kind: "merged"; content: ArticleContent } | MergeCo
 
 export type HunkChoice = "local" | "remote" | "both" | { manual: string };
 
-// Lines keep their "\n" so joining them restores the text byte for byte,
-// including a missing final newline.
 function splitLines(text: string): string[] {
   return text.split(/(?<=\n)/);
 }
 
-/** The changed stretches between two texts, in order; unchanged lines are left out. */
 export function diffHunks(before: string, after: string): Array<{ before: string; after: string }> {
   return diffComm(splitLines(before), splitLines(after)).flatMap((region) =>
     "common" in region ? [] : [{ before: region.buffer1.join(""), after: region.buffer2.join("") }],
@@ -68,8 +64,6 @@ function mergeText(base: string, local: string, remote: string): MergeRegion[] {
   return regions;
 }
 
-// Without a base every difference is a conflict: guessing which side
-// changed could silently drop the other device's edit.
 function wholeTextRegions(base: string, local: string, remote: string): MergeRegion[] {
   if (local === remote) {
     return [{ kind: "ok", text: local }];
@@ -108,10 +102,6 @@ export function mergeArticle({
   const body = mergeText(base.body, local.body, remote.body);
   let frontmatter = mergeText(base.frontmatterRaw, local.frontmatterRaw, remote.frontmatterRaw);
 
-  // Each side can be valid while their line-wise union is not (two
-  // exclusive fields, or broken YAML). Such a frontmatter is offered whole
-  // for resolution, also next to body hunks: resolving only the body would
-  // otherwise leave a frontmatter nobody can save.
   const frontmatterMergedInvalid =
     !hasConflict(frontmatter) &&
     checkDraftFrontmatter(
@@ -162,10 +152,6 @@ function resolveHunk(hunk: ConflictHunk, choice: HunkChoice): string {
   return choice.manual;
 }
 
-/**
- * Rebuilds the text from the choices given per conflict hunk, in order.
- * Returns null while any hunk is still undecided.
- */
 export function resolveRegions(
   regions: MergeRegion[],
   choices: ReadonlyArray<HunkChoice | undefined>,
@@ -192,14 +178,8 @@ export function resolveRegions(
 
 export type ConflictField = "body" | "frontmatter";
 
-/** An unresolved merge as shown in the conflict resolution view. */
 export interface PendingConflict extends MergeConflict {
-  // The device text the hunks were computed from. A stored resolution only
-  // applies while the unsynced change still holds this text; otherwise it
-  // would replace newer edits with old hunks.
   local: ArticleContent;
-  // The remote the hunks were computed against; saving sends its revision,
-  // so a remote that moved on again answers 409 and is merged once more.
   remote: RemoteArticle;
   bodyChoices: Array<HunkChoice | undefined>;
   frontmatterChoices: Array<HunkChoice | undefined>;
@@ -225,7 +205,6 @@ export function chooseHunk(
   return { ...conflict, [key]: choices };
 }
 
-/** The resolved article, or null while any hunk is still undecided. */
 export function resolveConflict(conflict: PendingConflict): ArticleContent | null {
   const body = resolveRegions(conflict.body, conflict.bodyChoices);
   const frontmatterRaw = resolveRegions(conflict.frontmatter, conflict.frontmatterChoices);

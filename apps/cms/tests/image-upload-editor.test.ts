@@ -126,8 +126,6 @@ function pastePng(view: { contentDOM: HTMLElement }, name = "photo.png") {
 }
 
 function jobRow(host: HTMLElement, fileName: string): HTMLDivElement {
-  // A job is two rows (name/status, then progress/buttons), so the job
-  // container is the parent of the name row the filename span sits in.
   const row = [...host.querySelectorAll("span")]
     .find((span) => span.textContent === fileName)
     ?.closest("div")?.parentElement;
@@ -168,7 +166,6 @@ async function mountWithFakeUpload(id: string, stubOptions: StubImagePlatformOpt
     client,
     syncTimings: FAST_TIMINGS,
   });
-  // Cursor right after 本文 in "# 見出し\n\n本文\n".
   await act(async () => {
     mounted.view.dispatch({ selection: { anchor: 9 } });
   });
@@ -191,8 +188,6 @@ describe("editor image upload (ADR-070)", () => {
     expect(xhr.headers.get("Idempotency-Key")).toBeTruthy();
     expect(host.textContent).toContain("アップロード中");
 
-    // Typing before the insert point while the upload runs must not move
-    // where the reference lands.
     await act(async () => {
       view.dispatch({ changes: { from: 0, to: 0, insert: "前：" }, selection: { anchor: 2 } });
     });
@@ -202,8 +197,6 @@ describe("editor image upload (ADR-070)", () => {
     await act(() => wait(30));
 
     expect(view.state.doc.toString()).toBe("前：# 見出し\n\n本文![[autosync-123.webp]]\n");
-    // The caret stayed where the typing left it instead of jumping to the
-    // insert point when the upload finished.
     expect(view.state.selection.main.head).toBe(2);
     expect(host.textContent).toContain("完了（本文に挿入済み）");
   });
@@ -218,8 +211,6 @@ describe("editor image upload (ADR-070)", () => {
     const xhr = await waitForXhr(0);
     const firstKey = xhr.headers.get("Idempotency-Key");
 
-    // The duplicate dialog has a キャンセル button too, so pick the one in
-    // this upload's status row (the job container holding both rows).
     const jobRow = [...host.querySelectorAll("span")]
       .find((span) => span.textContent === "retry.png")
       ?.closest("div")?.parentElement;
@@ -409,7 +400,6 @@ describe("editor image upload (ADR-070)", () => {
     });
     const busyXhr = await waitForXhr(1);
 
-    // Two retry clicks in the same beat: the second must be ignored.
     await act(async () => {
       const retry = buttonInRow(jobRow(host, "retry-a.png"), "再試行");
       retry.click();
@@ -457,8 +447,6 @@ describe("editor image upload (ADR-070)", () => {
     expect(bitmapCalls).toBe(1);
     expect(jobRow(host, "second.png").textContent).toContain("待機中");
 
-    // Switching articles remounts the editor (key={openArticle.id}), which
-    // unmounts this instance while the first upload is still in flight.
     const cleanupIndex = cleanups.indexOf(close);
     if (cleanupIndex >= 0) {
       cleanups.splice(cleanupIndex, 1);
@@ -520,7 +508,6 @@ describe("editor image upload (ADR-070)", () => {
       client,
       syncTimings: { ...FAST_TIMINGS, remoteSaveDelayMs: 5_000, remoteSaveMaxWaitMs: 5_000 },
     });
-    // Caret inside the code block: the reference cannot land there.
     await act(async () => {
       view.dispatch({ selection: { anchor: 13 } });
     });
@@ -540,7 +527,6 @@ describe("editor image upload (ADR-070)", () => {
     expect(rowBefore.textContent).toContain("画像自体は保存されています。");
     expect(view.state.doc.toString()).toBe(body);
 
-    // Move the caret out of the code and insert the stored file from the row.
     await act(async () => {
       view.dispatch({ selection: { anchor: view.state.doc.length } });
     });

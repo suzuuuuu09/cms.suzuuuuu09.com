@@ -7,8 +7,6 @@ import { isVideoFile } from "@/lib/video-conversion";
 
 const CODE_NODES = new Set(["FencedCode", "CodeBlock", "InlineCode"]);
 
-// Strictly inside: a cursor right after the closing backtick of inline code
-// touches the node but types outside it.
 export function isInCode(state: EditorState, pos: number): boolean {
   for (let node = syntaxTree(state).resolveInner(pos, -1); node.parent; node = node.parent) {
     if (CODE_NODES.has(node.name) && node.from < pos && pos < node.to) {
@@ -18,10 +16,6 @@ export function isInCode(state: EditorState, pos: number): boolean {
   return false;
 }
 
-/**
- * R-19: two trailing spaces and a newline, the Markdown hard line break that the
- * Obsidian `enter2.md` script used to insert.
- */
 export function insertHardBreak(view: EditorView): boolean {
   // Trailing spaces in code are literal text, not a line break, so the
   // ordinary newline handling takes over there.
@@ -37,20 +31,13 @@ export function insertHardBreak(view: EditorView): boolean {
   return true;
 }
 
-// Above the editor's own Enter handling, which would otherwise continue lists.
 export const hardBreakKeymap = Prec.highest(
   keymap.of([{ key: "Shift-Enter", run: insertHardBreak }]),
 );
 
-// Group 1 is the indentation, which stays put so nested items keep their level.
 export const HEADING_MARKER = /^( {0,3})#{1,6} /;
 export const LIST_MARKER = /^(\s*)(?:[-*+] |\d+\. )(?:\[[ xX]\] )?/;
 
-/**
- * Puts `prefix` at the start of every selected line, replacing whatever marker
- * of the same family is there (a `###` heading becomes `##`, a list item a
- * task); lines that already carry exactly `prefix` lose it instead.
- */
 export function toggleLinePrefix(view: EditorView, prefix: string, family: RegExp): boolean {
   const { state } = view;
   const lineNumbers = new Set<number>();
@@ -75,8 +62,6 @@ export function toggleLinePrefix(view: EditorView, prefix: string, family: RegEx
     };
   });
 
-  // Mapped forward so a cursor at the line start ends up after the new marker,
-  // ready to type the item, instead of staying in front of it.
   const changeSet = state.changes(changes);
   view.dispatch({
     changes: changeSet,
@@ -86,7 +71,6 @@ export function toggleLinePrefix(view: EditorView, prefix: string, family: RegEx
   return true;
 }
 
-/** Wraps each selection in `mark`, or leaves the cursor between a pair of them. */
 export function wrapSelection(view: EditorView, mark: string): boolean {
   view.dispatch(
     view.state.changeByRange((range) => ({
@@ -101,7 +85,6 @@ export function wrapSelection(view: EditorView, mark: string): boolean {
   return true;
 }
 
-/** `[selected text]()` with the cursor where the URL goes. */
 export function insertLink(view: EditorView): boolean {
   view.dispatch(
     view.state.changeByRange((range) => {
@@ -117,20 +100,12 @@ export function insertLink(view: EditorView): boolean {
   return true;
 }
 
-/** Types `[[` and opens the article list that `[[` offers (R-26). */
 export function startArticleReference(view: EditorView): boolean {
   view.dispatch(view.state.replaceSelection("[["), { userEvent: "input" });
   startCompletion(view);
   return true;
 }
 
-/**
- * Inserts the uploaded image's reference at `pos` (ADR-070). Inside code
- * the brackets would be literal text, so nothing is inserted there. A cursor
- * that is empty and already at the insert point moves behind the reference;
- * a cursor anywhere else keeps its mapped position, so finishing an upload
- * never pulls the caret away from where the user has been typing since.
- */
 export function insertImageReference(view: EditorView, pos: number, key: string): boolean {
   const { state } = view;
   const clamped = Math.max(0, Math.min(pos, state.doc.length));
@@ -148,16 +123,10 @@ export function insertImageReference(view: EditorView, pos: number, key: string)
   return true;
 }
 
-/** A pending insert position, mapped through edits while an upload runs. */
 export interface ImageInsertTracker {
   pos: number | null;
 }
 
-/**
- * Keeps every pending insert position at the text it started next to:
- * CodeMirror's `mapPos` carries it through unrelated typing during the
- * upload, so the reference lands where the paste or drop began (ADR-070).
- */
 export function imageInsertTrackerExtension(
   getTrackers: () => readonly ImageInsertTracker[],
 ): Extension {
@@ -177,7 +146,6 @@ export function imageInsertTrackerExtension(
 
 export type ImageFilesHandler = (files: File[], pos: number) => void;
 
-/** Image and video files of a paste or drop, in the order they were given (ADR-070, ADR-080). */
 function mediaFilesIn(data: { files: ArrayLike<{ type: string; name?: string }> } | null): File[] {
   if (!data) {
     return [];
@@ -192,12 +160,6 @@ function mediaFilesIn(data: { files: ArrayLike<{ type: string; name?: string }> 
   return files;
 }
 
-/**
- * Paste and drop of image or video files go to the upload flow instead of
- * the editor's default handling (ADR-070, ADR-080). Anything without a
- * media file falls through untouched, so text paste and link-title drop
- * (R-16) keep working as before.
- */
 export function imagePasteDropExtension(onImageFiles: ImageFilesHandler): Extension {
   return Prec.highest(
     EditorView.domEventHandlers({

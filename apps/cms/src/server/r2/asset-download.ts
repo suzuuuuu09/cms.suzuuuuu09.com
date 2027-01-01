@@ -1,7 +1,3 @@
-// One stored image back out of the private bucket (ADR-069). A download is
-// a single `get`: it returns the metadata together with the body, so no
-// `head` is spent confirming what the `get` already tells us (ADR-056 caps
-// reads at two per request; one is enough).
 import { ASSET_KEY_RE } from "@cms/api-contract/assets";
 import { CmsApiHttpError, type GetAssetQuery } from "@cms/api-contract/schemas";
 import type { AssetDownload } from "@cms/api-contract/server";
@@ -14,9 +10,6 @@ export interface AssetDownloadDeps {
 
 export function createAssetDownloader(deps: AssetDownloadDeps) {
   return async function getAsset({ key }: GetAssetQuery): Promise<AssetDownload> {
-    // Only the key shape uploads create may leave the bucket. Anything else
-    // — an idempotency record, a traversal, a public-bucket key — is refused
-    // before the bucket is read at all.
     if (!ASSET_KEY_RE.test(key)) {
       throw invalidAssetKeyError();
     }

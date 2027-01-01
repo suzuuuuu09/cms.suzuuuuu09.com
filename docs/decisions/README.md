@@ -1,6 +1,6 @@
 # Architecture Decision Records
 
-現行の設計判断は74件。旧ADR-001〜036・046は判断履歴として保持する。文書整理は機能変更・実装完了を意味しない。
+現行の設計判断は78件。旧ADR-001〜036・046は判断履歴として保持する。文書整理は機能変更・実装完了を意味しない。
 
 ## 現行ADR
 
@@ -83,6 +83,7 @@
 | [119](119-allowed-phrases-in-settings.md) | 校正から除外する語句を設定画面で足せるようにする（`textlint.allow` を Web と CLI の校正に使う。正規表現は受け付けない） | Accepted |
 | [120](120-cli-help-in-english.md) | CLIのヘルプを英語にする（ADR-091の「ヘルプは日本語のまま」を置き換える。エラーと実行結果は日本語のまま） | Accepted |
 | [121](121-cli-tolerant-settings-and-doctor.md) | CLIは必要な設定だけを読み、環境の問題を `cms doctor` で確かめる（未知の設定は無視し、非互換の変更は `schemaVersion` で止める） | Accepted |
+| [122](122-reset-publish-date-on-republish.md) | 再公開するときに公開日を今日へ変えられるようにする（確認画面で選んだときだけ。既定はADR-040のまま初回公開日を保持する） | Accepted |
 
 ## 過去のADR（統合済み）
 
@@ -129,6 +130,6 @@
 ## 運用
 
 - `Proposed`、`Accepted`、`Superseded by ADR-XXX`、`Deprecated` を使用する。
-- 判断を変更する場合は新ADRを作り、旧ADRに統合先を記す。削除・番号再利用はしない。次の番号は122。
+- 判断を変更する場合は新ADRを作り、旧ADRに統合先を記す。削除・番号再利用はしない。次の番号は123。
 - 仕様は要件、判断と理由はADR、実装順序は実装計画、未検証事項は未決定事項に記録する。Acceptedは実装済みを意味しない。
 - [テンプレート](template.md)

@@ -164,7 +164,6 @@ async function setCheckbox(host: HTMLElement, labelPart: string, checked: boolea
     input.click();
   });
   if (input.checked !== checked) {
-    // Some DOM implementations only fire change on the property flip.
     await act(async () => {
       input.checked = checked;
       input.dispatchEvent(new Event("change", { bubbles: true }));
@@ -404,7 +403,6 @@ describe("settings dialog (ADR-073 PR 2)", () => {
     expect(dialog.textContent).toContain("画質: 最新 90 / 自分 80");
     expect(dialog.textContent).toContain("長辺の上限: 最新 1500 / 自分 1200");
     expect(dialog.textContent).toContain("映像ビットレート: 最新 5000 / 自分 3000");
-    // My edit is left untouched while the choice is pending.
     expect(fieldByLabel(dialog, "画質").value).toBe("80");
 
     await clickInDialog(host, "最新の設定を使う");
@@ -416,7 +414,6 @@ describe("settings dialog (ADR-073 PR 2)", () => {
     expect(puts(requests)).toHaveLength(1);
     expect(onSettingsChange).toHaveBeenLastCalledWith(latest);
 
-    // The adopted revision is the base of the next save.
     await fillField(host, "画質", "85");
     await clickInDialog(host, "保存");
     await waitFor(
@@ -569,7 +566,6 @@ describe("settings dialog (ADR-073 PR 2)", () => {
       maxLongEdgePx: 1200,
       allowLargerOutput: true,
     });
-    // My video and textlint settings layer over the latest.
     expect(overwritePut.settings.video).toEqual({
       ...loaded.settings.video,
       videoBitrateKbps: 4000,
@@ -823,7 +819,6 @@ describe("settings dialog (ADR-073 PR 2)", () => {
       "textlint conflict diff",
     );
 
-    // A mid-edit, unreadable textarea must not fall back to "no differences".
     await fillTextlint(host, "{");
     await waitFor(
       () =>

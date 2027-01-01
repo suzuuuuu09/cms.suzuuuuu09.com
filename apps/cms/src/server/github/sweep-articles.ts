@@ -18,17 +18,11 @@ function isMainFilePublic(path: string, text: string): boolean {
       return false;
     }
   } catch {
-    // Treat unreadable frontmatter as public so the sweep never drops its assets.
     return true;
   }
   return true;
 }
 
-/**
- * Reads main articles and active CMS drafts for the public-copy sweep
- * (ADR-108). Only main articles whose frontmatter parses cleanly and says
- * `isPublish: false`, plus drafts, count as non-public.
- */
 export async function readSweepArticles(gateway: GitHubGateway): Promise<SweepArticle[]> {
   const [main, draftRefs] = await Promise.all([
     gateway.readMainArticles(),

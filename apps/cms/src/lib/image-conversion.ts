@@ -1,11 +1,6 @@
-// Browser-side image conversion for editor uploads (ADR-070). No new
-// dependency: only standard browser APIs are used, and the size decisions
-// are kept pure so they can be tested without a real canvas.
 import { decideUploadSource, MAX_ASSET_UPLOAD_BYTES, scaledSize } from "@cms/api-contract/assets";
 import { type CmsSettings, DEFAULT_CMS_SETTINGS } from "@cms/api-contract/schemas";
 
-// The pure size decisions live with the API contract so the CLI applies the
-// same rules (ADR-077); they stay importable from here for existing callers.
 export {
   decideUploadSource,
   imageReferenceForKey,
@@ -14,11 +9,6 @@ export {
   type UploadSourceDecision,
 } from "@cms/api-contract/assets";
 
-/**
- * Why a conversion failed. `unsupported-webp` and `too-large` repeat
- * identically for the same input file, so retrying them cannot help; the
- * editor offers a retry only for the other kinds (ADR-070).
- */
 export type ImageConversionErrorKind =
   | "unsupported-webp"
   | "too-large"
@@ -35,7 +25,6 @@ export class ImageConversionError extends Error {
   }
 }
 
-/** True when the same file would fail the same way every time. */
 export function isDeterministicConversionError(error: unknown): boolean {
   return (
     error instanceof ImageConversionError &&
@@ -56,7 +45,6 @@ export function isImageFile(file: { type: string }): boolean {
   return file.type.startsWith("image/");
 }
 
-/** Only the image files of a paste or drop; the rest keeps the default behaviour. */
 function imageFilesIn(
   data: {
     files: ArrayLike<{ type: string }>;
@@ -87,8 +75,6 @@ export function imageFilesFromDrop(
   return imageFilesIn(dataTransfer);
 }
 
-// The narrow slice of the browser image APIs this module needs. Keeping it
-// structural lets tests substitute fakes instead of a real canvas.
 export interface ConversionBitmap {
   width: number;
   height: number;
@@ -135,7 +121,6 @@ function defaultImageConversionEnv(): ImageConversionEnv {
 
 export interface ConvertedImage {
   blob: Blob;
-  /** False when the original WebP went up unchanged. */
   converted: boolean;
 }
 
@@ -199,9 +184,6 @@ export async function convertImageFile(
     context.drawImage(bitmap, 0, 0, target.width, target.height);
 
     const blob = await canvasToWebPBlob(canvas, image.quality / 100);
-    // ADR-073: with larger output disallowed, an original WebP whose
-    // conversion would grow stays as the original file, even over the
-    // long-edge limit. Non-WebP originals cannot go up unchanged.
     if (!image.allowLargerOutput && file.type === "image/webp" && blob.size > file.size) {
       assertUploadSize(file.size);
       return { blob: file, converted: false };

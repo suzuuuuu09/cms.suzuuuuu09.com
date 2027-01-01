@@ -48,7 +48,6 @@ function PaneWithToggle() {
         Fragment,
         null,
         createElement("input", { "aria-label": "入力欄" }),
-        // Stands in for the create dialog that lives inside the nav drawer.
         createElement("dialog", { "aria-label": "入れ子" }),
       ),
     }),

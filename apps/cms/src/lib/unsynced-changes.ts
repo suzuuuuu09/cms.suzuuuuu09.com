@@ -3,8 +3,6 @@ import { createStore, del, get, keys, set, type UseStore } from "idb-keyval";
 export interface UnsyncedChange {
   articleId: string;
   body: string;
-  // Optional because records saved before frontmatter editing existed lack it;
-  // those never changed the frontmatter, so the remote one applies.
   frontmatterRaw?: string;
   baseRevision: string;
   // Optional because Phase 2 records lacked the base text; those fall back to
@@ -31,7 +29,6 @@ export interface ResumedArticle extends ArticleContent {
   remoteChangedSinceEdit: boolean;
 }
 
-// Opened lazily because pages are also rendered where IndexedDB does not exist.
 let store: UseStore | undefined;
 function unsyncedStore(): UseStore {
   store ??= createStore("cms", "unsynced-changes");
@@ -51,8 +48,6 @@ export async function listUnsyncedArticleIds(): Promise<string[]> {
   return ids.map(String);
 }
 
-// A record identical to the remote is not an unsynced change, so it is removed
-// instead of being kept as a stale copy.
 export async function recordEdit(
   articleId: string,
   content: ArticleContent,
@@ -86,9 +81,6 @@ export function differsFromRemote(content: ArticleContent, remote: ArticleConten
   return content.body !== remote.body || content.frontmatterRaw !== remote.frontmatterRaw;
 }
 
-// The device copy wins whenever it differs from the remote, so edits that
-// never reached GitHub are never dropped (ADR-039, ADR-060). When both halves
-// match the remote, an earlier save whose response was lost counts as synced.
 export function resumeArticle(remote: RemoteArticle, local?: UnsyncedChange): ResumedArticle {
   if (!local) {
     return {
