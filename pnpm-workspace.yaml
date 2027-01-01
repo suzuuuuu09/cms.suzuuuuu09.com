@@ -24,7 +24,7 @@ overrides:
   # @textlint/script-compiler only calls rimraf.sync(tempDir) on a plain path;
   # rimraf 3's sync path needs only glob.hasMagic/glob.sync, both kept in glob 14.
   "rimraf>glob": "14.0.6"
-  vite: "npm:@voidzero-dev/vite-plus-core@8.3.8001"
+  vite: "npm:@voidzero-dev/vite-plus-core@8.4.5000"
 
 patchedDependencies:
   "@atomic-editor/editor@0.6.2": patches/@atomic-editor__editor@0.6.2.patch
