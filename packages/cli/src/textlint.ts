@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, globSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
@@ -25,7 +25,7 @@ export interface LintTextInput {
 export type LintText = (input: LintTextInput) => Promise<LintMessage[]>;
 
 const WORKER_FILENAME = "textlint-worker.js";
-const DICT_FILENAME = join("kuromoji-dict", "kuromojin.dict");
+const DICT_FILENAME_PATTERN = "kuromojin.*.dict";
 const DEFAULT_TIMEOUT_MS = 30_000;
 const REQUEST_ID = 1;
 
@@ -65,7 +65,9 @@ export function findTextlintDir(
       : join(env.HOME ?? homedir(), ".local", "share");
   const candidates = [join(moduleDir, "textlint"), join(dataHome, "cms", "textlint")];
   return candidates.find(
-    (dir) => existsSync(join(dir, WORKER_FILENAME)) && existsSync(join(dir, DICT_FILENAME)),
+    (dir) =>
+      existsSync(join(dir, WORKER_FILENAME)) &&
+      globSync(DICT_FILENAME_PATTERN, { cwd: dir }).length > 0,
   );
 }
 
@@ -81,7 +83,7 @@ const WORKER_SHIM = String.raw`
 const { parentPort, workerData } = require("node:worker_threads");
 const fs = require("node:fs");
 const path = require("node:path");
-const { pathToFileURL } = require("node:url");
+const { fileURLToPath, pathToFileURL } = require("node:url");
 const workerRoot = workerData.workerDir;
 const listeners = [];
 globalThis.self = globalThis;
@@ -101,33 +103,12 @@ function refuseFetch(rawUrl) {
   );
 }
 function resolveWorkerFile(rawUrl) {
-  if (
-    typeof rawUrl !== "string" ||
-    rawUrl === "" ||
-    /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(rawUrl) ||
-    rawUrl.startsWith("//")
-  ) {
-    refuseFetch(rawUrl);
-  }
-  const pathname = rawUrl.split(/[?#]/)[0] || "";
-  let relativePath = "";
-  if (pathname.startsWith("/textlint/")) {
-    relativePath = pathname.slice("/textlint/".length);
-  } else if (pathname.startsWith("/")) {
-    refuseFetch(rawUrl);
-  } else {
-    relativePath = pathname;
-  }
-  let decoded;
+  let file;
   try {
-    decoded = decodeURIComponent(relativePath);
+    file = fileURLToPath(new URL(rawUrl, globalThis.location));
   } catch {
     refuseFetch(rawUrl);
   }
-  if (decoded.includes("\0")) {
-    refuseFetch(rawUrl);
-  }
-  const file = path.resolve(workerRoot, decoded);
   if (file === workerRoot || !file.startsWith(workerRoot + path.sep)) {
     refuseFetch(rawUrl);
   }

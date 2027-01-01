@@ -1,6 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, realpathSync, rmSync, statSync } from "node:fs";
-import { createRequire } from "node:module";
+import { existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -26,24 +25,6 @@ if (!ALLOWED_OUTPUT_DIRS.includes(outputDir)) {
 }
 
 const workerFile = join(outputDir, "textlint-worker.js");
-const dictDir = join(outputDir, "kuromoji-dict");
-const dictFile = join(dictDir, "kuromojin.dict");
-
-// kuromojin is not a direct dependency; it arrives via
-// textlint-rule-ja-no-abusage. Resolve through that package, following the
-// pnpm symlink first (the facade in apps/cms/node_modules cannot see
-// kuromojin). The dictionary is the single kuromojin.dict file shipped in
-// kuromojin's dict/ directory (kuromojin 3.x format, selected by the .dict
-// suffix in its loader), copied from the lockfile-pinned package instead of
-// being fetched at runtime (the pnpm patch points KUROMOJIN_DIC_PATH at
-// /textlint/kuromoji-dict/kuromojin.dict).
-function kuromojiDictSource() {
-  const abusagePackage = realpathSync(
-    resolve(cmsDir, "node_modules/textlint-rule-ja-no-abusage/package.json"),
-  );
-  const kuromojinMain = createRequire(abusagePackage).resolve("kuromojin");
-  return resolve(dirname(dirname(kuromojinMain)), "dict/kuromojin.dict");
-}
 
 function main() {
   const compilerBin = resolve(cmsDir, "node_modules/@textlint/script-compiler/bin/cmd.js");
@@ -89,22 +70,13 @@ function main() {
     throw new Error("Generating the textlint worker produced no output.");
   }
 
-  let source;
-  let sourceSize;
-  try {
-    source = kuromojiDictSource();
-    sourceSize = statSync(source).size;
-  } catch (error) {
-    throw new Error("Locating the kuromoji dictionary in node_modules failed.", { cause: error });
-  }
-  mkdirSync(dictDir, { recursive: true });
-  copyFileSync(source, dictFile);
-  if (!existsSync(dictFile) || statSync(dictFile).size !== sourceSize) {
-    throw new Error("Copying the kuromoji dictionary produced no usable output.");
+  const dictFile = readdirSync(outputDir).find((name) => /^kuromojin\..+\.dict$/.test(name));
+  if (dictFile === undefined) {
+    throw new Error("Generating the textlint worker produced no kuromoji dictionary.");
   }
 
   console.log(`textlint worker: ${workerFile}`);
-  console.log(`kuromoji dictionary: ${dictFile} (${sourceSize} bytes)`);
+  console.log(`kuromoji dictionary: ${join(outputDir, dictFile)}`);
 }
 
 try {
