@@ -38,6 +38,7 @@ export interface PublicationPreparation {
   action: PublicationCheckAction;
   frontmatterRaw: string;
   timestamp: string;
+  keptPublishDate?: string;
   frontmatterIssues: FrontmatterIssue[];
   referenceIssues: ContentReferenceIssue[];
 }
@@ -60,6 +61,11 @@ const COLLECTION_ISSUE_FIELDS: Record<string, string> = {
   "product.update-date.invalid": "updateDate",
 };
 
+const DATE_FIELDS = new Set(["publishDate", "updateDate", "careerDate"]);
+
+const INVALID_DATE_MESSAGE =
+  "日付は「2027-01-01」か「2027-01-01T09:00+09:00」のように書いてください。月・日・時・分は2桁です。";
+
 function isFixedPage(id: string): boolean {
   return (MANAGED_FIXED_PAGES as readonly string[]).includes(id);
 }
@@ -81,14 +87,24 @@ function applyTransition(
   frontmatterRaw: string,
   action: "publish" | "update" | "unpublish",
   now: Date,
+  resetPublishDate = false,
 ): { frontmatterRaw: string; timestamp: string } {
   const fields = fieldsOf(frontmatterRaw);
   if (fields === null) {
     return { frontmatterRaw, timestamp: formatPublicationTimestamp(now) };
   }
 
-  const input =
-    action === "update" && fields.isPublish !== true ? { ...fields, isPublish: true } : fields;
+  const input = { ...fields };
+  if (action === "update") {
+    input.isPublish = true;
+  }
+  if (action === "publish" && resetPublishDate) {
+    input.publishDate = null;
+    if (fields.updateDate !== undefined) {
+      input.updateDate = null;
+    }
+  }
+
   const result = computePublicationTransition(action, input, { now });
   if (!result.ok) {
     return { frontmatterRaw, timestamp: formatPublicationTimestamp(now) };
@@ -177,7 +193,11 @@ export function validatePublicationFrontmatter(input: {
   if (!parsed.success) {
     for (const issue of parsed.error.issues) {
       const field = issue.path.map(String).join(".");
-      issues.push({ field: field === "" ? null : field, message: issue.message });
+      const isInvalidDate = DATE_FIELDS.has(field) && issue.code !== "custom";
+      issues.push({
+        field: field === "" ? null : field,
+        message: isInvalidDate ? INVALID_DATE_MESSAGE : issue.message,
+      });
     }
   }
 
@@ -185,7 +205,7 @@ export function validatePublicationFrontmatter(input: {
     for (const issue of getCollectionFrontmatterIssues(type, fields)) {
       issues.push({
         field: COLLECTION_ISSUE_FIELDS[issue.code] ?? null,
-        message: issue.message,
+        message: issue.code.endsWith("-date.invalid") ? INVALID_DATE_MESSAGE : issue.message,
       });
     }
 
@@ -207,6 +227,11 @@ export function validatePublicationFrontmatter(input: {
   return dedupeIssues(issues);
 }
 
+function keptPublishDateOf(frontmatterRaw: string): string | undefined {
+  const publishDate = fieldsOf(frontmatterRaw)?.publishDate ?? "";
+  return String(publishDate).trim() || undefined;
+}
+
 export function preparePublication(input: {
   id: string;
   type: ArticleType;
@@ -215,6 +240,7 @@ export function preparePublication(input: {
   mainFrontmatterRaw?: string;
   mainArticles: readonly MainArticleText[];
   now: Date;
+  resetPublishDate?: boolean;
 }): PublicationPreparation {
   const { id, type, frontmatterRaw, body, mainFrontmatterRaw, mainArticles, now } = input;
   const action: PublicationCheckAction = isFixedPage(id)
@@ -226,12 +252,16 @@ export function preparePublication(input: {
   const transitioned =
     action === "page"
       ? { frontmatterRaw, timestamp: formatPublicationTimestamp(now) }
-      : applyTransition(frontmatterRaw, action, now);
+      : applyTransition(frontmatterRaw, action, now, input.resetPublishDate);
+
+  const keptPublishDate =
+    action === "publish" && !input.resetPublishDate ? keptPublishDateOf(frontmatterRaw) : undefined;
 
   return {
     action,
     frontmatterRaw: transitioned.frontmatterRaw,
     timestamp: transitioned.timestamp,
+    ...(keptPublishDate === undefined ? {} : { keptPublishDate }),
     frontmatterIssues: validatePublicationFrontmatter({
       id,
       type,

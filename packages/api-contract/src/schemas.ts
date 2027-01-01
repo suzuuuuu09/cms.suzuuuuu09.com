@@ -210,6 +210,8 @@ export type UpdateArticleInput = z.infer<typeof updateArticleInputSchema>;
 export const publishArticleInputSchema = z.object({
   id: articleIdSchema,
   revision: z.string().min(1, "Revision is required."),
+  /** Replaces a kept `publishDate` with the time of this publish and blanks `updateDate`; ignored when updating a published article (ADR-122). */
+  resetPublishDate: z.boolean().optional(),
 });
 export type PublishArticleInput = z.infer<typeof publishArticleInputSchema>;
 
@@ -243,6 +245,8 @@ export type ReferenceIssue = z.infer<typeof referenceIssueSchema>;
 /** What publishing would do, checked without writing anything (ADR-082, ADR-083). Web only. */
 export const publicationCheckResultSchema = z.object({
   action: z.enum(["publish", "update", "page"]),
+  /** The `publishDate` publishing would keep; absent when it sets a new one or leaves the date alone (ADR-122). */
+  keptPublishDate: z.string().optional(),
   frontmatterIssues: z.array(frontmatterIssueSchema),
   referenceIssues: z.array(referenceIssueSchema),
   /** Referenced keys only the draft bucket holds; publishing copies them to the public bucket first (ADR-083). */

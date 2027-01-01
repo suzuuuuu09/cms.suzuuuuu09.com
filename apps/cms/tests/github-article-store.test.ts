@@ -591,6 +591,25 @@ describe("publishing on GitHub", () => {
     expect(github.createdCommits).toBe(createdBefore);
   });
 
+  it("offers the kept publishDate of an unpublished article and replaces it when asked", async () => {
+    const { github, handlers } = setup();
+    const live = await handlers.getArticle(web, { id: PUBLISHED_ID, ref: "draft" });
+    await handlers.unpublishArticle(web, { id: PUBLISHED_ID, revision: live.revision });
+    const unpublished = await handlers.getArticle(web, { id: PUBLISHED_ID, ref: "draft" });
+
+    const check = await handlers.getPublicationCheck(web, { id: PUBLISHED_ID });
+    expect(check.keptPublishDate).toBe("2026-01-02");
+
+    const result = await handlers.publishArticle(web, {
+      id: PUBLISHED_ID,
+      revision: unpublished.revision,
+      resetPublishDate: true,
+    });
+    const mainText = github.fileAt("refs/heads/main", PUBLISHED_ID);
+    expect(mainText).toContain("isPublish: true\n");
+    expect(mainText).toContain(`publishDate: ${result.publishedAt}\n`);
+  });
+
   it("unpublishes main and leaves the draft alone", async () => {
     const { github, handlers } = setup();
     const draft = await editPublished(handlers, "Edited body.\n");

@@ -969,6 +969,7 @@ export function createGitHubArticleHandlers(
           mainFrontmatterRaw: stored.main?.doc.frontmatterRaw,
           mainArticles: mainArticleTexts(articles),
           now: now(),
+          resetPublishDate: input.resetPublishDate,
         });
         assertPublishable(preparation);
 
@@ -1055,6 +1056,7 @@ export function createGitHubArticleHandlers(
         );
         return {
           action: preparation.action,
+          keptPublishDate: preparation.keptPublishDate,
           frontmatterIssues: preparation.frontmatterIssues,
           referenceIssues: preparation.referenceIssues,
           assetsToCopy: plan.assetsToCopy,

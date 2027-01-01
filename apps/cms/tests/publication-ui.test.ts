@@ -139,6 +139,67 @@ describe("publishing an article from the editor", () => {
     expect(fake.publishCalls).toHaveLength(0);
   });
 
+  it("keeps the old publishDate unless the option is chosen", async () => {
+    const id = "blog/publish-keep-date.md";
+    const { host, fake } = await mountPublicationEditor(id, "unpublished", {
+      patch: async () => expect.unreachable("nothing to save"),
+      publicationCheck: async () =>
+        jsonOk({
+          action: "publish",
+          keptPublishDate: "2026-01-02",
+          frontmatterIssues: [],
+          referenceIssues: [],
+          assetsToCopy: [],
+          missingAssets: [],
+        }),
+      publish: async () => jsonErr(503, "UPSTREAM_UNAVAILABLE", "down"),
+    });
+
+    const dialog = await openDialog(host, "公開");
+    await clickDialogButton(dialog, "公開する");
+
+    expect(fake.publishCalls).toEqual([{ id, revision: "rev-1" }]);
+  });
+
+  it("republishes with today's date when the option is chosen, even over an unreadable date", async () => {
+    const id = "blog/publish-redate.md";
+    let answer: (response: Response) => void = () => {};
+    const pending = new Promise<Response>((resolve) => {
+      answer = resolve;
+    });
+    const { host, fake } = await mountPublicationEditor(id, "unpublished", {
+      patch: async () => expect.unreachable("nothing to save"),
+      publicationCheck: async () =>
+        jsonOk({
+          action: "publish",
+          keptPublishDate: "2026年1月2日",
+          frontmatterIssues: [{ field: "publishDate", message: "日付の形式が違います。" }],
+          referenceIssues: [],
+          assetsToCopy: [],
+          missingAssets: [],
+        }),
+      publish: () => pending,
+    });
+
+    const dialog = await openDialog(host, "公開");
+    expect(dialog.textContent).toContain("選ばないと 2026年1月2日 のままです。");
+    expect(dialogButton(dialog, "公開する")?.disabled).toBe(true);
+
+    const option = dialog.querySelector<HTMLInputElement>('input[type="checkbox"]');
+    await act(async () => option?.click());
+    expect(dialog.textContent).not.toContain("公開できない理由");
+    await clickDialogButton(dialog, "公開する");
+
+    expect(fake.publishCalls).toEqual([{ id, revision: "rev-1", resetPublishDate: true }]);
+    expect(option?.disabled).toBe(true);
+
+    await act(async () => {
+      answer(jsonErr(503, "UPSTREAM_UNAVAILABLE", "down"));
+      await wait(30);
+    });
+    expect(option?.disabled).toBe(false);
+  });
+
   it("publishes despite reference warnings after saving unsynced edits first", async () => {
     const id = "blog/publish-warnings.md";
     const published = {

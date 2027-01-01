@@ -46,6 +46,7 @@ import { DeleteArticleDialog, type DeleteArticleOutcome } from "@/components/del
 import { DuplicateArticleDialog } from "@/components/duplicate-article-dialog";
 import {
   PublishArticleDialog,
+  type PublishOptions,
   type PublishOutcome,
   type PublishPreparation,
 } from "@/components/publish-article-dialog";
@@ -2662,7 +2663,9 @@ export function ArticleEditor({
     return (await res.json()).data;
   };
 
-  const handlePublishConfirmed = async (): Promise<PublishOutcome> => {
+  const handlePublishConfirmed = async ({
+    resetPublishDate,
+  }: PublishOptions): Promise<PublishOutcome> => {
     const activeClient = clientRef.current;
     if (!activeClient) {
       return { kind: "error", message: NETWORK_ERROR_MESSAGE };
@@ -2679,7 +2682,11 @@ export function ArticleEditor({
     }
     try {
       const res = await activeClient.api.articles.publish.$post({
-        json: { id: articleId, revision: preparedRevision },
+        json: {
+          id: articleId,
+          revision: preparedRevision,
+          ...(resetPublishDate ? { resetPublishDate } : {}),
+        },
       });
       if (res.ok) {
         const result = (await res.json()).data;

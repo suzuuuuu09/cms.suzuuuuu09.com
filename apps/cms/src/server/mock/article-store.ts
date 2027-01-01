@@ -640,6 +640,7 @@ export function createMockArticleHandlers(options: MockArticleStoreOptions = {})
         mainFrontmatterRaw: entry.main?.frontmatterRaw,
         mainArticles: mainArticleTexts(),
         now: new Date(),
+        resetPublishDate: input.resetPublishDate,
       });
       assertPublishable(preparation);
 
@@ -706,6 +707,7 @@ export function createMockArticleHandlers(options: MockArticleStoreOptions = {})
       );
       return {
         action: preparation.action,
+        keptPublishDate: preparation.keptPublishDate,
         frontmatterIssues: preparation.frontmatterIssues,
         referenceIssues: preparation.referenceIssues,
         assetsToCopy: plan.assetsToCopy,

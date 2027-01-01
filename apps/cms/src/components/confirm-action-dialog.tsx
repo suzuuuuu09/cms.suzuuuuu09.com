@@ -27,6 +27,7 @@ export type ConfirmOutcome =
 
 export interface ConfirmDialogControls {
   close: () => void;
+  submitting: boolean;
 }
 
 type ConfirmActionError = Extract<ConfirmOutcome, { kind: "error" }>;
@@ -181,7 +182,7 @@ export function ConfirmActionDialog<T>({
               </p>
             )}
 
-            {preparation !== null && children(preparation, { close: closeDialog })}
+            {preparation !== null && children(preparation, { close: closeDialog, submitting })}
 
             {actionError && (
               <>
