@@ -52,13 +52,11 @@ function input(host: HTMLElement, label: string) {
   const element = Array.from(host.querySelectorAll("label")).find((l) =>
     l.textContent?.trim().startsWith(label),
   )?.control;
-  if (
-    !(
-      element instanceof HTMLInputElement ||
-      element instanceof HTMLTextAreaElement ||
-      element instanceof HTMLSelectElement
-    )
-  ) {
+  if (!(
+    element instanceof HTMLInputElement ||
+    element instanceof HTMLTextAreaElement ||
+    element instanceof HTMLSelectElement
+  )) {
     throw new Error(`no field labelled ${label}`);
   }
   return element;
