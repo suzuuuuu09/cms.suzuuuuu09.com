@@ -78,11 +78,7 @@ export function editFrontmatterField(
   value: unknown,
 ): string {
   const doc = parseEditableDocument(raw);
-  if (typeof key === "string") {
-    doc.set(key, value);
-  } else {
-    doc.setIn(key, doc.createNode(value));
-  }
+  doc.setIn(typeof key === "string" ? [key] : key, value);
   return doc.toString(KEEP_EXISTING_STYLE);
 }
 

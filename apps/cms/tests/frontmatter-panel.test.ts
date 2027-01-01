@@ -50,7 +50,12 @@ function renderPanel(
     host.remove();
   });
 
-  return { host, state };
+  const replaceFromOutside = (raw: string) => {
+    state.raw = raw;
+    act(render);
+  };
+
+  return { host, state, replaceFromOutside };
 }
 
 function input(host: HTMLElement, label: string) {
@@ -297,6 +302,37 @@ career:
     act(() => buttons[1]?.click());
 
     expect(state.raw).toBe(raw.slice(0, raw.indexOf("  - start: 2025-04-04")));
+  });
+
+  it("keeps the comment and the quotes of an edited value", () => {
+    const quoted = 'career:\n  - start: 2022-04-06 # 入学式\n    title: "高校" # 略称\n';
+    const { host, state } = renderPanel(quoted, quoted, [], false, profile);
+
+    openItem(host, 0);
+    typeInto(input(host, "題名"), "大学");
+
+    expect(state.raw).toBe(quoted.replace("高校", "大学"));
+  });
+
+  it("closes the open item when the list changes elsewhere, so typing cannot hit another item", () => {
+    const { host, replaceFromOutside } = renderPanel(raw, raw, [], false, profile);
+    openItem(host, 0);
+    typeInto(input(host, "題名"), "編集中");
+    expect(host.querySelectorAll("details[open]")).toHaveLength(1);
+
+    replaceFromOutside("title: Profile\ncareer:\n  - start: 2025-04-04\n    title: 大学 入学\n");
+
+    expect(host.querySelectorAll("details[open]")).toHaveLength(0);
+  });
+
+  it("moves the focus to the new item, and back to the add button after a removal", () => {
+    const { host } = renderPanel("career: []\n", undefined, [], false, profile);
+
+    click(host, "経歴を追加");
+    expect(document.activeElement).toBe(input(host, "開始日"));
+
+    click(host, "この経歴を削除");
+    expect(document.activeElement?.textContent).toBe("経歴を追加");
   });
 
   it("leaves a career it cannot show as a list to the YAML editor", () => {

@@ -1,5 +1,5 @@
 import { editFrontmatterField, removeFrontmatterItem } from "@cms/api-contract/schemas";
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { FIELD_CLASS, FIELD_HINT_CLASS, FIELD_LABEL_CLASS } from "@/components/ui/styles";
 
@@ -28,14 +28,27 @@ interface CareerFieldProps {
 
 export function CareerField({ career, frontmatterRaw, onChange }: CareerFieldProps) {
   const id = useId();
+  const addButtonRef = useRef<HTMLButtonElement>(null);
   const [openIndex, setOpenIndex] = useState<number | null>(null);
+  const [knownRaw, setKnownRaw] = useState(frontmatterRaw);
+
+  const changedElsewhere = frontmatterRaw !== knownRaw;
+  if (changedElsewhere) {
+    setKnownRaw(frontmatterRaw);
+    setOpenIndex(null);
+  }
+
+  const edit = (raw: string) => {
+    setKnownRaw(raw);
+    onChange(raw);
+  };
 
   const items: unknown = career ?? [];
   const isEditable = Array.isArray(items) && items.every(isItem);
 
   const add = (items: CareerItem[]) => {
     const item = { start: null, end: null, title: null, description: null };
-    onChange(
+    edit(
       items.length === 0
         ? editFrontmatterField(frontmatterRaw, "career", [item])
         : editFrontmatterField(frontmatterRaw, ["career", items.length], item),
@@ -44,8 +57,9 @@ export function CareerField({ career, frontmatterRaw, onChange }: CareerFieldPro
   };
 
   const remove = (index: number) => {
-    onChange(removeFrontmatterItem(frontmatterRaw, ["career", index]));
+    edit(removeFrontmatterItem(frontmatterRaw, ["career", index]));
     setOpenIndex(null);
+    addButtonRef.current?.focus();
   };
 
   return (
@@ -93,10 +107,11 @@ export function CareerField({ career, frontmatterRaw, onChange }: CareerFieldPro
                     <input
                       id={`${id}-${index}-${field.key}`}
                       type={field.type}
+                      autoFocus={field.key === "start" && index === openIndex}
                       className={FIELD_CLASS}
                       value={textOf(item[field.key])}
                       onChange={(event) =>
-                        onChange(
+                        edit(
                           editFrontmatterField(
                             frontmatterRaw,
                             ["career", index, field.key],
@@ -117,7 +132,12 @@ export function CareerField({ career, frontmatterRaw, onChange }: CareerFieldPro
               </div>
             </details>
           ))}
-          <Button variant="outline" className="pointer-coarse:h-11" onClick={() => add(items)}>
+          <Button
+            ref={addButtonRef}
+            variant="outline"
+            className="pointer-coarse:h-11"
+            onClick={() => add(items)}
+          >
             経歴を追加
           </Button>
         </>

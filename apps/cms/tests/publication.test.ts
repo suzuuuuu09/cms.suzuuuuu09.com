@@ -660,14 +660,24 @@ describe("career of profile.md", () => {
       now: NOW,
     }).frontmatterIssues;
 
-  it("accepts a page without a career and items with blank optional fields", () => {
-    expect(issuesOf("title: Profile\n")).toEqual([]);
+  it("accepts an empty list and items with blank optional fields", () => {
+    expect(issuesOf("career: []\n")).toEqual([]);
     expect(
       issuesOf("career:\n  - start: 2026-03-16\n    end:\n    title: 入会\n    description:\n"),
     ).toEqual([]);
   });
 
   it.each([
+    ["a page without a career, which the site cannot build", "title: Profile\n"],
+    [
+      "an end that is an empty string",
+      "career:\n  - start: 2026-03-16\n    end: ''\n    title: 入会\n",
+    ],
+    ["a two-digit year", "career:\n  - start: 0026-03-16\n    title: 入会\n"],
+    [
+      "a title the site would read as a date",
+      "career:\n  - start: 2026-03-16\n    title: 2026-04-01\n",
+    ],
     ["a blank list", "career:\n"],
     ["a blank title", "career:\n  - start: 2026-03-16\n    title:\n"],
     ["a blank start", "career:\n  - start:\n    title: 入会\n"],
