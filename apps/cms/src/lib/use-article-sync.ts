@@ -231,7 +231,7 @@ export function useArticleSync({
   const conflictRef = useRef<PendingConflict | null>(null);
   const [conflictError, setConflictError] = useState<string | null>(null);
   const remoteSeenDuringConflictRef = useRef<RemoteArticle | null>(null);
-  const pendingConflictClearFailedRef = useRef(false);
+  const pendingConflictRemainsRef = useRef(false);
   const updateConflict = useCallback((next: PendingConflict | null) => {
     conflictRef.current = next;
     setConflictState(next);
@@ -351,7 +351,18 @@ export function useArticleSync({
 
   const enqueueClearUnsynced = useCallback(
     (editArticleId: string): Promise<boolean> =>
-      enqueueLocalWrite(() => clearUnsyncedChange(editArticleId), editArticleId),
+      enqueueLocalWrite(async () => {
+        if (pendingConflictRemainsRef.current) {
+          try {
+            await clearPendingConflict(editArticleId);
+            pendingConflictRemainsRef.current = false;
+          } catch (error) {
+            setStorageProblem("save");
+            throw error;
+          }
+        }
+        await clearUnsyncedChange(editArticleId);
+      }, editArticleId),
     [enqueueLocalWrite],
   );
 
@@ -697,7 +708,7 @@ export function useArticleSync({
                 updateHasUnsynced(false);
                 onUnsyncedChange?.(targetId, false);
                 clearSaveProblem();
-              } else {
+              } else if (!pendingConflictRemainsRef.current) {
                 const base = baseRef.current;
                 pendingEdit.current ??= {
                   articleId: targetId,
@@ -822,24 +833,9 @@ export function useArticleSync({
         } else {
           pendingEdit.current = null;
           setLocalSavePending(false);
-          let conflictCleared = true;
-          if (pendingConflictClearFailedRef.current) {
-            conflictCleared = await enqueueLocalWrite(async () => {
-              if (!pendingConflictClearFailedRef.current) {
-                return;
-              }
-              try {
-                await clearPendingConflict(targetId);
-                pendingConflictClearFailedRef.current = false;
-              } catch (error) {
-                setStorageProblem("save");
-                throw error;
-              }
-            }, targetId);
-          }
-          const cleared = conflictCleared ? await enqueueClearUnsynced(targetId) : false;
+          const cleared = await enqueueClearUnsynced(targetId);
           if (!differsFromRemote(latestContent.current, nextRemote)) {
-            if (conflictCleared) {
+            if (!pendingConflictRemainsRef.current) {
               updateHasUnsynced(false);
               onUnsyncedChange?.(targetId, false);
             }
@@ -926,6 +922,7 @@ export function useArticleSync({
       );
 
       clearRemoteTimers();
+      pendingConflictRemainsRef.current = true;
       updateConflict(pending);
       setConflictError(null);
       updateSyncBlock({ kind: "conflict" });
@@ -1122,8 +1119,8 @@ export function useArticleSync({
               storedConflict.remote.revision === initialRemote.revision))
         ? storedConflict
         : undefined;
-    if (storedConflict && !conflictInProgress) {
-      void enqueueLocalWrite(() => clearPendingConflict(targetId), targetId);
+    if (storedConflict) {
+      pendingConflictRemainsRef.current = true;
     }
 
     const conflictBaseRevision = local?.baseRevision ?? storedConflict?.baseRevision ?? "";
@@ -1178,6 +1175,16 @@ export function useArticleSync({
     if (local && !next.hasUnsyncedChange) {
       void enqueueClearUnsynced(targetId);
       onUnsyncedChange?.(targetId, false);
+    } else if (storedConflict && !conflictInProgress) {
+      void enqueueLocalWrite(async () => {
+        try {
+          await clearPendingConflict(targetId);
+          pendingConflictRemainsRef.current = false;
+        } catch (error) {
+          setStorageProblem("save");
+          throw error;
+        }
+      }, targetId);
     }
     latestContent.current = { body: next.body, frontmatterRaw: next.frontmatterRaw };
     baseRef.current = {
@@ -1320,7 +1327,7 @@ export function useArticleSync({
       acquiringLockRef.current = false;
       lockEpochRef.current += 1;
       lockHoldCountRef.current = 0;
-      pendingConflictClearFailedRef.current = false;
+      pendingConflictRemainsRef.current = false;
       const held = heldLocksRef.current.get(articleId);
       const patchDone = inFlightRef.current ?? Promise.resolve();
       inFlightRef.current = null;
@@ -1712,15 +1719,14 @@ export function useArticleSync({
     const unsynced = adoptContentOnRemote(resolved, pending.remote, (ok) => {
       resolvedWritten = ok;
     });
-    pendingConflictClearFailedRef.current = true;
+    pendingConflictRemainsRef.current = true;
     void enqueueLocalWrite(async () => {
       if (!resolvedWritten) {
-        pendingConflictClearFailedRef.current = false;
         return;
       }
       try {
         await clearPendingConflict(articleId);
-        pendingConflictClearFailedRef.current = false;
+        pendingConflictRemainsRef.current = false;
       } catch (error) {
         setStorageProblem("save");
         throw error;
@@ -1746,6 +1752,9 @@ export function useArticleSync({
     sendingArticleIdRef.current = null;
     clearLocalTimers();
     clearRemoteTimers();
+    if (conflictRef.current !== null) {
+      pendingConflictRemainsRef.current = true;
+    }
     const cleared = await enqueueClearUnsynced(articleId);
     if (!cleared) {
       const base = baseRef.current;
@@ -1763,7 +1772,6 @@ export function useArticleSync({
       return false;
     }
     updateConflict(null);
-    void enqueueLocalWrite(() => clearPendingConflict(articleId), articleId);
     const currentRemote = remoteRef.current;
     baseRef.current = {
       revision: currentRemote.revision,
@@ -1813,6 +1821,7 @@ export function useArticleSync({
 
       let finalDoc = created;
       let editsLeftUnsynced = false;
+      let recorded = false;
       if (
         latestContent.current.body !== created.body ||
         nextFrontmatter !== created.frontmatterRaw
@@ -1836,7 +1845,7 @@ export function useArticleSync({
         }
         if (editsLeftUnsynced) {
           const contentToRecord = latestContent.current;
-          const recorded = await enqueueRecordEdit(
+          recorded = await enqueueRecordEdit(
             created.id,
             { body: contentToRecord.body, frontmatterRaw: nextFrontmatter },
             {
@@ -1861,14 +1870,32 @@ export function useArticleSync({
         }
       }
 
+      const movedContent = !editsLeftUnsynced || recorded;
+      const hadConflict = conflictRef.current !== null || pendingConflictRemainsRef.current;
+      if (movedContent) {
+        updateConflict(null);
+        if (hadConflict) {
+          pendingConflictRemainsRef.current = true;
+        }
+      }
       pendingEdit.current = null;
       sendingRef.current = null;
       sendingArticleIdRef.current = null;
       clearLocalTimers();
       clearRemoteTimers();
       let cleared = false;
-      if (!editsLeftUnsynced || created.id !== articleId) {
+      if (movedContent && (!editsLeftUnsynced || created.id !== articleId)) {
         cleared = await enqueueClearUnsynced(articleId);
+      } else if (movedContent && hadConflict) {
+        await enqueueLocalWrite(async () => {
+          try {
+            await clearPendingConflict(articleId);
+            pendingConflictRemainsRef.current = false;
+          } catch (error) {
+            setStorageProblem("save");
+            throw error;
+          }
+        }, articleId);
       }
       remoteRef.current = {
         body: finalDoc.body,
@@ -1912,9 +1939,8 @@ export function useArticleSync({
     clearLocalTimers();
     clearRemoteTimers();
     updateConflict(null);
-    const cleared = enqueueClearUnsynced(articleId);
-    void enqueueLocalWrite(() => clearPendingConflict(articleId), articleId);
-    return cleared;
+    pendingConflictRemainsRef.current = true;
+    return enqueueClearUnsynced(articleId);
   };
 
   const markLocalCopyDropped = () => {

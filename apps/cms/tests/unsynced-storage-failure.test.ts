@@ -15,27 +15,39 @@ import { typeText } from "./type-text";
 
 const storage = vi.hoisted(() => ({
   readFails: false,
+  readRecords: false,
   conflictWriteFails: false,
+  conflictDeleteFails: false,
+  gateConflictDelete: false,
+  conflictDeleteResolvers: [] as Array<() => void>,
   writeFails: false,
   deleteFails: false,
   gateDelete: false,
   deleteResolvers: [] as Array<() => void>,
   deleteCalls: 0,
   records: new Map<string, UnsyncedChange>(),
+  conflictRecords: new Map<string, unknown>(),
   written: [] as UnsyncedChange[],
 }));
 
 vi.mock("idb-keyval", () => ({
   createStore: (dbName: string) => ({ dbName }),
-  get: async () => {
+  get: async (key: string, store?: { dbName?: string }) => {
+    if (store?.dbName === "cms-conflicts") {
+      return storage.conflictRecords.get(key);
+    }
     if (storage.readFails) {
       throw new Error("IndexedDB is blocked");
     }
-    return undefined;
+    return storage.readRecords ? storage.records.get(key) : undefined;
   },
   set: async (key: string, value: UnsyncedChange, store?: { dbName?: string }) => {
-    if (store?.dbName === "cms-conflicts" && storage.conflictWriteFails) {
-      throw new Error("QuotaExceededError");
+    if (store?.dbName === "cms-conflicts") {
+      if (storage.conflictWriteFails) {
+        throw new Error("QuotaExceededError");
+      }
+      storage.conflictRecords.set(key, value);
+      return;
     }
     if (storage.writeFails) {
       throw new Error("QuotaExceededError");
@@ -43,7 +55,19 @@ vi.mock("idb-keyval", () => ({
     storage.written.push(value);
     storage.records.set(key, value);
   },
-  del: async (key: string) => {
+  del: async (key: string, store?: { dbName?: string }) => {
+    if (store?.dbName === "cms-conflicts") {
+      if (storage.gateConflictDelete) {
+        await new Promise<void>((resolve) => {
+          storage.conflictDeleteResolvers.push(resolve);
+        });
+      }
+      if (storage.conflictDeleteFails) {
+        throw new Error("conflict delete failed");
+      }
+      storage.conflictRecords.delete(key);
+      return;
+    }
     storage.deleteCalls += 1;
     if (storage.gateDelete) {
       await new Promise<void>((resolve) => {
@@ -67,7 +91,13 @@ afterEach(() => {
     cleanup();
   }
   storage.readFails = false;
+  storage.readRecords = false;
   storage.conflictWriteFails = false;
+  storage.conflictDeleteFails = false;
+  storage.gateConflictDelete = false;
+  for (const resolve of storage.conflictDeleteResolvers.splice(0)) {
+    resolve();
+  }
   storage.writeFails = false;
   storage.deleteFails = false;
   storage.gateDelete = false;
@@ -76,6 +106,7 @@ afterEach(() => {
   }
   storage.deleteCalls = 0;
   storage.records.clear();
+  storage.conflictRecords.clear();
   storage.written = [];
 });
 
@@ -991,5 +1022,158 @@ describe("when device storage fails", () => {
     });
     expect(storage.records.get("blog/a.md")).toBeUndefined();
     expect(alertText(host)).not.toContain("端末に保存できませんでした");
+  });
+
+  it("keeps edits typed while clearing a pending conflict on a non-409 error path", async () => {
+    storage.readRecords = true;
+    let answerPatch!: (res: Response) => void;
+    const { client, patchCalls } = createFakeClient(
+      () =>
+        new Promise<Response>((resolve) => {
+          answerPatch = resolve;
+        }),
+    );
+    storage.gateConflictDelete = true;
+    storage.records.set("blog/a.md", {
+      articleId: "blog/a.md",
+      body: remote.body,
+      frontmatterRaw: "title: b\n",
+      baseRevision: "rev-0",
+      baseBody: remote.body,
+      baseFrontmatterRaw: remote.frontmatterRaw,
+      updatedAt: "2026-12-01T00:00:00.000Z",
+    });
+    storage.conflictRecords.set("blog/a.md", {
+      kind: "conflict",
+      reason: "hunks",
+      body: [{ kind: "ok", text: remote.body }],
+      frontmatter: [
+        {
+          kind: "conflict",
+          base: remote.frontmatterRaw,
+          local: "title: b\n",
+          remote: "title: c\n",
+        },
+      ],
+      local: { body: remote.body, frontmatterRaw: "title: b\n" },
+      remote: { body: remote.body, frontmatterRaw: "title: c\n", revision: "rev-1" },
+      bodyChoices: [],
+      frontmatterChoices: [{ manual: "title: b\n" }],
+      baseRevision: "rev-0",
+    });
+
+    const { host } = await openEditor({
+      client,
+      syncTimings: {
+        localSaveDelayMs: 20,
+        localSaveMaxWaitMs: 60,
+        remoteSaveDelayMs: 60_000,
+        backoffInitialMs: 60_000,
+      },
+    });
+    await waitFor(
+      () => host.querySelector('[aria-label="競合の解決"]') !== null,
+      "conflict view open",
+    );
+    const resolveBtn = [...host.querySelectorAll<HTMLButtonElement>("button")].find(
+      (b) => b.textContent === "解決して保存",
+    )!;
+    await act(async () => resolveBtn.click());
+    await waitFor(() => patchCalls.length === 1, "resolve PATCH in flight");
+    await waitFor(
+      () => storage.conflictDeleteResolvers.length >= 1,
+      "conflict delete gated before non-409",
+    );
+
+    // Revert title back to remote ("c") while the resolve PATCH is in flight and its conflict delete is gated.
+    const title = host.querySelector<HTMLTextAreaElement>('textarea[aria-label="タイトル"]')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(
+        title,
+        "c",
+      );
+      title.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    // Let the first conflict delete fail so pendingConflictRemainsRef stays true, then gate the retry inside non-409.
+    storage.conflictDeleteFails = true;
+    const firstResolve = storage.conflictDeleteResolvers.shift()!;
+    await act(async () => {
+      firstResolve();
+      await wait(20);
+    });
+    storage.conflictDeleteFails = false;
+    await act(async () => answerPatch(jsonErr(503, "UPSTREAM_UNAVAILABLE", "down")));
+    await waitFor(
+      () => storage.conflictDeleteResolvers.length >= 1,
+      "conflict delete gated in non-409 path",
+    );
+
+    // Change title while the conflict delete is suspended and wait past localSaveDelayMs.
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(
+        title,
+        "新しい文字",
+      );
+      title.dispatchEvent(new Event("input", { bubbles: true }));
+      await wait(50);
+    });
+
+    storage.gateConflictDelete = false;
+    for (const resolve of storage.conflictDeleteResolvers.splice(0)) {
+      resolve();
+    }
+    await act(() => wait(50));
+
+    expect(storage.records.get("blog/a.md")?.frontmatterRaw).toContain("新しい文字");
+    expect(storage.conflictRecords.get("blog/a.md")).toBeUndefined();
+  });
+
+  it("keeps edits typed while clearing a stale pending conflict on resume", async () => {
+    storage.readRecords = true;
+    storage.records.set("blog/a.md", {
+      articleId: "blog/a.md",
+      body: remote.body,
+      frontmatterRaw: remote.frontmatterRaw,
+      baseRevision: "rev-1",
+      baseBody: remote.body,
+      baseFrontmatterRaw: remote.frontmatterRaw,
+      updatedAt: "2026-12-01T00:00:00.000Z",
+    });
+    storage.conflictRecords.set("blog/a.md", {
+      kind: "conflict",
+      reason: "hunks",
+      body: [{ kind: "conflict", base: "元\n", local: "古い\n", remote: remote.body }],
+      frontmatter: [{ kind: "ok", text: remote.frontmatterRaw }],
+      local: { body: "古い\n", frontmatterRaw: remote.frontmatterRaw },
+      remote,
+      bodyChoices: [],
+      frontmatterChoices: [],
+      baseRevision: "rev-0",
+    });
+    storage.gateConflictDelete = true;
+
+    const { view } = await openEditor({
+      syncTimings: { localSaveDelayMs: 20, localSaveMaxWaitMs: 60, remoteSaveDelayMs: 60_000 },
+    });
+    await waitFor(
+      () => storage.conflictDeleteResolvers.length >= 1,
+      "stale conflict delete gated on resume",
+    );
+
+    // Type while the stale conflict delete is suspended and wait past localSaveDelayMs.
+    await act(async () => {
+      view.dispatch({ selection: { anchor: view.state.doc.length } });
+      typeText(view, "再開後に入力");
+      await wait(50);
+    });
+
+    storage.gateConflictDelete = false;
+    for (const resolve of storage.conflictDeleteResolvers.splice(0)) {
+      resolve();
+    }
+    await act(() => wait(50));
+
+    expect(storage.records.get("blog/a.md")?.body).toContain("再開後に入力");
+    expect(storage.conflictRecords.get("blog/a.md")).toBeUndefined();
   });
 });

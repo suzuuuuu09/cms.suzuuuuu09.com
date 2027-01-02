@@ -834,6 +834,7 @@ describe("legacy record compatibility and rollback safety", () => {
           const preserved =
             server.doc.body.includes(marker) ||
             (storedUnsynced?.body ?? "").includes(marker) ||
+            (storedConflict?.local?.body ?? "").includes(marker) ||
             (storedConflict?.bodyChoices ?? []).some(
               (choice) => typeof choice === "object" && choice?.manual.includes(marker),
             );
@@ -866,27 +867,28 @@ describe("legacy record compatibility and rollback safety", () => {
         await del(id, conflictStore);
       };
 
-      const driveConflictEntry = async (host: HTMLElement) => {
+      const driveConflictEntry = async (host: HTMLElement): Promise<boolean> => {
         const viewEl = conflictView(host);
         if (!viewEl) {
-          return;
+          return false;
         }
         await clickButton(viewEl, "手で編集");
         const ta = viewEl.querySelector<HTMLTextAreaElement>("textarea");
-        if (ta) {
-          await act(async () => {
-            Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(
-              ta,
-              "端末の文字\n手入力の文字\n",
-            );
-            ta.dispatchEvent(new Event("input", { bubbles: true }));
-          });
-        }
+        expect(ta, "manual edit textarea must exist when conflict view is shown").not.toBeNull();
+        await act(async () => {
+          Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(
+            ta,
+            "端末の文字\n手入力の文字\n",
+          );
+          ta!.dispatchEvent(new Event("input", { bubbles: true }));
+        });
         await clickButton(viewEl, "解決して保存");
+        return true;
       };
 
       for (const mode of ["single-fail", "crash-after-idb"] as const) {
         let interruptedCount = 0;
+        let manualAttemptCount = 0;
         let hitEnd = false;
         for (let failAt = 1; failAt <= MAX_STEPS; failAt += 1) {
           const id = `blog/interrupt-${scenario.kind}-${mode}-${failAt}.md`;
@@ -957,7 +959,15 @@ describe("legacy record compatibility and rollback safety", () => {
               await clickButton(conflictView(editor.host)!, "解決して保存");
             }
             if (scenario.kind === "conflict-entry") {
-              await driveConflictEntry(editor.host);
+              if (!crashed && conflictView(editor.host)) {
+                expect(
+                  await loadPendingConflict(id),
+                  `${scenario.kind} ${mode} failAt=${failAt} pending-conflicts written on entry`,
+                ).toBeDefined();
+              }
+              if (await driveConflictEntry(editor.host)) {
+                manualAttemptCount += 1;
+              }
             }
             await act(() => wait(160));
             await editor.close();
@@ -992,10 +1002,17 @@ describe("legacy record compatibility and rollback safety", () => {
         }
         expect(hitEnd, `${scenario.kind} ${mode} exceeded ${MAX_STEPS}`).toBe(true);
         expect(interruptedCount, `${scenario.kind} ${mode} never triggered`).toBeGreaterThan(0);
+        if (scenario.kind === "conflict-entry") {
+          expect(
+            manualAttemptCount,
+            `${scenario.kind} ${mode} never performed manual edit`,
+          ).toBeGreaterThan(0);
+        }
       }
 
       for (const mode of ["patch-before-send", "patch-after-land"] as const) {
         let interruptedCount = 0;
+        let manualAttemptCount = 0;
         let hitEnd = false;
         for (let failAt = 1; failAt <= MAX_STEPS; failAt += 1) {
           const id = `blog/interrupt-${scenario.kind}-${mode}-${failAt}.md`;
@@ -1066,7 +1083,15 @@ describe("legacy record compatibility and rollback safety", () => {
               await clickButton(conflictView(editor.host)!, "解決して保存");
             }
             if (scenario.kind === "conflict-entry") {
-              await driveConflictEntry(editor.host);
+              if (!crashed && conflictView(editor.host)) {
+                expect(
+                  await loadPendingConflict(id),
+                  `${scenario.kind} ${mode} failAt=${failAt} pending-conflicts written on entry`,
+                ).toBeDefined();
+              }
+              if (await driveConflictEntry(editor.host)) {
+                manualAttemptCount += 1;
+              }
             }
             await act(() => wait(160));
             await editor.close();
@@ -1101,6 +1126,12 @@ describe("legacy record compatibility and rollback safety", () => {
         }
         expect(hitEnd, `${scenario.kind} ${mode} exceeded ${MAX_STEPS}`).toBe(true);
         expect(interruptedCount, `${scenario.kind} ${mode} never triggered`).toBeGreaterThan(0);
+        if (scenario.kind === "conflict-entry") {
+          expect(
+            manualAttemptCount,
+            `${scenario.kind} ${mode} never performed manual edit`,
+          ).toBeGreaterThan(0);
+        }
       }
     },
   );
@@ -1468,5 +1499,378 @@ describe("pending conflict recovery when unsynced-changes write failed", () => {
     await editor.close();
     await clearUnsyncedChange(id);
     await clearPendingConflict(id);
+  });
+});
+
+describe("recreating a missing article while in conflict", () => {
+  it.each([
+    { label: "same id", sameId: true },
+    { label: "different id", sameId: false },
+  ])("clears the old pending conflict after recreating under $label", async ({ sameId }) => {
+    const id = `blog/recreate-conflict-${sameId ? "same" : "diff"}.md`;
+    const newId = sameId ? id : `blog/recreate-conflict-new.md`;
+    const newSlug = sameId ? "recreate-conflict-same" : "recreate-conflict-new";
+    await clearUnsyncedChange(id);
+    await clearPendingConflict(id);
+    await clearUnsyncedChange(newId);
+    await clearPendingConflict(newId);
+    const rev2 = makeDoc({ id, body: "リモート\n", revision: "rev-2" });
+    await set(
+      id,
+      {
+        articleId: id,
+        body: "引き継ぐ端末本文\n",
+        frontmatterRaw: rev2.frontmatterRaw,
+        baseRevision: "rev-1",
+        baseBody: "元\n",
+        baseFrontmatterRaw: rev2.frontmatterRaw,
+        updatedAt: "2026-12-01T00:00:00.000Z",
+      } satisfies UnsyncedChange,
+      unsyncedStore,
+    );
+    await set(
+      id,
+      {
+        kind: "conflict",
+        reason: "hunks",
+        body: [
+          { kind: "conflict", base: "元\n", local: "引き継ぐ端末本文\n", remote: "リモート\n" },
+        ],
+        frontmatter: [{ kind: "ok", text: rev2.frontmatterRaw }],
+        local: { body: "引き継ぐ端末本文\n", frontmatterRaw: rev2.frontmatterRaw },
+        remote: { body: rev2.body, frontmatterRaw: rev2.frontmatterRaw, revision: "rev-2" },
+        bodyChoices: [{ manual: "大事な手入力\n" }],
+        frontmatterChoices: [],
+        baseRevision: "rev-1",
+      } satisfies PendingConflict,
+      conflictStore,
+    );
+
+    let recreatedDoc = makeDoc({ id: newId, slug: newSlug, body: "空\n", revision: "rev-new-1" });
+    const { client } = createFakeClient(
+      async (input) => {
+        recreatedDoc = makeDoc({
+          id: String(input.id),
+          slug: newSlug,
+          body: String(input.body),
+          frontmatterRaw: String(input.frontmatterRaw),
+          revision: "rev-new-2",
+        });
+        return jsonOk(recreatedDoc);
+      },
+      async () => jsonOk(recreatedDoc, 201),
+    );
+    const onArticleRecreated = vi.fn();
+    const editor = await mountEditor({
+      articleId: id,
+      articleType: "blog",
+      remote: rev2,
+      remoteMissing: true,
+      client,
+      syncTimings: FAST_TIMINGS,
+      onArticleRecreated,
+    });
+    await waitFor(() => conflictView(editor.host) !== null, "conflict shown before recreate");
+    if (!sameId) {
+      const slugInput = editor.host.querySelector<HTMLInputElement>(
+        'input[aria-label="新しい slug"]',
+      );
+      if (slugInput) {
+        await act(async () => {
+          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(
+            slugInput,
+            newSlug,
+          );
+          slugInput.dispatchEvent(new Event("input", { bubbles: true }));
+        });
+      }
+    }
+    const recreateBtn = [...editor.host.querySelectorAll<HTMLButtonElement>("button")].find((b) =>
+      b.textContent?.includes("新しい記事として再作成"),
+    );
+    expect(recreateBtn).toBeDefined();
+    await act(async () => recreateBtn!.click());
+    await waitFor(() => onArticleRecreated.mock.calls.length === 1, "recreate finished");
+
+    let conflictCleared = false;
+    await waitFor(() => conflictCleared, "old pending conflict cleared", {
+      tick: async () => {
+        conflictCleared = (await loadPendingConflict(id)) === undefined;
+        await act(() => wait(10));
+      },
+    });
+    expect(conflictView(editor.host)).toBeNull();
+    await editor.close();
+
+    const reopened = await mountEditor({
+      articleId: newId,
+      articleType: "blog",
+      remote: recreatedDoc,
+      client,
+      syncTimings: FAST_TIMINGS,
+    });
+    await waitFor(
+      () => reopened.handle.getMarkdown() === "引き継ぐ端末本文\n",
+      "recreated body kept",
+    );
+    expect(conflictView(reopened.host)).toBeNull();
+    await reopened.close();
+    await clearUnsyncedChange(id);
+    await clearPendingConflict(id);
+    await clearUnsyncedChange(newId);
+    await clearPendingConflict(newId);
+  });
+
+  it("keeps the pending conflict when both server save and device record fail during recreate", async () => {
+    const id = "blog/recreate-conflict-fail.md";
+    await clearUnsyncedChange(id);
+    await clearPendingConflict(id);
+    const rev2 = makeDoc({ id, body: "リモート\n", revision: "rev-2" });
+    await set(
+      id,
+      {
+        articleId: id,
+        body: "守るべき端末本文\n",
+        frontmatterRaw: rev2.frontmatterRaw,
+        baseRevision: "rev-1",
+        baseBody: "元\n",
+        baseFrontmatterRaw: rev2.frontmatterRaw,
+        updatedAt: "2026-12-01T00:00:00.000Z",
+      } satisfies UnsyncedChange,
+      unsyncedStore,
+    );
+    await set(
+      id,
+      {
+        kind: "conflict",
+        reason: "hunks",
+        body: [
+          { kind: "conflict", base: "元\n", local: "守るべき端末本文\n", remote: "リモート\n" },
+        ],
+        frontmatter: [{ kind: "ok", text: rev2.frontmatterRaw }],
+        local: { body: "守るべき端末本文\n", frontmatterRaw: rev2.frontmatterRaw },
+        remote: { body: rev2.body, frontmatterRaw: rev2.frontmatterRaw, revision: "rev-2" },
+        bodyChoices: [{ manual: "守るべき手入力\n" }],
+        frontmatterChoices: [],
+        baseRevision: "rev-1",
+      } satisfies PendingConflict,
+      conflictStore,
+    );
+
+    const { client } = createFakeClient(
+      async () => jsonErr(503, "UPSTREAM_UNAVAILABLE", "down"),
+      async () => jsonOk(makeDoc({ id, body: "空\n", revision: "rev-new-1" }), 201),
+    );
+    const onArticleRecreated = vi.fn();
+    const editor = await mountEditor({
+      articleId: id,
+      articleType: "blog",
+      remote: rev2,
+      remoteMissing: true,
+      client,
+      syncTimings: FAST_TIMINGS,
+      onArticleRecreated,
+    });
+    await waitFor(
+      () => conflictView(editor.host) !== null,
+      "conflict shown before failed recreate",
+    );
+
+    const putSpy = vi.spyOn(IDBObjectStore.prototype, "put").mockImplementation(() => {
+      throw new DOMException("quota", "QuotaExceededError");
+    });
+    try {
+      const recreateBtn = [...editor.host.querySelectorAll<HTMLButtonElement>("button")].find((b) =>
+        b.textContent?.includes("新しい記事として再作成"),
+      );
+      await act(async () => recreateBtn!.click());
+      await waitFor(() => onArticleRecreated.mock.calls.length === 1, "recreate finished");
+      await act(() => wait(40));
+    } finally {
+      putSpy.mockRestore();
+    }
+
+    const stillConflict = await loadPendingConflict(id);
+    expect(stillConflict?.local.body).toBe("守るべき端末本文\n");
+    expect(stillConflict?.bodyChoices).toEqual([{ manual: "守るべき手入力\n" }]);
+    await editor.close();
+    await clearUnsyncedChange(id);
+    await clearPendingConflict(id);
+  });
+
+  it("clears the remaining pending conflict after save when writing the resolved body failed once", async () => {
+    const id = "blog/conflict-resolved-write-fail-then-save.md";
+    await clearUnsyncedChange(id);
+    await clearPendingConflict(id);
+    const rev2 = makeDoc({ id, body: "リモート\n", revision: "rev-2" });
+    await set(
+      id,
+      {
+        articleId: id,
+        body: "端末\n",
+        frontmatterRaw: rev2.frontmatterRaw,
+        baseRevision: "rev-1",
+        baseBody: "元\n",
+        baseFrontmatterRaw: rev2.frontmatterRaw,
+        updatedAt: "2026-12-01T00:00:00.000Z",
+      } satisfies UnsyncedChange,
+      unsyncedStore,
+    );
+    await set(
+      id,
+      {
+        kind: "conflict",
+        reason: "hunks",
+        body: [{ kind: "conflict", base: "元\n", local: "端末\n", remote: "リモート\n" }],
+        frontmatter: [{ kind: "ok", text: rev2.frontmatterRaw }],
+        local: { body: "端末\n", frontmatterRaw: rev2.frontmatterRaw },
+        remote: { body: rev2.body, frontmatterRaw: rev2.frontmatterRaw, revision: "rev-2" },
+        bodyChoices: [{ manual: "保存すべき手入力\n" }],
+        frontmatterChoices: [],
+        baseRevision: "rev-1",
+      } satisfies PendingConflict,
+      conflictStore,
+    );
+
+    let serverDoc = rev2;
+    let failServer = false;
+    const { client, patchCalls } = createFakeClient(
+      async (input) => {
+        if (failServer) {
+          return jsonErr(503, "UPSTREAM_UNAVAILABLE", "down");
+        }
+        if (input.revision !== serverDoc.revision) {
+          return jsonErr(409, "REVISION_CONFLICT", "conflict");
+        }
+        serverDoc = makeDoc({
+          id,
+          body: String(input.body),
+          frontmatterRaw: String(input.frontmatterRaw),
+          revision: "rev-3",
+        });
+        return jsonOk(serverDoc);
+      },
+      undefined,
+      () => jsonOk(serverDoc),
+    );
+
+    const editor = await mountEditor({
+      articleId: id,
+      articleType: "blog",
+      remote: rev2,
+      client,
+      syncTimings: FAST_TIMINGS,
+    });
+    await waitFor(() => conflictView(editor.host) !== null, "conflict open");
+
+    const origPut = IDBObjectStore.prototype.put;
+    let failedOnce = false;
+    const putSpy = vi.spyOn(IDBObjectStore.prototype, "put").mockImplementation(function (
+      this: IDBObjectStore,
+      value: unknown,
+      key?: IDBValidKey,
+    ) {
+      if (this.name === "unsynced-changes" && !failedOnce) {
+        failedOnce = true;
+        throw new DOMException("write failed", "AbortError");
+      }
+      return origPut.call(this, value, key);
+    });
+    try {
+      await clickButton(conflictView(editor.host)!, "解決して保存");
+      await waitFor(() => patchCalls.length >= 1, "resolved body saved despite local write fail");
+      await act(() => wait(60));
+    } finally {
+      putSpy.mockRestore();
+    }
+
+    expect(failedOnce).toBe(true);
+    expect(serverDoc.body).toBe("保存すべき手入力\n");
+    let bothGone = false;
+    await waitFor(() => bothGone, "pending conflict and unsynced record cleared after save", {
+      tick: async () => {
+        bothGone =
+          (await loadPendingConflict(id)) === undefined &&
+          (await loadUnsyncedChange(id)) === undefined;
+        await act(() => wait(10));
+      },
+    });
+    await editor.close();
+
+    const reopened = await mountEditor({
+      articleId: id,
+      articleType: "blog",
+      remote: serverDoc,
+      client,
+      syncTimings: FAST_TIMINGS,
+    });
+    await waitFor(() => reopened.handle.getMarkdown() === "保存すべき手入力\n", "saved text kept");
+    expect(conflictView(reopened.host)).toBeNull();
+    await reopened.close();
+
+    // When both local write and server save fail, keep pending conflict and manual text intact.
+    const id2 = "blog/conflict-resolved-write-and-save-fail.md";
+    await clearUnsyncedChange(id2);
+    await clearPendingConflict(id2);
+    const rev2b = makeDoc({ id: id2, body: "リモート\n", revision: "rev-2" });
+    await set(
+      id2,
+      {
+        articleId: id2,
+        body: "端末\n",
+        frontmatterRaw: rev2b.frontmatterRaw,
+        baseRevision: "rev-1",
+        baseBody: "元\n",
+        baseFrontmatterRaw: rev2b.frontmatterRaw,
+        updatedAt: "2026-12-01T00:00:00.000Z",
+      } satisfies UnsyncedChange,
+      unsyncedStore,
+    );
+    await set(
+      id2,
+      {
+        kind: "conflict",
+        reason: "hunks",
+        body: [{ kind: "conflict", base: "元\n", local: "端末\n", remote: "リモート\n" }],
+        frontmatter: [{ kind: "ok", text: rev2b.frontmatterRaw }],
+        local: { body: "端末\n", frontmatterRaw: rev2b.frontmatterRaw },
+        remote: { body: rev2b.body, frontmatterRaw: rev2b.frontmatterRaw, revision: "rev-2" },
+        bodyChoices: [{ manual: "残すべき手入力\n" }],
+        frontmatterChoices: [],
+        baseRevision: "rev-1",
+      } satisfies PendingConflict,
+      conflictStore,
+    );
+    serverDoc = rev2b;
+    failServer = true;
+    const e2 = await mountEditor({
+      articleId: id2,
+      articleType: "blog",
+      remote: rev2b,
+      client,
+      syncTimings: { ...FAST_TIMINGS, backoffInitialMs: 60_000, backoffMaxMs: 60_000 },
+    });
+    await waitFor(() => conflictView(e2.host) !== null, "conflict open for double fail");
+    const putSpy2 = vi.spyOn(IDBObjectStore.prototype, "put").mockImplementation(function (
+      this: IDBObjectStore,
+      value: unknown,
+      key?: IDBValidKey,
+    ) {
+      if (this.name === "unsynced-changes") {
+        throw new DOMException("write failed", "AbortError");
+      }
+      return origPut.call(this, value, key);
+    });
+    try {
+      await clickButton(conflictView(e2.host)!, "解決して保存");
+      await act(() => wait(60));
+    } finally {
+      putSpy2.mockRestore();
+    }
+    const kept = await loadPendingConflict(id2);
+    expect(kept?.bodyChoices).toEqual([{ manual: "残すべき手入力\n" }]);
+    await e2.close();
+    await clearUnsyncedChange(id2);
+    await clearPendingConflict(id2);
   });
 });
