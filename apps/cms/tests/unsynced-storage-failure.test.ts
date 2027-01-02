@@ -1271,4 +1271,116 @@ describe("when device storage fails", () => {
     expect(storage.conflictRecords.has("blog/b.md")).toBe(true);
     expect(storage.records.has("blog/b.md")).toBe(true);
   });
+
+  it("keeps unsynced on resume when clearing a stale pending conflict fails", async () => {
+    storage.readRecords = true;
+    storage.records.set("blog/a.md", {
+      articleId: "blog/a.md",
+      body: remote.body,
+      frontmatterRaw: remote.frontmatterRaw,
+      baseRevision: "rev-1",
+      baseBody: remote.body,
+      baseFrontmatterRaw: remote.frontmatterRaw,
+      updatedAt: "2026-12-01T00:00:00.000Z",
+    });
+    storage.conflictRecords.set("blog/a.md", {
+      kind: "conflict",
+      reason: "hunks",
+      body: [{ kind: "conflict", base: "元\n", local: "古い\n", remote: remote.body }],
+      frontmatter: [{ kind: "ok", text: remote.frontmatterRaw }],
+      local: { body: "古い\n", frontmatterRaw: remote.frontmatterRaw },
+      remote,
+      bodyChoices: [],
+      frontmatterChoices: [],
+      baseRevision: "rev-0",
+    });
+    storage.conflictDeleteFails = true;
+    const onUnsyncedChange = vi.fn();
+
+    const { host } = await openEditor({ onUnsyncedChange });
+    await act(() => wait(50));
+
+    expect(onUnsyncedChange).not.toHaveBeenCalledWith("blog/a.md", false);
+    expect(host.querySelector("main [role=status]")?.textContent ?? host.textContent).toContain(
+      "端末に保存済み・サーバー待ち",
+    );
+    expect(storage.conflictRecords.has("blog/a.md")).toBe(true);
+    expect(storage.records.has("blog/a.md")).toBe(true);
+  });
+
+  it("keeps unsynced on applyRemoteUpdate when pending conflict clear fails and clears once it succeeds", async () => {
+    storage.readRecords = true;
+    storage.records.set("blog/a.md", {
+      articleId: "blog/a.md",
+      body: remote.body,
+      frontmatterRaw: remote.frontmatterRaw,
+      baseRevision: "rev-1",
+      baseBody: remote.body,
+      baseFrontmatterRaw: remote.frontmatterRaw,
+      updatedAt: "2026-12-01T00:00:00.000Z",
+    });
+    storage.conflictRecords.set("blog/a.md", {
+      kind: "conflict",
+      reason: "hunks",
+      body: [{ kind: "conflict", base: "元\n", local: "古い\n", remote: remote.body }],
+      frontmatter: [{ kind: "ok", text: remote.frontmatterRaw }],
+      local: { body: "古い\n", frontmatterRaw: remote.frontmatterRaw },
+      remote,
+      bodyChoices: [],
+      frontmatterChoices: [],
+      baseRevision: "rev-0",
+    });
+    storage.conflictDeleteFails = true;
+    const onUnsyncedChange = vi.fn();
+
+    const { host, container, slots } = createEditorHost();
+    const root = createRoot(container);
+    const handleRef = { current: null as AtomicCodeMirrorEditorHandle | null };
+    const renderRemote = async (revision: string) => {
+      await act(async () => {
+        root.render(
+          createElement(ArticleEditor, {
+            articleId: "blog/a.md",
+            articleType: "blog",
+            remote: { ...remote, revision },
+            editorHandleRef: handleRef,
+            onUnsyncedChange,
+            syncTimings: {
+              localSaveDelayMs: 20,
+              localSaveMaxWaitMs: 60,
+              remoteSaveDelayMs: 60_000,
+            },
+            ...slots,
+          }),
+        );
+      });
+    };
+    cleanups.push(() => {
+      root.unmount();
+      host.remove();
+    });
+
+    await renderRemote("rev-1");
+    await act(() => wait(50));
+    onUnsyncedChange.mockClear();
+
+    await renderRemote("rev-2");
+    await act(() => wait(50));
+
+    expect(onUnsyncedChange).not.toHaveBeenCalledWith("blog/a.md", false);
+    expect(host.textContent).toContain("端末に保存済み・サーバー待ち");
+    expect(storage.conflictRecords.has("blog/a.md")).toBe(true);
+    expect(storage.records.has("blog/a.md")).toBe(true);
+
+    storage.conflictDeleteFails = false;
+    await renderRemote("rev-3");
+    await waitFor(
+      () => onUnsyncedChange.mock.calls.some((c) => c[0] === "blog/a.md" && c[1] === false),
+      "unsynced cleared once conflict delete succeeds",
+    );
+
+    expect(storage.conflictRecords.has("blog/a.md")).toBe(false);
+    expect(storage.records.has("blog/a.md")).toBe(false);
+    expect(host.textContent).not.toContain("端末に保存済み・サーバー待ち");
+  });
 });

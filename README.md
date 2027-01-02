@@ -12,7 +12,7 @@
 
 進捗は[実装計画](docs/implementation-plan.md)を正とする。
 
-- 編集画面は `pnpm dev` 後に `http://localhost:5173/edit` で開く（`/` へのアクセスは `/edit` へリダイレクトする）。入力停止500ms後に未同期の変更をIndexedDBへ保存し、開き直したときに再開する（[ADR-039](docs/decisions/039-draft-sync-and-conflicts.md)）。
+- 編集画面は `pnpm dev` 後に `http://localhost:5173/edit` で開く（`/` へのアクセスは `/edit` へリダイレクトする）。入力停止0.3秒後に未同期の変更をIndexedDBへ保存し、開き直したときに再開する（[ADR-039](docs/decisions/039-draft-sync-and-conflicts.md)、[ADR-127](docs/decisions/127-one-second-autosave-and-web-locks.md)）。
 - 本番の下書きと履歴の正本はCloudflare D1、公開した記事の正本はGitHub（`portfolio-content`）の `main` である（[ADR-124](docs/decisions/124-drafts-in-d1.md)）。
 - 実記事での往復テスト（本文とFrontmatter）と、実記事IDからの下書き・履歴ref名の検査（ADR-055）は `CMS_EDITOR_POC_CONTENT_DIR=/path/to/portfolio-content pnpm test` で実行する（実記事はコミットしない）。
 - `GITHUB_APP_ID`・`GITHUB_APP_PRIVATE_KEY`（PKCS#8 PEM。GitHubが発行するPKCS#1の鍵は `openssl pkcs8 -topk8 -nocrypt -in key.pem -out key-pkcs8.pem` で変換する）・`GITHUB_CONTENT_OWNER`・`GITHUB_CONTENT_REPO` をすべて設定すると、GitHubとD1（`DRAFTS_DB`）を使う。下書きの保存先はD1の `store_state.mode` で決まり、本番は `d1` である。ローカル開発（`vp dev`）に限り、どれも設定しなければモックを使う。本番ビルドでは4つすべて（および `WEB_ALLOWED_HOST`・`CLI_ALLOWED_HOST`）と、D1の `DRAFTS_DB` バインディングが必須で、欠けると500で止まる（[ADR-107](docs/decisions/107-fail-closed-production-config.md)）。PoC用テストリポジトリへの結合テストは、`.env` に `POC_GITHUB_APP_ID`・`POC_GITHUB_APP_KEY`・`POC_GITHUB_OWNER`・`POC_GITHUB_REPO` の参照を置いて `op run --env-file=.env -- pnpm test github-article-store.integration` で実行する（資格情報がなければスキップされる。`portfolio-content` には向けない）。公開のケースは実行ごとに一意な記事IDを使い、公開と削除でテスト用リポジトリのmainを進める（巻き戻しはしない）。

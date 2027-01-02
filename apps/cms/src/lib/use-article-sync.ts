@@ -1147,14 +1147,27 @@ export function useArticleSync({
         setLocalSavePending(false);
         clearLocalTimers();
         clearRemoteTimers();
+        updateSyncBlock(null);
+        const hadPendingConflict = pendingConflictRemainsRef.current.has(articleId);
+        if (!hadPendingConflict) {
+          updateHasUnsynced(false);
+          onUnsyncedChange?.(articleId, false);
+        }
         void enqueueClearUnsynced(articleId).then((cleared) => {
-          if (cleared && !differsFromRemote(latestContent.current, remoteRef.current)) {
+          if (
+            activeArticleIdRef.current !== articleId ||
+            differsFromRemote(latestContent.current, remoteRef.current)
+          ) {
+            return;
+          }
+          if (cleared) {
             clearSaveProblem();
+            if (hadPendingConflict) {
+              updateHasUnsynced(false);
+              onUnsyncedChange?.(articleId, false);
+            }
           }
         });
-        updateSyncBlock(null);
-        updateHasUnsynced(false);
-        onUnsyncedChange?.(articleId, false);
         return;
       }
 
@@ -1329,9 +1342,27 @@ export function useArticleSync({
         next.autosave === true,
       );
     }
+    const hadPendingConflict = pendingConflictRemainsRef.current.has(targetId);
+    const clearingPendingConflictOnResume = Boolean(
+      local && !next.hasUnsyncedChange && hadPendingConflict,
+    );
     if (local && !next.hasUnsyncedChange) {
-      void enqueueClearUnsynced(targetId);
-      onUnsyncedChange?.(targetId, false);
+      if (!hadPendingConflict) {
+        onUnsyncedChange?.(targetId, false);
+      }
+      void enqueueClearUnsynced(targetId).then((cleared) => {
+        if (
+          cleared &&
+          activeArticleIdRef.current === targetId &&
+          !differsFromRemote(latestContent.current, remoteRef.current)
+        ) {
+          if (hadPendingConflict) {
+            updateHasUnsynced(false);
+            onUnsyncedChange?.(targetId, false);
+          }
+          clearSaveProblem();
+        }
+      });
     } else if (storedConflict && !conflictInProgress) {
       void enqueueLocalWrite(async () => {
         try {
@@ -1357,7 +1388,7 @@ export function useArticleSync({
     }
     setFrontmatterRaw(next.frontmatterRaw);
     setRemoteFrontmatterRaw(initialRemote.frontmatterRaw);
-    updateHasUnsynced(next.hasUnsyncedChange);
+    updateHasUnsynced(next.hasUnsyncedChange || clearingPendingConflictOnResume);
     onResumedRef.current(next);
 
     editableRef.current = true;
