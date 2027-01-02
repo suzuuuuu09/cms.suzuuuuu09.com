@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Accepted（D1の束縛がないときも500で止めることを [ADR-124](124-drafts-in-d1.md) で追加）
 
 ## Date
 
