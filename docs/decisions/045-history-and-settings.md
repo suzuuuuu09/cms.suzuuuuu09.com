@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Accepted（履歴を専用のGit refで保持することは [ADR-124](124-drafts-in-d1.md) で置き換える。本番を切り替えるまでは、この記述が現行）
 
 ## Date
 

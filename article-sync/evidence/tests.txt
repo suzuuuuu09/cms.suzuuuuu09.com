@@ -1,0 +1,57 @@
+$ tsc -p .
+typecheck exit 0
+$ node --test 'test/*.test.ts'
+(node:1542336) ExperimentalWarning: stripTypeScriptTypes is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ text typed one second before the browser is killed is there after a restart (6766.769348ms)
+✔ only one tab can edit, and another takes over when it crashes (1409.536497ms)
+✔ two devices reach the same text without any user action, also after being offline (9157.487298ms)
+✔ text does not change during Japanese conversion, and is merged afterwards (12209.726167ms)
+✔ a full device is reported at once, keeps the text on screen, and saves when there is room (2721.717324ms)
+✔ an expired login keeps the text, and sending resumes after the next login (1142.586797ms)
+✔ a choice made on an outdated screen does not erase a newer edit, and keeps the hand-edited text (29.425717ms)
+✔ taking an outdated version of the other side keeps our own text and asks again (10.672507ms)
+✔ a hand-edited text survives when the conflict disappeared meanwhile (10.958837ms)
+✔ a choice about a file changed on GitHub does not erase an edit that arrived meanwhile (10.307942ms)
+✔ closing on a full device sends the text first (4.498733ms)
+✔ closing is refused while the text can be kept neither on the device nor on the server (5.322704ms)
+✔ every device is told when a publish was dropped because the article was deleted on GitHub (4.984537ms)
+✔ the user is told when a delete was dropped because the article was changed on GitHub (3.731741ms)
+✔ an unmergeable outdated hand edit asks to choose instead of concatenating (mine) (5.808037ms)
+✔ an unmergeable outdated hand edit asks to choose instead of concatenating (theirs) (5.822434ms)
+✔ input and order clear choiceOutdated (4.972905ms)
+✔ changed-on-main refusal clears when the choice is settled, not on a normal edit (6.539873ms)
+✔ a reply to an operation from before a crash does not settle a choice made after it (0.230674ms)
+✔ a publish or delete stopped at any step is finished by the next run, with exactly one commit (25.312189ms)
+✔ a job paused at any step cannot bring back an article deleted meanwhile (28.892334ms)
+✔ an edit that arrives during a publish is saved but not published (0.574711ms)
+✔ an edit made on the old revision cannot undo a delete that is still running (0.44684ms)
+✔ a file changed by an outsider is never overwritten, and the user is shown both (0.53666ms)
+✔ changes in different places are both kept, and everything else is untouched (1.085131ms)
+✔ changes of neighbouring frontmatter lines do not conflict (0.153168ms)
+✔ different changes of one line, and different insertions at one place, are conflicts (0.134714ms)
+✔ the same change on both sides is applied once (0.119234ms)
+✔ CRLF line ends, a missing final newline, and a BOM survive (0.112752ms)
+✔ random separate edits always merge into the text that contains both (15.81939ms)
+✔ no rule is broken in 200 random orders of events (1900.226651ms)
+✔ the same seed gives exactly the same order of events (22.562396ms)
+(node:1542341) ExperimentalWarning: stripTypeScriptTypes is an experimental feature and might change at any time
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ requests without a valid session are refused (448.438367ms)
+✔ requests from another site are refused (2.007296ms)
+✔ malformed requests are refused before they reach the database (17.071676ms)
+✔ a draft is stored byte for byte, and reaches GitHub only after an order to publish (328.680923ms)
+✔ the largest allowed article can be saved and published (231.538984ms)
+✔ a commit whose response was lost is not repeated (55.93646ms)
+✔ a publish during a rate limit waits as long as GitHub asks, then finishes (232.630377ms)
+✔ deleting removes the article from GitHub, and an old edit does not bring it back (105.921315ms)
+✔ an article that exists only on GitHub is opened from there, and is listed (13.081339ms)
+✔ drafts and secrets appear in no log, no error, and no public place (65.019658ms)
+ℹ tests 42
+ℹ suites 0
+ℹ pass 42
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 33756.927965

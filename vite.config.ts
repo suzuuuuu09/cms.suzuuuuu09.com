@@ -11,6 +11,7 @@ export default defineConfig({
       "**/.wrangler/**",
       "**/node_modules/**",
       ".dev-keys/**",
+      "article-sync/**",
     ],
   },
   fmt: {
@@ -22,6 +23,7 @@ export default defineConfig({
       "**/.wrangler/**",
       "**/node_modules/**",
       ".dev-keys/**",
+      "article-sync/**",
       "pnpm-lock.yaml",
       "**/*.md",
     ],

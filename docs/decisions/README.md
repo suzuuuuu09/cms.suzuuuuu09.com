@@ -1,6 +1,6 @@
 # Architecture Decision Records
 
-現行の設計判断は79件。旧ADR-001〜036・046は判断履歴として保持する。文書整理は機能変更・実装完了を意味しない。
+現行の設計判断は80件。旧ADR-001〜036・046は判断履歴として保持する。文書整理は機能変更・実装完了を意味しない。
 
 ## 現行ADR
 
@@ -85,6 +85,7 @@
 | [121](121-cli-tolerant-settings-and-doctor.md) | CLIは必要な設定だけを読み、環境の問題を `cms doctor` で確かめる（未知の設定は無視し、非互換の変更は `schemaVersion` で止める） | Accepted |
 | [122](122-reset-publish-date-on-republish.md) | 再公開するときに公開日を今日へ変えられるようにする（確認画面で選んだときだけ。既定はADR-040のまま初回公開日を保持する） | Accepted |
 | [123](123-career-in-profile.md) | 記事にならない経歴を profile.md で管理する | Accepted |
+| [124](124-drafts-in-d1.md) | 下書きと履歴をCloudflare D1に保存する（公開した記事の正本はGitHubの main のまま。公開と削除はD1に記録してから反映し、その間は同じ記事の変更を断る。未実装。本番の切り替えまでは現行仕様ではない） | Accepted |
 
 ## 過去のADR（統合済み）
 
@@ -131,6 +132,6 @@
 ## 運用
 
 - `Proposed`、`Accepted`、`Superseded by ADR-XXX`、`Deprecated` を使用する。
-- 判断を変更する場合は新ADRを作り、旧ADRに統合先を記す。削除・番号再利用はしない。次の番号は124。
+- 判断を変更する場合は新ADRを作り、旧ADRに統合先を記す。削除・番号再利用はしない。次の番号は125。
 - 仕様は要件、判断と理由はADR、実装順序は実装計画、未検証事項は未決定事項に記録する。Acceptedは実装済みを意味しない。
 - [テンプレート](template.md)

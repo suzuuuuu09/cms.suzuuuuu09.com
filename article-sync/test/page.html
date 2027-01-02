@@ -1,0 +1,24 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>article-sync test page</title>
+<textarea rows="20" cols="60" disabled></textarea>
+<script type="module">
+  import { connectBrowser, login } from '/src/client/browser.ts'
+  import { Editor } from '/src/client/editor.ts'
+
+  const area = document.querySelector('textarea')
+  const deps = await connectBrowser()
+
+  window.login = login
+  window.edit = (id) => {
+    const show = (view) => {
+      area.disabled = !view.editable
+      if (area.value !== (view.text ?? '')) area.value = view.text ?? ''
+    }
+    window.editor = new Editor(id, deps, show)
+    area.addEventListener('input', () => editor.input(area.value))
+    area.addEventListener('compositionstart', () => editor.compositionStart())
+    area.addEventListener('compositionend', () => editor.compositionEnd())
+  }
+  window.ready = true
+</script>

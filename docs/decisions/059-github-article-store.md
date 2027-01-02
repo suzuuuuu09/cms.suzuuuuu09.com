@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Accepted（下書きの作成・保存・読み取りと、下書きの版番号の中身は [ADR-124](124-drafts-in-d1.md) で置き換える。本番を切り替えるまでは、この記述が現行）
 
 ## Date
 

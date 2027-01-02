@@ -1,0 +1,37 @@
+10000 of 10000 runs finished in 34s, 60 events each, seeds 1-10000
+happened:
+       62  GitHub commit: delayed commit landed
+      818  GitHub commit: delayed past the timeout
+      967  GitHub commit: done, but the response was lost
+      943  GitHub commit: done, then the server died
+      627  GitHub commit: request lost
+     2869  GitHub refused: rate limited
+     1248  choice on an outdated screen
+    18368  choice shown
+      921  close refused
+    21843  device: 公開を依頼中
+     5486  device: 削除を依頼中
+    97147  device: 同期済み
+    83623  device: 未送信
+    17406  device: 編集できない（別タブが使用中、または閉じた）
+    25225  device: 記事なし
+     4728  device: 選択待ち（別端末で削除）
+    14623  device: 選択待ち（競合）
+     6505  edit arrived during a publish or delete
+    11944  hand-edited choice on an outdated screen
+     2264  local choice shown
+      378  outsider undid a publish or delete
+     4514  pressed delete
+    17595  pressed publish
+    40359  request delayed past the timeout
+    61691  response lost
+    12844  server process died
+     8600  server process stalled
+    76435  server: 下書きあり
+     1633  server: 下書きあり・mainが外で変更
+    34857  server: 下書きあり・公開中
+       58  server: 下書きあり・削除中
+     1848  server: 削除済み
+     6480  server: 削除済み・削除中
+     2500  server: 未作成
+runs that broke a rule: 0
