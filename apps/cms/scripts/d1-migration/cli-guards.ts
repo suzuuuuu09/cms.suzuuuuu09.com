@@ -10,7 +10,7 @@ export function assertOutsideRepo(path: string, repoRoot: string, option = "--ma
     throw new MigrationError(`${option} には絶対パスを指定してください。`);
   }
 
-  if (path.endsWith(sep)) {
+  if (path.endsWith("/") || path.endsWith(sep)) {
     throw new MigrationError(`${option} にはファイル名まで指定してください。`);
   }
 
