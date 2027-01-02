@@ -173,7 +173,7 @@ interface VersionRow {
   created_at: string;
 }
 
-export interface InsertStatement {
+interface InsertStatement {
   sql: string;
   params: string[];
   expectChange: boolean;

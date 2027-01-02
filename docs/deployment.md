@@ -280,7 +280,7 @@ Cloudflare の Workers & Pages > `cms-web` > Settings > Variables and Secrets �
 
 誤って消した後に書き出しが動いた場合は、手順1で `--depth 1` を付けずに取り出し、消す前の日時のコミットを `git checkout` してから復元する。
 
-途中で止まったら、別の空のデータベースでやり直す。復元した `mode` は `github` のままなので、本番で使うには、利用者の承認を得てから `database_id` と `mode` を切り替える。
+途中で止まったら、別の空のデータベースでやり直す。復元しただけでは `mode` は `github` のままである。**本番につなぐ前に `frozen` にする。** `github` のままつなぐと、GitHubに残る古い下書きが見える。つなぐ順番は[移行ツール](d1-migration.md#移行ツール)の「復元」に従い、利用者の承認を得てから行う。
 
 ## 困ったとき
 

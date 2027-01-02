@@ -420,7 +420,7 @@ pnpm build
 - 作りと理由は[ADR-125](decisions/125-daily-d1-backup.md)にある。サイトの作り直しは `main` へのpushだけで動くので、専用ブランチへの書き出しでは動かない。
 
 1. 翌日の日本時間4:10より後に `gh api 'repos/suzuuuuu09/portfolio-content/commits?sha=backup/d1&per_page=1' --jq '.[0].commit.committer.date'` で、最新のコミットの日時を見る。UTCで表示されるので、日本時間4:10なら前日の19:10ごろと出る。なければ `cms-web` のログの `d1-backup` で始まる行を見る。
-2. [公開とデプロイの手順](deployment.md#バックアップから戻す)の手順1でリポジトリの外に取り出し、`jq '{created_at, pending, drafts: (.drafts | length), versions: (.versions | length)}' manifest.json` で `pending` が0か、件数がCMSと合うかを見る（記事名と本文は表示されない）。
+2. [公開とデプロイの手順](deployment.md#バックアップから戻す)の手順1でリポジトリの外に取り出し、`jq '{created_at, pending, drafts: (.drafts | length), versions: (.versions | length)}' manifest.json` で `pending` が0か、件数が同じ日の `export` の表示と合うかを見る。間に保存や破棄があれば、その分だけ違う（記事名と本文は表示されない）。
 3. 新しい空のD1を作り、`restore-backup` で復元し、「復元完了（全件一致）」と出ることを確かめる。D1を作るのは利用者の承認を得てから。終わったら消す。
 
 **完了の条件**：専用ブランチに書き出され、その内容だけから、空のデータベースへ下書きと履歴を復元できる。
