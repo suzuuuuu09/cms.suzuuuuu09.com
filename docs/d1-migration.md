@@ -149,7 +149,7 @@ store_state(id, mode)
 
 1. アカウントがWorkers Freeのままであることと、既存のD1の数（無料枠は10個まで）と使用量を、Cloudflareの画面で確かめる。無料枠はアカウント全体で共有する。
 2. リポジトリ変数 `DEPLOY_ENABLED` を `false` にする。
-3. 本番用のデータベースを作る。ログイン済みのcf（`node_modules/.pnpm` の実行ファイルを直接呼ぶ）を使う。
+3. 本番用のデータベースを作る。ログイン済みのcfを使う。cfは `void` の依存として入るだけで `pnpm exec` では呼べないので、`node_modules/.pnpm` の実行ファイルを直接呼ぶ。
 
    ```bash
    CF=$(ls node_modules/.pnpm/cf@*/node_modules/cf/bin/cf)
@@ -160,21 +160,21 @@ store_state(id, mode)
 
    ```bash
    CF=$(ls node_modules/.pnpm/cf@*/node_modules/cf/bin/cf)
-   node "$CF" d1 query b6d5cdb1-62bb-4aae-b7c3-4a2c95c39469 --sql "$(cat apps/cms/sql/d1-schema.sql)"
+   node "$CF" d1 query <手順3で表示されたID> --sql "$(cat apps/cms/sql/d1-schema.sql)"
    ```
 
    **SQLを `apps/cms/src/db/migrations/` に置かない。** 置くと、Voidがデプロイのたびに適用しようとし、CIのトークンにD1を書き換える権限が要る。
 5. `apps/cms/void.config.ts` の `cloudflare` に `d1_databases` を足す。`binding` は `DRAFTS_DB`、`database_name` は `cms-drafts`、`database_id` は手順3で表示されたIDにする。
 6. `pnpm build` を実行し、`pnpm exec vp fmt apps/cms/void.config.ts apps/cms/void.lock.json` で整形してから、`void.lock.json` の差分を見る。`pnpm build` は `void.lock.json` を未整形で書くため、整形しないと `pnpm check` が落ちる。D1の差分はコミットし、アカウントIDはコミットしない。Secret、`routes`、`preview_urls` は変えない。
 
-   **束縛名を `DB` にしない。** Void 1.12.2 は、コードに `env.DB` があるとD1の自動設定を始め、デプロイのたびに生成設定へ `migrations_dir` を足す。自動設定の対象は名前が `DB` のときだけなので（`void` の `dist` で確認）、別の名前にすれば設定を足さずに避けられる。`inference.bindings.db: false` でも止められるが、設定が1つ増える。
+   **束縛名を `DB` にしない。** Void 1.12.2 は、コードに `env.DB` があるとD1の自動設定を始め、デプロイのたびに生成設定へ `migrations_dir` を足す。束縛名で始まるのは `DB` のときだけなので（`void` の `dist` で確認）、別の名前にすれば設定を足さずに避けられる。`void/db` や `void/auth` を読み込んでも始まるので、使わない。`inference.bindings.db: false` でも止められるが、設定が1つ増える。
 7. 利用者の承認を得てマージし、`DEPLOY_ENABLED` を `true` に戻して、`main` のCIを再実行する。権限不足で失敗したら、エラーが示すD1の権限だけをCIの `CLOUDFLARE_API_TOKEN` に足す。Voidが原因で失敗し、簡単に直せなければ、ここで止めて、先にWranglerへ移すかを利用者に確かめる。
 
 **Cron、Queue、Workflowは足さない。** 足すと自動デプロイが止まる。
 
 **2027-01-02 時点の状況**：
 
-- 済み：手順1〜4。契約にWorkers Paidはなく、既存のD1は3個で、作成後は4個。`cms-drafts` に表4つ（`drafts`・`versions`・`jobs`・`store_state`）を作り、`drafts`・`versions`・`jobs` が0行、`store_state` が1行で `mode` が `github` であることを確認した。
+- 済み：手順1〜6。契約にWorkers Paidはなく、既存のD1は3個で、作成後は4個。`cms-drafts` に表4つ（`drafts`・`versions`・`jobs`・`store_state`）を作り、`drafts`・`versions`・`jobs` が0行、`store_state` が1行で `mode` が `github` であることを確認した。`void.lock.json` の中身の差分はD1の追加だけで、`migrations_dir` は足されなかった。
 - 未実施：マージ、自動デプロイの確認。
 
 **完了の条件**：
@@ -265,6 +265,7 @@ pnpm build
 
 - [ ] 段階4が終わっている。
 - [ ] `main` の `deploy` が成功していて、本番が最新の版である。
+- [ ] D1の書き出しに使うWranglerに、本番のアカウントでログインしている（`pnpm --filter @cms/public-assets exec wrangler whoami`）。cfのログインとは別である。
 - [ ] すべての端末でCMSを開き、未同期の編集と競合がないことを確かめる。
 - [ ] 既存の下書きと履歴が、どれも500KB以下である。
 
@@ -379,13 +380,13 @@ Workers FreeのD1は、1日に読み取り500万行、書き込み10万行、保
 - D1を足した後の自動デプロイと、CIのトークンに要る権限（段階2で確かめる）
 - 本番のWorkers、D1、GitHubを合わせた動作。段階4では別々に試すため、段階5の直後に確かめる
 - 500KB近い記事が、Workers Freeの処理時間に収まるか。本番で失敗したら、受け付ける大きさを下げる
-- Voidの開発サーバーで、`DRAFTS_DB` という名前のD1を使えるか（段階2で確かめる）
 - `main` に載らなかったコミットに対する、RESTの `compare` の応答（段階3で確かめる）
 - 下書きと履歴の版数と合計サイズ。数えたのはrefの数だけである（段階3で数える）
 - Android Chromeで裏に回ったタブのWeb Locks（段階6）
 
 ## 2027-01-02 に確かめたこと
 
+- Voidの開発サーバーから、`DRAFTS_DB` という名前の手元のD1を読めた（仮のIDで確認）。
 - GraphQLの `Blob.text` は、479,541バイトのファイルを全文返し、535,520バイトのファイルは512,000文字で切った（公開リポジトリの `microsoft/TypeScript` で確認）。
 - RESTの `compare` は、古いタグから新しいタグを `ahead`、逆を `behind`、同じものを `identical` と返した（同じリポジトリで確認）。
 - `jobs` の登録と完了のSQLの条件は、手元のSQLiteで試した。古い版番号、二重の登録、`frozen` では1行も入らず、完了を2回行っても履歴は増えなかった。D1では試していない。
