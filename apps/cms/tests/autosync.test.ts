@@ -1661,4 +1661,110 @@ describe("review regressions and guards", () => {
     });
     expect(alertText(host)).not.toContain("サーバーに一時的に接続できません");
   });
+
+  it("clears backoff and saves promptly after a non-conflicting remote merge", async () => {
+    const id = "blog/merge-clears-backoff.md";
+    await clearUnsyncedChange(id);
+    const initial = makeDoc({ id, body: "初期\n", revision: "rev-1" });
+    let failFirst = true;
+    const { client, patchCalls } = createFakeClient(async (input) => {
+      if (failFirst) {
+        failFirst = false;
+        return jsonErr(503, "UPSTREAM_UNAVAILABLE", "down");
+      }
+      return jsonOk(
+        makeDoc({
+          id,
+          body: String(input.body),
+          frontmatterRaw: String(input.frontmatterRaw),
+          revision: "rev-3",
+        }),
+      );
+    });
+    const { host, container, slots } = createEditorHost();
+    const root = createRoot(container);
+    const editorHandleRef = {
+      current: null as import("@atomic-editor/editor").AtomicCodeMirrorEditorHandle | null,
+    };
+    const render = (remoteDoc: typeof initial) =>
+      root.render(
+        createElement(ArticleEditor, {
+          articleId: id,
+          articleType: "blog",
+          remote: remoteDoc,
+          client,
+          syncTimings: {
+            ...FAST_TIMINGS,
+            remoteSaveDelayMs: 60,
+            remoteSaveMaxWaitMs: 120,
+            backoffInitialMs: 60_000,
+            backoffMaxMs: 60_000,
+          },
+          editorHandleRef,
+          statusSlot: slots.statusSlot,
+          menuSlot: slots.menuSlot,
+        }),
+      );
+    act(() => render(initial));
+    cleanups.push(async () => {
+      await act(async () => root.unmount());
+      host.remove();
+    });
+    await waitFor(() => editorHandleRef.current !== null, "editor mounted");
+
+    const { EditorView } = await import("@codemirror/view");
+    const view = EditorView.findFromDOM(host.querySelector(".cm-content") as HTMLElement)!;
+    await typeAtEnd(view, "自分");
+    await waitFor(() => patchCalls.length === 1, "first PATCH hit 503");
+    await waitFor(
+      () => alertText(host).includes("サーバーに一時的に接続できません"),
+      "backoff active",
+    );
+
+    // Non-conflicting remote update merges cleanly and must clear the 60s backoff.
+    await act(async () => {
+      render(makeDoc({ id, body: "別端末\n初期\n", revision: "rev-2" }));
+    });
+    await waitFor(() => patchCalls.length === 2, "merged save sent promptly without waiting 60s");
+    expect(patchCalls[1]?.body).toBe("別端末\n初期\n自分");
+  });
+
+  it("retries with current valid frontmatter when a resent sending snapshot gets 422", async () => {
+    const id = "blog/resent-422-fixed-fm.md";
+    await clearUnsyncedChange(id);
+    const remote = makeDoc({ id, body: "本文\n", frontmatterRaw: "title: 元\nslug: ok\n" });
+    await recordEdit(
+      id,
+      { body: "本文\n追記", frontmatterRaw: "title: 修正\nslug: ok\n" },
+      remote,
+      "rev-1",
+      { body: remote.body, frontmatterRaw: remote.frontmatterRaw },
+      { body: "本文\n旧", frontmatterRaw: "title: 旧\nslug: bad\n", revision: "rev-1" },
+    );
+    const { client, patchCalls } = createFakeClient(async (input) => {
+      if (String(input.frontmatterRaw).includes("slug: bad")) {
+        return jsonErr(422, "INVALID_FRONTMATTER", "invalid slug");
+      }
+      return jsonOk(
+        makeDoc({
+          id,
+          body: String(input.body),
+          frontmatterRaw: String(input.frontmatterRaw),
+          revision: "rev-2",
+        }),
+      );
+    });
+    const { host } = await mountEditor({
+      articleId: id,
+      articleType: "blog",
+      remote,
+      client,
+      syncTimings: { ...FAST_TIMINGS, remoteSaveDelayMs: 50, remoteSaveMaxWaitMs: 120 },
+    });
+
+    await waitFor(() => patchCalls.length >= 2, "retried with fixed frontmatter after 422");
+    expect(String(patchCalls[0]?.frontmatterRaw)).toContain("slug: bad");
+    expect(String(patchCalls[1]?.frontmatterRaw)).toContain("slug: ok");
+    expect(alertText(host)).not.toContain("Frontmatter に不備がある");
+  });
 });

@@ -1259,20 +1259,21 @@ export function ArticleEditor({
       return "この記事は複製できません。";
     }
 
-    // Checked before saving: a refused save opens the side sheet over the dialog.
-    const issue = sync.currentFrontmatterIssue();
-    if (issue) {
-      return `Frontmatter に不備があるため、複製を中止しました（${issue}）。`;
-    }
-
-    if (sync.current().hasUnsentEdits) {
-      await sync.saveToServer();
-      if (sync.current().hasUnsentEdits) {
-        return "未同期の変更をサーバーへ保存できなかったため、複製を中止しました。";
-      }
-    }
-
+    const releaseLock = sync.keepLock();
     try {
+      // Checked before saving: a refused save opens the side sheet over the dialog.
+      const issue = sync.currentFrontmatterIssue();
+      if (issue) {
+        return `Frontmatter に不備があるため、複製を中止しました（${issue}）。`;
+      }
+
+      if (sync.current().hasUnsentEdits) {
+        await sync.saveToServer();
+        if (sync.current().hasUnsentEdits) {
+          return "未同期の変更をサーバーへ保存できなかったため、複製を中止しました。";
+        }
+      }
+
       const res = await activeClient.api.articles.duplicate.$post({
         json: { id: articleId, revision: sync.current().remote.revision, ...input },
       });
@@ -1297,6 +1298,8 @@ export function ArticleEditor({
       );
     } catch {
       return NETWORK_ERROR_MESSAGE;
+    } finally {
+      releaseLock();
     }
   };
 

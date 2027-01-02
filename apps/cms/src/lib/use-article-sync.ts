@@ -244,6 +244,7 @@ export function useArticleSync({
   const [otherTabEditing, setOtherTabEditing] = useState(false);
   const heldLocksRef = useRef<Map<string, () => void>>(new Map());
   const lockHoldCountRef = useRef(0);
+  const lockEpochRef = useRef(0);
   const lockAbortRef = useRef<AbortController | null>(null);
   const lockWaitTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const acquiringLockRef = useRef(false);
@@ -454,10 +455,11 @@ export function useArticleSync({
   };
 
   const keepLock = useCallback((): (() => void) => {
+    const epoch = lockEpochRef.current;
     lockHoldCountRef.current += 1;
     let released = false;
     return () => {
-      if (released) {
+      if (released || lockEpochRef.current !== epoch) {
         return;
       }
       released = true;
@@ -684,22 +686,39 @@ export function useArticleSync({
           if (!differsFromRemote(latestContent.current, remoteRef.current)) {
             pendingEdit.current = null;
             clearLocalTimers();
-            setLocalSavePending(false);
-            updateHasUnsynced(false);
-            onUnsyncedChange?.(targetId, false);
-            void enqueueClearUnsynced(targetId).then((cleared) => {
-              if (cleared && !differsFromRemote(latestContent.current, remoteRef.current)) {
-                clearSaveProblem();
-              }
-            });
-            if (action.kind === "unavailable") {
-              if (
-                syncBlockRef.current?.kind === "unavailable" ||
-                syncBlockRef.current?.kind === "invalid-frontmatter"
-              ) {
-                updateSyncBlock(null);
-              }
+            const cleared = await enqueueClearUnsynced(targetId);
+            if (activeArticleIdRef.current !== targetId) {
               return;
+            }
+            if (!differsFromRemote(latestContent.current, remoteRef.current)) {
+              if (cleared) {
+                setLocalSavePending(false);
+                updateHasUnsynced(false);
+                onUnsyncedChange?.(targetId, false);
+                clearSaveProblem();
+              } else {
+                const base = baseRef.current;
+                pendingEdit.current ??= {
+                  articleId: targetId,
+                  content: latestContent.current,
+                  remote: remoteRef.current,
+                  baseRevision: base.revision,
+                  ...(base.body !== undefined && base.frontmatterRaw !== undefined
+                    ? { baseContent: { body: base.body, frontmatterRaw: base.frontmatterRaw } }
+                    : {}),
+                };
+                setStorageProblem("save");
+                setLocalSavePending(true);
+              }
+              if (action.kind === "unavailable") {
+                if (
+                  syncBlockRef.current?.kind === "unavailable" ||
+                  syncBlockRef.current?.kind === "invalid-frontmatter"
+                ) {
+                  updateSyncBlock(null);
+                }
+                return;
+              }
             }
           } else if (pendingEdit.current === null) {
             const curBase = baseRef.current;
@@ -719,6 +738,21 @@ export function useArticleSync({
             return;
           }
           if (action.kind === "invalid-frontmatter") {
+            if (
+              isResend &&
+              action.parts.code !== "PAYLOAD_TOO_LARGE" &&
+              latestContent.current.frontmatterRaw !== snapshot.frontmatterRaw &&
+              !formatFrontmatterIssue(
+                articleType,
+                latestContent.current.frontmatterRaw,
+                remoteRef.current.frontmatterRaw,
+                isPublishedOnMainRef.current,
+              )
+            ) {
+              updateSyncBlock(null);
+              scheduleRemoteSave();
+              return;
+            }
             updateSyncBlock({ kind: "invalid-frontmatter", parts: action.parts });
             if (manual && action.parts.code !== "PAYLOAD_TOO_LARGE") {
               onFrontmatterIssue(
@@ -904,6 +938,9 @@ export function useArticleSync({
       return;
     }
 
+    clearTimeout(backoffTimer.current);
+    backoffTimer.current = undefined;
+    consecutiveFailuresRef.current = 0;
     updateSyncBlock(null);
     if (adoptContentOnRemote(outcome.content, nextRemote)) {
       scheduleRemoteSave();
@@ -1053,9 +1090,11 @@ export function useArticleSync({
     const asStored = resumeArticle(initialRemote, local);
     const conflictInProgress =
       storedConflict &&
-      local &&
-      storedConflict.remote.revision !== local.baseRevision &&
-      !differsFromRemote(storedConflict.local, asStored)
+      (!local
+        ? storedConflict.remote.revision === initialRemote.revision
+        : storedConflict.remote.revision !== local.baseRevision &&
+          (!differsFromRemote(storedConflict.local, asStored) ||
+            storedConflict.remote.revision === initialRemote.revision))
         ? storedConflict
         : undefined;
     if (storedConflict && !conflictInProgress) {
@@ -1067,13 +1106,36 @@ export function useArticleSync({
       merged,
       conflict: resumeConflict,
     } = conflictInProgress
-      ? { resumed: asStored, merged: false }
+      ? {
+          resumed: {
+            ...asStored,
+            body: conflictInProgress.local.body,
+            frontmatterRaw: conflictInProgress.local.frontmatterRaw,
+            hasUnsyncedChange: true,
+            ...(local
+              ? {}
+              : {
+                  baseRevision: "",
+                  baseBody: undefined,
+                  baseFrontmatterRaw: undefined,
+                }),
+          },
+          merged: false,
+        }
       : mergeOnResume(articleType, initialRemote, asStored, isPublishedOnMainRef.current);
 
     sendingRef.current = conflictInProgress ? null : (next.sending ?? null);
     sendingArticleIdRef.current = sendingRef.current ? targetId : null;
 
-    if (merged) {
+    if (conflictInProgress && (!local || differsFromRemote(conflictInProgress.local, asStored))) {
+      void enqueueRecordEdit(
+        targetId,
+        conflictInProgress.local,
+        conflictInProgress.remote,
+        next.baseRevision,
+        knownBase(next.baseBody, next.baseFrontmatterRaw),
+      );
+    } else if (merged) {
       void enqueueRecordEdit(targetId, next, initialRemote, initialRemote.revision);
     } else if (
       !conflictInProgress &&
@@ -1227,6 +1289,7 @@ export function useArticleSync({
       lockAbortRef.current?.abort();
       lockAbortRef.current = null;
       acquiringLockRef.current = false;
+      lockEpochRef.current += 1;
       lockHoldCountRef.current = 0;
       const held = heldLocksRef.current.get(articleId);
       const patchDone = inFlightRef.current ?? Promise.resolve();

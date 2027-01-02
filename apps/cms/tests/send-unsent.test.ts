@@ -1,7 +1,12 @@
 // @vitest-environment happy-dom
 import "fake-indexeddb/auto";
 import { describe, expect, it } from "vite-plus/test";
-import { clearPendingConflict, savePendingConflict, startConflict } from "@/lib/article-merge";
+import {
+  clearPendingConflict,
+  loadPendingConflict,
+  savePendingConflict,
+  startConflict,
+} from "@/lib/article-merge";
 import { sendUnsentArticle } from "@/lib/send-unsent";
 import { clearUnsyncedChange, loadUnsyncedChange, recordEdit } from "@/lib/unsynced-changes";
 import { createFakeClient, holdArticleLock, jsonErr, jsonOk, makeDoc } from "./editor-harness";
@@ -279,5 +284,31 @@ describe("sendUnsentArticle", () => {
         revision: "rev-2",
       },
     });
+  });
+
+  it("leaves a pending conflict untouched when no unsynced record exists", async () => {
+    const id = "blog/send-unsent-conflict-only.md";
+    await clearUnsyncedChange(id);
+    await clearPendingConflict(id);
+    const remote = makeDoc({ id, body: "リモート\n", revision: "rev-2" });
+    await savePendingConflict(
+      id,
+      startConflict({ body: "端末\n", frontmatterRaw: remote.frontmatterRaw }, remote, {
+        kind: "conflict",
+        reason: "hunks",
+        body: [{ kind: "conflict", base: "元\n", local: "端末\n", remote: "リモート\n" }],
+        frontmatter: [{ kind: "ok", text: remote.frontmatterRaw }],
+      }),
+    );
+    const { client, patchCalls } = createFakeClient(() => {
+      throw new Error("must not patch");
+    });
+
+    const result = await sendUnsentArticle(client, id);
+
+    expect(result).toBeNull();
+    expect(patchCalls).toHaveLength(0);
+    expect(await loadPendingConflict(id)).toBeDefined();
+    await clearPendingConflict(id);
   });
 });

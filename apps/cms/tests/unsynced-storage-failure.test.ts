@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { undo } from "@codemirror/commands";
 import type { AtomicCodeMirrorEditorHandle } from "@atomic-editor/editor";
 import { EditorView } from "@codemirror/view";
 import { act, createElement } from "react";
@@ -934,5 +935,61 @@ describe("when device storage fails", () => {
       () => alertText(host).includes("端末に保存できませんでした"),
       "conflict write failure warning",
     );
+  });
+
+  it("warns and queues a clean rewrite when clearing an undone edit fails on 503", async () => {
+    let answerPatch!: (res: Response) => void;
+    const { client, patchCalls } = createFakeClient(
+      () =>
+        new Promise<Response>((resolve) => {
+          answerPatch = resolve;
+        }),
+    );
+    const { view, host } = await openEditor({
+      client,
+      syncTimings: {
+        localSaveDelayMs: 20,
+        localSaveMaxWaitMs: 60,
+        remoteSaveDelayMs: 60_000,
+        backoffInitialMs: 60_000,
+      },
+    });
+
+    await act(async () => {
+      view.dispatch({ selection: { anchor: view.state.doc.length } });
+      typeText(view, "取り消す文字");
+    });
+    const saveBtn = () =>
+      [...host.querySelectorAll<HTMLButtonElement>("button")].find((b) =>
+        b.getAttribute("aria-label")?.startsWith("今すぐ保存"),
+      );
+    await waitFor(() => saveBtn() !== undefined, "save button");
+    await act(async () => saveBtn()!.click());
+    await waitFor(() => patchCalls.length === 1, "PATCH started");
+
+    await act(async () => {
+      undo(view);
+      await wait(10);
+    });
+    expect(view.state.doc.toString()).toBe("本文\n");
+
+    storage.deleteFails = true;
+    await act(async () => {
+      answerPatch(jsonErr(503, "UPSTREAM_UNAVAILABLE", "down"));
+    });
+    await waitFor(
+      () => alertText(host).includes("端末に保存できませんでした"),
+      "device-save warning after failed delete on undone 503",
+    );
+    expect(host.querySelector('[role="status"]')?.textContent ?? "").not.toMatch(/^保存済み/);
+    expect(storage.records.get("blog/a.md")?.body).toBe("本文\n取り消す文字");
+
+    storage.deleteFails = false;
+    await act(async () => {
+      window.dispatchEvent(new Event("pagehide"));
+      await wait(30);
+    });
+    expect(storage.records.get("blog/a.md")).toBeUndefined();
+    expect(alertText(host)).not.toContain("端末に保存できませんでした");
   });
 });

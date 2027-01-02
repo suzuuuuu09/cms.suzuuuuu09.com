@@ -197,6 +197,7 @@ export default function EditPage({
   const lastSyncStateRef = useRef<ArticleSyncState | null>(null);
   const skipNextLoadIdRef = useRef<string | null>(null);
   const savedCountRef = useRef(0);
+  const listGenerationRef = useRef(0);
   const pendingInitialListIdsRef = useRef<Set<string> | null>(null);
   const flushingUnsentRef = useRef(false);
 
@@ -390,11 +391,12 @@ export default function EditPage({
     updatePollNotice(null);
 
     const loadInitialList = async () => {
+      const generation = listGenerationRef.current;
       const savedIds = new Set<string>();
       pendingInitialListIdsRef.current = savedIds;
       try {
         const items = await listAllArticles(client);
-        if (cancelled) {
+        if (cancelled || listGenerationRef.current !== generation) {
           return;
         }
         setListError(null);
@@ -409,7 +411,7 @@ export default function EditPage({
           return merged;
         });
       } catch (error: unknown) {
-        if (!cancelled) {
+        if (!cancelled && listGenerationRef.current === generation) {
           setListError(describeThrownErrorParts(error));
         }
       } finally {
@@ -576,6 +578,8 @@ export default function EditPage({
             schedulePoll(pollIntervalMs);
             return;
           }
+          listGenerationRef.current += 1;
+          setListLoading(false);
           setListError(null);
           setArticles(nextArticles);
 
@@ -796,6 +800,8 @@ export default function EditPage({
     }
     try {
       const items = await listAllArticles(client);
+      listGenerationRef.current += 1;
+      setListLoading(false);
       setListError(null);
       setArticles(items);
     } catch (error: unknown) {

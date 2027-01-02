@@ -831,5 +831,74 @@ describe("EditPage common polling and selective refetch", () => {
     );
     act(() => search.dispatchEvent(new Event("input", { bubbles: true })));
     expect(host.querySelector('li a[href*="third.md"]')).not.toBeNull();
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(search, "");
+    act(() => search.dispatchEvent(new Event("input", { bubbles: true })));
+  });
+
+  it("ignores a slow initial article list that resolves after a newer poll list", async () => {
+    const backend = new FakeBackend();
+    const staleList = jsonOk(
+      [...backend.docs.values()].map(({ frontmatterRaw: _f, ref: _r, ...item }) => item),
+      { meta: { total: 2, nextCursor: null } },
+    );
+    let listCalls = 0;
+    let releaseFirstList: ((res: Response) => void) | null = null;
+    backend.syncStateOverride = () => {
+      if (backend.counts.syncState >= 2) {
+        backend.docs.set("blog/newer.md", makeDoc("blog/newer.md", "新しい記事\n", "rev-newer-1"));
+      }
+      return jsonOk(backend.getSyncState());
+    };
+    backend.listOverride = () => {
+      listCalls += 1;
+      if (listCalls === 1) {
+        return new Promise<Response>((resolve) => {
+          releaseFirstList = resolve;
+        });
+      }
+      const items = [...backend.docs.values()].map(
+        ({ frontmatterRaw: _f, ref: _r, ...item }) => item,
+      );
+      return jsonOk(items, { meta: { total: items.length, nextCursor: null } });
+    };
+
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    await act(async () => {
+      root.render(
+        createElement(EditPage, {
+          client: backend.createClient(),
+          initialArticleId: null,
+          pollIntervalMs: 40,
+        }),
+      );
+    });
+    cleanups.push(async () => {
+      await act(async () => root.unmount());
+      host.remove();
+      await wait(20);
+    });
+
+    for (let i = 0; i < 200 && !releaseFirstList; i += 1) {
+      await act(() => wait(10));
+    }
+    expect(releaseFirstList).not.toBeNull();
+
+    // Poll adds blog/newer.md on the 2nd sync-state response while the initial list is still in flight.
+    for (let i = 0; i < 200 && !host.querySelector('li a[href*="newer.md"]'); i += 1) {
+      await act(() => wait(10));
+    }
+    expect(host.querySelector('li a[href*="newer.md"]')).not.toBeNull();
+    expect(host.textContent ?? "").not.toContain("読み込み中");
+
+    // Now the stale initial list arrives and must not overwrite the newer list or hide it.
+    await act(async () => {
+      releaseFirstList?.(staleList);
+      await wait(40);
+    });
+
+    expect(host.querySelector('li a[href*="newer.md"]')).not.toBeNull();
+    expect(host.querySelectorAll('li a[href*="/edit?id="]').length).toBe(3);
   });
 });
