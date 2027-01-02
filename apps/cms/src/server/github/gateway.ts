@@ -35,6 +35,7 @@ export interface NewCommit {
   parentOid: string | null;
   message: string;
   files: Array<{ path: string; text: string | null }>;
+  date?: string;
 }
 
 export interface SyncStateRefs {

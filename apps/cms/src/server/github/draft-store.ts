@@ -149,6 +149,45 @@ export async function applyRefUpdates(
   }
 }
 
+export async function readLifecycleCommits(
+  gateway: GitHubGateway,
+  headOid: string,
+): Promise<CommitInfo[]> {
+  const loaded = new Map<string, CommitInfo>();
+  const chain: CommitInfo[] = [];
+  let page = 1;
+  let exhausted = false;
+  let lifecycleId: string | null = null;
+
+  for (let oid: string | undefined = headOid; oid !== undefined;) {
+    const commit = loaded.get(oid);
+    if (!commit) {
+      if (exhausted) {
+        break;
+      }
+      // REST orders by date, so a parent can sit on any later page.
+      const commits = await gateway.listCommits(headOid, page);
+      page += 1;
+      exhausted = commits.length === 0;
+      for (const item of commits) {
+        loaded.set(item.oid, item);
+      }
+      continue;
+    }
+
+    const commitLifecycle = lifecycleIdOf(commit.message);
+    if (chain.length === 0) {
+      lifecycleId = commitLifecycle;
+    } else if (commitLifecycle !== lifecycleId) {
+      break;
+    }
+    chain.push(commit);
+    oid = lifecycleId === null ? undefined : commit.parentOids[0];
+  }
+
+  return chain;
+}
+
 export function createGitHubDraftStore(
   gateway: GitHubGateway,
   options: GitHubDraftStoreOptions = {},
@@ -199,42 +238,6 @@ export function createGitHubDraftStore(
       files: [],
     });
     return { headOid: markerOid, lifecycleId: created };
-  }
-
-  async function lifecycleCommits(headOid: string): Promise<CommitInfo[]> {
-    const loaded = new Map<string, CommitInfo>();
-    const chain: CommitInfo[] = [];
-    let page = 1;
-    let exhausted = false;
-    let lifecycleId: string | null = null;
-
-    for (let oid: string | undefined = headOid; oid !== undefined;) {
-      const commit = loaded.get(oid);
-      if (!commit) {
-        if (exhausted) {
-          break;
-        }
-        // REST orders by date, so a parent can sit on any later page.
-        const commits = await gateway.listCommits(headOid, page);
-        page += 1;
-        exhausted = commits.length === 0;
-        for (const item of commits) {
-          loaded.set(item.oid, item);
-        }
-        continue;
-      }
-
-      const commitLifecycle = lifecycleIdOf(commit.message);
-      if (chain.length === 0) {
-        lifecycleId = commitLifecycle;
-      } else if (commitLifecycle !== lifecycleId) {
-        break;
-      }
-      chain.push(commit);
-      oid = lifecycleId === null ? undefined : commit.parentOids[0];
-    }
-
-    return chain;
   }
 
   return {
@@ -444,7 +447,7 @@ export function createGitHubDraftStore(
         throw versionNotFound(id);
       }
 
-      const commits = await lifecycleCommits(headOid);
+      const commits = await readLifecycleCommits(gateway, headOid);
       const oldest = commits.at(-1);
       if (oldest) {
         const [read] = await gateway.readFiles([{ commitOid: oldest.oid, path: id }]);

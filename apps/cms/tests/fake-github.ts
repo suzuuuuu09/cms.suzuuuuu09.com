@@ -1,6 +1,7 @@
 // In-memory stand-in for GitHubGateway. It reproduces only what the PoCs showed
 // GitHub doing: content-addressed blobs, conditional all-or-nothing updateRefs,
 // and a refusal that does not say why (ADR-055).
+import { createHash } from "node:crypto";
 import { validateArticleId } from "@cms/api-contract/schemas";
 import {
   type CommitInfo,
@@ -54,7 +55,8 @@ export class FakeGitHub implements GitHubGateway {
   private blobOid(text: string): string {
     let oid = this.blobOids.get(text);
     if (!oid) {
-      oid = `b${this.oid().slice(1)}`;
+      const bytes = Buffer.from(text, "utf8");
+      oid = createHash("sha1").update(`blob ${bytes.byteLength}\0`).update(bytes).digest("hex");
       this.blobOids.set(text, oid);
     }
     return oid;
@@ -62,8 +64,13 @@ export class FakeGitHub implements GitHubGateway {
 
   // Content-addressed like Git within one second: same parent, tree and message give the same
   // OID. Without this, a test could not notice a missing lifecycle commit (ADR-055).
-  private store(message: string, files: Map<string, string>, parentOid: string | null): string {
-    const key = JSON.stringify([parentOid, message, [...files].sort()]);
+  private store(
+    message: string,
+    files: Map<string, string>,
+    parentOid: string | null,
+    date?: string,
+  ): string {
+    const key = JSON.stringify([parentOid, message, [...files].sort(), date ?? null]);
     let oid = this.commitOids.get(key);
     if (!oid) {
       oid = this.oid();
@@ -73,7 +80,7 @@ export class FakeGitHub implements GitHubGateway {
         parentOid,
         message,
         files,
-        committedDate: new Date().toISOString(),
+        committedDate: date ?? new Date().toISOString(),
       });
     }
     return oid;
@@ -168,7 +175,7 @@ export class FakeGitHub implements GitHubGateway {
       }));
   }
 
-  async createCommit({ parentOid, message, files }: NewCommit) {
+  async createCommit({ parentOid, message, files, date }: NewCommit) {
     const next = new Map(parentOid === null ? [] : this.commit(parentOid).files);
     for (const file of files) {
       if (file.text === null) {
@@ -178,7 +185,7 @@ export class FakeGitHub implements GitHubGateway {
       }
     }
     this.createdCommits += 1;
-    return this.store(message, next, parentOid);
+    return this.store(message, next, parentOid, date);
   }
 
   async listRunsForCommit(commitSha: string): Promise<WorkflowRunInfo[] | null> {
@@ -203,6 +210,14 @@ export class FakeGitHub implements GitHubGateway {
     );
     if (!conditionsHold) {
       throw new GitHubError("rejected", "refused");
+    }
+
+    for (const update of updates) {
+      if (update.beforeOid !== ZERO_OID && update.afterOid !== ZERO_OID) {
+        if (!(await this.containsCommit(update.afterOid, update.beforeOid))) {
+          throw new GitHubError("rejected", "refused");
+        }
+      }
     }
 
     for (const update of updates) {
