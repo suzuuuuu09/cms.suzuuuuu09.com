@@ -520,6 +520,22 @@ export function createHttpGitHubGateway(
       });
     },
 
+    async readTextFile(commitOid, path) {
+      const what = "GET contents";
+      const response = await send(
+        `${API}${repoPath}/contents/${path.split("/").map(encodeURIComponent).join("/")}?ref=${commitOid}`,
+        { headers: { ...(await headers()), accept: "application/vnd.github.raw+json" } },
+        what,
+      );
+      if (response.status === 404) {
+        return null;
+      }
+      if (!response.ok) {
+        throw await errorFor(response, what);
+      }
+      return new TextDecoder("utf-8", { ignoreBOM: true }).decode(await response.arrayBuffer());
+    },
+
     async listCommits(headOid, page) {
       const commits = await rest<
         Array<{

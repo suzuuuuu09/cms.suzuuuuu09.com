@@ -50,7 +50,17 @@ async function answerAsEmptyGitHub(request: { url: string; text(): Promise<strin
   if (pathname.includes("/git/matching-refs/")) {
     return [];
   }
-  return (await request.text()).includes("refs/heads/main")
+  if (pathname.includes("/git/trees") || pathname.includes("/git/commits")) {
+    return { sha: "b", tree: { sha: "b" } };
+  }
+  const body = await request.text();
+  if (body.includes("updateRefs")) {
+    return { data: { updateRefs: { clientMutationId: null } } };
+  }
+  if (body.includes("{ id }")) {
+    return { data: { repository: { id: "repository" } } };
+  }
+  return body.includes("refs/heads/main")
     ? {
         data: {
           repository: { ref: { target: { oid: "a", committedDate: "2026-01-01T00:00:00Z" } } },
@@ -108,11 +118,16 @@ function encodeWriteBody(write: R2Write): string {
 async function startObservedWorker(
   bindings: Record<string, string> = CREDENTIALS,
   usageStatus = 200,
-  options: { withD1?: boolean; applySchema?: boolean } = {},
+  options: {
+    withD1?: boolean;
+    applySchema?: boolean;
+    isGitHubDown?: (request: { method: string; path: string }) => boolean;
+  } = {},
 ) {
-  const { withD1 = true, applySchema = withD1 } = options;
+  const { withD1 = true, applySchema = withD1, isGitHubDown = () => false } = options;
   await worker?.dispose();
   let outboundCalls = 0;
+  let backupUpdates = 0;
   const started = new Miniflare(
     convertV4MiniflareOptions({
       modules: true,
@@ -125,7 +140,17 @@ async function startObservedWorker(
       resourcePersistencePath: storageDir,
       outboundService: async (request) => {
         outboundCalls += 1;
-        if (new URL(request.url).pathname !== "/client/v4/graphql") {
+        const { pathname } = new URL(request.url);
+        if (pathname !== "/client/v4/graphql") {
+          if (isGitHubDown({ method: request.method, path: pathname })) {
+            return new WorkerResponse(null, { status: 503 });
+          }
+          if (pathname.endsWith("/git/ref/heads/backup/d1")) {
+            return new WorkerResponse(null, { status: 404 });
+          }
+          if ((await request.clone().text()).includes("refs/heads/backup/d1")) {
+            backupUpdates += 1;
+          }
           return WorkerResponse.json(await answerAsEmptyGitHub(request));
         }
         return WorkerResponse.json(EMPTY_BUCKET, { status: usageStatus });
@@ -156,9 +181,9 @@ async function startObservedWorker(
         | { action: "track"; key: string }
         | { action: "beginSweep"; limit: number }
         | { action: "finishSweep"; results: SweepResult[] }
-        | { action: "nextSweepAt" }
-        | { action: "countFinishedSweeps" }
-        | { action: "sweepSoon" }
+        | { action: "nextAlarmAt" }
+        | { action: "countFinishedAlarms" }
+        | { action: "runAlarmSoon" }
         | { action: "markUnusedSince"; key: string; unusedSince: number },
     ): Promise<T> => {
       const response = await started.dispatchFetch("http://localhost/public-copies", {
@@ -170,6 +195,7 @@ async function startObservedWorker(
     publicBucket: () => started.getR2Bucket("PUBLIC_ASSETS"),
     draftsDb: () => started.getD1Database("DRAFTS_DB"),
     outboundCalls: () => outboundCalls,
+    backupUpdates: () => backupUpdates,
   };
 }
 
@@ -284,17 +310,47 @@ describe("R2 write coordinator on workerd", () => {
 describe("the daily public copy sweep on workerd (ADR-110)", () => {
   type Client = Awaited<ReturnType<typeof startObservedWorker>>;
   const key = "assets/unused-1.webp";
-  const nextSweepAt = (client: Client) =>
-    client.publicCopies<number | null>({ action: "nextSweepAt" });
+  const nextAlarmAt = (client: Client) =>
+    client.publicCopies<number | null>({ action: "nextAlarmAt" });
 
-  async function waitForSweep(client: Client) {
+  async function waitForAlarms(client: Client, count: number) {
     await vi.waitFor(
       async () => {
-        expect(await client.publicCopies<number>({ action: "countFinishedSweeps" })).toBe(1);
+        expect(await client.publicCopies<number>({ action: "countFinishedAlarms" })).toBe(count);
       },
-      { timeout: 5000, interval: 50 },
+      { timeout: 15_000, interval: 50 },
     );
-    expect(await nextSweepAt(client)).toBe(nextPublicCopySweepAt(Date.now()));
+  }
+
+  const BACKUP_TEST_TIMEOUT_MS = 30_000;
+
+  async function waitForSweep(client: Client) {
+    await waitForAlarms(client, 1);
+    const backupAt = await nextAlarmAt(client);
+    expect(backupAt).toBeGreaterThan(Date.now());
+    expect(backupAt).toBeLessThanOrEqual(Date.now() + 10 * 60 * 1000);
+  }
+
+  async function runBackupAfterSweep(client: Client) {
+    await waitForSweep(client);
+    await client.publicCopies({ action: "runAlarmSoon" });
+    await waitForAlarms(client, 2);
+    expect(await nextAlarmAt(client)).toBe(nextPublicCopySweepAt(Date.now()));
+  }
+
+  async function keepDraftInD1(client: Client, mode: string) {
+    const db = await client.draftsDb();
+    await db.batch([
+      db.prepare(
+        `INSERT INTO versions (id, article_id, lifecycle_id, text, actor, created_at)
+VALUES ('${"a".repeat(40)}', 'blog/draft.md', '20270102T000000Z-abc123', 'body', 'web', '2027-01-02T00:00:00.000Z')`,
+      ),
+      db.prepare(
+        `INSERT INTO drafts (article_id, revision, text, lifecycle_id, updated_at, updated_by)
+VALUES ('blog/draft.md', 'v1:d:${"a".repeat(40)}', 'body', '20270102T000000Z-abc123', '2027-01-02T00:00:00.000Z', 'web')`,
+      ),
+      db.prepare("UPDATE store_state SET mode = ? WHERE id = 1").bind(mode),
+    ]);
   }
 
   async function trackUnusedCopy(client: Client) {
@@ -312,14 +368,14 @@ describe("the daily public copy sweep on workerd (ADR-110)", () => {
   it("is scheduled for 04:00 JST as soon as the coordinator is first used", async () => {
     const client = await startObservedWorker();
 
-    expect(await nextSweepAt(client)).toBe(nextPublicCopySweepAt(Date.now()));
+    expect(await nextAlarmAt(client)).toBe(nextPublicCopySweepAt(Date.now()));
   });
 
-  it("deletes a copy that stayed unused, then waits for the next day", async () => {
+  it("deletes a copy that stayed unused, then schedules the backup", async () => {
     const client = await startObservedWorker({ ...CREDENTIALS, ...GITHUB_ENV });
     const bucket = await trackUnusedCopy(client);
 
-    await client.publicCopies({ action: "sweepSoon" });
+    await client.publicCopies({ action: "runAlarmSoon" });
 
     await vi.waitFor(async () => expect(await bucket.head(key)).toBeNull(), { timeout: 5000 });
     await waitForSweep(client);
@@ -328,13 +384,13 @@ describe("the daily public copy sweep on workerd (ADR-110)", () => {
   it("still runs a sweep that came due while the coordinator was stopped", async () => {
     const before = await startObservedWorker({ ...CREDENTIALS, ...GITHUB_ENV });
     await trackUnusedCopy(before);
-    await before.publicCopies({ action: "sweepSoon" });
+    await before.publicCopies({ action: "runAlarmSoon" });
 
     const client = await startObservedWorker({ ...CREDENTIALS, ...GITHUB_ENV }, 200, {
       applySchema: false,
     });
     const bucket = await client.publicBucket();
-    await nextSweepAt(client);
+    await nextAlarmAt(client);
 
     await vi.waitFor(async () => expect(await bucket.head(key)).toBeNull(), { timeout: 5000 });
     await waitForSweep(client);
@@ -352,7 +408,7 @@ VALUES ('blog/draft.md', 'v1:d:${"a".repeat(40)}', '![[${key}]]\n', '20270102T00
       .run();
     const bucket = await trackUnusedCopy(client);
 
-    await client.publicCopies({ action: "sweepSoon" });
+    await client.publicCopies({ action: "runAlarmSoon" });
 
     await waitForSweep(client);
     expect(await bucket.head(key)).not.toBeNull();
@@ -364,7 +420,7 @@ VALUES ('blog/draft.md', 'v1:d:${"a".repeat(40)}', '![[${key}]]\n', '20270102T00
     await db.prepare("UPDATE store_state SET mode = 'd1' WHERE id = 1").run();
     const bucket = await trackUnusedCopy(client);
 
-    await client.publicCopies({ action: "sweepSoon" });
+    await client.publicCopies({ action: "runAlarmSoon" });
 
     await waitForSweep(client);
     expect(await bucket.head(key)).toBeNull();
@@ -376,7 +432,7 @@ VALUES ('blog/draft.md', 'v1:d:${"a".repeat(40)}', '![[${key}]]\n', '20270102T00
     await db.prepare("UPDATE store_state SET mode = 'frozen' WHERE id = 1").run();
     const bucket = await trackUnusedCopy(client);
 
-    await client.publicCopies({ action: "sweepSoon" });
+    await client.publicCopies({ action: "runAlarmSoon" });
 
     await waitForSweep(client);
     expect(await bucket.head(key)).not.toBeNull();
@@ -387,15 +443,16 @@ VALUES ('blog/draft.md', 'v1:d:${"a".repeat(40)}', '![[${key}]]\n', '20270102T00
       applySchema: false,
     });
     const bucketNoTable = await trackUnusedCopy(withoutTable);
-    await withoutTable.publicCopies({ action: "sweepSoon" });
+    await withoutTable.publicCopies({ action: "runAlarmSoon" });
     await waitForSweep(withoutTable);
     expect(await bucketNoTable.head(key)).not.toBeNull();
+    await runBackupAfterSweep(withoutTable);
 
     const withoutRow = await startObservedWorker({ ...CREDENTIALS, ...GITHUB_ENV });
     const db = await withoutRow.draftsDb();
     await db.prepare("DELETE FROM store_state").run();
     const bucketNoRow = await trackUnusedCopy(withoutRow);
-    await withoutRow.publicCopies({ action: "sweepSoon" });
+    await withoutRow.publicCopies({ action: "runAlarmSoon" });
     await waitForSweep(withoutRow);
     expect(await bucketNoRow.head(key)).not.toBeNull();
   });
@@ -406,7 +463,7 @@ VALUES ('blog/draft.md', 'v1:d:${"a".repeat(40)}', '![[${key}]]\n', '20270102T00
     });
     const bucket = await trackUnusedCopy(client);
 
-    await client.publicCopies({ action: "sweepSoon" });
+    await client.publicCopies({ action: "runAlarmSoon" });
 
     await waitForSweep(client);
     expect(await bucket.head(key)).not.toBeNull();
@@ -416,11 +473,81 @@ VALUES ('blog/draft.md', 'v1:d:${"a".repeat(40)}', '![[${key}]]\n', '20270102T00
     const client = await startObservedWorker();
     const bucket = await trackUnusedCopy(client);
 
-    await client.publicCopies({ action: "sweepSoon" });
+    await client.publicCopies({ action: "runAlarmSoon" });
 
     await waitForSweep(client);
     expect(await bucket.head(key)).not.toBeNull();
   });
+
+  it(
+    "backs up D1 after the sweep, then waits for the next day (ADR-125)",
+    async () => {
+      const client = await startObservedWorker({ ...CREDENTIALS, ...GITHUB_ENV });
+      await keepDraftInD1(client, "d1");
+
+      await client.publicCopies({ action: "runAlarmSoon" });
+      await runBackupAfterSweep(client);
+
+      expect(client.backupUpdates()).toBe(1);
+    },
+    BACKUP_TEST_TIMEOUT_MS,
+  );
+
+  it(
+    "still backs up D1 when the sweep fails",
+    async () => {
+      let isSweeping = true;
+      const client = await startObservedWorker({ ...CREDENTIALS, ...GITHUB_ENV }, 200, {
+        isGitHubDown: ({ path }) => path === "/graphql" && isSweeping,
+      });
+      await keepDraftInD1(client, "d1");
+      const bucket = await trackUnusedCopy(client);
+
+      await client.publicCopies({ action: "runAlarmSoon" });
+      await waitForSweep(client);
+      expect(await bucket.head(key)).not.toBeNull();
+      isSweeping = false;
+      await runBackupAfterSweep(client);
+
+      expect(client.backupUpdates()).toBe(1);
+    },
+    BACKUP_TEST_TIMEOUT_MS,
+  );
+
+  it(
+    "still sweeps the next day when the backup fails",
+    async () => {
+      const client = await startObservedWorker({ ...CREDENTIALS, ...GITHUB_ENV }, 200, {
+        isGitHubDown: ({ path }) => path.endsWith("/git/trees"),
+      });
+      await keepDraftInD1(client, "d1");
+      await client.publicCopies({ action: "runAlarmSoon" });
+      await runBackupAfterSweep(client);
+      expect(client.backupUpdates()).toBe(0);
+
+      const bucket = await trackUnusedCopy(client);
+      await client.publicCopies({ action: "runAlarmSoon" });
+      await waitForAlarms(client, 3);
+
+      expect(await bucket.head(key)).toBeNull();
+    },
+    BACKUP_TEST_TIMEOUT_MS,
+  );
+
+  it.each(["github", "frozen"])(
+    "asks GitHub for nothing at backup time in %s mode",
+    async (mode) => {
+      const client = await startObservedWorker({ ...CREDENTIALS, ...GITHUB_ENV });
+      await keepDraftInD1(client, mode);
+      await client.publicCopies({ action: "runAlarmSoon" });
+      await waitForSweep(client);
+      const callsBeforeBackup = client.outboundCalls();
+
+      await runBackupAfterSweep(client);
+
+      expect(client.outboundCalls()).toBe(callsBeforeBackup);
+    },
+  );
 });
 
 describe("the time of the next sweep", () => {

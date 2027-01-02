@@ -17,6 +17,7 @@ interface SentRequest {
   method: string;
   url: string;
   authorization: string | null;
+  accept: string | null;
   body: any;
   at: number;
 }
@@ -46,6 +47,7 @@ function connectAsApp(answer: Answer) {
         method: init?.method ?? "GET",
         url: String(input),
         authorization: new Headers(init?.headers).get("authorization"),
+        accept: new Headers(init?.headers).get("accept"),
         body: init?.body === undefined ? undefined : JSON.parse(String(init.body)),
         at: Date.now(),
       };
@@ -239,6 +241,32 @@ describe("signing in as the GitHub App", () => {
   function mainRefOnly({ url }: Pick<SentRequest, "url">) {
     return url.includes("/git/ref/") ? mainRef() : undefined;
   }
+});
+
+describe("reading a file of any size", () => {
+  const readNote = (answer: () => Response) => {
+    const { gateway, requests } = connectAsApp(({ url }) =>
+      url.includes("/contents/") ? answer() : undefined,
+    );
+    return { requests, read: () => gateway.readTextFile("commit-1", "versions/日本 語.md") };
+  };
+
+  it("returns the raw text of the path at that commit", async () => {
+    const { read, requests } = readNote(() => new Response("\ufeffline\r\n末尾"));
+
+    expect(await read()).toBe("\ufeffline\r\n末尾");
+    expect(requests.at(-1)?.url).toBe(
+      `${REPO}/contents/versions/${encodeURIComponent("日本 語.md")}?ref=commit-1`,
+    );
+    expect(requests.at(-1)?.accept).toBe("application/vnd.github.raw+json");
+  });
+
+  it("returns null only when the path is absent", async () => {
+    expect(await readNote(() => new Response(null, { status: 404 })).read()).toBeNull();
+    await expect(readNote(() => new Response(null, { status: 503 })).read()).rejects.toMatchObject({
+      kind: "unavailable",
+    });
+  });
 });
 
 describe("reading refs", () => {
@@ -732,6 +760,7 @@ describe("token config and commit date", () => {
           method: init?.method ?? "GET",
           url: String(input),
           authorization: new Headers(init?.headers).get("authorization"),
+          accept: new Headers(init?.headers).get("accept"),
           body: init?.body === undefined ? undefined : JSON.parse(String(init.body)),
           at: Date.now(),
         };
@@ -765,6 +794,7 @@ describe("token config and commit date", () => {
           method: init?.method ?? "GET",
           url: String(input),
           authorization: new Headers(init?.headers).get("authorization"),
+          accept: new Headers(init?.headers).get("accept"),
           body: init?.body === undefined ? undefined : JSON.parse(String(init.body)),
           at: Date.now(),
         };

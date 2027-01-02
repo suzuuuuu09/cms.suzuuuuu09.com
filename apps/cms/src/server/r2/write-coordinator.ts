@@ -20,6 +20,9 @@ import {
   type SweepResult,
 } from "./public-copies";
 
+const BACKUP_DUE_KEY = "d1-backup-due";
+const BACKUP_DELAY_MS = 10 * 60 * 1000;
+
 interface CoordinatorEnv {
   R2_USAGE_ACCOUNT_ID?: string;
   R2_USAGE_API_TOKEN?: string;
@@ -60,11 +63,26 @@ export class WriteCoordinatorObject extends DurableObject<CoordinatorEnv> {
   /**
    * A Cron Trigger would block the CI deploy (ADR-110). The next run is set first
    * and a failure is not rethrown, because alarm retries stop for good after a few
-   * failures.
+   * failures. The sweep and the D1 backup take turns, so that one being stopped by a
+   * Workers limit cannot take the other down with it (ADR-125).
    */
   async alarm(): Promise<void> {
-    await this.ctx.storage.setAlarm(nextPublicCopySweepAt(Date.now()));
+    const { storage } = this.ctx;
+    const isBackupDue = (await storage.get<boolean>(BACKUP_DUE_KEY)) === true;
+    const now = Date.now();
+    await Promise.all([
+      storage.put(BACKUP_DUE_KEY, !isBackupDue),
+      storage.setAlarm(isBackupDue ? nextPublicCopySweepAt(now) : now + BACKUP_DELAY_MS),
+    ]);
 
+    if (isBackupDue) {
+      await this.backUpD1();
+    } else {
+      await this.sweepPublicCopies();
+    }
+  }
+
+  private async sweepPublicCopies(): Promise<void> {
     try {
       // A static import would load the GitHub client and the YAML parser on every Worker start.
       const { runPublicCopySweep } = await import("./run-public-copy-sweep");
@@ -74,6 +92,15 @@ export class WriteCoordinatorObject extends DurableObject<CoordinatorEnv> {
       });
     } catch (error) {
       console.error("public-copy-sweep did not finish; it runs again tomorrow.", error);
+    }
+  }
+
+  private async backUpD1(): Promise<void> {
+    try {
+      const { runD1Backup } = await import("../d1/run-backup");
+      await runD1Backup(this.env as Record<string, unknown>);
+    } catch (error) {
+      console.error("d1-backup did not finish; it runs again tomorrow.", error);
     }
   }
 

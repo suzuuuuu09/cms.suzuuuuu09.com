@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import type { DraftsDatabase } from "@/server/d1/database";
 import { readStoreMode } from "@/server/d1/database";
-import { MigrationError, splitImportBatches } from "./migration";
+import { MigrationError, MODE_GUARD, splitImportBatches } from "./migration";
 
 const PAGE_SIZE = 10;
 export const TABLES = {
@@ -145,7 +145,7 @@ export async function restoreDump(
   for (const table of TABLE_NAMES) {
     const { columns } = TABLES[table];
     const values = columns.map((_, index) => `json_extract(?1, '$[${index}]')`).join(", ");
-    const sql = `INSERT INTO ${table} (${columns.join(", ")}) SELECT ${values}`;
+    const sql = `INSERT INTO ${table} (${columns.join(", ")}) SELECT ${values} WHERE ${MODE_GUARD}`;
     const statements = dump[table].map((row) => ({
       sql,
       params: [rowValues(table, row)],
@@ -153,7 +153,12 @@ export async function restoreDump(
     }));
 
     for (const batch of splitImportBatches(statements)) {
-      await db.batch(batch.map(({ params }) => db.prepare(sql).bind(...params)));
+      const results = await db.batch(batch.map(({ params }) => db.prepare(sql).bind(...params)));
+      if (results.length !== batch.length || results.some((result) => result.meta.changes !== 1)) {
+        throw new MigrationError(
+          "復元の途中でmodeが変わったか、書き込めなかったため止めました。このデータベースは使わないでください。",
+        );
+      }
       done += batch.length;
       onProgress?.(done, total);
     }

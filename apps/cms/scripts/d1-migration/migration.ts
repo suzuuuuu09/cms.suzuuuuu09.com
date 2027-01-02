@@ -38,7 +38,7 @@ const IMPORT_BATCH_MAX_BYTES = 1_000_000;
 const OVERSIZED_BYTES = 500_000;
 const CREATE_COMMIT_MAX_ATTEMPTS = 5;
 const DEFAULT_RETRY_AFTER_SECONDS = 60;
-const MODE_GUARD = "(SELECT mode FROM store_state WHERE id = 1) IN ('github', 'frozen')";
+export const MODE_GUARD = "(SELECT mode FROM store_state WHERE id = 1) IN ('github', 'frozen')";
 
 const pairSchema = z.tuple([z.string(), z.string()]);
 

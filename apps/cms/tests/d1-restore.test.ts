@@ -84,6 +84,24 @@ describe("restoring an exported D1 database", () => {
     );
   });
 
+  it("stops when mode becomes d1 during the restore and leaves no rows", async () => {
+    await d1.setMode("github");
+    const dump = readDump(DUMP);
+    const db = {
+      prepare: d1.db.prepare.bind(d1.db),
+      async batch<T>(statements: Parameters<typeof d1.db.batch>[0]) {
+        await d1.setMode("d1");
+        return d1.db.batch<T>(statements);
+      },
+    };
+
+    await expect(restoreDump(db, dump)).rejects.toThrow(
+      "復元の途中でmodeが変わったか、書き込めなかったため止めました。このデータベースは使わないでください。",
+    );
+
+    expect(await Promise.all(["versions", "drafts", "jobs"].map(rows))).toEqual([[], [], []]);
+  });
+
   it("reports a restored row that differs from the dump", async () => {
     await d1.setMode("github");
     const dump = readDump(DUMP);

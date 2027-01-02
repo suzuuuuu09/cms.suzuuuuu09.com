@@ -226,12 +226,14 @@ node apps/cms/scripts/d1-migration/run.mjs <操作> \
 | `verify-write-back` | 書き戻しの後の照合 | 一致したら一覧のファイル |
 | `export` | D1の全部の表を、1つのSQLファイルに書き出す | 新しいファイル |
 | `restore` | 書き出したSQLファイルを、空のD1へ復元する | 復元先のD1 |
+| `restore-backup` | 自動バックアップのブランチの内容を、空のD1へ復元する | 復元先のD1 |
 
-`export` と `restore` は、指定が違う。
+`export`・`restore`・`restore-backup` は、指定が違う。
 
 ```bash
 node apps/cms/scripts/d1-migration/run.mjs export --database <D1のID> --dump <リポジトリ外の新しいファイルの絶対パス>
 node apps/cms/scripts/d1-migration/run.mjs restore --database <空のD1のID> --dump <書き出したSQLファイル>
+node apps/cms/scripts/d1-migration/run.mjs restore-backup --database <空のD1のID> --backup <backup/d1 を取り出したフォルダ> [--allow-partial]
 ```
 
 - 指定に既定値はない。練習用と本番を取り違えないためである。一覧のファイルにも対象を記録し、違う対象では断る。照合と書き戻しは、一覧のファイルがなくても動く。ファイルをなくしても戻せるようにするためである。そのときは「一覧のファイルがないため、対象を確かめていません」と画面に出る。**出たら、`--manifest` のパスと、画面の対象が正しいかを確かめる。**
@@ -411,11 +413,15 @@ pnpm build
 
 ### 7日以内：自動バックアップを動かす
 
-無料プランのTime Travelは7日分しか残らない。それまでに、D1の下書きと履歴を1日1回、`portfolio-content` の専用ブランチへ書き出す。動き始めるまでは、手順8の書き出しを手動で1日1回行う。`mode` は `d1` のままでよい。毎回、新しいファイル名にする。
+コードは実装済み（[ADR-125](decisions/125-daily-d1-backup.md)）。`mode` を `d1` にすると、次の日本時間4:10ごろから1日1回、`portfolio-content` の `backup/d1` ブランチへ書き出す。ほかに有効にする操作はない。`github` と `frozen` の間は何も送らない。
 
-- 既存のDurable Objectのアラームから動かし、処理は `await import()` で読み込む。起動時に読み込むと、デプロイの起動確認で失敗したことがある。
-- バックアップが失敗しても、画像の掃除は止めない。逆も同じにする。
-- サイトの作り直しは `main` へのpushだけで動くので、専用ブランチへの書き出しでは動かない（2027-01-02 に `rebuild-portfolio.yml` で確認）。
+- 動かすには Durable Object のアラームが入っている必要がある。切り替えた日に、CMSで画像の一覧を一度開く。
+- 次の確認が済むまで、手順8の書き出し（`export`）を手動で1日1回続ける（`mode` は `d1` のままでよい。毎回、新しいファイル名にする）。本物のGitHubへの書き出しは、ここで初めて確かめることになる。
+- 作りと理由は[ADR-125](decisions/125-daily-d1-backup.md)にある。サイトの作り直しは `main` へのpushだけで動くので、専用ブランチへの書き出しでは動かない。
+
+1. 翌日の日本時間4:10より後に `gh api 'repos/suzuuuuu09/portfolio-content/commits?sha=backup/d1&per_page=1' --jq '.[0].commit.committer.date'` で、最新のコミットの日時を見る。UTCで表示されるので、日本時間4:10なら前日の19:10ごろと出る。なければ `cms-web` のログの `d1-backup` で始まる行を見る。
+2. [公開とデプロイの手順](deployment.md#バックアップから戻す)の手順1でリポジトリの外に取り出し、`jq '{created_at, pending, drafts: (.drafts | length), versions: (.versions | length)}' manifest.json` で `pending` が0か、件数が同じ日の `export` の表示と合うかを見る。間に保存や破棄があれば、その分だけ違う（記事名と本文は表示されない）。
+3. 新しい空のD1を作り、`restore-backup` で復元し、「復元完了（全件一致）」と出ることを確かめる。D1を作るのは利用者の承認を得てから。終わったら消す。
 
 **完了の条件**：専用ブランチに書き出され、その内容だけから、空のデータベースへ下書きと履歴を復元できる。
 
