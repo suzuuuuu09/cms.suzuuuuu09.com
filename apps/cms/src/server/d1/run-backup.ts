@@ -15,7 +15,7 @@ export async function runD1Backup(env: Record<string, unknown>): Promise<void> {
 
   const counts = `drafts=${summary.drafts} versions=${summary.versions} added=${summary.added} pending=${summary.pending}`;
   if (summary.pending > 0) {
-    console.error(`d1-backup is incomplete; the rest is saved tomorrow. ${counts}`);
+    console.error(`d1-backup saved only part of the snapshot. ${counts}`);
   } else {
     console.log(`d1-backup saved ${counts}`);
   }

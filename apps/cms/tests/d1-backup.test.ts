@@ -120,14 +120,15 @@ describe("backing up D1 drafts to GitHub", () => {
     await saveDraft("blog/closed.md", `${nearLimit}\n`);
     await discardDraft("blog/closed.md");
     await openDraft("blog/closed.md", "作り直した下書き");
+    await openDraft("blog/escapes.md", 'console.log("a\\nb")\r\n\0');
     const original = await readTables();
-    expect(original.drafts).toHaveLength(4);
-    expect(original.versions).toHaveLength(7);
+    expect(original.drafts).toHaveLength(5);
+    expect(original.versions).toHaveLength(8);
 
     const summary = await backUpDrafts(github, d1.db);
     await restoreIntoEmptyD1();
 
-    expect(summary).toEqual({ drafts: 4, versions: 7, added: 7, pending: 0 });
+    expect(summary).toEqual({ drafts: 5, versions: 8, added: 8, pending: 0 });
     expect(await readTables()).toEqual(original);
   });
 

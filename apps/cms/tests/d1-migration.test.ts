@@ -1169,6 +1169,45 @@ describe("d1 migration", () => {
     expect(await manifest.read()).toEqual(manifestBefore);
   });
 
+  it("still runs verification and write-back without a manifest, but reports that the target was not checked", async () => {
+    const { deps, ghHandlers } = setup({});
+    await ghHandlers.createArticle(web, { type: "blog", slug: "lost", body: "V1" });
+    await d1.setMode("frozen");
+    await importDrafts(deps);
+
+    let unchecked = 0;
+    const observed: MigrationDeps = {
+      ...deps,
+      onTargetUnchecked: () => {
+        unchecked += 1;
+      },
+    };
+
+    await verifyMigration(observed, { after: "import" });
+    await writeBack(observed);
+    expect(unchecked).toBe(0);
+
+    const withoutManifest = { ...observed, manifest: createMemoryManifest() };
+    expect((await verifyMigration(withoutManifest, { after: "import" })).matched).toBe(true);
+    expect(unchecked).toBe(1);
+
+    await writeBack(withoutManifest);
+    expect(unchecked).toBe(2);
+  });
+
+  it("refuses checkRefs while the manifest is from an unfinished import, even when refs are unchanged", async () => {
+    const manifest = createMemoryManifest();
+    const { deps, ghHandlers } = setup({}, { manifest });
+    await ghHandlers.createArticle(web, { type: "blog", slug: "half", body: "V1" });
+    await d1.setMode("frozen");
+    await importDrafts(deps);
+    expect((await checkRefs(deps)).matched).toBe(true);
+
+    manifest.value = { ...manifest.writes.at(-1)!, complete: false };
+
+    expect(await rejectionOf(checkRefs(deps))).toBeInstanceOf(MigrationError);
+  });
+
   it("reports mismatch when D1 has an extra history or its histories are in the wrong order", async () => {
     const { ghHandlers, d1Handlers, deps } = setup();
     for (const body of ["First", "Second"]) {

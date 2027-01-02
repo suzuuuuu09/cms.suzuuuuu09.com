@@ -276,7 +276,7 @@ Cloudflare の Workers & Pages > `cms-web` > Settings > Variables and Secrets �
      --database <空のD1のID> --backup <手順1の保存先>
    ```
 
-復元先の下書き・履歴・`jobs` が1行でもあるとき、`mode` が `d1` のとき、`pending` が0でないときは、何も変えずに断る。`pending` が0でなくても入っている分だけを戻す場合は、`--allow-partial` を付ける。
+`apps/cms/void.config.ts` にある本番のデータベース、復元先の下書き・履歴・`jobs` が1行でもあるとき、`mode` が `d1` のとき、`pending` が0でないときは、何も変えずに断る。`pending` が0でなくても入っている分だけを戻す場合は、`--allow-partial` を付ける。
 
 誤って消した後に書き出しが動いた場合は、手順1で `--depth 1` を付けずに取り出し、消す前の日時のコミットを `git checkout` してから復元する。
 

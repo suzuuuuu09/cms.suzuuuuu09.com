@@ -72,7 +72,7 @@ Accepted
 
 ### 戻し方
 
-`apps/cms/scripts/d1-migration/` の `restore-backup` で戻す。本文の blob OID を確かめてから、空のデータベースだけに書き、最後に全件を比べる。`pending` が0でなければ既定で断る。手順は[公開とデプロイの手順](../deployment.md#d1のバックアップ)に書く。
+`apps/cms/scripts/d1-migration/` の `restore-backup` で戻す。本文の blob OID を確かめてから、`restore` と同じ復元処理（`restoreDump`）で、本番以外の空のデータベースだけに書き、最後に全件を比べる。`pending` が0でなければ既定で断る。手順は[公開とデプロイの手順](../deployment.md#d1のバックアップ)に書く。
 
 ## Alternatives Considered
 
