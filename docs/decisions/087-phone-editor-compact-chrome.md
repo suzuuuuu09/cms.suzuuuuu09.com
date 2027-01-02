@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted（Decision 1 の上部の1行は [ADR-090](090-phone-editor-single-bar.md) Decision 1 で置き換え。「GitHub と一致」「GitHub 待ち」などの文言は画面にまだ残るが、下書きの保存先は [ADR-124](124-drafts-in-d1.md) でD1に変更）
+Accepted（Decision 1 の上部の1行は [ADR-090](090-phone-editor-single-bar.md) Decision 1 で置き換え。本文の「GitHub と一致」「GitHub 待ち」などは当時の文言。下書きの保存先は [ADR-124](124-drafts-in-d1.md) でD1に変更）
 
 ## Date
 
