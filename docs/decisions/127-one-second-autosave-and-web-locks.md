@@ -123,7 +123,7 @@ Miniflare（D1と同じ処理系）で今の保存のSQLを動かすと、1回�
 | D1の読み取り：1日500万行 | 10万行未満 | 2%未満 |
 | [Workersへの要求](https://developers.cloudflare.com/workers/platform/limits/)：1日10万回 | 約12,500回（10秒ごとの確認を含む） | 13% |
 | [GitHubのREST](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api)・[GraphQL](https://docs.github.com/en/graphql/overview/rate-limits-and-query-limits-for-the-graphql-api)：それぞれ1時間5,000 | REST約1,800・GraphQL約1,400（下の説明） | 36%・28% |
-| **D1の保存量：1つのデータベースで500MB** | **30KBの記事なら1日約290MB** | **2日で上限** |
+| D1の保存量：1つのデータベースで500MB | 30KBの記事なら、5分ごとの版で1日約3MB（大きく減らす直前と、保存ボタンや競合の解決の版は別に増える） | 1%未満 |
 
 GitHubへの要求は、保存のたびに `main` を読むことで増える。止まらずに打つ間は10秒に1回なので、1時間に360回である。最も多いのは、1秒余りの休みを挟みながら書き続ける場合である。次の保存は前の保存が終わってから1秒以上たたないと始まらず、本番の保存は1.5〜2.7秒かかる（2027-01-02、CLIの起動を含む）。保存は多くて1時間に1,400回、10秒ごとの確認を足すと、RESTは約1,800回（36%）になる。**1秒に1回の保存が1時間続くことはない。**
 
