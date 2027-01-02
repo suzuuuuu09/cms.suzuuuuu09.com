@@ -8,7 +8,7 @@ flowchart TD
     L[外部エージェント / CLI] --> A
     A --> C[CMS / Void / Cloudflare Workers]
     C --> DB[Cloudflare D1 / 下書きと履歴]
-    C --> G[GitHub: portfolio-content / 公開した記事と設定]
+    C --> G[GitHub: portfolio-content / main・cms/settings・backup/d1]
     DB -->|1日1回のバックアップ| G
     C --> D[非公開 R2 / 下書きの画像]
     C --> R[既存の公開 R2]
