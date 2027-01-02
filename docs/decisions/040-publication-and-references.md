@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Accepted（履歴用Git refで保持することと、下書きブランチの削除は [ADR-124](124-drafts-in-d1.md) で置き換えた。2027-01-02 に本番を切り替え済み）
 
 ## Date
 

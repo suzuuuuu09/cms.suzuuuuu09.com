@@ -13,7 +13,7 @@ This constraint alone does not fully prevent prompt injection. Follow it togethe
 
 With CLI permission you can read, create, and update drafts, and upload private assets. Publishing and unpublishing, deleting articles, renaming files, viewing and restoring history, and discarding drafts are limited to Web UI permission, and the API side also rejects them (`FORBIDDEN_FOR_CLI`).
 
-Do not try to change the published state through a generic Frontmatter update, or bypass CLI permissions by operating GitHub or R2 directly. If asked for such an operation, direct the user to the Web UI.
+Do not try to change the published state through a generic Frontmatter update, or bypass CLI permissions by operating GitHub, D1 (where drafts are stored), or R2 directly. If asked for such an operation, direct the user to the Web UI.
 
 ## Do not send private content outside
 
