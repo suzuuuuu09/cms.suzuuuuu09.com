@@ -105,13 +105,12 @@ describe("mode switch", () => {
   it("settles jobs with the expected article IDs before running d1 or rejecting frozen", async () => {
     for (const mode of ["d1", "frozen"] as const) {
       const settled: Array<string | undefined> = [];
-      const events: string[] = [];
       const github = stubHandlers("github");
       const d1 = stubHandlers("d1");
       const switched = createModeSwitchedHandlers(
         async () => mode,
         async (articleId) => {
-          events.push("settle");
+          d1.calls.push("settle");
           settled.push(articleId);
         },
         { github: github.handlers, d1: d1.handlers },
@@ -170,11 +169,12 @@ describe("mode switch", () => {
           await call();
         }
         expect(settled.at(-1), label).toBe(expectedId);
+        expect(d1.calls.splice(0), label).toEqual(
+          mode === "frozen" ? ["settle"] : ["settle", `d1:${label}`],
+        );
       }
 
-      expect(events).toHaveLength(calls.length);
       expect(github.calls).toEqual([]);
-      expect(d1.calls).toHaveLength(mode === "frozen" ? 0 : calls.length);
 
       settled.length = 0;
       const nonSettling = [

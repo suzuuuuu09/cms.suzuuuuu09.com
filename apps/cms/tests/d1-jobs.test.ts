@@ -532,19 +532,21 @@ VALUES (?, 'publish', ?, ?, ?, NULL, NULL, 'web', ?)`,
     const commitsBefore = github.createdCommits;
 
     const ops = [
-      handlers.updateArticle(web, { id: ARTICLE_ID, revision: draft.revision, body: "Next.\n" }),
-      handlers.restoreVersion(web, {
-        id: ARTICLE_ID,
-        revision: draft.revision,
-        commit: draft.revision.slice("v1:d:".length),
-      }),
-      handlers.discardDraft(web, { id: ARTICLE_ID, revision: draft.revision }),
-      handlers.publishArticle(web, { id: ARTICLE_ID, revision: draft.revision }),
-      handlers.deleteArticle(web, { id: ARTICLE_ID, revision: draft.revision }),
-      handlers.unpublishArticle(web, { id: ARTICLE_ID, revision: draft.revision }),
+      () =>
+        handlers.updateArticle(web, { id: ARTICLE_ID, revision: draft.revision, body: "Next.\n" }),
+      () =>
+        handlers.restoreVersion(web, {
+          id: ARTICLE_ID,
+          revision: draft.revision,
+          commit: draft.revision.slice("v1:d:".length),
+        }),
+      () => handlers.discardDraft(web, { id: ARTICLE_ID, revision: draft.revision }),
+      () => handlers.publishArticle(web, { id: ARTICLE_ID, revision: draft.revision }),
+      () => handlers.deleteArticle(web, { id: ARTICLE_ID, revision: draft.revision }),
+      () => handlers.unpublishArticle(web, { id: ARTICLE_ID, revision: draft.revision }),
     ];
     for (const op of ops) {
-      const error = await rejectionOf(op);
+      const error = await rejectionOf(op());
       expect(error.status).toBe(503);
       expect(error.code).toBe("UPSTREAM_UNAVAILABLE");
     }
