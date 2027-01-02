@@ -6,7 +6,7 @@ export const BACKUP_MANIFEST_PATH = "manifest.json";
 
 const backupVersionSchema = z.object({
   seq: z.number().int(),
-  id: z.string(),
+  id: z.string().regex(/^[0-9a-f]{40}$/),
   article_id: z.string(),
   lifecycle_id: z.string(),
   actor: z.string(),

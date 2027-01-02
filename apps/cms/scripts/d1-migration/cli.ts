@@ -30,7 +30,7 @@ type Command = (typeof VALID_COMMANDS)[number];
 
 const USAGE =
   "使い方: node apps/cms/scripts/d1-migration/run.mjs <import|verify-import|check-refs|write-back|verify-write-back> --database <D1のID> --repo <owner/name> --manifest <絶対パス>\n" +
-  "        node apps/cms/scripts/d1-migration/run.mjs restore-backup --database <空のD1のID> --backup <バックアップのブランチを取り出したフォルダ>";
+  "        node apps/cms/scripts/d1-migration/run.mjs restore-backup --database <空のD1のID> --backup <バックアップのブランチを取り出したフォルダ> [--allow-partial]";
 
 const REPO_ROOT = resolve(import.meta.dirname, "../../../..");
 
@@ -144,16 +144,20 @@ function printCounts(
   );
 }
 
-async function restoreFromBackup(databaseId: string, backupDir: string) {
+async function restoreFromBackup(databaseId: string, backupDir: string, allowPartial: boolean) {
   const backup = readBackup(backupDir);
   const db = createCfDatabase(createCfExecutor(findCfBinary(), databaseId));
   console.log(`復元先: データベース=${databaseId} バックアップの日時=${backup.createdAt}`);
 
-  await restoreBackup(db, backup, (done, total) => {
+  await restoreBackup(db, backup, { allowPartial }, (done, total) => {
     console.log(`進捗: ${done}/${total}`);
   });
+  const label =
+    backup.pending === 0
+      ? "復元完了（全件一致）"
+      : "一部だけ復元しました（バックアップにある分は一致）";
   console.log(
-    `復元完了（全件一致）: 下書き=${backup.drafts.length} 版=${backup.versions.length} バックアップに入っていなかった件数=${backup.pending}`,
+    `${label}: 下書き=${backup.drafts.length} 版=${backup.versions.length} バックアップに入っていなかった件数=${backup.pending}`,
   );
 }
 
@@ -172,6 +176,7 @@ async function main() {
         repo: { type: "string" },
         manifest: { type: "string" },
         backup: { type: "string" },
+        "allow-partial": { type: "boolean" },
       },
     });
   } catch {
@@ -181,17 +186,23 @@ async function main() {
   const command = parsed.positionals[0];
   const databaseId = parsed.values.database;
   const backupDir = parsed.values.backup;
-
-  if (command === "restore-backup") {
-    if (parsed.positionals.length !== 1 || !databaseId || !backupDir) {
-      failUsage();
-    }
-    await restoreFromBackup(databaseId, backupDir);
-    return;
-  }
-
   const repoRaw = parsed.values.repo;
   const manifestPath = parsed.values.manifest;
+  const allowPartial = parsed.values["allow-partial"] ?? false;
+
+  if (command === "restore-backup") {
+    if (
+      parsed.positionals.length !== 1 ||
+      !databaseId ||
+      !backupDir ||
+      repoRaw !== undefined ||
+      manifestPath !== undefined
+    ) {
+      failUsage();
+    }
+    await restoreFromBackup(databaseId, backupDir, allowPartial);
+    return;
+  }
 
   if (
     parsed.positionals.length !== 1 ||
@@ -200,7 +211,8 @@ async function main() {
     !databaseId ||
     !repoRaw ||
     !manifestPath ||
-    backupDir
+    backupDir ||
+    parsed.values["allow-partial"] !== undefined
   ) {
     failUsage();
   }

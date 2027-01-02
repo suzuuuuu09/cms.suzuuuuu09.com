@@ -533,7 +533,7 @@ export function createHttpGitHubGateway(
       if (!response.ok) {
         throw await errorFor(response, what);
       }
-      return response.text();
+      return new TextDecoder("utf-8", { ignoreBOM: true }).decode(await response.arrayBuffer());
     },
 
     async listCommits(headOid, page) {

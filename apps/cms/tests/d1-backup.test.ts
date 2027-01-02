@@ -68,7 +68,7 @@ function backedUpManifest(): BackupManifest {
 async function restoreIntoEmptyD1(dir = checkOutBackup()) {
   await d1.reset();
   await d1.setMode("github");
-  await restoreBackup(d1.db, readBackup(dir));
+  await restoreBackup(d1.db, readBackup(dir), { allowPartial: false });
 }
 
 /** Fails the test if anything at all is asked of GitHub. */
@@ -287,11 +287,73 @@ describe("restoring a backup", () => {
     const backup = readBackup(checkOutBackup());
     const original = await readTables();
 
-    await expect(restoreBackup(d1.db, backup)).rejects.toThrow("modeがd1");
+    await expect(restoreBackup(d1.db, backup, { allowPartial: false })).rejects.toThrow("modeがd1");
     await d1.setMode("frozen");
-    await expect(restoreBackup(d1.db, backup)).rejects.toThrow("空ではありません");
+    await expect(restoreBackup(d1.db, backup, { allowPartial: false })).rejects.toThrow(
+      "空ではありません",
+    );
 
     expect(await readTables()).toEqual(original);
+  });
+
+  it("refuses a partial backup by default, leaving D1 empty", async () => {
+    await openDraft("blog/a.md", "v1");
+    await openDraft("blog/undone.md", "stale");
+    const undone = (await store().readAll()).find((draft) => draft.id === "blog/undone.md")!;
+    const db = runBeforeTextsAreRead(async () => {
+      await store().undoOpen(undone.id, undone.revision);
+    });
+    const summary = await backUpDrafts(github, db);
+    expect(summary?.pending).toBe(2);
+    const backup = readBackup(checkOutBackup());
+    await d1.reset();
+    await d1.setMode("github");
+
+    await expect(restoreBackup(d1.db, backup, { allowPartial: false })).rejects.toThrow(
+      "バックアップに入っていない下書きか版が2件あります。入っている分だけを戻すには --allow-partial を付けてください。何も変更していません。",
+    );
+
+    expect(await readTables()).toEqual({ drafts: [], versions: [] });
+  });
+
+  it("restores what a partial backup holds when allowed", async () => {
+    await openDraft("blog/a.md", "v1");
+    await openDraft("blog/undone.md", "stale");
+    const undone = (await store().readAll()).find((draft) => draft.id === "blog/undone.md")!;
+    const db = runBeforeTextsAreRead(async () => {
+      await store().undoOpen(undone.id, undone.revision);
+    });
+    const summary = await backUpDrafts(github, db);
+    expect(summary?.pending).toBe(2);
+    const expected = await readTables();
+    const backup = readBackup(checkOutBackup());
+    await d1.reset();
+    await d1.setMode("github");
+
+    await restoreBackup(d1.db, backup, { allowPartial: true });
+
+    expect(await readTables()).toEqual(expected);
+  });
+
+  it("stops when mode becomes d1 during the restore", async () => {
+    await openDraft("blog/a.md", "v1");
+    await backUpDrafts(github, d1.db);
+    const backup = readBackup(checkOutBackup());
+    await d1.reset();
+    await d1.setMode("github");
+    const db: DraftsDatabase = {
+      prepare: (query) => d1.db.prepare(query),
+      async batch(statements) {
+        await d1.setMode("d1");
+        return d1.db.batch(statements);
+      },
+    };
+
+    await expect(restoreBackup(db, backup, { allowPartial: false })).rejects.toThrow(
+      "復元の途中でmodeが変わったか、書き込めなかったため止めました。このデータベースは使わないでください。",
+    );
+
+    expect(await readTables()).toEqual({ drafts: [], versions: [] });
   });
 
   it("refuses a text that changed after it was backed up", async () => {
@@ -302,5 +364,16 @@ describe("restoring a backup", () => {
     writeFileSync(join(dir, "versions/blog/a.md", `${version!.id}.md`), "line\n");
 
     expect(() => readBackup(dir)).toThrow("変わっています");
+  });
+
+  it("refuses a manifest whose version id is not a commit hash", async () => {
+    await openDraft("blog/a.md", "v1");
+    await backUpDrafts(github, d1.db);
+    const dir = checkOutBackup();
+    const manifest = backedUpManifest();
+    manifest.versions[0]!.id = "../../x";
+    writeFileSync(join(dir, "manifest.json"), JSON.stringify(manifest));
+
+    expect(() => readBackup(dir)).toThrow("読み取れませんでした");
   });
 });

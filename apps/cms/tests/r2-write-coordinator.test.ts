@@ -371,7 +371,7 @@ VALUES ('blog/draft.md', 'v1:d:${"a".repeat(40)}', 'body', '20270102T000000Z-abc
     expect(await nextAlarmAt(client)).toBe(nextPublicCopySweepAt(Date.now()));
   });
 
-  it("deletes a copy that stayed unused, then waits for the next day", async () => {
+  it("deletes a copy that stayed unused, then schedules the backup", async () => {
     const client = await startObservedWorker({ ...CREDENTIALS, ...GITHUB_ENV });
     const bucket = await trackUnusedCopy(client);
 

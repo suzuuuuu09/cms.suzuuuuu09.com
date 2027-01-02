@@ -23,8 +23,8 @@ Accepted
 
 | 制限（無料プラン） | 値 | 出典 |
 | --- | --- | --- |
-| 1回の起動で送れるサブリクエスト | 50。Cloudflareのサービス宛ては1,000とあるが、D1がどちらに入るかは書かれていない | [Workers](https://developers.cloudflare.com/workers/platform/limits/) |
-| メモリ | 128MB | 同上 |
+| 1回の起動で送れるサブリクエスト | 50（外部向け）。D1は別枠で1回の起動に1,000回まで（`batch()` は1回と数える） | [Workers](https://developers.cloudflare.com/workers/platform/limits/) / [D1](https://developers.cloudflare.com/d1/platform/limits/) |
+| メモリ | 128MB | [Workers](https://developers.cloudflare.com/workers/platform/limits/) |
 | アラーム1回の時間 | 15分 | 同上 |
 | Durable Object のCPU時間 | 既定で30秒。無料プランの10ミリ秒が当てはまるかは明記されていない | [Durable Objects](https://developers.cloudflare.com/durable-objects/platform/limits/) |
 | D1の問い合わせの結果 | 1回50MB | [D1](https://developers.cloudflare.com/d1/platform/limits/) |
@@ -61,7 +61,7 @@ Accepted
 
 ### 1回に送る量
 
-- 1コミットに本文2MB・500件まで、1回の起動で本文のコミットは9つ（約18MB）までとする。1コミットにGitHubへの要求が3回要るので、D1の問い合わせを数えても50に収まる。
+- 1コミットに本文2MB・500件まで、1回の起動で本文のコミットは9つ（約18MB）までとする。1コミットにGitHubへの要求が3回要る。実測の最大はGitHubへ36回、D1へ22回で、それぞれの枠（50回・1,000回）に収まる。
 - 超えた分は翌日に続ける。今の下書きの版を先に送り、古い履歴を後に回す。
 
 ### 動かし方
@@ -72,7 +72,7 @@ Accepted
 
 ### 戻し方
 
-`apps/cms/scripts/d1-migration/` の `restore-backup` で戻す。本文の blob OID を確かめてから、空のデータベースだけに書き、最後に全件を比べる。手順は[公開とデプロイの手順](../deployment.md#d1のバックアップ)に書く。
+`apps/cms/scripts/d1-migration/` の `restore-backup` で戻す。本文の blob OID を確かめてから、空のデータベースだけに書き、最後に全件を比べる。`pending` が0でなければ既定で断る。手順は[公開とデプロイの手順](../deployment.md#d1のバックアップ)に書く。
 
 ## Alternatives Considered
 

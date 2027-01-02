@@ -10,7 +10,7 @@ import {
 } from "@/server/d1/backup-format";
 import { type DraftsDatabase, readStoreMode } from "@/server/d1/database";
 import { DRAFT_REVISION_PREFIX } from "@/server/draft-store";
-import { gitBlobOid, MigrationError, splitImportBatches } from "./migration";
+import { gitBlobOid, MigrationError, MODE_GUARD, splitImportBatches } from "./migration";
 
 const PAGE_SIZE = 10;
 
@@ -111,15 +111,21 @@ async function assertEmptyTarget(db: DraftsDatabase): Promise<void> {
 export async function restoreBackup(
   db: DraftsDatabase,
   backup: Backup,
+  options: { allowPartial: boolean },
   onProgress?: (done: number, total: number) => void,
 ): Promise<void> {
+  if (backup.pending > 0 && !options.allowPartial) {
+    throw new MigrationError(
+      `バックアップに入っていない下書きか版が${backup.pending}件あります。入っている分だけを戻すには --allow-partial を付けてください。何も変更していません。`,
+    );
+  }
   await assertEmptyTarget(db);
 
   const total = backup.versions.length + backup.drafts.length;
   let done = 0;
   for (const { name, columns } of TABLES) {
     const values = columns.map((_, index) => `json_extract(?1, '$[${index}]')`).join(", ");
-    const sql = `INSERT INTO ${name} (${columns.join(", ")}) SELECT ${values}`;
+    const sql = `INSERT INTO ${name} (${columns.join(", ")}) SELECT ${values} WHERE ${MODE_GUARD}`;
     const inserts = backup[name].map((row) => ({
       sql,
       params: [rowValues(columns, row)],
@@ -127,7 +133,14 @@ export async function restoreBackup(
     }));
 
     for (const batch of splitImportBatches(inserts)) {
-      await db.batch(batch.map((insert) => db.prepare(insert.sql).bind(...insert.params)));
+      const results = await db.batch(
+        batch.map((insert) => db.prepare(insert.sql).bind(...insert.params)),
+      );
+      if (results.length !== batch.length || results.some((result) => result.meta.changes !== 1)) {
+        throw new MigrationError(
+          "復元の途中でmodeが変わったか、書き込めなかったため止めました。このデータベースは使わないでください。",
+        );
+      }
       done += batch.length;
       onProgress?.(done, total);
     }

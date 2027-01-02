@@ -17,6 +17,7 @@ interface SentRequest {
   method: string;
   url: string;
   authorization: string | null;
+  accept: string | null;
   body: any;
   at: number;
 }
@@ -46,6 +47,7 @@ function connectAsApp(answer: Answer) {
         method: init?.method ?? "GET",
         url: String(input),
         authorization: new Headers(init?.headers).get("authorization"),
+        accept: new Headers(init?.headers).get("accept"),
         body: init?.body === undefined ? undefined : JSON.parse(String(init.body)),
         at: Date.now(),
       };
@@ -250,12 +252,13 @@ describe("reading a file of any size", () => {
   };
 
   it("returns the raw text of the path at that commit", async () => {
-    const { read, requests } = readNote(() => new Response("line\r\n末尾"));
+    const { read, requests } = readNote(() => new Response("\ufeffline\r\n末尾"));
 
-    expect(await read()).toBe("line\r\n末尾");
+    expect(await read()).toBe("\ufeffline\r\n末尾");
     expect(requests.at(-1)?.url).toBe(
       `${REPO}/contents/versions/${encodeURIComponent("日本 語.md")}?ref=commit-1`,
     );
+    expect(requests.at(-1)?.accept).toBe("application/vnd.github.raw+json");
   });
 
   it("returns null only when the path is absent", async () => {
@@ -757,6 +760,7 @@ describe("token config and commit date", () => {
           method: init?.method ?? "GET",
           url: String(input),
           authorization: new Headers(init?.headers).get("authorization"),
+          accept: new Headers(init?.headers).get("accept"),
           body: init?.body === undefined ? undefined : JSON.parse(String(init.body)),
           at: Date.now(),
         };
@@ -790,6 +794,7 @@ describe("token config and commit date", () => {
           method: init?.method ?? "GET",
           url: String(input),
           authorization: new Headers(init?.headers).get("authorization"),
+          accept: new Headers(init?.headers).get("accept"),
           body: init?.body === undefined ? undefined : JSON.parse(String(init.body)),
           at: Date.now(),
         };
