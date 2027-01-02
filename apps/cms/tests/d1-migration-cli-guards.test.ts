@@ -46,6 +46,7 @@ describe("assertOutsideRepo", () => {
       join(repo, "m.json"),
       join(repo, "docs", "m.json"),
       join(root, "link-into-repo", "m.json"),
+      `${join(root, "outside", "m.json")}/`,
     ];
 
     for (const path of refused) {
