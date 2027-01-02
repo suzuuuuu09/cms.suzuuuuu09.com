@@ -16,6 +16,7 @@ import {
   verifyMigration,
   writeBack,
 } from "./migration";
+import { readDump, restoreDump } from "./restore";
 
 const VALID_COMMANDS = [
   "import",
@@ -28,7 +29,8 @@ const VALID_COMMANDS = [
 type Command = (typeof VALID_COMMANDS)[number];
 
 const USAGE =
-  "使い方: node apps/cms/scripts/d1-migration/run.mjs <import|verify-import|check-refs|write-back|verify-write-back> --database <D1のID> --repo <owner/name> --manifest <絶対パス>";
+  "使い方: node apps/cms/scripts/d1-migration/run.mjs <import|verify-import|check-refs|write-back|verify-write-back> --database <D1のID> --repo <owner/name> --manifest <絶対パス>\n" +
+  "        node apps/cms/scripts/d1-migration/run.mjs restore --database <空のD1のID> --dump <書き出したSQLファイル>";
 
 const REPO_ROOT = resolve(import.meta.dirname, "../../../..");
 
@@ -142,6 +144,26 @@ function printCounts(
   );
 }
 
+async function restore(databaseId: string, dumpPath: string) {
+  let sql: string;
+  try {
+    sql = readFileSync(dumpPath, "utf8");
+  } catch {
+    throw new MigrationError("書き出したファイルを読み取れませんでした。");
+  }
+
+  const dump = readDump(sql);
+  const db = createCfDatabase(createCfExecutor(findCfBinary(), databaseId));
+  console.log(`復元先: データベース=${databaseId}`);
+
+  const result = await restoreDump(db, dump, (done, total) => {
+    console.log(`進捗: ${done}/${total}`);
+  });
+  console.log(
+    `復元完了（全件一致）: 版=${result.versions} 下書き=${result.drafts} jobs=${result.jobs}`,
+  );
+}
+
 async function main() {
   process.on("SIGHUP", () => process.exit(129));
   process.on("SIGINT", () => process.exit(130));
@@ -156,6 +178,7 @@ async function main() {
         database: { type: "string" },
         repo: { type: "string" },
         manifest: { type: "string" },
+        dump: { type: "string" },
       },
     });
   } catch {
@@ -164,6 +187,16 @@ async function main() {
 
   const command = parsed.positionals[0];
   const databaseId = parsed.values.database;
+  const dumpPath = parsed.values.dump;
+
+  if (command === "restore") {
+    if (parsed.positionals.length !== 1 || !databaseId || !dumpPath) {
+      failUsage();
+    }
+    await restore(databaseId, dumpPath);
+    return;
+  }
+
   const repoRaw = parsed.values.repo;
   const manifestPath = parsed.values.manifest;
 
@@ -173,7 +206,8 @@ async function main() {
     !isCommand(command) ||
     !databaseId ||
     !repoRaw ||
-    !manifestPath
+    !manifestPath ||
+    dumpPath
   ) {
     failUsage();
   }
@@ -201,6 +235,11 @@ async function main() {
     },
     onWait(seconds: number) {
       console.log(`GitHubの制限または障害のため、${seconds}秒待ってからやり直します。`);
+    },
+    onTargetUnchecked() {
+      console.log(
+        "注意: 一覧のファイルがないため、対象を確かめていません。上のリポジトリとデータベースが正しいか確かめてください。",
+      );
     },
   };
 

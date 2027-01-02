@@ -75,6 +75,7 @@ export interface MigrationDeps {
   sleep?: (ms: number) => Promise<void>;
   onProgress?: (done: number, total: number) => void;
   onWait?: (seconds: number) => void;
+  onTargetUnchecked?: () => void;
 }
 
 export interface SideCounts {
@@ -605,6 +606,15 @@ async function readManifestChecked(
   return parsed.data;
 }
 
+async function checkManifestTarget(
+  deps: Pick<MigrationDeps, "manifest" | "databaseId" | "repository" | "onTargetUnchecked">,
+): Promise<void> {
+  const manifest = await readManifestChecked(deps);
+  if (manifest === null) {
+    deps.onTargetUnchecked?.();
+  }
+}
+
 function splitImportBatches(statements: InsertStatement[]): InsertStatement[][] {
   const batches: InsertStatement[][] = [];
   let current: InsertStatement[] = [];
@@ -809,7 +819,7 @@ export async function verifyMigration(
   deps: MigrationDeps,
   options: { after: "import" | "write-back" },
 ): Promise<VerifyResult> {
-  await readManifestChecked(deps);
+  await checkManifestTarget(deps);
 
   const [githubState, d1State] = await Promise.all([
     readGitHubState(deps.github),
@@ -969,7 +979,7 @@ async function createCommitWithRetry(
 export async function writeBack(deps: MigrationDeps): Promise<WriteBackSummary> {
   const sleep = deps.sleep ?? ((ms: number) => new Promise((resolve) => setTimeout(resolve, ms)));
 
-  await readManifestChecked(deps);
+  await checkManifestTarget(deps);
   await assertFrozenAndNoJobs(deps.db);
 
   const [d1State, githubState] = await Promise.all([
