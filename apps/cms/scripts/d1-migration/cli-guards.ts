@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, linkSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, isAbsolute, join, relative } from "node:path";
+import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import { CmsApiHttpError } from "@cms/api-contract/schemas";
 import { GitHubError } from "@/server/github/gateway";
 import { MigrationError } from "./migration";
@@ -8,6 +8,10 @@ import { MigrationError } from "./migration";
 export function assertOutsideRepo(path: string, repoRoot: string, option = "--manifest"): string {
   if (!isAbsolute(path)) {
     throw new MigrationError(`${option} には絶対パスを指定してください。`);
+  }
+
+  if (path.endsWith("/") || path.endsWith(sep)) {
+    throw new MigrationError(`${option} にはファイル名まで指定してください。`);
   }
 
   const parentDir = dirname(path);
