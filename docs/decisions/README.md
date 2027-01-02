@@ -11,7 +11,7 @@
 | [037](037-platform-and-scope.md) | 対象範囲・技術スタック・費用 | Accepted |
 | [038](038-authentication-and-security.md) | 認証・API権限・秘密情報管理 | Accepted |
 | [039](039-draft-sync-and-conflicts.md) | 自動保存・競合解決（下書きをGitHubに置くことはADR-124で置き換え） | Accepted |
-| [040](040-publication-and-references.md) | 公開ライフサイクル・内部リンク整合性 | Accepted |
+| [040](040-publication-and-references.md) | 公開ライフサイクル・内部リンク整合性（履歴refと下書きブランチの扱いはADR-124で置き換え） | Accepted |
 | [041](041-media-storage-and-conversion.md) | R2・画像動画変換・アップロード | Accepted |
 | [042](042-shared-package-and-preview.md) | 共通パッケージ・公開前プレビュー | Accepted |
 | [043](043-editor-and-responsive-ui.md) | Markdown編集・レスポンシブUI・編集支援 | Accepted |

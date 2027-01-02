@@ -52,7 +52,7 @@ The exit code is 0 even when a check fails, so read `ok`.
 - `FILTER_UNSUPPORTED`: the server does not support `--has-draft` yet. Retry after the CMS is deployed.
 - `OUTPUT_UNWRITABLE`: the body could not be written to `--output`. An existing file is never overwritten; give a new file name in a writable directory.
 - `UPSTREAM_UNAVAILABLE` (503): the draft storage or GitHub is unavailable, or the article is still being published or deleted. Wait a few minutes, get the article again, then redo the write if it was not saved.
-- `PAYLOAD_TOO_LARGE`: with 422, the article exceeds 500 KB (500,000 UTF-8 bytes, Frontmatter and body together), so shorten or split it. Otherwise the image is too large. See `cms docs show image`.
+- `PAYLOAD_TOO_LARGE`: from `article create` or `article update`, the article exceeds 500 KB (500,000 UTF-8 bytes, Frontmatter and body together), so shorten or split it. From `image upload`, the image is too large. See `cms docs show image`.
 - `BUN_REQUIRED` / `IMAGE_UNREADABLE` / `SETTINGS_UNSUPPORTED`: image upload errors. See `cms docs show image`.
 - `TEXTLINT_UNAVAILABLE` / `TEXTLINT_FAILED`: the textlint worker for linting was not found, or linting failed. Rerun `pnpm --filter @cms/cli install:local`. See `cms docs show article`.
 - `NETWORK_ERROR` / `TIMEOUT`: check the connection, and that `CMS_API_URL` is correct.

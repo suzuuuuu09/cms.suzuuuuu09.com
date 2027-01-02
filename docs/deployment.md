@@ -286,7 +286,7 @@ Cloudflare の Workers & Pages > `cms-web` > Settings > Variables and Secrets �
 
 - **自動デプロイを止める**：`DEPLOY_ENABLED` を `false` にする。公開中の CMS は止まらない。
 - **下書きの保存先をGitHubへ戻す**：D1の `mode` だけを `github` に変えない。GitHubには切り替え前の古い下書きしかない。[GitHubへ戻す手順](d1-migration.md#githubへ戻す手順)に従い、利用者の承認を得る。
-- **前の版に戻す**：D1に対応する前の版（2027-01-02 の #186 より前）へは戻さない。GitHubに残る古い下書きを読むためである。`apps/cms` で `pnpm exec void project rollback` を実行する。戻した版の `workers/message` に `"preserve":true` がなければ、次の自動デプロイは `10084` で失敗する。そのときは「ドメイン設定を引き継ぐ状態に戻す」を行う。
+- **前の版に戻す**：D1に対応する前の版（2027-01-02 の #186 より前）へは戻さない。GitHubに残る古い下書きを読むためである。#193 より前へ戻した間は自動バックアップが動かないので、手動の `export` を1日1回行う。`apps/cms` で `pnpm exec void project rollback` を実行する。戻した版の `workers/message` に `"preserve":true` がなければ、次の自動デプロイは `10084` で失敗する。そのときは「ドメイン設定を引き継ぐ状態に戻す」を行う。
 - **ドメインを変える**：先に Access を設定し、`DEPLOY_ENABLED` を `false` にする。`void.config.ts` の `routes` を変え、`preview_urls: false` を一時的に足して、手順3と同じ方法で端末からデプロイする。その後「ドメイン設定を引き継ぐ状態に戻す」を行う。`routes` だけを変えると、Void はデプロイを拒否する。Access で保護していないホスト名を足さない。
 - **ドメイン設定を引き継ぐ状態に戻す**：自動デプロイのトークンはドメイン設定を書き直せないため、稼働中の版に `"preserve":true` の記録が要る（[ADR-062](decisions/062-early-access-and-deploy.md)）。Secret の追加・ローテーション直後にも `"preserve":true` が外れて次回自動デプロイが失敗することがある。`DEPLOY_ENABLED` を `false` にし、手順3のシェルの `apps/cms` で行う。
   1. `void.config.ts` に `preview_urls` がないことを確かめ、`.void/project.json` があれば消す。
