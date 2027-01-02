@@ -344,6 +344,11 @@ export function HistoryView({
       {lifecycles.status === "ready" && lifecycles.data.length === 0 && (
         <p className="text-sm text-muted-foreground">この記事には変更履歴がありません。</p>
       )}
+      {lifecycles.status === "ready" && lifecycles.data.length > 0 && (
+        <p className={FIELD_HINT_CLASS}>
+          編集中の内容は一覧に出ません。自動保存は5分ごとに残ります（200文字以上減る直前も残ります）。
+        </p>
+      )}
       {lifecycles.status === "ready" &&
         lifecycles.data.map((lifecycle) => (
           <VersionList

@@ -1490,4 +1490,61 @@ describe("d1 migration", () => {
 
     expect(gitBlobOid("hello\n")).toBe("ce013625030ba8dba906f756967f9e9ca394464a");
   });
+
+  it("writes back and verifies a draft that is not yet stored in versions", async () => {
+    const fixedNow = makeClock(Date.UTC(2027, 0, 2, 10, 0, 0), 10_000);
+    const { github, ghHandlers, d1Handlers, deps } = setup({}, { now: fixedNow });
+    const created = await ghHandlers.createArticle(web, {
+      type: "blog",
+      slug: "unsaved-wb",
+      body: "v0\n",
+    });
+
+    await d1.setMode("frozen");
+    await importDrafts(deps);
+
+    await d1.setMode("d1");
+    await d1Handlers.updateArticle(web, {
+      id: created.id,
+      revision: created.revision,
+      body: "unsaved body 日本語\r\n",
+      autosave: true,
+    });
+    expect(await rawVersionTexts(created.id)).toHaveLength(1);
+
+    await d1.setMode("frozen");
+    const wb = await writeBack(deps);
+    expect(wb.writtenVersions).toBe(1);
+    const verified = await verifyMigration(deps, { after: "write-back" });
+    expect(verified.matched).toBe(true);
+    expect(await rawVersionTexts(created.id)).toHaveLength(1);
+    expect(github.fileAt(draftRefName(created.id), created.id)).toContain(
+      "unsaved body 日本語\r\n",
+    );
+  });
+
+  it("refuses writeBack when a draft shares a version ID with an earlier or mismatched version", async () => {
+    const { ghHandlers, d1Handlers, deps } = setup();
+    const created = await ghHandlers.createArticle(web, {
+      type: "blog",
+      slug: "not-last",
+      body: "v0\n",
+    });
+    await d1.setMode("frozen");
+    await importDrafts(deps);
+
+    await d1.setMode("d1");
+    await d1Handlers.updateArticle(web, {
+      id: created.id,
+      revision: created.revision,
+      body: "v1\n",
+    });
+    await d1.db
+      .prepare("UPDATE drafts SET revision = ? WHERE article_id = ?")
+      .bind(created.revision, created.id)
+      .run();
+
+    await d1.setMode("frozen");
+    await expect(writeBack(deps)).rejects.toThrow("最後の版ではありません");
+  });
 });

@@ -1,6 +1,6 @@
 # Architecture Decision Records
 
-現行の設計判断は81件。旧ADR-001〜036・046は判断履歴として保持する。文書整理は機能変更・実装完了を意味しない。
+現行の設計判断は82件。旧ADR-001〜036・046は判断履歴として保持する。文書整理は機能変更・実装完了を意味しない。
 
 ## 現行ADR
 
@@ -31,7 +31,7 @@
 | [058](058-auth-poc-timing.md) | 認証PoCを実環境への接続前に行う | Accepted |
 | [059](059-github-article-store.md) | GitHub上の記事ストアとリビジョンの契約（下書きの読み書きはADR-124で置き換え。`main` の読み書きは現行） | Accepted |
 | [060](060-autosync-polling-and-conflict-resolution.md) | 自動同期・軽量ポーリング・3-way merge による競合解決 | Accepted |
-| [061](061-draft-discard-history-and-restore.md) | 下書きの破棄・変更履歴・復元の振る舞い（`updateRefs` での破棄と、履歴の外のコミットの読み取りはADR-124で置き換え） | Accepted |
+| [061](061-draft-discard-history-and-restore.md) | 下書きの破棄・変更履歴・復元の振る舞い（`updateRefs` での破棄と、履歴の外のコミットの読み取りはADR-124で置き換え。版の範囲の一部はADR-126で置き換え） | Accepted |
 | [062](062-early-access-and-deploy.md) | 認証PoCと自動デプロイをCLIの実装前に行う | Accepted |
 | [063](063-duplicate-article.md) | 記事の複製 | Accepted |
 | [064](064-cli-minimum.md) | CLI の最小機能 | Accepted |
@@ -87,9 +87,9 @@
 | [121](121-cli-tolerant-settings-and-doctor.md) | CLIは必要な設定だけを読み、環境の問題を `cms doctor` で確かめる（未知の設定は無視し、非互換の変更は `schemaVersion` で止める） | Accepted |
 | [122](122-reset-publish-date-on-republish.md) | 再公開するときに公開日を今日へ変えられるようにする（確認画面で選んだときだけ。既定はADR-040のまま初回公開日を保持する） | Accepted |
 | [123](123-career-in-profile.md) | 記事にならない経歴を profile.md で管理する | Accepted |
-| [124](124-drafts-in-d1.md) | 下書きと履歴をCloudflare D1に保存する（公開した記事の正本はGitHubの main のまま。公開と削除はD1に記録してから反映し、その間は同じ記事の変更を断る。2027-01-02 に本番を切り替え済み） | Accepted |
+| [124](124-drafts-in-d1.md) | 下書きと履歴をCloudflare D1に保存する（公開した記事の正本はGitHubの main のまま。公開と削除はD1に記録してから反映し、その間は同じ記事の変更を断る。2027-01-02 に本番を切り替え済み。自動保存の版の残し方はADR-126で置き換え） | Accepted |
 | [125](125-daily-d1-backup.md) | D1の下書きと履歴を、1日1回 `portfolio-content` の専用ブランチ `backup/d1` へ増えた分だけ書き出す（版ごとのファイルと一覧。掃除とは別のアラームで動かし、`mode` が `d1` のときだけ送る。本番での最初の書き出しは未確認） | Accepted |
-| [126](126-version-retention.md) | 約1秒ごとの保存では、履歴の版を5分ごとに1つ残す（まとめるのは自動保存だけ。大きく減る直前、競合の解決、復元、公開、破棄は必ず残す。既存の版は消さない。利用者の選択待ち） | Proposed |
+| [126](126-version-retention.md) | 約1秒ごとの保存では、履歴の版を5分ごとに1つ残す（案2を採用。まとめるのは自動保存の印がある保存だけ。大きく減る直前、競合の解決、復元、公開、破棄は必ず残す。既存の版は消さない。端末側の約1秒保存はまだ本番にない） | Accepted |
 
 ## 過去のADR（統合済み）
 

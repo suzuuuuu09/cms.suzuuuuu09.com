@@ -27,6 +27,7 @@ export interface DraftEdit {
   actor: CmsActorType;
   text: string;
   restoredFrom?: string;
+  autosave?: boolean;
 }
 
 export interface VersionRecord extends VersionSummary {

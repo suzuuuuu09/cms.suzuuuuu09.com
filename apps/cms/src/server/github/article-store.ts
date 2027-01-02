@@ -498,6 +498,7 @@ export function createArticleHandlers(
           subject: `Update ${input.id}`,
           actor: principal.actor,
           text: joinArticleFile(next.frontmatterRaw, next.body),
+          autosave: input.autosave,
         });
 
         return {

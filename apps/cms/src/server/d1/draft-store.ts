@@ -25,6 +25,8 @@ import { type DraftsDatabase, draftsUnavailableError, queryD1 } from "./database
 import { assertWritableInD1, createMainJobs, throwWriteFailure, WRITABLE_CONDITION } from "./jobs";
 
 const MAX_ARTICLE_BYTES = 500_000;
+const VERSION_INTERVAL_MS = 5 * 60 * 1000;
+const LARGE_DELETION_CHARS = 200;
 const UNDO_RETRY_DELAYS_MS = [1000, 2000];
 const textEncoder = new TextEncoder();
 
@@ -75,6 +77,30 @@ function versionIdFromRevision(revision: string): string {
   return revision.startsWith(DRAFT_REVISION_PREFIX)
     ? revision.slice(DRAFT_REVISION_PREFIX.length)
     : randomVersionId();
+}
+
+function crossesVersionBucket(previousIso: string, currentIso: string): boolean {
+  const previous = Date.parse(previousIso);
+  const current = Date.parse(currentIso);
+  if (Number.isNaN(previous) || Number.isNaN(current)) {
+    return true;
+  }
+  return Math.floor(previous / VERSION_INTERVAL_MS) !== Math.floor(current / VERSION_INTERVAL_MS);
+}
+
+function codePointCount(text: string): number {
+  let count = 0;
+  for (let i = 0; i < text.length; i += 1) {
+    const code = text.charCodeAt(i);
+    if (code >= 0xd800 && code <= 0xdbff && i + 1 < text.length) {
+      const next = text.charCodeAt(i + 1);
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        i += 1;
+      }
+    }
+    count += 1;
+  }
+  return count;
 }
 
 function draftRecordFromRow(row: DraftRow): DraftRecord {
@@ -294,18 +320,43 @@ WHERE article_id = ? AND revision = ?
       const versionId = randomVersionId();
       const revision = draftRevision(versionId);
       const updatedAt = now().toISOString();
+      const isAutosave = edit.autosave === true;
+      const keepPrevious =
+        !isAutosave ||
+        crossesVersionBucket(draft.updatedAt, updatedAt) ||
+        codePointCount(draft.text) - codePointCount(edit.text) >= LARGE_DELETION_CHARS;
 
-      let results;
-      try {
-        results = await db.batch([
+      const statements = [];
+      if (keepPrevious) {
+        statements.push(
           db
             .prepare(
-              `UPDATE drafts
-SET revision = ?, text = ?, updated_at = ?, updated_by = ?
+              `INSERT OR IGNORE INTO versions (id, article_id, lifecycle_id, text, actor, restored_from, created_at)
+SELECT ?, article_id, lifecycle_id, text, updated_by, NULL, updated_at
+FROM drafts
 WHERE article_id = ? AND revision = ?
   AND ${WRITABLE_CONDITION}`,
             )
-            .bind(revision, edit.text, updatedAt, edit.actor, draft.id, draft.revision, draft.id),
+            .bind(versionIdFromRevision(draft.revision), draft.id, draft.revision, draft.id),
+        );
+      }
+
+      const updateIndex = statements.length;
+      statements.push(
+        db
+          .prepare(
+            `UPDATE drafts
+SET revision = ?, text = ?, updated_at = ?, updated_by = ?
+WHERE article_id = ? AND revision = ?
+  AND ${WRITABLE_CONDITION}`,
+          )
+          .bind(revision, edit.text, updatedAt, edit.actor, draft.id, draft.revision, draft.id),
+      );
+
+      let currentVersionIndex: number | null = null;
+      if (!isAutosave) {
+        currentVersionIndex = statements.length;
+        statements.push(
           db
             .prepare(
               `INSERT INTO versions (id, article_id, lifecycle_id, text, actor, restored_from, created_at)
@@ -322,7 +373,12 @@ WHERE article_id = ? AND revision = ?`,
               draft.id,
               revision,
             ),
-        ]);
+        );
+      }
+
+      let results;
+      try {
+        results = await db.batch(statements);
       } catch (error) {
         try {
           if ((await readDraftRevision(db, draft.id)) === revision) {
@@ -332,10 +388,10 @@ WHERE article_id = ? AND revision = ?`,
         throw draftsUnavailableError("Draft could not be saved.", error);
       }
 
-      if (results[0]?.meta.changes !== 1) {
+      if (results[updateIndex]?.meta.changes !== 1) {
         await throwWriteFailure(db, draft.id);
       }
-      if (results[1]?.meta.changes !== 1) {
+      if (currentVersionIndex !== null && results[currentVersionIndex]?.meta.changes !== 1) {
         throw draftsUnavailableError("Draft version could not be saved.");
       }
 

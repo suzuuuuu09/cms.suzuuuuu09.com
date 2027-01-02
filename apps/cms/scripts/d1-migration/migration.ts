@@ -3,7 +3,7 @@ import { type CmsActorType, validateArticleId } from "@cms/api-contract/schemas"
 import { z } from "zod";
 import type { DraftsDatabase, DraftsPreparedStatement } from "@/server/d1/database";
 import { readStoreMode } from "@/server/d1/database";
-import { draftRevision } from "@/server/draft-store";
+import { DRAFT_REVISION_PREFIX, draftRevision } from "@/server/draft-store";
 import {
   actorOf,
   applyRefUpdates,
@@ -508,6 +508,7 @@ async function readD1State(db: DraftsDatabase): Promise<D1State> {
   );
 
   const lifecycleMap = new Map<string, D1Lifecycle>();
+  const versionByArticleAndId = new Map<string, { lifecycleId: string; version: Version }>();
   for (const row of versions) {
     const key = lifecyclePairKey(row.article_id, row.lifecycle_id);
     let lifecycle = lifecycleMap.get(key);
@@ -521,30 +522,65 @@ async function readD1State(db: DraftsDatabase): Promise<D1State> {
       };
       lifecycleMap.set(key, lifecycle);
     }
-    lifecycle.versions.push({
+    const version: Version = {
       id: row.id,
       text: row.text,
       actor: actorValue(row.actor),
       restoredFrom: row.restored_from,
       createdAt: normalizeIsoDate(row.created_at),
+    };
+    lifecycle.versions.push(version);
+    versionByArticleAndId.set(lifecyclePairKey(row.article_id, row.id), {
+      lifecycleId: row.lifecycle_id,
+      version,
     });
   }
 
   for (const draft of drafts) {
-    const lifecycle = lifecycleMap.get(lifecyclePairKey(draft.article_id, draft.lifecycle_id));
-    const last = lifecycle?.versions.at(-1);
-    if (!lifecycle || !last) {
-      throw new MigrationError("D1の下書きに対応する版が見つかりません。");
+    if (!draft.revision.startsWith(DRAFT_REVISION_PREFIX)) {
+      throw new MigrationError("D1の下書きの版番号の形式が不正です。");
     }
-    if (draft.revision !== draftRevision(last.id) || draft.text !== last.text) {
-      throw new MigrationError("D1の下書きと最後の版の内容が一致しません。");
+    const versionId = draft.revision.slice(DRAFT_REVISION_PREFIX.length);
+    const updatedAt = normalizeIsoDate(draft.updated_at);
+    const updatedBy = actorValue(draft.updated_by);
+
+    const key = lifecyclePairKey(draft.article_id, draft.lifecycle_id);
+    let lifecycle = lifecycleMap.get(key);
+    const existing = versionByArticleAndId.get(lifecyclePairKey(draft.article_id, versionId));
+
+    if (existing) {
+      if (existing.lifecycleId !== draft.lifecycle_id) {
+        throw new MigrationError("D1の下書きと同じIDの版が別のライフサイクルにあります。");
+      }
+      if (!lifecycle || lifecycle.versions.at(-1)?.id !== versionId) {
+        throw new MigrationError("D1の下書きと同じIDの版が最後の版ではありません。");
+      }
+      if (draft.text !== existing.version.text) {
+        throw new MigrationError("D1の下書きと最後の版の内容が一致しません。");
+      }
+      if (updatedAt !== existing.version.createdAt || updatedBy !== existing.version.actor) {
+        throw new MigrationError("D1の下書きと最後の版の日時または保存元が一致しません。");
+      }
+    } else {
+      if (!lifecycle) {
+        lifecycle = {
+          articleId: draft.article_id,
+          lifecycleId: draft.lifecycle_id,
+          state: "editing",
+          revision: draft.revision,
+          versions: [],
+        };
+        lifecycleMap.set(key, lifecycle);
+      }
+      lifecycle.versions.push({
+        id: versionId,
+        text: draft.text,
+        actor: updatedBy,
+        restoredFrom: null,
+        createdAt: updatedAt,
+      });
     }
-    if (
-      normalizeIsoDate(draft.updated_at) !== last.createdAt ||
-      actorValue(draft.updated_by) !== last.actor
-    ) {
-      throw new MigrationError("D1の下書きと最後の版の日時または保存元が一致しません。");
-    }
+
     lifecycle.state = "editing";
     lifecycle.revision = draft.revision;
   }
