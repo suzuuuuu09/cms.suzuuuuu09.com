@@ -74,6 +74,7 @@ export interface MigrationDeps {
   now?: () => Date;
   sleep?: (ms: number) => Promise<void>;
   onProgress?: (done: number, total: number) => void;
+  onWait?: (seconds: number) => void;
 }
 
 export interface SideCounts {
@@ -405,12 +406,10 @@ async function readGitHubState(github: GitHubGateway): Promise<GitHubState> {
     }
 
     const headRead = reads.at(-1);
-    const lifecycleId =
-      target.state === "editing"
-        ? headRead
-          ? lifecycleIdOf(headRead.message)
-          : null
-        : target.refLifecycleId;
+    const lifecycleId = headRead ? lifecycleIdOf(headRead.message) : null;
+    if (target.state === "closed" && lifecycleId !== target.refLifecycleId) {
+      throw new MigrationError("GitHubの履歴のref名と、中のライフサイクルIDが一致しませんでした。");
+    }
 
     if (target.state === "editing") {
       if (seenEditingArticles.has(target.articleId)) {
@@ -539,6 +538,12 @@ async function readD1State(db: DraftsDatabase): Promise<D1State> {
     if (draft.revision !== draftRevision(last.id) || draft.text !== last.text) {
       throw new MigrationError("D1の下書きと最後の版の内容が一致しません。");
     }
+    if (
+      normalizeIsoDate(draft.updated_at) !== last.createdAt ||
+      actorValue(draft.updated_by) !== last.actor
+    ) {
+      throw new MigrationError("D1の下書きと最後の版の日時または保存元が一致しません。");
+    }
     lifecycle.state = "editing";
     lifecycle.revision = draft.revision;
   }
@@ -553,6 +558,22 @@ async function readD1State(db: DraftsDatabase): Promise<D1State> {
 async function hasAnyJob(db: DraftsDatabase): Promise<boolean> {
   const row = await db.prepare("SELECT 1 AS ok FROM jobs LIMIT 1").first<{ ok: number }>();
   return row !== null;
+}
+
+function countOutOfOrderLifecycles(lifecycles: D1Lifecycle[]): number {
+  const latestByArticle = new Map<string, string>();
+  let outOfOrder = 0;
+
+  for (const { articleId, lifecycleId } of lifecycles) {
+    const latest = latestByArticle.get(articleId);
+    if (latest !== undefined && lifecycleId < latest) {
+      outOfOrder += 1;
+    } else {
+      latestByArticle.set(articleId, lifecycleId);
+    }
+  }
+
+  return outOfOrder;
 }
 
 async function readManifestChecked(
@@ -788,6 +809,8 @@ export async function verifyMigration(
   deps: MigrationDeps,
   options: { after: "import" | "write-back" },
 ): Promise<VerifyResult> {
+  await readManifestChecked(deps);
+
   const [githubState, d1State] = await Promise.all([
     readGitHubState(deps.github),
     readD1State(deps.db),
@@ -799,7 +822,7 @@ export async function verifyMigration(
   }
 
   const matchedD1Keys = new Set<string>();
-  let mismatched = 0;
+  let mismatched = options.after === "import" ? countOutOfOrderLifecycles(d1State.lifecycles) : 0;
 
   const nonNullGitHub = githubState.lifecycles.filter((l) => l.lifecycleId !== null);
   const nullGitHub = githubState.lifecycles.filter((l) => l.lifecycleId === null);
@@ -922,6 +945,7 @@ async function createCommitWithRetry(
   github: GitHubGateway,
   commit: NewCommit,
   sleep: (ms: number) => Promise<void>,
+  onWait: MigrationDeps["onWait"],
 ): Promise<string> {
   for (let attempt = 1; ; attempt += 1) {
     try {
@@ -933,6 +957,7 @@ async function createCommitWithRetry(
         attempt < CREATE_COMMIT_MAX_ATTEMPTS
       ) {
         const seconds = error.retryAfterSeconds ?? DEFAULT_RETRY_AFTER_SECONDS;
+        onWait?.(seconds);
         await sleep(seconds * 1000);
         continue;
       }
@@ -944,6 +969,7 @@ async function createCommitWithRetry(
 export async function writeBack(deps: MigrationDeps): Promise<WriteBackSummary> {
   const sleep = deps.sleep ?? ((ms: number) => new Promise((resolve) => setTimeout(resolve, ms)));
 
+  await readManifestChecked(deps);
   await assertFrozenAndNoJobs(deps.db);
 
   const [d1State, githubState] = await Promise.all([
@@ -1077,6 +1103,7 @@ export async function writeBack(deps: MigrationDeps): Promise<WriteBackSummary> 
             date: toGitCommitDate(version.createdAt),
           },
           sleep,
+          deps.onWait,
         );
         oidMap.set(version.id, commitOid);
         parentOid = commitOid;

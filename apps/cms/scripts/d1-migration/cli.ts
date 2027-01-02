@@ -1,21 +1,12 @@
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import {
-  existsSync,
-  readdirSync,
-  readFileSync,
-  realpathSync,
-  renameSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
-import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { existsSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { CmsApiHttpError } from "@cms/api-contract/schemas";
 import { readStoreMode } from "@/server/d1/database";
-import { GitHubError } from "@/server/github/gateway";
 import { createHttpGitHubGateway } from "@/server/github/http-gateway";
 import { createCfDatabase, createCfExecutor } from "./cf-database";
+import { assertOutsideRepo, formatError } from "./cli-guards";
 import {
   checkRefs,
   importDrafts,
@@ -56,26 +47,6 @@ function parseRepo(raw: string): { owner: string; repo: string } {
     failUsage();
   }
   return { owner: parts[0], repo: parts[1] };
-}
-
-function assertOutsideRepo(manifestPath: string): string {
-  if (!isAbsolute(manifestPath)) {
-    throw new MigrationError("--manifest には絶対パスを指定してください。");
-  }
-
-  const parentDir = dirname(manifestPath);
-  if (!existsSync(parentDir)) {
-    throw new MigrationError("--manifest の親フォルダが存在しません。");
-  }
-
-  const parentReal = realpathSync(parentDir);
-  const repoReal = realpathSync(REPO_ROOT);
-  const rel = relative(repoReal, parentReal);
-  if (rel === "" || (!rel.startsWith("..") && !isAbsolute(rel))) {
-    throw new MigrationError("--manifest はリポジトリの外に置いてください。");
-  }
-
-  return parentReal;
 }
 
 function createFileManifestStore(manifestPath: string, parentReal: string): ManifestStore {
@@ -155,22 +126,6 @@ function readGitHubToken(): Promise<string> {
   });
 }
 
-function formatError(error: unknown): string {
-  if (error instanceof MigrationError) {
-    return error.message;
-  }
-  if (error instanceof GitHubError) {
-    return `${error.kind}: ${error.message}`;
-  }
-  if (error instanceof CmsApiHttpError) {
-    if (error.cause instanceof MigrationError) {
-      return error.cause.message;
-    }
-    return `${error.name}: ${error.code}`;
-  }
-  return error instanceof Error ? error.name : "Error";
-}
-
 function printCounts(
   label: string,
   counts: {
@@ -188,6 +143,7 @@ function printCounts(
 }
 
 async function main() {
+  process.on("SIGHUP", () => process.exit(129));
   process.on("SIGINT", () => process.exit(130));
   process.on("SIGTERM", () => process.exit(143));
 
@@ -223,7 +179,7 @@ async function main() {
   }
 
   const { owner, repo } = parseRepo(repoRaw);
-  const parentReal = assertOutsideRepo(manifestPath);
+  const parentReal = assertOutsideRepo(manifestPath, REPO_ROOT);
   const cfPath = findCfBinary();
   const token = await readGitHubToken();
 
@@ -242,6 +198,9 @@ async function main() {
     repository: repoRaw,
     onProgress(done: number, total: number) {
       console.log(`進捗: ${done}/${total}`);
+    },
+    onWait(seconds: number) {
+      console.log(`GitHubの制限または障害のため、${seconds}秒待ってからやり直します。`);
     },
   };
 

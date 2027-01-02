@@ -10,7 +10,7 @@ import {
   type NewCommit,
   type RefUpdate,
 } from "@/server/github/gateway";
-import { draftRefName, historyRefName, ZERO_OID } from "@/server/github/ref-names";
+import { draftRefName, historyRefName } from "@/server/github/ref-names";
 import {
   checkRefs,
   gitBlobOid,
@@ -166,16 +166,6 @@ describe("d1 migration", () => {
       expect(await rawVersionTexts(item.id)).toEqual([item.text]);
     }
 
-    for (const item of cases) {
-      const oid = github.refs.get(draftRefName(item.id))!;
-      const next = await github.createCommit({
-        parentOid: oid,
-        message: "Dummy",
-        files: [],
-      });
-      expect(next).not.toBe(oid);
-    }
-
     const updatedCases = cases.map((item, idx) => ({
       ...item,
       nextText: idx === 2 ? "" : `${item.text}\r\n追記`,
@@ -190,7 +180,9 @@ describe("d1 migration", () => {
       const newRev = `v1:d:${newVersionId}`;
       await d1.db.batch([
         d1.db
-          .prepare("UPDATE drafts SET revision = ?, text = ?, updated_at = ? WHERE article_id = ?")
+          .prepare(
+            "UPDATE drafts SET revision = ?, text = ?, updated_at = ?, updated_by = 'cli' WHERE article_id = ?",
+          )
           .bind(newRev, item.nextText, "2027-01-02T00:00:05.000Z", item.id),
         d1.db
           .prepare(
@@ -327,6 +319,7 @@ describe("d1 migration", () => {
     const ghVersions = await ghHandlers.listVersions(web, { id });
     expect(ghVersions).toHaveLength(2);
     expect((await ghHandlers.getArticle(web, { id, ref: "draft" })).body).toBe("Edited in D1.\n");
+    expect(github.parentOf(ghVersions.at(-1)!.commit)).toBe(legacyOid);
   });
 
   it("is idempotent on repeated import and removes rows for refs deleted on GitHub", async () => {
@@ -1078,7 +1071,7 @@ describe("d1 migration", () => {
     expect(github.refs).toEqual(refsBefore);
   });
 
-  it("reports mismatch after import when an older version has a different ID or restore source", async () => {
+  it("reports mismatch after import when any recorded field of an older version differs", async () => {
     const { ghHandlers, deps } = setup();
     const created = await ghHandlers.createArticle(web, { type: "blog", slug: "meta", body: "V1" });
     await ghHandlers.updateArticle(web, {
@@ -1088,16 +1081,188 @@ describe("d1 migration", () => {
     });
     await d1.setMode("frozen");
 
-    for (const column of ["id", "restored_from"]) {
+    const changes = [
+      ["id", "e".repeat(40)],
+      ["restored_from", "e".repeat(40)],
+      ["actor", "cli"],
+      ["created_at", "2020-01-01T00:00:00.000Z"],
+    ] as const;
+
+    for (const [column, value] of changes) {
       await importDrafts({ ...deps, manifest: createMemoryManifest() });
-      await d1.db
-        .prepare(`UPDATE versions SET ${column} = ? WHERE seq = 1`)
-        .bind("e".repeat(40))
-        .run();
-      expect((await verifyMigration(deps, { after: "import" })).matched).toBe(false);
+      await d1.db.prepare(`UPDATE versions SET ${column} = ? WHERE seq = 1`).bind(value).run();
+      expect((await verifyMigration(deps, { after: "import" })).matched, column).toBe(false);
       await d1.reset();
       await d1.setMode("frozen");
     }
+  });
+
+  it("refuses import when the only change after the last import is an added history", async () => {
+    const { d1Handlers, deps } = setup();
+    await d1.setMode("frozen");
+    await importDrafts(deps);
+
+    await d1.setMode("d1");
+    const created = await d1Handlers.createArticle(web, { type: "blog", slug: "gone", body: "V1" });
+    await d1Handlers.discardDraft(web, { id: created.id, revision: created.revision });
+    await d1.setMode("frozen");
+
+    expect(await rejectionOf(importDrafts(deps))).toBeInstanceOf(MigrationError);
+    expect(await rawVersionTexts(created.id)).toHaveLength(1);
+  });
+
+  it("can retry a stopped import that was replacing rows of an earlier import", async () => {
+    const { github, ghHandlers, deps } = setup();
+    const old = await ghHandlers.createArticle(web, { type: "blog", slug: "old", body: "Old" });
+    await d1.setMode("frozen");
+    await importDrafts(deps);
+
+    github.refs.delete(draftRefName(old.id));
+    await ghHandlers.createArticle(web, { type: "blog", slug: "new", body: "New" });
+    const stoppedDb: DraftsDatabase = {
+      prepare: (query) => d1.db.prepare(query),
+      batch: async () => {
+        throw new Error("simulated failure");
+      },
+    };
+    await rejectionOf(importDrafts({ ...deps, db: stoppedDb }));
+    expect(await rawDraftText(old.id)).not.toBeNull();
+
+    await importDrafts(deps);
+    expect(await rawDraftText(old.id)).toBeNull();
+    expect((await verifyMigration(deps, { after: "import" })).matched).toBe(true);
+  });
+
+  it("refuses every command when the manifest belongs to another repository or database", async () => {
+    const { github, ghHandlers, d1Handlers, manifest, deps } = setup();
+    const created = await ghHandlers.createArticle(web, { type: "blog", slug: "aim", body: "V1" });
+    await d1.setMode("frozen");
+    await importDrafts(deps);
+    await d1.setMode("d1");
+    await d1Handlers.updateArticle(web, { id: created.id, revision: created.revision, body: "V2" });
+    await d1.setMode("frozen");
+
+    const commitsBefore = github.createdCommits;
+    const refsBefore = new Map(github.refs);
+    const manifestBefore = await manifest.read();
+
+    for (const target of [{ repository: "owner/other" }, { databaseId: "other-db" }]) {
+      const other = { ...deps, ...target };
+      const runs = [
+        () => importDrafts(other),
+        () => verifyMigration(other, { after: "import" }),
+        () => verifyMigration(other, { after: "write-back" }),
+        () => checkRefs(other),
+        () => writeBack(other),
+      ];
+      for (const run of runs) {
+        const error = await rejectionOf(run());
+        expect(error).toBeInstanceOf(MigrationError);
+        expect(error.message).toContain("対象データベースまたはリポジトリが一致しません");
+      }
+    }
+
+    expect(github.createdCommits).toBe(commitsBefore);
+    expect(github.refs).toEqual(refsBefore);
+    expect(await manifest.read()).toEqual(manifestBefore);
+  });
+
+  it("reports mismatch when D1 has an extra history or its histories are in the wrong order", async () => {
+    const { ghHandlers, d1Handlers, deps } = setup();
+    for (const body of ["First", "Second"]) {
+      const draft = await ghHandlers.createArticle(web, { type: "blog", slug: "twice", body });
+      await ghHandlers.discardDraft(web, { id: draft.id, revision: draft.revision });
+    }
+    await d1.setMode("frozen");
+    await importDrafts(deps);
+    expect((await verifyMigration(deps, { after: "import" })).matched).toBe(true);
+
+    await d1.db.prepare("UPDATE versions SET seq = 10 WHERE seq = 1").run();
+    expect((await verifyMigration(deps, { after: "import" })).matched).toBe(false);
+    await d1.db.prepare("UPDATE versions SET seq = 1 WHERE seq = 10").run();
+    expect((await verifyMigration(deps, { after: "import" })).matched).toBe(true);
+
+    await d1.setMode("d1");
+    const extra = await d1Handlers.createArticle(web, { type: "blog", slug: "extra", body: "X" });
+    await d1Handlers.discardDraft(web, { id: extra.id, revision: extra.revision });
+    await d1.setMode("frozen");
+    expect((await verifyMigration(deps, { after: "import" })).matched).toBe(false);
+  });
+
+  it("refuses D1 data whose draft and last version disagree on time or actor", async () => {
+    const { ghHandlers, deps } = setup();
+    await ghHandlers.createArticle(web, { type: "blog", slug: "row", body: "V1" });
+    await d1.setMode("frozen");
+
+    const changes = [
+      ["updated_at", "2020-01-01T00:00:00.000Z"],
+      ["updated_by", "cli"],
+    ] as const;
+    for (const [column, value] of changes) {
+      await importDrafts(deps);
+      await d1.db.prepare(`UPDATE drafts SET ${column} = ?`).bind(value).run();
+      const error = await rejectionOf(verifyMigration(deps, { after: "import" }));
+      expect(error, column).toBeInstanceOf(MigrationError);
+    }
+  });
+
+  it("keeps refusing import after a write-back check that did not match", async () => {
+    const { ghHandlers, d1Handlers, deps } = setup();
+    const created = await ghHandlers.createArticle(web, { type: "blog", slug: "keep", body: "V1" });
+    await d1.setMode("frozen");
+    await importDrafts(deps);
+    await d1.setMode("d1");
+    await d1Handlers.updateArticle(web, { id: created.id, revision: created.revision, body: "V2" });
+    await d1.setMode("frozen");
+
+    expect((await verifyMigration(deps, { after: "write-back" })).matched).toBe(false);
+    expect(await rejectionOf(importDrafts(deps))).toBeInstanceOf(MigrationError);
+    expect(await rawDraftText(created.id)).toContain("V2");
+  });
+
+  it("refuses writeBack when GitHub closed a draft that D1 is still editing", async () => {
+    const { github, ghHandlers, deps } = setup();
+    const created = await ghHandlers.createArticle(web, { type: "blog", slug: "shut", body: "V1" });
+    await d1.setMode("frozen");
+    await importDrafts(deps);
+    await ghHandlers.discardDraft(web, { id: created.id, revision: created.revision });
+
+    const commitsBefore = github.createdCommits;
+    const refsBefore = new Map(github.refs);
+    expect(await rejectionOf(writeBack(deps))).toBeInstanceOf(MigrationError);
+    expect(github.createdCommits).toBe(commitsBefore);
+    expect(github.refs).toEqual(refsBefore);
+  });
+
+  it("refuses GitHub data with a version missing its file or a history ref naming another lifecycle", async () => {
+    const id = "blog/odd.md";
+    const message = "Save\n\nCMS-Actor: web\nCMS-Lifecycle: 20270101T000001Z-abc123\n";
+    const { github, deps } = setup();
+    await d1.setMode("frozen");
+
+    const first = await github.createCommit({
+      parentOid: null,
+      message,
+      files: [{ path: id, text: "V1" }],
+    });
+    const withoutFile = await github.createCommit({
+      parentOid: first,
+      message,
+      files: [{ path: id, text: null }],
+    });
+    const last = await github.createCommit({
+      parentOid: withoutFile,
+      message,
+      files: [{ path: id, text: "V3" }],
+    });
+
+    github.refs.set(draftRefName(id), last);
+    expect(await rejectionOf(importDrafts(deps))).toBeInstanceOf(MigrationError);
+    github.refs.delete(draftRefName(id));
+
+    github.refs.set(historyRefName(id, "20270101T000002Z-zzz999"), first);
+    expect(await rejectionOf(importDrafts(deps))).toBeInstanceOf(MigrationError);
+    expect(await rawVersionTexts(id)).toEqual([]);
   });
 
   it("refuses writeBack unless the store is frozen and has no unfinished job", async () => {
@@ -1205,6 +1370,7 @@ describe("d1 migration", () => {
     await d1.setMode("frozen");
 
     const sleeps: number[] = [];
+    const waits: number[] = [];
     let attempts = 0;
     const flaky: GitHubGateway = {
       ...github,
@@ -1232,9 +1398,11 @@ describe("d1 migration", () => {
       sleep: async (ms) => {
         sleeps.push(ms);
       },
+      onWait: (seconds) => waits.push(seconds),
     });
     expect(result.writtenVersions).toBe(1);
     expect(sleeps).toEqual([12_000, 60_000, 60_000, 60_000]);
+    expect(waits).toEqual([12, 60, 60, 60]);
   });
 
   it("counts ignored refs without migrating them while still tracking them in checkRefs, and never leaks IDs or bodies in errors or results", async () => {
@@ -1279,7 +1447,5 @@ describe("d1 migration", () => {
     expect(error.message).not.toContain(secretBody);
 
     expect(gitBlobOid("hello\n")).toBe("ce013625030ba8dba906f756967f9e9ca394464a");
-    github.refs.delete(historyRefName(secretId, "20270101T000001Z-abc123"));
-    expect(ZERO_OID).toHaveLength(40);
   });
 });
