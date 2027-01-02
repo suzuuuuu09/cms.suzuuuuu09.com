@@ -188,14 +188,23 @@ export interface PendingConflict extends MergeConflict {
   remote: RemoteArticle;
   bodyChoices: Array<HunkChoice | undefined>;
   frontmatterChoices: Array<HunkChoice | undefined>;
+  baseRevision?: string;
 }
 
 export function startConflict(
   local: ArticleContent,
   remote: RemoteArticle,
   outcome: MergeConflict,
+  baseRevision?: string,
 ): PendingConflict {
-  return { ...outcome, local, remote, bodyChoices: [], frontmatterChoices: [] };
+  return {
+    ...outcome,
+    local,
+    remote,
+    bodyChoices: [],
+    frontmatterChoices: [],
+    ...(baseRevision !== undefined ? { baseRevision } : {}),
+  };
 }
 
 export function chooseHunk(
