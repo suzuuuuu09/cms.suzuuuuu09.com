@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted（「実行」の Cron Trigger は [ADR-110](110-sweep-by-durable-object-alarm.md) で Durable Object のアラームに置き換えた）
+Accepted（「実行」の Cron Trigger は [ADR-110](110-sweep-by-durable-object-alarm.md) で Durable Object のアラームに置き換えた。掃除が照合する下書きの読み取り先は [ADR-124](124-drafts-in-d1.md) でD1に変更。D1を読めないときも何も消さない）
 
 ## Date
 

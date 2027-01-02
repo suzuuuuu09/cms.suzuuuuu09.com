@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Accepted（Consequencesの作成時間はGitHubに保存していたときの値。下書きの保存先は [ADR-124](124-drafts-in-d1.md) でD1に変更）
 
 ## Date
 
