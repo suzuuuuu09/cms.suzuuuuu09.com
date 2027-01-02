@@ -55,6 +55,15 @@ export function sealDump(sql: string): string {
   return `${dumpHeader(sql)}\n${sql}`;
 }
 
+function decodeTextBytes(row: Record<string, unknown>): Row {
+  return Object.fromEntries(
+    Object.entries(row).map(([column, value]) => [
+      column,
+      value instanceof Uint8Array ? Buffer.from(value).toString("utf8") : (value as number | null),
+    ]),
+  );
+}
+
 export function readDump(dump: string): DumpRows {
   const sql = dump.slice(dump.indexOf("\n") + 1);
   if (dump !== sealDump(sql)) {
@@ -66,12 +75,16 @@ export function readDump(dump: string): DumpRows {
   const sqlite = new DatabaseSync(":memory:");
   try {
     sqlite.exec(sql);
-    const read = (table: TableName) =>
-      sqlite
-        .prepare(
-          `SELECT ${TABLES[table].columns.join(", ")} FROM ${table} ORDER BY ${TABLES[table].key}`,
-        )
-        .all() as Row[];
+    const read = (table: TableName) => {
+      const { columns, key } = TABLES[table];
+      const select = columns.map((column) =>
+        column === "seq" ? column : `CAST(${column} AS BLOB) AS ${column}`,
+      );
+      return sqlite
+        .prepare(`SELECT ${select.join(", ")} FROM ${table} ORDER BY ${table}.${key}`)
+        .all()
+        .map(decodeTextBytes);
+    };
     return { versions: read("versions"), drafts: read("drafts"), jobs: read("jobs") };
   } catch {
     throw new MigrationError("書き出したファイルを読み取れませんでした。何も変更していません。");
