@@ -721,3 +721,106 @@ describe("comparing commits", () => {
     });
   });
 });
+
+describe("token config and commit date", () => {
+  it("uses the static token for all requests including actions runs without calling installation", async () => {
+    const requests: SentRequest[] = [];
+    const gateway = createHttpGitHubGateway(
+      { owner: "owner", repo: "repo", token: "static-pat" },
+      async (input, init) => {
+        const request: SentRequest = {
+          method: init?.method ?? "GET",
+          url: String(input),
+          authorization: new Headers(init?.headers).get("authorization"),
+          body: init?.body === undefined ? undefined : JSON.parse(String(init.body)),
+          at: Date.now(),
+        };
+        requests.push(request);
+        if (request.url.includes("/git/ref/")) {
+          return mainRef();
+        }
+        if (request.url.includes("/actions/runs")) {
+          return json({ workflow_runs: [] });
+        }
+        throw new Error(`Unexpected request: ${request.method} ${request.url}`);
+      },
+    );
+
+    expect(await gateway.readRef("refs/heads/main")).toBe("main-1");
+    expect(await gateway.listRunsForCommit("commit-1")).toEqual([]);
+    expect(requests.some(({ url }) => url.includes("/installation"))).toBe(false);
+    expect(requests.some(({ url }) => url.includes("/access_tokens"))).toBe(false);
+    expect(requests.map(({ authorization }) => authorization)).toEqual([
+      "Bearer static-pat",
+      "Bearer static-pat",
+    ]);
+  });
+
+  it("includes author and committer only when date is specified on createCommit", async () => {
+    const requests: SentRequest[] = [];
+    const gateway = createHttpGitHubGateway(
+      { owner: "owner", repo: "repo", token: "static-pat" },
+      async (input, init) => {
+        const request: SentRequest = {
+          method: init?.method ?? "GET",
+          url: String(input),
+          authorization: new Headers(init?.headers).get("authorization"),
+          body: init?.body === undefined ? undefined : JSON.parse(String(init.body)),
+          at: Date.now(),
+        };
+        requests.push(request);
+        if (request.url === `${REPO}/git/commits`) {
+          return json({ sha: "new-commit" }, { status: 201 });
+        }
+        throw new Error(`Unexpected request: ${request.method} ${request.url}`);
+      },
+    );
+
+    const runCommit = async (date?: string) => {
+      let settled = false;
+      const writing = gateway.createCommit({
+        parentOid: null,
+        message: "Migrate",
+        files: [],
+        ...(date !== undefined ? { date } : {}),
+      });
+      writing.then(
+        () => {
+          settled = true;
+        },
+        () => {
+          settled = true;
+        },
+      );
+      while (!settled) {
+        await vi.advanceTimersByTimeAsync(100);
+      }
+      return writing;
+    };
+
+    await runCommit();
+    await runCommit("2027-01-02T03:04:05Z");
+
+    expect(requests[0]?.body).toEqual({
+      message: "Migrate",
+      parents: [],
+    });
+    expect(Object.keys(requests[0]?.body)).not.toContain("author");
+    expect(Object.keys(requests[0]?.body)).not.toContain("committer");
+
+    expect(requests[1]?.body).toEqual({
+      message: "Migrate",
+      parents: [],
+      author: {
+        name: "cms-migration",
+        email: "cms-migration@example.com",
+        date: "2027-01-02T03:04:05Z",
+      },
+      committer: {
+        name: "cms-migration",
+        email: "cms-migration@example.com",
+        date: "2027-01-02T03:04:05Z",
+      },
+    });
+  });
+});

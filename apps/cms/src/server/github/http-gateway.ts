@@ -27,6 +27,12 @@ export interface GitHubAppConfig {
   repo: string;
 }
 
+export interface GitHubTokenConfig {
+  owner: string;
+  repo: string;
+  token: string;
+}
+
 const ENV_KEYS = {
   appId: "GITHUB_APP_ID",
   privateKey: "GITHUB_APP_PRIVATE_KEY",
@@ -110,10 +116,11 @@ function articleFile(path: string, blob: GraphQLBlob | null | undefined): Articl
 }
 
 export function createHttpGitHubGateway(
-  config: GitHubAppConfig,
+  config: GitHubAppConfig | GitHubTokenConfig,
   fetchImpl: typeof fetch = (...args) => fetch(...args),
 ): GitHubGateway {
   const repoPath = `/repos/${encodeURIComponent(config.owner)}/${encodeURIComponent(config.repo)}`;
+  const staticToken = "token" in config ? config.token : undefined;
 
   // ponytail: cached per Worker instance; another instance fetches its own token (ADR-059).
   let token: { value: string; expiresAt: number } | undefined;
@@ -138,10 +145,10 @@ export function createHttpGitHubGateway(
     }
   }
 
-  async function appJwt(): Promise<string> {
+  async function appJwt(appConfig: GitHubAppConfig): Promise<string> {
     let key: CryptoKey;
     try {
-      key = await importPKCS8(config.privateKey, "RS256");
+      key = await importPKCS8(appConfig.privateKey, "RS256");
     } catch {
       throw new GitHubError("misconfigured", `${ENV_KEYS.privateKey} is not a PKCS#8 RSA key.`);
     }
@@ -150,7 +157,7 @@ export function createHttpGitHubGateway(
     return (
       new SignJWT({})
         .setProtectedHeader({ alg: "RS256" })
-        .setIssuer(config.appId)
+        .setIssuer(appConfig.appId)
         // Backdated for clock drift, as GitHub recommends; GitHub caps the lifetime at 10 minutes.
         .setIssuedAt(now - 60)
         .setExpirationTime(now + 540)
@@ -159,12 +166,15 @@ export function createHttpGitHubGateway(
   }
 
   async function installationToken(): Promise<string> {
+    if (staticToken !== undefined) {
+      return staticToken;
+    }
     if (token && token.expiresAt - TOKEN_REFRESH_MARGIN_MS > Date.now()) {
       return token.value;
     }
 
     const headers = {
-      authorization: `Bearer ${await appJwt()}`,
+      authorization: `Bearer ${await appJwt(config as GitHubAppConfig)}`,
       accept: "application/vnd.github+json",
     };
 
@@ -198,8 +208,11 @@ export function createHttpGitHubGateway(
   }
 
   async function actionsReadToken(): Promise<string | null> {
+    if (staticToken !== undefined) {
+      return staticToken;
+    }
     const headers = {
-      authorization: `Bearer ${await appJwt()}`,
+      authorization: `Bearer ${await appJwt(config as GitHubAppConfig)}`,
       accept: "application/vnd.github+json",
     };
 
@@ -524,7 +537,7 @@ export function createHttpGitHubGateway(
       }));
     },
 
-    async createCommit({ parentOid, message, files }: NewCommit) {
+    async createCommit({ parentOid, message, files, date }: NewCommit) {
       let tree: string | undefined;
       let parents: string[] = [];
 
@@ -550,8 +563,15 @@ export function createHttpGitHubGateway(
         tree = created.sha;
       }
 
+      const identity =
+        date !== undefined
+          ? {
+              author: { name: "cms-migration", email: "cms-migration@example.com", date },
+              committer: { name: "cms-migration", email: "cms-migration@example.com", date },
+            }
+          : {};
       const commit = await asWrite(() =>
-        rest<{ sha: string }>("POST", "/git/commits", { message, tree, parents }),
+        rest<{ sha: string }>("POST", "/git/commits", { message, tree, parents, ...identity }),
       );
       return commit.sha;
     },
