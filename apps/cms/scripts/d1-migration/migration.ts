@@ -172,7 +172,7 @@ interface VersionRow {
   created_at: string;
 }
 
-interface InsertStatement {
+export interface InsertStatement {
   sql: string;
   params: string[];
   expectChange: boolean;
@@ -605,7 +605,7 @@ async function readManifestChecked(
   return parsed.data;
 }
 
-function splitImportBatches(statements: InsertStatement[]): InsertStatement[][] {
+export function splitImportBatches(statements: InsertStatement[]): InsertStatement[][] {
   const batches: InsertStatement[][] = [];
   let current: InsertStatement[] = [];
   let currentBytes = 0;

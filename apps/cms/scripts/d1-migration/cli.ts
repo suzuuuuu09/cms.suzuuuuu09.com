@@ -16,6 +16,7 @@ import {
   verifyMigration,
   writeBack,
 } from "./migration";
+import { readBackup, restoreBackup } from "./restore-backup";
 
 const VALID_COMMANDS = [
   "import",
@@ -28,7 +29,8 @@ const VALID_COMMANDS = [
 type Command = (typeof VALID_COMMANDS)[number];
 
 const USAGE =
-  "使い方: node apps/cms/scripts/d1-migration/run.mjs <import|verify-import|check-refs|write-back|verify-write-back> --database <D1のID> --repo <owner/name> --manifest <絶対パス>";
+  "使い方: node apps/cms/scripts/d1-migration/run.mjs <import|verify-import|check-refs|write-back|verify-write-back> --database <D1のID> --repo <owner/name> --manifest <絶対パス>\n" +
+  "        node apps/cms/scripts/d1-migration/run.mjs restore-backup --database <空のD1のID> --backup <バックアップのブランチを取り出したフォルダ>";
 
 const REPO_ROOT = resolve(import.meta.dirname, "../../../..");
 
@@ -142,6 +144,19 @@ function printCounts(
   );
 }
 
+async function restoreFromBackup(databaseId: string, backupDir: string) {
+  const backup = readBackup(backupDir);
+  const db = createCfDatabase(createCfExecutor(findCfBinary(), databaseId));
+  console.log(`復元先: データベース=${databaseId} バックアップの日時=${backup.createdAt}`);
+
+  await restoreBackup(db, backup, (done, total) => {
+    console.log(`進捗: ${done}/${total}`);
+  });
+  console.log(
+    `復元完了（全件一致）: 下書き=${backup.drafts.length} 版=${backup.versions.length} バックアップに入っていなかった件数=${backup.pending}`,
+  );
+}
+
 async function main() {
   process.on("SIGHUP", () => process.exit(129));
   process.on("SIGINT", () => process.exit(130));
@@ -156,6 +171,7 @@ async function main() {
         database: { type: "string" },
         repo: { type: "string" },
         manifest: { type: "string" },
+        backup: { type: "string" },
       },
     });
   } catch {
@@ -164,6 +180,16 @@ async function main() {
 
   const command = parsed.positionals[0];
   const databaseId = parsed.values.database;
+  const backupDir = parsed.values.backup;
+
+  if (command === "restore-backup") {
+    if (parsed.positionals.length !== 1 || !databaseId || !backupDir) {
+      failUsage();
+    }
+    await restoreFromBackup(databaseId, backupDir);
+    return;
+  }
+
   const repoRaw = parsed.values.repo;
   const manifestPath = parsed.values.manifest;
 
@@ -173,7 +199,8 @@ async function main() {
     !isCommand(command) ||
     !databaseId ||
     !repoRaw ||
-    !manifestPath
+    !manifestPath ||
+    backupDir
   ) {
     failUsage();
   }

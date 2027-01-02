@@ -252,6 +252,32 @@ Cloudflare の Workers & Pages > `cms-web` > Settings > Variables and Secrets �
 
 急いで画像を取り下げるときは、ほかの公開中の記事が使っていないことを確かめ、`portfolio-content` バケットから消して、Purge Everything を行う。
 
+## D1のバックアップ
+
+`cms-web` は、公開コピーの掃除の10分後（日本時間 4:10 ごろ）に、D1の下書きと履歴を `portfolio-content` の `backup/d1` ブランチへ書き出す（[ADR-125](decisions/125-daily-d1-backup.md)）。**D1の `store_state.mode` が `d1` のときだけ動く。** `github` と `frozen` では、GitHubへ何も送らない。本番の `mode` は `github` なので、まだ書き出していない。
+
+- 動いているかは、`backup/d1` の最新のコミットの日時で確かめる。変更がない日も1つコミットする。失敗しても CMS の画面には出ない。
+- ログには `d1-backup` で始まる行が出る。`pending` が0でなければ、1回に送れる量を超えた分が残っている。次の日に続きを送る。
+- `backup/d1` を手で変えない。`manifest.json` が読めなくなると、上書きせずに失敗し続ける。そのときは `backup/d1` を別の名前に変えると、次の回に最初から書き出す。
+
+### バックアップから戻す
+
+1. バックアップを、このリポジトリの外に取り出す。
+
+   ```bash
+   git clone --depth 1 --branch backup/d1 https://github.com/suzuuuuu09/portfolio-content.git <リポジトリ外の保存先>
+   ```
+
+2. 新しいD1データベースを作り、`apps/cms/sql/d1-schema.sql` を適用する（[移行手順の段階2](d1-migration.md#段階2空のd1を本番につなぐ)の手順3・4と同じ。名前は変える）。
+3. リポジトリの直下で復元する。終わりに、戻した全件をバックアップと比べる。
+
+   ```bash
+   node apps/cms/scripts/d1-migration/run.mjs restore-backup \
+     --database <空のD1のID> --backup <手順1の保存先>
+   ```
+
+復元先の下書き・履歴・`jobs` が1行でもあるときと、`mode` が `d1` のときは、何も変えずに断る。途中で止まったら、別の空のデータベースでやり直す。復元した `mode` は `github` のままなので、本番で使うには、利用者の承認を得てから `database_id` と `mode` を切り替える。
+
 ## 困ったとき
 
 - **自動デプロイを止める**：`DEPLOY_ENABLED` を `false` にする。公開中の CMS は止まらない。

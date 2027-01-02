@@ -241,6 +241,31 @@ describe("signing in as the GitHub App", () => {
   }
 });
 
+describe("reading a file of any size", () => {
+  const readNote = (answer: () => Response) => {
+    const { gateway, requests } = connectAsApp(({ url }) =>
+      url.includes("/contents/") ? answer() : undefined,
+    );
+    return { requests, read: () => gateway.readTextFile("commit-1", "versions/日本 語.md") };
+  };
+
+  it("returns the raw text of the path at that commit", async () => {
+    const { read, requests } = readNote(() => new Response("line\r\n末尾"));
+
+    expect(await read()).toBe("line\r\n末尾");
+    expect(requests.at(-1)?.url).toBe(
+      `${REPO}/contents/versions/${encodeURIComponent("日本 語.md")}?ref=commit-1`,
+    );
+  });
+
+  it("returns null only when the path is absent", async () => {
+    expect(await readNote(() => new Response(null, { status: 404 })).read()).toBeNull();
+    await expect(readNote(() => new Response(null, { status: 503 })).read()).rejects.toMatchObject({
+      kind: "unavailable",
+    });
+  });
+});
+
 describe("reading refs", () => {
   it("returns only the exact ref, never one that merely starts with the name", async () => {
     const answers = [
