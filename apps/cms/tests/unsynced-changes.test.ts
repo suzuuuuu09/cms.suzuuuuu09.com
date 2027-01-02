@@ -103,7 +103,7 @@ describe("resuming unsynced changes", () => {
     const second = await openEditor("blog/resume.md");
 
     expect(second.handle.getMarkdown()).toBe(`${remote.body}追記`);
-    expect(second.host.textContent).toContain("端末に保存済み・GitHub 待ち");
+    expect(second.host.textContent).toContain("端末に保存済み・サーバー待ち");
   });
 
   it("keeps text typed just before the page is hidden", async () => {

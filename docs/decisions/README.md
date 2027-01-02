@@ -61,9 +61,9 @@
 | [090](090-phone-editor-single-bar.md) | スマホの編集画面を1段の上部と本文だけに（保存ボタンは状態の表示が兼ねる、「⋯」にまとめる、ツールバーは編集中だけ、リンクは下線だけ） | Accepted |
 | [091](091-cli-docs-english-and-discovery.md) | CLIドキュメントの英語化と発見可能性（同梱ドキュメントとSkillは英語、各topicに `description` を付け、`cms --version` とヘルプ・エラーから `cms docs` へ案内する） | Accepted |
 | [092](092-asset-index-key-and-scope.md) | asset_index の行を (key, scope) で識別する（公開で同一キーが両スコープに共存するため、単一主キーによる相互上書きを複合主キーと移行で解消する） | Accepted |
-| [093](093-edit-lock-claimed-by-local-input.md) | 編集ロックはこのタブでの入力だけが主張する（IndexedDB から復元した未同期の変更では主張しない。ADR-060 §5・ADR-086 Decision 2 の主張条件を置き換え） | Accepted |
+| [093](093-edit-lock-claimed-by-local-input.md) | 編集ロックはこのタブでの入力だけが主張する（IndexedDB から復元した未同期の変更では主張しない。ADR-060 §5・ADR-086 Decision 2 の主張条件を置き換え） | Superseded by [ADR-127](127-one-second-autosave-and-web-locks.md) |
 | [094](094-asset-key-random-suffix.md) | 新規アセットキーに8桁16進のランダムサフィックスを付ける（同じミリ秒の並列アップロードの衝突を避け、旧形式も受け付ける） | Accepted |
-| [095](095-leave-confirmation-for-yielded-input.md) | 編集ロックを譲ったタブのメモリ上の入力にも離脱確認を出す（ADR-086 Decision 3 の窓を広げる） | Accepted |
+| [095](095-leave-confirmation-for-yielded-input.md) | 編集ロックを譲ったタブのメモリ上の入力にも離脱確認を出す（ADR-086 Decision 3 の窓を広げる） | Superseded by [ADR-127](127-one-second-autosave-and-web-locks.md) |
 | [096](096-release-bytes-of-failed-r2-writes.md) | R2 に何も残らなかった失敗では予約した bytes を戻す（ADR-067 の例外。Class A は戻さない） | Accepted |
 | [097](097-inline-title-above-body.md) | 本文の上に大きめのタイトル欄を置く（Frontmatter の `title` に読み書きし、本文と一緒にスクロールする） | Accepted |
 | [098](098-save-shortcut-keeps-local.md) | Ctrl+S / Cmd+S は整形と端末への保存だけにする（GitHub へは自動保存で送る。保存ボタンは即時同期のまま） | Accepted |
@@ -86,6 +86,7 @@
 | [122](122-reset-publish-date-on-republish.md) | 再公開するときに公開日を今日へ変えられるようにする（確認画面で選んだときだけ。既定はADR-040のまま初回公開日を保持する） | Accepted |
 | [123](123-career-in-profile.md) | 記事にならない経歴を profile.md で管理する | Accepted |
 | [124](124-drafts-in-d1.md) | 下書きと履歴をCloudflare D1に保存する（公開した記事の正本はGitHubの main のまま。公開と削除はD1に記録してから反映し、その間は同じ記事の変更を断る。実装の途中。本番の切り替えまでは現行仕様ではない） | Accepted |
+| [127](127-one-second-autosave-and-web-locks.md) | 書く手を止めて約1秒でサーバーへ保存し、編集できるタブを Web Locks で1つにする（端末の保存場所は変えずに送信中の内容を足す、応答が失われた保存を見分ける、裏に回ったタブは手放す。ADR-060 の間隔と複数タブ、ADR-093・095 を置き換え） | Accepted |
 
 ## 過去のADR（統合済み）
 
@@ -132,6 +133,6 @@
 ## 運用
 
 - `Proposed`、`Accepted`、`Superseded by ADR-XXX`、`Deprecated` を使用する。
-- 判断を変更する場合は新ADRを作り、旧ADRに統合先を記す。削除・番号再利用はしない。次の番号は125。
+- 判断を変更する場合は新ADRを作り、旧ADRに統合先を記す。削除・番号再利用はしない。次の番号は128。
 - 仕様は要件、判断と理由はADR、実装順序は実装計画、未検証事項は未決定事項に記録する。Acceptedは実装済みを意味しない。
 - [テンプレート](template.md)

@@ -1,7 +1,12 @@
 import { type ArticleType, checkDraftFrontmatter } from "@cms/api-contract/schemas";
 import { createStore, del, get, set, type UseStore } from "idb-keyval";
 import { diff3Merge, diffComm } from "node-diff3";
-import type { ArticleContent, RemoteArticle } from "@/lib/unsynced-changes";
+import {
+  type ArticleContent,
+  differsFromRemote,
+  type RemoteArticle,
+  type ResumedArticle,
+} from "@/lib/unsynced-changes";
 
 export interface MergeInput {
   articleType: ArticleType;
@@ -231,4 +236,43 @@ export function loadPendingConflict(articleId: string): Promise<PendingConflict 
 
 export function clearPendingConflict(articleId: string): Promise<void> {
   return del(articleId, pendingConflictStore());
+}
+
+// Records saved before Phase 3 lack the base text (ADR-060).
+export function knownBase(body?: string, frontmatterRaw?: string): ArticleContent | undefined {
+  return body !== undefined && frontmatterRaw !== undefined ? { body, frontmatterRaw } : undefined;
+}
+
+export function mergeOnResume(
+  articleType: ArticleType,
+  remote: RemoteArticle,
+  resumed: ResumedArticle,
+  isPublishedOnMain: boolean,
+): { resumed: ResumedArticle; merged: boolean; conflict?: MergeConflict } {
+  if (!resumed.remoteChangedSinceEdit) {
+    return { resumed, merged: false };
+  }
+
+  const outcome = mergeArticle({
+    articleType,
+    base: knownBase(resumed.baseBody, resumed.baseFrontmatterRaw),
+    local: resumed,
+    remote,
+    isPublishedOnMain,
+  });
+  if (outcome.kind === "conflict") {
+    return { resumed, merged: false, conflict: outcome };
+  }
+
+  return {
+    merged: true,
+    resumed: {
+      ...outcome.content,
+      baseRevision: remote.revision,
+      baseBody: remote.body,
+      baseFrontmatterRaw: remote.frontmatterRaw,
+      hasUnsyncedChange: differsFromRemote(outcome.content, remote),
+      remoteChangedSinceEdit: false,
+    },
+  };
 }

@@ -591,4 +591,134 @@ describe("EditPage common polling and selective refetch", () => {
     expect(confirm).toHaveBeenCalledTimes(1);
     expect(window.location.href).toContain("/edit?id=blog%2Fopen.md");
   });
+
+  it("does not revert the open article when a GET started before a save resolves afterwards", async () => {
+    await clearUnsyncedChange("blog/open.md");
+    const backend = new FakeBackend();
+    let releaseStaleItem: ((response: Response) => void) | null = null;
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    let itemGetCount = 0;
+    let holdItemGet = true;
+    const gatedClient = createCmsRpcClient("http://cms.local", {
+      fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = new URL(typeof input === "string" ? input : input.toString());
+        const method = init?.method ?? "GET";
+        if (url.pathname === "/api/articles" && method === "GET") {
+          backend.counts.list += 1;
+          const items = [...backend.docs.values()].map(toSummary);
+          return jsonOk(items, { meta: { total: items.length, nextCursor: null } });
+        }
+        if (url.pathname === "/api/articles/sync-state" && method === "GET") {
+          backend.counts.syncState += 1;
+          return jsonOk(backend.getSyncState());
+        }
+        if (url.pathname === "/api/articles/item" && method === "GET") {
+          itemGetCount += 1;
+          backend.counts.item += 1;
+          const doc = backend.docs.get(url.searchParams.get("id") ?? "");
+          if (itemGetCount === 2 && holdItemGet) {
+            holdItemGet = false;
+            return new Promise<Response>((resolve) => {
+              releaseStaleItem = resolve;
+            });
+          }
+          return doc ? jsonOk(doc) : jsonErr(404, "NOT_FOUND", "Not found");
+        }
+        if (url.pathname === "/api/articles/backlinks" && method === "GET") {
+          return jsonOk([]);
+        }
+        if (url.pathname === "/api/articles/item" && method === "PATCH") {
+          backend.counts.patch += 1;
+          const body = JSON.parse(String(init?.body ?? "{}")) as {
+            id: string;
+            revision: string;
+            body?: string;
+            frontmatterRaw?: string;
+          };
+          const current = backend.docs.get(body.id)!;
+          const updated: ArticleDocument = {
+            ...current,
+            body: body.body ?? current.body,
+            frontmatterRaw: body.frontmatterRaw ?? current.frontmatterRaw,
+            hasDraft: true,
+            ref: "draft",
+            revision: `${current.revision}-saved`,
+          };
+          backend.docs.set(body.id, updated);
+          return jsonOk(updated);
+        }
+        throw new Error(`Unexpected request: ${method} ${url.pathname}`);
+      },
+    });
+
+    await act(async () => {
+      root.render(
+        createElement(EditPage, {
+          client: gatedClient,
+          initialArticleId: "blog/open.md",
+          pollIntervalMs: 120,
+          syncTimings: {
+            localSaveDelayMs: 20,
+            localSaveMaxWaitMs: 60,
+            remoteSaveDelayMs: 40,
+            remoteSaveMaxWaitMs: 120,
+            backoffInitialMs: 40,
+            backoffMaxMs: 160,
+          },
+        }),
+      );
+    });
+    cleanups.push(async () => {
+      await act(async () => root.unmount());
+      host.remove();
+      await wait(20);
+    });
+    for (let i = 0; i < 60 && !host.querySelector(".cm-content"); i += 1) {
+      await act(() => wait(10));
+    }
+
+    // Trigger a poll GET for a remote change that pauses in flight.
+    backend.docs.set("blog/open.md", makeDoc("blog/open.md", "古いリモート\n", "rev-open-2"));
+    for (let i = 0; i < 40 && !releaseStaleItem; i += 1) {
+      await act(() => wait(10));
+    }
+    expect(releaseStaleItem).not.toBeNull();
+
+    // Save newer local text while that GET is still in flight.
+    const { EditorView } = await import("@codemirror/view");
+    const view = EditorView.findFromDOM(host.querySelector(".cm-content") as HTMLElement)!;
+    await act(async () => {
+      view.dispatch({ selection: { anchor: view.state.doc.length } });
+      typeText(view, "新しい保存");
+    });
+    const saveButton = [...host.querySelectorAll<HTMLButtonElement>("button")].find((b) =>
+      b.getAttribute("aria-label")?.startsWith("今すぐ保存"),
+    );
+    await act(async () => {
+      saveButton?.click();
+      await wait(10);
+    });
+    for (let i = 0; i < 60 && backend.counts.patch < 1; i += 1) {
+      await act(() => wait(10));
+    }
+    expect(backend.counts.patch).toBe(1);
+    for (
+      let i = 0;
+      i < 40 && !host.querySelector('[role="status"]')?.textContent?.includes("保存済み");
+      i += 1
+    ) {
+      await act(() => wait(10));
+    }
+
+    // Now let the stale GET from before the save arrive.
+    await act(async () => {
+      releaseStaleItem?.(jsonOk(makeDoc("blog/open.md", "古いリモート\n", "rev-open-2")));
+      await wait(60);
+    });
+
+    expect(view.state.doc.toString()).toContain("新しい保存");
+    expect(view.state.doc.toString()).not.toContain("古いリモート");
+  });
 });

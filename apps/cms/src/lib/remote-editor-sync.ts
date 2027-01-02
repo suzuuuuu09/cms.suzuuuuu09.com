@@ -124,5 +124,13 @@ export function useRemoteEditorSync() {
     [],
   );
 
-  return { remoteSyncExtension, applyRemoteBody, applyingRemoteRef, runWhenNotComposing };
+  const isComposing = useCallback(() => editorViewRef.current?.composing ?? false, []);
+
+  return {
+    remoteSyncExtension,
+    applyRemoteBody,
+    applyingRemoteRef,
+    runWhenNotComposing,
+    isComposing,
+  };
 }

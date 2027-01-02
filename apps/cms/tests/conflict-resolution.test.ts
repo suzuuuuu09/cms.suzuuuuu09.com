@@ -8,6 +8,7 @@ import {
   cleanups,
   createFakeClient,
   FAST_TIMINGS,
+  holdArticleLock,
   jsonErr,
   jsonOk,
   makeDoc,
@@ -105,7 +106,7 @@ describe("ArticleEditor merges remote changes made on another device", () => {
     });
   });
 
-  it("does not claim the article for a merge made from restored text", async () => {
+  it("keeps the merged restored text editable even when another tab announces presence via BroadcastChannel", async () => {
     const id = "blog/merge-restored-no-claim.md";
     await clearUnsyncedChange(id);
     const original = makeDoc({ id, body: BASE_BODY, revision: "rev-1" });
@@ -129,11 +130,6 @@ describe("ArticleEditor merges remote changes made on another device", () => {
 
     const otherTab = new BroadcastChannel("cms-article-sync");
     cleanups.push(() => otherTab.close());
-    const claims: Array<{ type?: string; hasUnsynced?: boolean }> = [];
-    otherTab.addEventListener("message", (event: MessageEvent) => {
-      claims.push(event.data as { type?: string; hasUnsynced?: boolean });
-    });
-
     await editor.rerender({
       ...props,
       remote: makeDoc({ id, body: "# 別端末の見出し\n\n本文\n", revision: "rev-2" }),
@@ -148,9 +144,9 @@ describe("ArticleEditor merges remote changes made on another device", () => {
         articleId: id,
         hasUnsynced: true,
       });
+      await wait(30);
     });
-    await waitFor(() => editor.view.state.readOnly, "merged tab to yield");
-    expect(claims.some((m) => m.type === "presence" && m.hasUnsynced === true)).toBe(false);
+    expect(editor.view.state.readOnly).toBe(false);
     expect(patchCalls).toHaveLength(0);
   });
 });
@@ -390,27 +386,30 @@ describe("conflict resolution view", () => {
     expect(second.handle.getMarkdown()).toBe(`${OVERLAP_REMOTE}新しい編集`);
   });
 
-  it("does not resolve while another tab holds unsynced edits of the same article", async () => {
+  it("does not open or resolve a conflict while another tab holds the article lock", async () => {
     const id = "blog/resolve-other-tab.md";
+    const release = await holdArticleLock(id);
+    cleanups.push(release);
     const { client, patchCalls } = createFakeClient((input) =>
       jsonOk(makeDoc({ id, body: String(input.body), revision: "rev-3" })),
     );
     const editor = await openOverlappingConflict(id, client);
-    const otherTab = new BroadcastChannel("cms-article-sync");
-    cleanups.push(() => otherTab.close());
-    await act(async () => {
-      otherTab.postMessage({ type: "local-edit", tabId: "\u0000-tab-editing", articleId: id });
-      await wait(20);
-    });
 
+    expect(editor.view.state.readOnly).toBe(true);
+    expect(conflictView(editor.host)).toBeNull();
+    expect(alertText(editor.host)).toContain(
+      "別タブで同じ記事を編集中のため、このタブでは編集できません",
+    );
+    expect(patchCalls).toHaveLength(0);
+
+    await act(async () => {
+      release();
+      await wait(40);
+    });
+    await waitFor(() => conflictView(editor.host) !== null, "conflict view after lock release");
     await clickButton(conflictView(editor.host)!, "この端末を採用");
     await clickButton(conflictView(editor.host)!, "解決して保存");
-
-    expect(patchCalls).toHaveLength(0);
-    expect(conflictView(editor.host)).not.toBeNull();
-    expect(conflictView(editor.host)?.textContent).toContain(
-      "別タブで同じ記事を編集中のため、解決して保存できません。",
-    );
+    expect(patchCalls).toHaveLength(1);
   });
 
   it("catches up with a remote that moved on while the conflict view was open", async () => {

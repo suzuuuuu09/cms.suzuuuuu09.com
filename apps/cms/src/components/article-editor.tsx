@@ -659,8 +659,7 @@ export function ArticleEditor({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
-  const leaveNeedsConfirmation =
-    storageProblem === "save" || (otherTabEditing && localSavePending && hasUnsyncedChange);
+  const leaveNeedsConfirmation = storageProblem === "save";
 
   useEffect(() => {
     onStorageSaveProblemChange?.(leaveNeedsConfirmation);
@@ -1121,7 +1120,7 @@ export function ArticleEditor({
       if (sync.current().hasUnsentEdits) {
         await sync.saveToServer();
         if (sync.current().hasUnsentEdits) {
-          setDiscardError("未同期の変更を GitHub へ保存できなかったため、破棄を中止しました。");
+          setDiscardError("未同期の変更をサーバーへ保存できなかったため、破棄を中止しました。");
           return;
         }
       }
@@ -1180,7 +1179,7 @@ export function ArticleEditor({
     if (sync.current().hasUnsentEdits) {
       await sync.saveToServer();
       if (sync.current().hasUnsentEdits) {
-        return "未同期の変更を GitHub へ保存できなかったため、複製を中止しました。";
+        return "未同期の変更をサーバーへ保存できなかったため、複製を中止しました。";
       }
     }
 
@@ -1222,7 +1221,7 @@ export function ArticleEditor({
     }
     await sync.saveToServer();
     return sync.current().hasUnsentEdits
-      ? `未同期の変更を GitHub へ保存できなかったため、${action}を中止しました。`
+      ? `未同期の変更をサーバーへ保存できなかったため、${action}を中止しました。`
       : null;
   };
 
@@ -1486,7 +1485,7 @@ export function ArticleEditor({
         // Checked before saving: a refused save switches the side pane away from the history.
         const issue = sync.currentFrontmatterIssue();
         if (issue) {
-          return `未同期の変更を GitHub へ保存できないため、復元を中止しました（${issue}）。`;
+          return `未同期の変更をサーバーへ保存できないため、復元を中止しました（${issue}）。`;
         }
 
         await sync.saveToServer();
@@ -1497,7 +1496,7 @@ export function ArticleEditor({
           return showLatestDiff();
         }
         if (sync.current().hasUnsentEdits) {
-          return "未同期の変更を GitHub へ保存できなかったため、復元を中止しました。";
+          return "未同期の変更をサーバーへ保存できなかったため、復元を中止しました。";
         }
       }
 
@@ -1608,7 +1607,6 @@ export function ArticleEditor({
   const effectiveMissing = remoteMissing || syncBlock?.kind === "missing";
   const effectiveOnMain = onMain ?? articleStatus !== "draft";
   const saveDisabled =
-    saving ||
     restoring ||
     effectiveMissing ||
     otherTabEditing ||
@@ -1616,26 +1614,37 @@ export function ArticleEditor({
     syncBlock?.kind === "conflict" ||
     syncBlock?.kind === "fatal";
 
-  const syncStatus = saving
-    ? { long: "GitHub に保存中…", short: "保存中…", tone: "bg-primary" }
+  const autoSaveActive =
+    hasUnsyncedChange &&
+    Boolean(client) &&
+    syncBlock === null &&
+    syncPausedReason === null &&
+    storageProblem !== "save" &&
+    !effectiveMissing &&
+    !otherTabEditing;
+  const isSavingDisplay = saving || autoSaveActive;
+
+  const syncStatus = isSavingDisplay
+    ? { long: "保存中…", short: "保存中…", tone: "bg-primary" }
     : hasUnsyncedChange
       ? localSavePending
         ? { long: "端末に未保存", short: "端末未保存", tone: "bg-warning" }
-        : { long: "端末に保存済み・GitHub 待ち", short: "GitHub 待ち", tone: "bg-warning" }
+        : { long: "端末に保存済み・サーバー待ち", short: "サーバー待ち", tone: "bg-warning" }
       : effectiveMissing
         ? { long: "リモートに記事なし", short: "記事なし", tone: "bg-destructive" }
         : {
             long: lastRemoteSavedAt
-              ? `GitHub と一致（${formatSaveClock(lastRemoteSavedAt)} 保存）`
-              : "GitHub と一致",
-            short: "一致",
+              ? `保存済み（${formatSaveClock(lastRemoteSavedAt)}）`
+              : "保存済み",
+            short: "保存済み",
             tone: "bg-success",
           };
 
   const firstFrontmatterIssueField =
     checkDraftFrontmatter(articleType, frontmatterRaw, remoteFrontmatterRaw, isPublishedOnMain)[0]
       ?.field ?? null;
-  const statusActsAsSave = hasUnsyncedChange && Boolean(client) && !saveDisabled;
+  const statusActsAsSave = Boolean(client) && !saveDisabled;
+  const isWaitingUnsynced = hasUnsyncedChange && !isSavingDisplay;
 
   const handleDangerousToggle = (event: FormEvent<HTMLDetailsElement>) => {
     setDangerousOpen(event.currentTarget.open);
@@ -1674,7 +1683,7 @@ export function ArticleEditor({
     <>
       <span aria-hidden="true" className="relative h-2 w-2 shrink-0">
         <span
-          className={`block h-full w-full rounded-full transition-colors duration-200 ${syncStatus.tone}${saving ? " motion-safe:animate-pulse" : ""}`}
+          className={`block h-full w-full rounded-full transition-colors duration-200 ${syncStatus.tone}${isSavingDisplay ? " motion-safe:animate-pulse" : ""}`}
         />
         {matchedSync && syncPulseKey > 0 && (
           <span
@@ -1697,12 +1706,16 @@ export function ArticleEditor({
     <span role="status" aria-live="polite" className="min-w-0">
       <button
         type="button"
-        className="quiet-status inline-flex min-w-0 items-center gap-1.5 rounded-full bg-accent px-2.5 py-1 text-xs font-medium text-accent-foreground transition-colors hover:bg-accent/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        aria-label={`今すぐ GitHub に保存（状態：${syncStatus.long}）`}
+        className={
+          isWaitingUnsynced
+            ? "quiet-status inline-flex min-w-0 items-center gap-1.5 rounded-full bg-accent px-2.5 py-1 text-xs font-medium text-accent-foreground transition-colors hover:bg-accent/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            : "quiet-status inline-flex min-w-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-xs text-muted-foreground transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        }
+        aria-label={`今すぐ保存（状態：${syncStatus.long}）`}
         onClick={() => void handleManualSave()}
       >
         {renderSyncStatusContent()}
-        <ArrowUp aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+        {isWaitingUnsynced && <ArrowUp aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />}
       </button>
     </span>
   ) : (
@@ -1960,14 +1973,14 @@ export function ArticleEditor({
           )}
           {syncBlock?.kind === "unavailable" && (
             <span role="alert" className="text-destructive">
-              GitHub に一時的に接続できません。しばらくして自動再試行します。
+              サーバーに一時的に接続できません。しばらくして自動再試行します。
             </span>
           )}
           {syncBlock?.kind === "invalid-frontmatter" && (
             <span role="alert" className="text-destructive">
               {syncBlock.parts.code === "PAYLOAD_TOO_LARGE"
                 ? "記事が大きすぎるため自動保存を一時停止しています。"
-                : "Frontmatter に不備があるため GitHub への自動保存を一時停止しています。"}
+                : "Frontmatter に不備があるため自動保存を一時停止しています。"}
               <ApiErrorText parts={syncBlock.parts} />
               {syncBlock.parts.code !== "PAYLOAD_TOO_LARGE" && (
                 <Button
@@ -2032,25 +2045,7 @@ export function ArticleEditor({
           role="alert"
           className="notice-enter border-b border-destructive/40 bg-destructive/10 px-4 py-2 text-sm font-medium text-destructive"
         >
-          別タブで同じ記事を編集中のため、このタブでは編集できません。編集するには、もう一方のタブを閉じるか、編集中扱いが解除されるのを待ってください。
-          {localSavePending && hasUnsyncedChange && (
-            <span className="block pt-1">
-              このタブの入力はまだ保存されていません。
-              <Button
-                size="sm"
-                variant="outline"
-                className="ml-2"
-                onClick={() => void handleCopyArticleText()}
-              >
-                本文と Frontmatter をコピー
-              </Button>
-              {copyNotice && (
-                <span role="status" className="ml-2">
-                  {copyNotice}
-                </span>
-              )}
-            </span>
-          )}
+          別タブで同じ記事を編集中のため、このタブでは編集できません。もう一方のタブを閉じるか、裏に回して保存が終わるのを待ってください。
         </div>
       )}
 

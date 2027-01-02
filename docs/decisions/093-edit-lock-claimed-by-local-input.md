@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Superseded by [ADR-127](127-one-second-autosave-and-web-locks.md)
 
 ## Date
 

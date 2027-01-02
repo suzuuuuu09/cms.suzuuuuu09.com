@@ -19,7 +19,7 @@
 
 Preconditions:
 
-- `$V browser open 'http://localhost:5199/edit?id=product/sample-project.md'` を開き、本文に ` throwaway` を足して「今すぐ GitHub に保存」を押している。
+- `$V browser open 'http://localhost:5199/edit?id=product/sample-project.md'` を開き、本文に ` throwaway` を足して「今すぐ保存」を押している。
 
 - **破棄する。** `$V browser click 'summary[aria-label="その他の操作"]'`、`$V browser find role button click --name 下書きを破棄 --exact`、`$V browser dialog accept`、`wait 1500`。本文から ` throwaway` が消える。`$V api 'articles/item?id=product/sample-project.md'` が `"hasDraft":false` を返す。
 - **履歴を見る。** `$V browser find role button click --name 記事情報 --exact`、`$V browser find role button click --name 変更履歴 --exact`、`wait 1200`、`$V browser click '[aria-label="変更履歴"] summary'`、`wait 1000`。「破棄済み」の期間の下に版が並ぶ。

@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Accepted（保存ボタンを未同期の間だけ出すことは [ADR-127](127-one-second-autosave-and-web-locks.md) で変更）
 
 ## Date
 

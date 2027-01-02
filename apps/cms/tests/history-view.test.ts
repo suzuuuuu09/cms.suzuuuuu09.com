@@ -337,7 +337,7 @@ describe("restoring a version from the editor", () => {
     expect(view.state.doc.toString()).toBe(VERSION.body);
     expect(host.querySelectorAll("pre")).toHaveLength(0);
     expect(view.hasFocus).toBe(true);
-    expect(host.textContent).toContain("GitHub と一致");
+    expect(host.textContent).toContain("保存済み");
   });
 
   it("does not restore when the unsynced edits cannot reach GitHub", async () => {

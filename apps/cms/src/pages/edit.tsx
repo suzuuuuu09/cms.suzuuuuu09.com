@@ -41,6 +41,7 @@ import {
 } from "@/lib/api-error-display";
 import { listAllArticles } from "@/lib/list-all-articles";
 import { requestRestore } from "@/lib/restore-version";
+import { sendUnsentArticle } from "@/lib/send-unsent";
 import { useQuietChrome } from "@/lib/use-quiet-chrome";
 import {
   ApiResponseError,
@@ -195,6 +196,8 @@ export default function EditPage({
   const knownRevisionRef = useRef<string | null>(null);
   const lastSyncStateRef = useRef<ArticleSyncState | null>(null);
   const skipNextLoadIdRef = useRef<string | null>(null);
+  const savedCountRef = useRef(0);
+  const flushingUnsentRef = useRef(false);
 
   const pollTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const pollStoppedRef = useRef(false);
@@ -286,12 +289,22 @@ export default function EditPage({
 
   const fetchArticleDocument = useCallback(
     async (activeClient: CmsRpcClient, id: string, options: { fromPoll?: boolean } = {}) => {
+      const savedBefore = savedCountRef.current;
       const res = await activeClient.api.articles.item.$get({ query: { id } });
       if (activeArticleIdRef.current !== id) {
         return;
       }
+      if (savedCountRef.current !== savedBefore) {
+        return fetchArticleDocument(activeClient, id, options);
+      }
       if (!res.ok) {
         const parsed = await parseApiErrorResponse(res);
+        if (activeArticleIdRef.current !== id) {
+          return;
+        }
+        if (savedCountRef.current !== savedBefore) {
+          return fetchArticleDocument(activeClient, id, options);
+        }
         if (parsed.status === 404 || parsed.code === "NOT_FOUND") {
           if (openArticleRef.current.status === "ready" && openArticleRef.current.id === id) {
             setOpenArticle({ ...openArticleRef.current, remoteMissing: true });
@@ -340,6 +353,9 @@ export default function EditPage({
       const doc = (await res.json()).data;
       if (activeArticleIdRef.current !== id) {
         return;
+      }
+      if (savedCountRef.current !== savedBefore) {
+        return fetchArticleDocument(activeClient, id, options);
       }
       knownRevisionRef.current = doc.revision;
       setOpenArticle({
@@ -496,8 +512,13 @@ export default function EditPage({
       pollInFlight = true;
 
       try {
+        const savedBefore = savedCountRef.current;
         const res = await client.api.articles["sync-state"].$get();
         if (disposed || pollStoppedRef.current) {
+          return;
+        }
+        if (savedCountRef.current !== savedBefore) {
+          schedulePoll(pollIntervalMs);
           return;
         }
         if (!res.ok) {
@@ -506,6 +527,13 @@ export default function EditPage({
         }
 
         const nextState = (await res.json()).data;
+        if (disposed || pollStoppedRef.current) {
+          return;
+        }
+        if (savedCountRef.current !== savedBefore) {
+          schedulePoll(pollIntervalMs);
+          return;
+        }
         const prevState = lastSyncStateRef.current;
         const openId = activeArticleIdRef.current;
         // Its own request may still answer with older text than a refetch
@@ -520,6 +548,10 @@ export default function EditPage({
         if (diff.changed) {
           const nextArticles = await listAllArticles(client);
           if (disposed) {
+            return;
+          }
+          if (savedCountRef.current !== savedBefore) {
+            schedulePoll(pollIntervalMs);
             return;
           }
           setListError(null);
@@ -544,6 +576,10 @@ export default function EditPage({
           }
         }
 
+        if (savedCountRef.current !== savedBefore) {
+          schedulePoll(pollIntervalMs);
+          return;
+        }
         lastSyncStateRef.current = nextState;
         pollFailuresRef.current = 0;
         if (pollNoticeRef.current?.kind === "unavailable") {
@@ -630,7 +666,50 @@ export default function EditPage({
     });
   }, []);
 
+  useEffect(() => {
+    if (!client) {
+      return;
+    }
+    let cancelled = false;
+    const flushUnsent = async () => {
+      if (flushingUnsentRef.current || cancelled) {
+        return;
+      }
+      flushingUnsentRef.current = true;
+      try {
+        const ids = await listUnsyncedArticleIds();
+        for (const id of ids) {
+          if (cancelled) {
+            return;
+          }
+          if (id === activeArticleIdRef.current) {
+            continue;
+          }
+          const savedDoc = await sendUnsentArticle(client, id);
+          if (savedDoc && !cancelled) {
+            setArticles((previous) => upsertListItem(previous, toListItem(savedDoc)));
+            handleUnsyncedChange(id, false);
+          }
+        }
+      } catch {
+      } finally {
+        flushingUnsentRef.current = false;
+      }
+    };
+
+    void flushUnsent();
+    const onOnline = () => {
+      void flushUnsent();
+    };
+    window.addEventListener("online", onOnline);
+    return () => {
+      cancelled = true;
+      window.removeEventListener("online", onOnline);
+    };
+  }, [client, handleUnsyncedChange]);
+
   const applySyncedDocument = useCallback((doc: ArticleDocument, forceReady = false) => {
+    savedCountRef.current += 1;
     knownRevisionRef.current = doc.revision;
     if (lastSyncStateRef.current && doc.hasDraft) {
       lastSyncStateRef.current = {

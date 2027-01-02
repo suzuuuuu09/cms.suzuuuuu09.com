@@ -1,5 +1,13 @@
 import { createStore, del, get, keys, set, type UseStore } from "idb-keyval";
 
+export const SAVE_TIMEOUT_MS = 30_000;
+
+export interface SendingSnapshot {
+  body: string;
+  frontmatterRaw: string;
+  revision: string;
+}
+
 export interface UnsyncedChange {
   articleId: string;
   body: string;
@@ -10,6 +18,7 @@ export interface UnsyncedChange {
   baseBody?: string;
   baseFrontmatterRaw?: string;
   updatedAt: string;
+  sending?: SendingSnapshot;
 }
 
 export interface ArticleContent {
@@ -27,6 +36,7 @@ export interface ResumedArticle extends ArticleContent {
   baseFrontmatterRaw?: string;
   hasUnsyncedChange: boolean;
   remoteChangedSinceEdit: boolean;
+  sending?: SendingSnapshot;
 }
 
 let store: UseStore | undefined;
@@ -54,8 +64,9 @@ export async function recordEdit(
   remote: RemoteArticle,
   baseRevision: string,
   baseContent?: ArticleContent,
+  sending?: SendingSnapshot,
 ): Promise<void> {
-  if (!differsFromRemote(content, remote)) {
+  if (!differsFromRemote(content, remote) && !sending) {
     await del(articleId, unsyncedStore());
     return;
   }
@@ -73,6 +84,7 @@ export async function recordEdit(
     baseRevision,
     ...(base ? { baseBody: base.body, baseFrontmatterRaw: base.frontmatterRaw } : {}),
     updatedAt: new Date().toISOString(),
+    ...(sending ? { sending } : {}),
   };
   await set(articleId, change, unsyncedStore());
 }
@@ -107,6 +119,21 @@ export function resumeArticle(remote: RemoteArticle, local?: UnsyncedChange): Re
     };
   }
 
+  if (local.sending && !differsFromRemote(local.sending, remote)) {
+    return {
+      body: local.body,
+      frontmatterRaw,
+      baseRevision: remote.revision,
+      baseBody: remote.body,
+      baseFrontmatterRaw: remote.frontmatterRaw,
+      hasUnsyncedChange: true,
+      remoteChangedSinceEdit: false,
+    };
+  }
+
+  const sendingToRetry =
+    local.sending && remote.revision === local.sending.revision ? local.sending : undefined;
+
   return {
     body: local.body,
     frontmatterRaw,
@@ -117,5 +144,6 @@ export function resumeArticle(remote: RemoteArticle, local?: UnsyncedChange): Re
       : {}),
     hasUnsyncedChange: true,
     remoteChangedSinceEdit: local.baseRevision !== remote.revision,
+    ...(sendingToRetry ? { sending: sendingToRetry } : {}),
   };
 }

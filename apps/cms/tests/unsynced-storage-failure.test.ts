@@ -154,7 +154,7 @@ describe("when device storage fails", () => {
     expect(host.querySelector('[aria-live="polite"]')?.getAttribute("role")).toBe("status");
 
     await act(() => wait(LOCAL_SAVE_DELAY_MS + 100));
-    expect(statusText()).toContain("端末に保存済み・GitHub 待ち");
+    expect(statusText()).toContain("端末に保存済み・サーバー待ち");
   });
 
   it("guards leaving and offers copying the full text while the device save fails", async () => {
@@ -387,51 +387,6 @@ describe("when device storage fails", () => {
     window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
   });
 
-  it("confirms before re-login reload when a yielded tab still holds unsaved input", async () => {
-    const reload = vi.fn();
-    Object.defineProperty(window.location, "reload", {
-      configurable: true,
-      value: reload,
-    });
-    const confirm = vi.fn(() => false);
-    Object.assign(window, { confirm });
-    const { view, host, handle } = await openEditor({ syncPausedReason: "auth" });
-    const otherTab = new BroadcastChannel("cms-article-sync");
-    cleanups.push(() => otherTab.close());
-
-    await act(async () => {
-      view.dispatch({ selection: { anchor: view.state.doc.length } });
-      typeText(view, "譲る前の入力");
-    });
-    await act(async () => {
-      otherTab.postMessage({ type: "local-edit", tabId: " owner-tab", articleId: "blog/a.md" });
-      await wait(30);
-    });
-    expect(view.state.readOnly).toBe(true);
-    expect(handle.getMarkdown()).toBe(`${remote.body}譲る前の入力`);
-    expect(alertText(host)).toContain("このタブの入力はまだ保存されていません");
-
-    const reloginButton = [...host.querySelectorAll("button")].find((b) =>
-      b.textContent?.includes("再ログインする"),
-    );
-    expect(reloginButton).toBeDefined();
-
-    await act(async () => {
-      reloginButton?.click();
-      await wait(20);
-    });
-    expect(confirm).toHaveBeenCalledTimes(1);
-    expect(reload).not.toHaveBeenCalled();
-    expect(handle.getMarkdown()).toBe(`${remote.body}譲る前の入力`);
-
-    confirm.mockImplementation(() => true);
-    await act(async () => {
-      reloginButton?.click();
-      await wait(20);
-    });
-    expect(reload).toHaveBeenCalledTimes(1);
-  });
-
   it("keeps text typed while a post-save clear is pending recorded and unsynced", async () => {
     let resolveFirst!: (res: Response) => void;
     let patchAttempts = 0;
@@ -496,66 +451,8 @@ describe("when device storage fails", () => {
       "newer text to be recorded after the clear",
     );
 
-    expect(host.textContent).not.toContain("GitHub と一致");
+    expect(host.textContent).not.toContain("保存済み");
     expect(onUnsyncedChange.mock.calls.some(([, value]) => value === false)).toBe(false);
-  });
-
-  it("guards leaving while a yielded tab holds input only in memory", async () => {
-    const onStorageSaveProblemChange = vi.fn();
-    const { view, host, handle } = await openEditor({
-      backlinks: {
-        articles: [{ id: "blog/other.md", title: "別記事" } as never],
-        failed: false,
-      },
-      onStorageSaveProblemChange,
-    });
-    const otherTab = new BroadcastChannel("cms-article-sync");
-    cleanups.push(() => otherTab.close());
-
-    await act(async () => {
-      view.dispatch({ selection: { anchor: view.state.doc.length } });
-      typeText(view, "譲る前の入力");
-    });
-    await act(async () => {
-      otherTab.postMessage({ type: "local-edit", tabId: "\u0000-owner", articleId: "blog/a.md" });
-      await wait(30);
-    });
-    await waitFor(
-      () => alertText(host).includes("このタブの入力はまだ保存されていません"),
-      "yielded input banner",
-    );
-
-    expect(onStorageSaveProblemChange.mock.calls.at(-1)).toEqual([true]);
-    const blocked = new Event("beforeunload", { cancelable: true });
-    window.dispatchEvent(blocked);
-    expect(blocked.defaultPrevented).toBe(true);
-
-    await act(async () => {
-      [...host.querySelectorAll("button")].find((b) => b.textContent === "バックリンク")?.click();
-    });
-    const link = host.querySelector('a[href="/edit?id=blog%2Fother.md"]');
-    expect(link).not.toBeNull();
-    const confirm = vi.fn(() => false);
-    Object.assign(window, { confirm });
-    await act(async () => {
-      link?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
-      await wait(10);
-    });
-    expect(confirm).toHaveBeenCalledTimes(1);
-
-    await act(async () => {
-      otherTab.postMessage({ type: "cleared", tabId: "\u0000-owner", articleId: "blog/a.md" });
-    });
-    await waitFor(
-      () => storage.written.some((change) => change.body === `${remote.body}譲る前の入力`),
-      "yielded input to be flushed after the lock lifts",
-    );
-    expect(handle.getMarkdown()).toBe(`${remote.body}譲る前の入力`);
-    await act(() => wait(30));
-    const allowed = new Event("beforeunload", { cancelable: true });
-    window.dispatchEvent(allowed);
-    expect(allowed.defaultPrevented).toBe(false);
-    expect(onStorageSaveProblemChange.mock.calls.at(-1)).toEqual([false]);
   });
 
   it("clears the device-save warning once a remote save lands and the clear does too", async () => {
@@ -592,7 +489,7 @@ describe("when device storage fails", () => {
     );
 
     storage.writeFails = false;
-    await waitFor(() => host.textContent.includes("GitHub と一致"), "remote save to land");
+    await waitFor(() => host.textContent.includes("保存済み"), "remote save to land");
 
     expect(alertText(host)).not.toContain("端末に保存できませんでした");
     expect(onStorageSaveProblemChange.mock.calls.at(-1)).toEqual([false]);
@@ -616,7 +513,7 @@ describe("when device storage fails", () => {
     await receiveRemote({ ...remote, body: `${remote.body}追記`, revision: "rev-2" });
     await act(() => wait(20));
 
-    expect(host.textContent).toContain("GitHub と一致");
+    expect(host.textContent).toContain("保存済み");
     expect(alertText(host)).not.toContain("端末に保存できませんでした");
     const leave = new Event("beforeunload", { cancelable: true });
     window.dispatchEvent(leave);
@@ -645,7 +542,7 @@ describe("when device storage fails", () => {
     await receiveRemote({ ...remote, body: `${remote.body}古い新しい`, revision: "rev-2" });
     await act(() => wait(20));
 
-    expect(host.textContent).toContain("GitHub と一致");
+    expect(host.textContent).toContain("保存済み");
     expect(storage.records.get("blog/a.md")?.body).toBe(`${remote.body}古い`);
     expect(alertText(host)).toContain("端末に保存できませんでした");
   });
@@ -894,7 +791,7 @@ describe("when device storage fails", () => {
 
     expect(storage.records.get("blog/a.md")?.body).toBe(`${remote.body}送れなかった入力`);
     expect(alertText(host)).not.toContain("端末に保存できませんでした");
-    expect(host.textContent).toContain("端末に保存済み・GitHub 待ち");
+    expect(host.textContent).toContain("端末に保存済み・サーバー待ち");
   });
 
   it("keeps the device-save warning when a title edited during a failed recreate is not recorded", async () => {
@@ -986,7 +883,7 @@ describe("when device storage fails", () => {
       view.dispatch({ selection: { anchor: view.state.doc.length } });
       typeText(view, "追記");
     });
-    await waitFor(() => host.textContent.includes("GitHub と一致"), "remote save to land");
+    await waitFor(() => host.textContent.includes("保存済み"), "remote save to land");
     expect(alertText(host)).toContain("端末に保存できませんでした");
 
     storage.writeFails = false;
