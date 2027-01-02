@@ -58,6 +58,8 @@ export interface GitHubGateway {
   readSyncState(): Promise<SyncStateRefs>;
   readMainArticles(): Promise<MainArticles>;
   readFiles(requests: Array<{ commitOid: string; path: string }>): Promise<FileAtCommit[]>;
+  /** Over REST, which returns files GraphQL would cut short. `null` when the path is absent. */
+  readTextFile(commitOid: string, path: string): Promise<string | null>;
   /**
    * One page (from 1) of the commits reachable from `headOid`; empty past the last.
    * Over REST, which orders them by date, not by parentage (ADR-061).

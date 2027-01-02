@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Accepted（下書きの本文の読み取り先は [ADR-124](124-drafts-in-d1.md) でD1に変更。`main` の本文は今もGitHubから読む）
 
 ## Date
 

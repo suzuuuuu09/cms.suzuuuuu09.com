@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted（§5 の複数タブ編集中の入力の扱いと、保存失敗時の離脱確認は [ADR-086](086-ux-hardening-after-production.md) で変更。§5 の記事を持つタブの主張条件は [ADR-093](093-edit-lock-claimed-by-local-input.md) で変更。§3 の保存の間隔と、§5 の再試行の間隔・複数タブの扱いは [ADR-127](127-one-second-autosave-and-web-locks.md) で変更）
+Accepted（§5 の複数タブ編集中の入力の扱いと、保存失敗時の離脱確認は [ADR-086](086-ux-hardening-after-production.md) で変更。§5 の記事を持つタブの主張条件は [ADR-093](093-edit-lock-claimed-by-local-input.md) で変更。§3 の保存の間隔と、§5 の再試行の間隔・複数タブの扱いは [ADR-127](127-one-second-autosave-and-web-locks.md) で変更。下書きの保存先と、変更の確認で下書きを読む先は [ADR-124](124-drafts-in-d1.md) でD1に変更）
 
 ## Date
 

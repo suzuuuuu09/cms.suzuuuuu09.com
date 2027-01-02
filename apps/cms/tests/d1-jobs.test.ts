@@ -112,6 +112,8 @@ function wrapGateway(gateway: GitHubGateway, gate: StepGate): GitHubGateway {
     readSyncState: () => step("gh.readSyncState", () => gateway.readSyncState()),
     readMainArticles: () => step("gh.readMainArticles", () => gateway.readMainArticles()),
     readFiles: (requests) => step("gh.readFiles", () => gateway.readFiles(requests)),
+    readTextFile: (commitOid, path) =>
+      step("gh.readTextFile", () => gateway.readTextFile(commitOid, path)),
     listCommits: (headOid, page) =>
       step("gh.listCommits", () => gateway.listCommits(headOid, page)),
     createCommit: (commit) => step("gh.createCommit", () => gateway.createCommit(commit)),

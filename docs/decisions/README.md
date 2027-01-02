@@ -1,21 +1,23 @@
 # Architecture Decision Records
 
-現行の設計判断は79件。旧ADR-001〜036・046・093・095は判断履歴として保持する。文書整理は機能変更・実装完了を意味しない。
+現行の設計判断は81件。旧ADR-001〜036・046・093・095は判断履歴として保持する。文書整理は機能変更・実装完了を意味しない。
 
 ## 現行ADR
+
+2027-01-02 に、下書きと履歴の正本をGitHubからD1へ移した（[ADR-124](124-drafts-in-d1.md)）。それより前のADRにある「GitHubの下書き」「下書きref」「履歴ref」「GitHubへの同期」は移す前の記述なので、保存先はADR-124に従う。公開した記事（`main`）と設定の保存先はGitHubのまま変わらない。
 
 | ADR | 内容 | 状態 |
 | --- | --- | --- |
 | [037](037-platform-and-scope.md) | 対象範囲・技術スタック・費用 | Accepted |
 | [038](038-authentication-and-security.md) | 認証・API権限・秘密情報管理 | Accepted |
-| [039](039-draft-sync-and-conflicts.md) | GitHub下書き・自動保存・競合解決 | Accepted |
-| [040](040-publication-and-references.md) | 公開ライフサイクル・内部リンク整合性 | Accepted |
+| [039](039-draft-sync-and-conflicts.md) | 自動保存・競合解決（下書きをGitHubに置くことはADR-124で置き換え） | Accepted |
+| [040](040-publication-and-references.md) | 公開ライフサイクル・内部リンク整合性（履歴refと下書きブランチの扱いはADR-124で置き換え） | Accepted |
 | [041](041-media-storage-and-conversion.md) | R2・画像動画変換・アップロード | Accepted |
 | [042](042-shared-package-and-preview.md) | 共通パッケージ・公開前プレビュー | Accepted |
 | [043](043-editor-and-responsive-ui.md) | Markdown編集・レスポンシブUI・編集支援 | Accepted |
 | [044](044-lint-and-link-title.md) | 文章校正・Markdown整形・リンクタイトル | Accepted |
-| [045](045-history-and-settings.md) | 変更履歴・復元・端末間設定同期 | Accepted |
-| [047](047-cli-design.md) | CLIの機能・認証・インターフェース設計 | Accepted |
+| [045](045-history-and-settings.md) | 変更履歴・復元・端末間設定同期（履歴をGit refに置くことはADR-124で置き換え） | Accepted |
+| [047](047-cli-design.md) | CLIの機能・認証・インターフェース設計（下書きの正本をGitHubとすることはADR-124で置き換え） | Accepted |
 | [048](048-phase0-monorepo-and-api-boundary.md) | Phase 0 モノレポ構成・API境界・認証検証方式 | Accepted |
 | [049](049-phase1-portfolio-core-design.md) | Phase 1 共有パッケージ設計とドメイン分離 | Accepted |
 | [050](050-editor-poc-atomic-editor.md) | Atomic Editor採否のPoC基準と結果 | Accepted |
@@ -23,13 +25,13 @@
 | [052](052-article-template-and-word-count.md) | 記事テンプレートによる新規作成と文字数・単語数の表示 | Accepted |
 | [053](053-frontmatter-raw-and-form.md) | Frontmatter の原文正本とフォーム編集 | Accepted |
 | [054](054-article-references.md) | 記事参照の補完とバックリンク | Accepted |
-| [055](055-draft-and-history-refs.md) | 下書き ref・履歴 ref の命名と下書きライフサイクルの識別 | Accepted |
+| [055](055-draft-and-history-refs.md) | 下書き ref・履歴 ref の命名と下書きライフサイクルの識別（refの作成・更新・読み取りはADR-124で置き換え。IDの形式は現行） | Accepted |
 | [056](056-zero-cost-configuration.md) | 費用が発生しない構成 | Accepted |
-| [057](057-history-refs-over-rest.md) | 履歴 ref の読み取りを REST で行う | Accepted |
+| [057](057-history-refs-over-rest.md) | 履歴 ref の読み取りを REST で行う（ADR-124で置き換え。今の履歴はD1から読む） | Accepted |
 | [058](058-auth-poc-timing.md) | 認証PoCを実環境への接続前に行う | Accepted |
-| [059](059-github-article-store.md) | GitHub上の記事ストアとリビジョンの契約 | Accepted |
+| [059](059-github-article-store.md) | GitHub上の記事ストアとリビジョンの契約（下書きの読み書きはADR-124で置き換え。`main` の読み書きは現行） | Accepted |
 | [060](060-autosync-polling-and-conflict-resolution.md) | 自動同期・軽量ポーリング・3-way merge による競合解決 | Accepted |
-| [061](061-draft-discard-history-and-restore.md) | 下書きの破棄・変更履歴・復元の振る舞い | Accepted |
+| [061](061-draft-discard-history-and-restore.md) | 下書きの破棄・変更履歴・復元の振る舞い（`updateRefs` での破棄と、履歴の外のコミットの読み取りはADR-124で置き換え。版の範囲の一部はADR-126で置き換え） | Accepted |
 | [062](062-early-access-and-deploy.md) | 認証PoCと自動デプロイをCLIの実装前に行う | Accepted |
 | [063](063-duplicate-article.md) | 記事の複製 | Accepted |
 | [064](064-cli-minimum.md) | CLI の最小機能 | Accepted |
@@ -50,7 +52,7 @@
 | [079](079-cli-docs-and-agent-skill.md) | CLIの同梱ドキュメント（`cms docs`）と共通Agent Skill（詳細はバイナリ同梱のドキュメントに集約し、Skillは配置しない） | Accepted |
 | [080](080-browser-video-upload.md) | ブラウザでの動画変換とアップロード（mediabunnyでMP4/H.264/AACへ変換し、本文をバッファせずR2へ流して申告SHA-256を照合させる） | Accepted |
 | [081](081-cli-local-lint.md) | CLIのローカル校正（Webと同じ生成ワーカーをworker_threadsで動かし、本文は送らず設定だけ取得する） | Accepted |
-| [082](082-publication-on-github-store.md) | GitHub記事ストアでの公開・非公開化・削除（遷移はportfolio-coreで計算し、main更新・履歴ref作成・下書き削除を1回の`updateRefs`で行う） | Accepted |
+| [082](082-publication-on-github-store.md) | GitHub記事ストアでの公開・非公開化・削除（遷移はportfolio-coreで計算し、main更新・履歴ref作成・下書き削除を1回の`updateRefs`で行うことはADR-124で置き換え） | Accepted |
 | [083](083-publication-assets-and-deploy-status.md) | 公開時のアセットのコピーとデプロイ状態の表示（公開用R2へ予約付きでコピーし、Actionsの実行をRead権限だけで読む） | Accepted |
 | [084](084-public-asset-worker.md) | 公開アセットの配信用Worker（`/assets/<ファイル名>`だけをR2の`get`1回とCache APIで配信し、切り替えは承認後） | Accepted |
 | [085](085-other-project-r2-tokens.md) | 別のプロジェクトのR2書き込みトークンを残し、R2の費用0円は保証しない | Accepted |
@@ -64,10 +66,10 @@
 | [094](094-asset-key-random-suffix.md) | 新規アセットキーに8桁16進のランダムサフィックスを付ける（同じミリ秒の並列アップロードの衝突を避け、旧形式も受け付ける） | Accepted |
 | [096](096-release-bytes-of-failed-r2-writes.md) | R2 に何も残らなかった失敗では予約した bytes を戻す（ADR-067 の例外。Class A は戻さない） | Accepted |
 | [097](097-inline-title-above-body.md) | 本文の上に大きめのタイトル欄を置く（Frontmatter の `title` に読み書きし、本文と一緒にスクロールする） | Accepted |
-| [098](098-save-shortcut-keeps-local.md) | Ctrl+S / Cmd+S は整形と端末への保存だけにする（GitHub へは自動保存で送る。保存ボタンは即時同期のまま） | Accepted |
+| [098](098-save-shortcut-keeps-local.md) | Ctrl+S / Cmd+S は整形と端末への保存だけにする（サーバーへは自動保存で送る。送り先はADR-124でD1に変更。保存ボタンは即時同期のまま） | Accepted |
 | [099](099-mobile-feel-and-sheet-motion.md) | スマホの操作感とシート・ダイアログの出入りの動き（タップの点滅・引っ張りを抑え、Button の押下とシートの出入りを CSS で動かし、theme-color をテーマに合わせる） | Accepted |
 | [100](100-quiet-single-screen-editor.md) | 静かな1画面の記事作成画面（紙白と墨色の配色、PC もヘッダー1行、記事情報は既定で閉じる、書いているあいだは周りが引く、はっきり分かる動き） | Accepted |
-| [101](101-first-save-race.md) | 下書きを作る保存は main を読み直し、再送ごとに新しいライフサイクルを開く（ADR-055 の再送の規則の例外） | Accepted |
+| [101](101-first-save-race.md) | 下書きを作る保存は main を読み直し、再送ごとに新しいライフサイクルを開く（ADR-055 の再送の規則の例外。再送ごとに開くことはADR-124で置き換え、main の読み直しは現行） | Accepted |
 | [102](102-show-markdown-image-source.md) | 画像だけの行はカーソルがないとき畳み、Obsidian と同じく画像だけを表示する（`![[...]]` の括弧のため Atomic Editor へ1行パッチ） | Accepted |
 | [103](103-zen-theme-tokens.md) | 配色・角丸・影を Zen テーマの変数にそろえる（藍のアクセントは廃止、フォントは変えない、AA を満たさない値だけ変える。ADR-100 Decision 1 の配色を置き換え） | Accepted |
 | [104](104-coss-ui-primitives.md) | 共通 UI 部品の高さ・角丸・状態表現を coss ui にそろえる（無効は opacity-64、入力欄のフォーカスは枠とリング、バッジとカードの影をなくす、ダイアログの下端を面にする） | Accepted |
@@ -83,7 +85,9 @@
 | [121](121-cli-tolerant-settings-and-doctor.md) | CLIは必要な設定だけを読み、環境の問題を `cms doctor` で確かめる（未知の設定は無視し、非互換の変更は `schemaVersion` で止める） | Accepted |
 | [122](122-reset-publish-date-on-republish.md) | 再公開するときに公開日を今日へ変えられるようにする（確認画面で選んだときだけ。既定はADR-040のまま初回公開日を保持する） | Accepted |
 | [123](123-career-in-profile.md) | 記事にならない経歴を profile.md で管理する | Accepted |
-| [124](124-drafts-in-d1.md) | 下書きと履歴をCloudflare D1に保存する（公開した記事の正本はGitHubの main のまま。公開と削除はD1に記録してから反映し、その間は同じ記事の変更を断る。実装の途中。本番の切り替えまでは現行仕様ではない） | Accepted |
+| [124](124-drafts-in-d1.md) | 下書きと履歴をCloudflare D1に保存する（公開した記事の正本はGitHubの main のまま。公開と削除はD1に記録してから反映し、その間は同じ記事の変更を断る。2027-01-02 に本番を切り替え済み。自動保存の版の残し方はADR-126で置き換え） | Accepted |
+| [125](125-daily-d1-backup.md) | D1の下書きと履歴を、1日1回 `portfolio-content` の専用ブランチ `backup/d1` へ増えた分だけ書き出す（版ごとのファイルと一覧。掃除とは別のアラームで動かし、`mode` が `d1` のときだけ送る。本番での最初の書き出しは未確認） | Accepted |
+| [126](126-version-retention.md) | 約1秒ごとの保存では、履歴の版を5分ごとに1つ残す（案2を採用。まとめるのは自動保存の印がある保存だけ。大きく減る直前、競合の解決、復元、公開、破棄は必ず残す。既存の版は消さない。端末側の約1秒保存はまだ本番にない） | Accepted |
 | [127](127-one-second-autosave-and-web-locks.md) | 書く手を止めて約1秒でサーバーへ保存し、編集できるタブを Web Locks で1つにする（端末の保存場所は変えずに送信中の内容を足す、応答が失われた保存を見分ける、裏に回ったタブは手放す。ADR-060 の間隔と複数タブ、ADR-093・095 を置き換え） | Accepted |
 
 ## 過去のADR（統合済み）

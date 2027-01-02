@@ -1,12 +1,18 @@
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { readStoreMode } from "@/server/d1/database";
 import { createHttpGitHubGateway } from "@/server/github/http-gateway";
 import { createCfDatabase, createCfExecutor } from "./cf-database";
-import { assertOutsideRepo, formatError } from "./cli-guards";
+import {
+  assertNotExisting,
+  assertOutsideRepo,
+  formatError,
+  writeNewPrivateFile,
+} from "./cli-guards";
+import { exportDump } from "./export";
 import {
   checkRefs,
   importDrafts,
@@ -16,6 +22,8 @@ import {
   verifyMigration,
   writeBack,
 } from "./migration";
+import { readDump, restoreDump } from "./restore";
+import { readBackup, restoreBackup } from "./restore-backup";
 
 const VALID_COMMANDS = [
   "import",
@@ -28,7 +36,10 @@ const VALID_COMMANDS = [
 type Command = (typeof VALID_COMMANDS)[number];
 
 const USAGE =
-  "使い方: node apps/cms/scripts/d1-migration/run.mjs <import|verify-import|check-refs|write-back|verify-write-back> --database <D1のID> --repo <owner/name> --manifest <絶対パス>";
+  "使い方: node apps/cms/scripts/d1-migration/run.mjs <import|verify-import|check-refs|write-back|verify-write-back> --database <D1のID> --repo <owner/name> --manifest <絶対パス>\n" +
+  "        node apps/cms/scripts/d1-migration/run.mjs export --database <D1のID> --dump <新しいSQLファイルの絶対パス>\n" +
+  "        node apps/cms/scripts/d1-migration/run.mjs restore --database <空のD1のID> --dump <書き出したSQLファイル>\n" +
+  "        node apps/cms/scripts/d1-migration/run.mjs restore-backup --database <空のD1のID> --backup <バックアップのブランチを取り出したフォルダ> [--allow-partial]";
 
 const REPO_ROOT = resolve(import.meta.dirname, "../../../..");
 
@@ -142,6 +153,72 @@ function printCounts(
   );
 }
 
+function assertNotProductionDatabase(databaseId: string) {
+  const config = readFileSync(join(REPO_ROOT, "apps/cms/void.config.ts"), "utf8");
+  if (config.toLowerCase().includes(databaseId.trim().toLowerCase())) {
+    throw new MigrationError(
+      "本番のCMSにつながっているデータベースには復元できません。何も変更していません。",
+    );
+  }
+}
+
+async function exportToFile(databaseId: string, requestedPath: string) {
+  const parentReal = assertOutsideRepo(requestedPath, REPO_ROOT, "--dump");
+  const dumpPath = join(parentReal, basename(requestedPath));
+  assertNotExisting(dumpPath);
+
+  const db = createCfDatabase(createCfExecutor(findCfBinary(), databaseId));
+  console.log(`書き出し元: データベース=${databaseId}`);
+
+  const schema = readFileSync(join(REPO_ROOT, "apps/cms/sql/d1-schema.sql"), "utf8");
+  const { sql, summary } = await exportDump(db, schema);
+  writeNewPrivateFile(dumpPath, sql);
+  console.log(
+    `書き出し完了（全件一致）: 版=${summary.versions} 下書き=${summary.drafts} jobs=${summary.jobs}`,
+  );
+}
+
+async function restore(databaseId: string, dumpPath: string) {
+  assertNotProductionDatabase(databaseId);
+
+  let sql: string;
+  try {
+    sql = readFileSync(dumpPath, "utf8");
+  } catch {
+    throw new MigrationError("書き出したファイルを読み取れませんでした。");
+  }
+
+  const dump = readDump(sql);
+  const db = createCfDatabase(createCfExecutor(findCfBinary(), databaseId));
+  console.log(`復元先: データベース=${databaseId} mode=${await readStoreMode(db)}`);
+
+  const result = await restoreDump(db, dump, (done, total) => {
+    console.log(`進捗: ${done}/${total}`);
+  });
+  console.log(
+    `復元完了（全件一致）: 版=${result.versions} 下書き=${result.drafts} jobs=${result.jobs}`,
+  );
+}
+
+async function restoreFromBackup(databaseId: string, backupDir: string, allowPartial: boolean) {
+  assertNotProductionDatabase(databaseId);
+
+  const backup = readBackup(backupDir);
+  const db = createCfDatabase(createCfExecutor(findCfBinary(), databaseId));
+  console.log(`復元先: データベース=${databaseId} バックアップの日時=${backup.createdAt}`);
+
+  const result = await restoreBackup(db, backup, { allowPartial }, (done, total) => {
+    console.log(`進捗: ${done}/${total}`);
+  });
+  const label =
+    backup.pending === 0
+      ? "復元完了（全件一致）"
+      : "一部だけ復元しました（バックアップにある分は一致）";
+  console.log(
+    `${label}: 下書き=${result.drafts} 版=${result.versions} バックアップに入っていなかった件数=${backup.pending}`,
+  );
+}
+
 async function main() {
   process.on("SIGHUP", () => process.exit(129));
   process.on("SIGINT", () => process.exit(130));
@@ -156,6 +233,9 @@ async function main() {
         database: { type: "string" },
         repo: { type: "string" },
         manifest: { type: "string" },
+        dump: { type: "string" },
+        backup: { type: "string" },
+        "allow-partial": { type: "boolean" },
       },
     });
   } catch {
@@ -166,6 +246,40 @@ async function main() {
   const databaseId = parsed.values.database;
   const repoRaw = parsed.values.repo;
   const manifestPath = parsed.values.manifest;
+  const dumpPath = parsed.values.dump;
+  const backupDir = parsed.values.backup;
+  const allowPartial = parsed.values["allow-partial"] ?? false;
+
+  if (command === "export" || command === "restore") {
+    if (
+      parsed.positionals.length !== 1 ||
+      !databaseId ||
+      !dumpPath ||
+      repoRaw !== undefined ||
+      manifestPath !== undefined ||
+      backupDir !== undefined ||
+      parsed.values["allow-partial"] !== undefined
+    ) {
+      failUsage();
+    }
+    await (command === "export" ? exportToFile : restore)(databaseId, dumpPath);
+    return;
+  }
+
+  if (command === "restore-backup") {
+    if (
+      parsed.positionals.length !== 1 ||
+      !databaseId ||
+      !backupDir ||
+      repoRaw !== undefined ||
+      manifestPath !== undefined ||
+      dumpPath !== undefined
+    ) {
+      failUsage();
+    }
+    await restoreFromBackup(databaseId, backupDir, allowPartial);
+    return;
+  }
 
   if (
     parsed.positionals.length !== 1 ||
@@ -173,7 +287,10 @@ async function main() {
     !isCommand(command) ||
     !databaseId ||
     !repoRaw ||
-    !manifestPath
+    !manifestPath ||
+    dumpPath !== undefined ||
+    backupDir !== undefined ||
+    parsed.values["allow-partial"] !== undefined
   ) {
     failUsage();
   }
@@ -201,6 +318,11 @@ async function main() {
     },
     onWait(seconds: number) {
       console.log(`GitHubの制限または障害のため、${seconds}秒待ってからやり直します。`);
+    },
+    onTargetUnchecked() {
+      console.log(
+        "注意: 一覧のファイルがないため、対象を確かめていません。上のリポジトリとデータベースが正しいか確かめてください。",
+      );
     },
   };
 

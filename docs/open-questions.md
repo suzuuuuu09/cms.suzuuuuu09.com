@@ -2,6 +2,8 @@
 
 現行ADR-037〜045・047〜084は合意済み。進捗は[実装計画](implementation-plan.md)を正とする。既存Obsidianの設定確認は完了（Auto Link Titleは同梱コードの初期値）。以下は未決定・未検証事項の整理。採用済み仕様は [ADR一覧](decisions/README.md)、正準ドメイン語彙は [GLOSSARY.md](../GLOSSARY.md) を参照。
 
+2027-01-02 に、下書きと履歴の正本をGitHubからD1へ移した（[ADR-124](decisions/124-drafts-in-d1.md)）。V-03・V-04・V-10・V-11 のうち、下書きと履歴のrefに関する記述と、V-11 の「実GitHubバックエンド上のリビジョン原子的確認」は移す前のもので、`main` と設定に関する部分は今も当てはまる。D1について残る確認は[移行手順](d1-migration.md#まだ確かめていないこと)にまとめた。
+
 | ID | 領域 | 残る確認・設計 | 旧ID |
 | --- | --- | --- | --- |
 | V-01 | 基盤 | （Phase 0解決済み：pnpmモノレポ、Void/Vite+/pnpm/Workersローカルビルド互換、Web同一オリジン`/api/*`とCLI別1階層サブドメイン分離、`UNLICENSED`（リポジトリはPublic、ADR-051）と導入済み依存ライセンス）。残る確認：新規追加依存のライセンス確認、実Cloudflare本番デプロイ | O-01,02,13 |

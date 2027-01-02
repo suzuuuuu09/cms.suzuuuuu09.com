@@ -2,22 +2,22 @@ import { WriteCoordinatorObject } from "../src/server/r2/write-coordinator";
 import type { SweepResult } from "../src/server/r2/public-copies";
 
 export class TestWriteCoordinator extends WriteCoordinatorObject {
-  private finishedSweeps = 0;
+  private finishedAlarms = 0;
 
   override async alarm(): Promise<void> {
     await super.alarm();
-    this.finishedSweeps += 1;
+    this.finishedAlarms += 1;
   }
 
-  async countFinishedSweeps(): Promise<number> {
-    return this.finishedSweeps;
+  async countFinishedAlarms(): Promise<number> {
+    return this.finishedAlarms;
   }
 
-  async nextSweepAt(): Promise<number | null> {
+  async nextAlarmAt(): Promise<number | null> {
     return this.ctx.storage.getAlarm();
   }
 
-  async sweepSoon(): Promise<void> {
+  async runAlarmSoon(): Promise<void> {
     await this.ctx.storage.setAlarm(Date.now() + 500);
   }
 
@@ -42,9 +42,9 @@ interface Env {
       | "trackPublicCopy"
       | "beginPublicCopySweep"
       | "finishPublicCopySweep"
-      | "nextSweepAt"
-      | "countFinishedSweeps"
-      | "sweepSoon"
+      | "nextAlarmAt"
+      | "countFinishedAlarms"
+      | "runAlarmSoon"
       | "markUnusedSince"
     >;
   };
@@ -61,9 +61,9 @@ export default {
         | { action: "track"; key: string }
         | { action: "beginSweep"; limit: number }
         | { action: "finishSweep"; results: SweepResult[] }
-        | { action: "nextSweepAt" }
-        | { action: "countFinishedSweeps" }
-        | { action: "sweepSoon" }
+        | { action: "nextAlarmAt" }
+        | { action: "countFinishedAlarms" }
+        | { action: "runAlarmSoon" }
         | { action: "markUnusedSince"; key: string; unusedSince: number };
       switch (payload.action) {
         case "protect":
@@ -76,12 +76,12 @@ export default {
         case "finishSweep":
           await coordinator.finishPublicCopySweep(payload.results);
           return Response.json({ ok: true });
-        case "nextSweepAt":
-          return Response.json(await coordinator.nextSweepAt());
-        case "countFinishedSweeps":
-          return Response.json(await coordinator.countFinishedSweeps());
-        case "sweepSoon":
-          await coordinator.sweepSoon();
+        case "nextAlarmAt":
+          return Response.json(await coordinator.nextAlarmAt());
+        case "countFinishedAlarms":
+          return Response.json(await coordinator.countFinishedAlarms());
+        case "runAlarmSoon":
+          await coordinator.runAlarmSoon();
           return Response.json({ ok: true });
         case "markUnusedSince":
           await coordinator.markUnusedSince(payload.key, payload.unusedSince);
