@@ -1,0 +1,7 @@
+{
+  "name": "article-sync",
+  "main": "src/server/worker.ts",
+  "compatibility_date": "2026-07-30",
+  "d1_databases": [{ "binding": "DB", "database_name": "article-sync", "database_id": "REPLACE_WITH_YOUR_DATABASE_ID" }],
+  "vars": { "GITHUB_REPOSITORY": "owner/repository", "ARTICLE_DIRECTORY": "posts" }
+}

@@ -1,0 +1,215 @@
+$ バグ #8（競合したら相手側だけを残す）を入れて --seed 2 を2回実行
+2回の出力は1バイトも違わない
+
+    0.000s phone: open tab
+    0.000s pc: open tab
+    0.390s server rev 0 deleted
+    3.000s phone: type «0x0»
+    4.384s server rev 1 «0x0»
+    5.843s pc: request delayed past the timeout
+    8.200s pc: response lost
+   31.498s phone: response lost
+   48.000s pc: type «1g1»
+   49.539s server rev 2 «1g1»«0x0»
+   49.646s pc: response lost
+   52.000s phone: type «0f2»
+   52.300s pc: looks at a choice
+   53.365s server rev 3 «1g1»«0x0»«0f2»
+   53.800s pc: type «1r4»
+   54.100s phone: press publish
+   54.218s server rev 4 «1g1»«0x0»«0f2»
+   54.218s accepted publish op13_op15
+   54.675s main: worker writes «1g1»«0x0»«0f2»
+   54.800s phone: type «0r5»
+   54.900s phone: looks at a choice
+   55.000s phone: composition starts
+   55.078s finished publish op13_op15
+   55.294s pc: response lost
+   57.686s pc: response lost
+   59.000s pc: type «1p7»
+   63.061s server rev 5 «1r4»«1g1»«1p7»«0f2»
+   63.310s pc: response lost
+   97.244s pc: response lost
+  104.700s pc: type «1k8»
+  105.982s server rev 6 «1r4»«1g1»«1k8»«0f2»
+  111.343s pc: request delayed past the timeout
+  134.765s pc: request delayed past the timeout
+  149.700s pc: confirms an outdated choice «1g1»«0x0»«h3»
+  149.800s phone: type «0n9» (composing)
+  165.688s pc: response lost
+  194.900s phone: type «0y10» (composing)
+  196.400s phone: open tab
+  200.400s pc: full=true
+  212.400s phone: composition ends
+  213.900s phone: type «0k11»
+  213.901s GitHub: rate limit starts
+  214.201s phone: type «0h12»
+  215.307s server rev 7 «1r4»«1g1»«1k8»«0h12»«0f2»
+  215.320s server process died
+  255.723s phone: response lost
+  259.201s VIOLATION unsaved-without-notice: phone
+  259.201s pc: type «1z13»
+  260.701s VIOLATION unsaved-without-notice: phone
+  260.701s phone: type «0l14»
+  262.045s phone: request delayed past the timeout
+  262.201s VIOLATION unsaved-without-notice: phone
+  262.201s phone: press delete
+  262.221s VIOLATION unsaved-without-notice: phone
+  262.221s GitHub: rate limit starts
+  262.222s VIOLATION unsaved-without-notice: phone
+  262.222s phone: type «0y15»
+  262.497s server rev 8 «1r4»«1g1»«1k8»«0l14»«0h12»«0f2»
+  263.386s server rev 9 deleted
+  263.386s accepted delete op48_op49
+  263.558s GitHub refused: rate limited
+  263.722s VIOLATION unsaved-without-notice: phone
+  267.722s VIOLATION unsaved-without-notice: phone
+  267.722s pc: type «1s16»
+  267.822s VIOLATION unsaved-without-notice: phone
+  267.822s pc: composition starts
+  268.522s VIOLATION unsaved-without-notice: phone
+  268.522s pc: open tab
+  270.022s VIOLATION unsaved-without-notice: phone
+  282.022s VIOLATION unsaved-without-notice: phone
+  282.023s VIOLATION unsaved-without-notice: phone
+  282.023s main: another file changes
+  283.523s VIOLATION unsaved-without-notice: phone
+  283.623s VIOLATION unsaved-without-notice: phone
+  283.923s VIOLATION unsaved-without-notice: phone
+  284.223s VIOLATION unsaved-without-notice: phone
+  285.587s GitHub commit: delayed past the timeout
+  285.723s VIOLATION unsaved-without-notice: phone
+  286.147s main: worker deletes
+  286.288s finished delete op48_op49
+  297.723s VIOLATION unsaved-without-notice: phone
+  297.723s pc: composition ends
+  297.743s VIOLATION unsaved-without-notice: phone
+  299.243s VIOLATION unsaved-without-notice: phone
+  299.243s pc: type «1c17»
+  318.145s pc: response lost
+  344.243s VIOLATION unsaved-without-notice: phone
+  344.543s VIOLATION unsaved-without-notice: phone
+  344.843s VIOLATION unsaved-without-notice: phone
+  344.843s pc: type «1g18»
+  346.343s VIOLATION unsaved-without-notice: phone
+  348.775s phone: request delayed past the timeout
+  350.343s VIOLATION unsaved-without-notice: phone
+  362.343s VIOLATION unsaved-without-notice: phone
+  362.343s pc: composition starts
+  362.643s VIOLATION unsaved-without-notice: phone
+  364.143s VIOLATION unsaved-without-notice: phone
+  364.243s VIOLATION unsaved-without-notice: phone
+  364.243s pc: open tab
+  364.244s VIOLATION unsaved-without-notice: phone
+  364.245s VIOLATION unsaved-without-notice: phone
+  366.939s phone: request delayed past the timeout
+  409.245s VIOLATION unsaved-without-notice: phone
+  409.945s VIOLATION unsaved-without-notice: phone
+  409.945s phone: type «0g19»
+  410.245s VIOLATION unsaved-without-notice: phone
+  410.245s phone: type «0k20»
+  411.745s VIOLATION unsaved-without-notice: phone
+  411.745s pc: online=false
+  423.745s VIOLATION unsaved-without-notice: phone
+  423.745s phone: composition starts
+  427.745s VIOLATION unsaved-without-notice: phone
+  427.745s pc: type «1m21» (composing)
+  428.045s VIOLATION unsaved-without-notice: phone
+  428.045s pc: device restarts
+  428.045s pc: device restarts
+  428.045s pc: device restarts
+  428.045s pc: open tab
+  428.745s VIOLATION unsaved-without-notice: phone
+  428.745s --- faults end
+  428.745s phone: composition ends
+  428.745s phone: confirms an outdated choice «1g1»«0r5»«h6»«0f2»
+  903.745s VIOLATION text-lost: «0n9»
+  903.745s VIOLATION text-lost: «0y10»
+  903.745s VIOLATION text-lost: «0k11»
+  903.745s phone: looks at a choice
+  903.745s phone: confirms a choice «1r4»«0g19»«0k20»«1k8»«0l14»«0h12»«0y15»«0f2»«1g1»«0r5»«h22»
+  904.286s server rev 10 «1r4»«0g19»«0k20»«1k8»«0l14»«0h12»«0y15»«0f2»«1g1»«0r5»«h22»«0f2»
+  933.745s pc: looks at a choice
+  933.745s pc: confirms a choice «1g1»«0x0»«h3»
+  963.745s VIOLATION text-lost: «h3»
+  963.745s VIOLATION text-lost: «0n9»
+  963.745s VIOLATION text-lost: «0y10»
+  963.745s VIOLATION text-lost: «0k11»
+{
+  seed: 2,
+  mode: 'new-article',
+  violations: [
+    'unsaved-without-notice',
+    'unsaved-without-notice',
+    'unsaved-without-notice',
+    'unsaved-without-notice',
+    'unsaved-without-notice',
+    'unsaved-without-notice',
+    'unsaved-without-notice',
+    'unsaved-without-notice',
+    'unsaved-without-notice',
+    'unsaved-without-notice',
+    'unsaved-without-notice',
+    'unsaved-without-notice',
+    'unsaved-without-notice',
+    'unsaved-without-notice',
+    'unsaved-without-notice',
+    'unsaved-without-notice',
+    'unsaved-without-notice',
+    'unsaved-without-notice',
+    'unsaved-without-notice',
+    'unsaved-without-notice',
+    'unsaved-without-notice',
+    'unsaved-without-notice',
+    'unsaved-without-notice',
+    'unsaved-without-notice',
+    'unsaved-without-notice',
+    'unsaved-without-notice',
+    'unsaved-without-notice',
+    'unsaved-without-notice',
+    'unsaved-without-notice',
+    'unsaved-without-notice',
+    'unsaved-without-notice',
+    'unsaved-without-notice',
+    'unsaved-without-notice',
+    'unsaved-without-notice',
+    'unsaved-without-notice',
+    'unsaved-without-notice',
+    'unsaved-without-notice',
+    'unsaved-without-notice',
+    'unsaved-without-notice',
+    'text-lost',
+    'text-lost',
+    'text-lost',
+    'text-lost',
+    'text-lost',
+    'text-lost',
+    'text-lost'
+  ],
+  seen: {
+    'device: 記事なし': 3,
+    'server: 未作成': 1,
+    'device: 未送信': 10,
+    'server: 下書きあり': 9,
+    'device: 同期済み': 11,
+    'request delayed past the timeout': 6,
+    'response lost': 10,
+    'pressed publish': 1,
+    'device: 公開を依頼中': 1,
+    'server: 下書きあり・公開中': 2,
+    'hand-edited choice on an outdated screen': 2,
+    'device: 選択待ち（競合）': 2,
+    'choice shown': 3,
+    'local choice shown': 1,
+    'server process died': 1,
+    'pressed delete': 1,
+    'device: 削除を依頼中': 1,
+    'server: 削除済み・削除中': 4,
+    'GitHub refused: rate limited': 1,
+    'GitHub commit: delayed past the timeout': 1,
+    'server: 削除済み': 1,
+    'device: 選択待ち（別端末で削除）': 1
+  },
+  digest: 'c7da596863649a66'
+}
+exit 1

@@ -1,0 +1,24 @@
+CAUGHT | #0 公開済みの記事は、下書きが届くたびに公開する | published-without-order: 3326/4000 runs, first seed 2 | also main-differs-from-last-order, unknown-state, needless-choice, job-left
+CAUGHT | #1 公開の処理中に届いた編集まで公開する | published-without-order: 758/4000 runs, first seed 5 | also needless-choice, main-differs-from-last-order
+CAUGHT | #2 公開を受け付けても版番号を進めない | order-accepted-twice: 178/4000 runs, first seed 39
+CAUGHT | #3 済んだコミットを履歴で確かめない | committed-twice: 48/4000 runs, first seed 56
+CAUGHT | #4 処理の確認をmainの読み取りより先にする | a job paused at any step cannot bring back an article deleted meanwhile: in test/jobs.test.ts
+CAUGHT | #5 版番号を照合せず上書きする | text-lost: 2980/4000 runs, first seed 2 | also deleted-article-revived, unsaved-without-notice, needless-choice, order-accepted-twice
+CAUGHT | #6 削除しても下書きをすぐ消さない | deleted-draft-remains: 799/4000 runs, first seed 1
+CAUGHT | #7 削除された記事に未送信の文字を自動で送る | deleted-article-revived: 591/4000 runs, first seed 21
+CAUGHT | #8 競合したら相手側だけを残す | text-lost: 2559/4000 runs, first seed 2 | also unsaved-without-notice, closed-tab-not-sent, work-left
+CAUGHT | #9 届いたか分からない送信を、届かなかったとみなす | needless-choice: 361/4000 runs, first seed 7
+CAUGHT | #10 落ちた回の送信を、確かめずに元の本文とみなす | text-lost: 2/4000 runs, first seed 1462
+CAUGHT | #11 保存を3秒後にする | unsaved-without-notice: 3332/4000 runs, first seed 1 | also text-lost
+CAUGHT | #12 保存の失敗を知らせない | unsaved-without-notice: 2410/4000 runs, first seed 1
+CAUGHT | #13 変換中でも別端末の変更を反映する | text-changed-while-composing: 36/4000 runs, first seed 33
+CAUGHT | #14 使用中でも編集を始める | two-tabs-editing: 3714/4000 runs, first seed 2 | also text-lost, needless-choice, unsaved-without-notice
+CAUGHT | #15 閉じたタブの未送信分を送らない | closed-tab-not-sent: 589/4000 runs, first seed 9
+CAUGHT | #16 行末の空白を削る | unknown-syntax-changed: 2697/4000 runs, first seed 2
+CAUGHT | #17 選択画面が古くても、そのまま確定する | text-lost: 790/4000 runs, first seed 1 | also outdated-choice-not-told, deleted-article-revived, unsaved-without-notice
+CAUGHT | #18 満杯の端末でも、送信を試さず閉じる | text-lost: 354/4000 runs, first seed 28
+CAUGHT | #19 GitHub上で削除されていて取りやめたことを知らせない | every device is told when a publish was dropped because the article was deleted on GitHub: in test/editor.test.ts
+CAUGHT | #20 統合できないとき、今の本文を捨てる（手直しだけ残す） | text-lost: 770/4000 runs, first seed 2 | also unsaved-without-notice
+CAUGHT | #21 統合できないとき、手直しを捨てる（今の本文だけ残す） | text-lost: 761/4000 runs, first seed 12 | also unsaved-without-notice
+CAUGHT | #22 落ちた回の送信が届いていたら、手直しの選択を済んだとみなす | text-lost: 16/4000 runs, first seed 769
+23 of 23 deliberate bugs were caught

@@ -1,0 +1,174 @@
+✖ a choice made on an outdated screen does not erase a newer edit, and keeps the hand-edited text (14.395792ms)
+✖ taking an outdated version of the other side keeps our own text and asks again (5.795463ms)
+✖ a hand-edited text survives when the conflict disappeared meanwhile (7.374414ms)
+✖ a choice about a file changed on GitHub does not erase an edit that arrived meanwhile (7.748046ms)
+✖ closing on a full device sends the text first (2.114958ms)
+✖ closing is refused while the text can be kept neither on the device nor on the server (1.906426ms)
+✖ every device is told when a publish was dropped because the article was deleted on GitHub (3.790661ms)
+✖ the user is told when a delete was dropped because the article was changed on GitHub (3.865111ms)
+ℹ tests 8
+ℹ suites 0
+ℹ pass 0
+ℹ fail 8
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 139.733043
+
+✖ failing tests:
+
+test at test/editor.test.ts:61:1
+✖ a choice made on an outdated screen does not erase a newer edit, and keeps the hand-edited text (14.395792ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+  
+  + '見出し\n\n手で合わせた本文'
+  - '見出し\n\nスマホの本文\n\nあとから届いた編集'
+            ^
+  
+      at TestContext.<anonymous> (file:///<repo>/article-sync/test/editor.test.ts:69:10)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:358:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: '見出し\n\n手で合わせた本文',
+    expected: '見出し\n\nスマホの本文\n\nあとから届いた編集',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test/editor.test.ts:79:1
+✖ taking an outdated version of the other side keeps our own text and asks again (5.795463ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+  + null
+  - {
+  -   mine: '見出し\n\nPCの本文',
+  -   theirs: '見出し\n\n新しいスマホの本文'
+  - }
+  
+      at TestContext.<anonymous> (file:///<repo>/article-sync/test/editor.test.ts:84:10)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: null,
+    expected: { mine: '見出し\n\nPCの本文', theirs: '見出し\n\n新しいスマホの本文' },
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at test/editor.test.ts:87:1
+✖ a hand-edited text survives when the conflict disappeared meanwhile (7.374414ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+  
+  + '新しい見出し\n\nPCの本文'
+  - '新しい見出し\n\n手で合わせた本文'
+               ^
+  
+      at TestContext.<anonymous> (file:///<repo>/article-sync/test/editor.test.ts:95:10)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: '新しい見出し\n\nPCの本文',
+    expected: '新しい見出し\n\n手で合わせた本文',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test/editor.test.ts:98:1
+✖ a choice about a file changed on GitHub does not erase an edit that arrived meanwhile (7.748046ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+  + null
+  - {
+  -   mine: '別端末の見出し\n\n手で合わせた本文',
+  -   theirs: '見出し\n\n外部の本文'
+  - }
+  
+      at TestContext.<anonymous> (file:///<repo>/article-sync/test/editor.test.ts:117:10)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: null,
+    expected: { mine: '別端末の見出し\n\n手で合わせた本文', theirs: '見出し\n\n外部の本文' },
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at test/editor.test.ts:121:1
+✖ closing on a full device sends the text first (2.114958ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  null !== '閉じる直前の文字'
+  
+      at TestContext.<anonymous> (file:///<repo>/article-sync/test/editor.test.ts:126:10)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: null,
+    expected: '閉じる直前の文字',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test/editor.test.ts:131:1
+✖ closing is refused while the text can be kept neither on the device nor on the server (1.906426ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  false !== true
+  
+      at TestContext.<anonymous> (file:///<repo>/article-sync/test/editor.test.ts:137:10)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test/editor.test.ts:146:1
+✖ every device is told when a publish was dropped because the article was deleted on GitHub (3.790661ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+  
+  + undefined
+  - 'deleted-on-main'
+  
+      at TestContext.<anonymous> (file:///<repo>/article-sync/test/editor.test.ts:160:12)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: 'deleted-on-main',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at test/editor.test.ts:171:1
+✖ the user is told when a delete was dropped because the article was changed on GitHub (3.865111ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+  
+  + undefined
+  - 'changed-on-main'
+  
+      at TestContext.<anonymous> (file:///<repo>/article-sync/test/editor.test.ts:182:10)
+      at async Test.run (node:internal/test_runner/test:1439:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: 'changed-on-main',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

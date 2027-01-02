@@ -1,0 +1,19 @@
+{
+  "name": "article-sync",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24.11.0"
+  },
+  "scripts": {
+    "typecheck": "tsc -p .",
+    "test": "node --test 'test/*.test.ts'",
+    "sim": "node test/simulate.ts",
+    "mutants": "node test/mutants.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.5",
+    "miniflare": "^4.20260730.0",
+    "typescript": "5.9.3"
+  }
+}

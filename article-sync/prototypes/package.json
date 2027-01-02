@@ -1,0 +1,1 @@
+{"name":"article-sync-prototypes","private":true,"type":"module","scripts":{"compare":"node compare.ts"},"dependencies":{"yjs":"^13.6.33"}}
