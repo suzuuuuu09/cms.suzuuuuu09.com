@@ -51,12 +51,14 @@ export interface DraftPublishInput {
 export interface DraftDeleteInput {
   id: string;
   mainOid: string;
+  mainText: string;
   draft: DraftRecord | undefined;
   subject: string;
   actor: CmsActorType;
 }
 
 export interface DraftStore {
+  assertArticleSize(text: string): void;
   readAll(): Promise<DraftRecord[]>;
   readWithMain(id: string): Promise<{ draft: DraftRecord | null; main: MainRead }>;
   readSyncState(): Promise<ArticleSyncState>;

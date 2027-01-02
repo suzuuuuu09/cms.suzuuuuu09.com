@@ -490,21 +490,4 @@ describe("D1 draft store", () => {
     expect(loaded.revision).toBe(updated.revision);
     expect(loaded.body).toBe("更新後の本文。\n");
   });
-
-  it("returns 501 NOT_IMPLEMENTED for publish and delete", async () => {
-    const { handlers } = setup();
-    const main = await handlers.getArticle(web, { id: PUBLISHED_ID, ref: "draft" });
-
-    const publish = await rejectionOf(
-      handlers.publishArticle(web, { id: PUBLISHED_ID, revision: main.revision }),
-    );
-    const del = await rejectionOf(
-      handlers.deleteArticle(web, { id: PUBLISHED_ID, revision: main.revision }),
-    );
-
-    expect(publish.status).toBe(501);
-    expect(publish.code).toBe("NOT_IMPLEMENTED");
-    expect(del.status).toBe(501);
-    expect(del.code).toBe("NOT_IMPLEMENTED");
-  });
 });

@@ -589,10 +589,11 @@ export function createHttpGitHubGateway(
       }));
     },
 
-    async updateRefs(updates: RefUpdate[]) {
+    async updateRefs(updates: RefUpdate[], beforeSend?: () => Promise<void>) {
       const id = await getRepositoryId();
-      const result = await asWrite(() =>
-        graphql(
+      const result = await asWrite(async () => {
+        await beforeSend?.();
+        return graphql(
           `
             mutation ($repositoryId: ID!, $refUpdates: [RefUpdate!]!) {
               updateRefs(input: { repositoryId: $repositoryId, refUpdates: $refUpdates }) {
@@ -601,12 +602,26 @@ export function createHttpGitHubGateway(
             }
           `,
           { repositoryId: id, refUpdates: updates },
-        ),
-      );
+        );
+      });
       // A refusal arrives as HTTP 200 with errors and does not say which condition failed (ADR-055).
       if (result.errors?.length) {
         throw new GitHubError("rejected", `updateRefs: ${result.errors[0]?.type ?? "refused"}`);
       }
+    },
+
+    async containsCommit(headOid: string, commitOid: string): Promise<boolean> {
+      const comparison = await rest<{ status: string }>(
+        "GET",
+        `/compare/${commitOid}...${headOid}?per_page=1`,
+      );
+      if (comparison.status === "ahead" || comparison.status === "identical") {
+        return true;
+      }
+      if (comparison.status === "behind" || comparison.status === "diverged") {
+        return false;
+      }
+      throw new GitHubError("unavailable", `compare returned unknown status: ${comparison.status}`);
     },
   };
 }

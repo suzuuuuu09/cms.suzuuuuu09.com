@@ -1,7 +1,7 @@
-import { CmsApiHttpError } from "@cms/api-contract/schemas";
 import type { CmsApiHandlers } from "@cms/api-contract/server";
 import { type DraftsDatabase, draftsUnavailableError, readStoreMode } from "./d1/database";
 import { createD1DraftStore } from "./d1/draft-store";
+import { createMainJobs } from "./d1/jobs";
 import {
   createArticleHandlers,
   createGitHubArticleHandlers,
@@ -10,20 +10,13 @@ import {
 import type { GitHubGateway } from "./github/gateway";
 import { createModeSwitchedHandlers } from "./mode-switch";
 
-async function refuseBeforeCopyingAssets(): Promise<never> {
-  throw new CmsApiHttpError(
-    501,
-    "NOT_IMPLEMENTED",
-    "Publishing and deleting with D1 draft storage are not implemented yet.",
-  );
-}
-
 export function createArticleStoreHandlers(
   gateway: GitHubGateway,
   db: DraftsDatabase,
   options: Omit<GitHubArticleStoreOptions, "assertWritable"> = {},
 ): CmsApiHandlers {
   const readMode = () => readStoreMode(db);
+  const jobs = createMainJobs(gateway, db, { sleep: options.sleep });
 
   const github = createGitHubArticleHandlers(gateway, {
     ...options,
@@ -34,11 +27,7 @@ export function createArticleStoreHandlers(
     },
   });
 
-  const d1: CmsApiHandlers = {
-    ...createArticleHandlers(gateway, createD1DraftStore(gateway, db, options), options),
-    publishArticle: refuseBeforeCopyingAssets,
-    deleteArticle: refuseBeforeCopyingAssets,
-  };
+  const d1 = createArticleHandlers(gateway, createD1DraftStore(gateway, db, options), options);
 
-  return createModeSwitchedHandlers(readMode, { github, d1 });
+  return createModeSwitchedHandlers(readMode, jobs.settle, { github, d1 });
 }

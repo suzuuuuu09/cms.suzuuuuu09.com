@@ -121,9 +121,8 @@ export async function applyRefUpdates(
 
   let updates = firstUpdates;
   for (let attempt = 0; ; attempt += 1) {
-    await beforeSend?.();
     try {
-      await gateway.updateRefs(updates);
+      await gateway.updateRefs(updates, beforeSend);
       return;
     } catch (error) {
       if (!(error instanceof GitHubError) || error.kind === "misconfigured") {
@@ -239,6 +238,8 @@ export function createGitHubDraftStore(
   }
 
   return {
+    assertArticleSize() {},
+
     async readAll(): Promise<DraftRecord[]> {
       const draftRefs = await gateway.listRefs(DRAFT_REF_PREFIX);
       const drafts = draftRefs

@@ -2,14 +2,15 @@ import type { CmsApiHttpError } from "@cms/api-contract/schemas";
 import type { CmsApiPrincipal } from "@cms/api-contract/server";
 import { describe, expect, it } from "vite-plus/test";
 import { createArticleStoreHandlers } from "@/server/article-store";
-import { draftRefName } from "@/server/github/ref-names";
+import { draftRefName, historyRefPrefix } from "@/server/github/ref-names";
 import { useTestD1 } from "./d1-database";
 import { FakeGitHub } from "./fake-github";
 
 const web: CmsApiPrincipal = { actor: "web", email: "owner@example.com", aud: "web-aud" };
 
 const ID = "blog/hello.md";
-const FILE = "---\ntitle: Hello\nslug: hello\nisPublish: true\n---\nHello.\n";
+const FILE =
+  "---\ntitle: Hello\nslug: hello\ncategory: tech\nisPublish: true\npublishDate: 2026-01-02\npublishedOnce: true\n---\nHello.\n";
 
 const d1 = useTestD1();
 
@@ -72,15 +73,17 @@ describe("article store chosen by mode", () => {
     expect(await draftPlaces()).toEqual({ github: false, d1: false });
   });
 
-  it("refuses to publish or delete on D1 before reading or copying anything", async () => {
-    const { github, handlers } = setup();
-    const { revision } = await handlers.getArticle(web, { id: ID, ref: "draft" });
-    const readsBefore = github.bodyReads;
+  it("closes the D1 draft on publish without creating GitHub draft or history refs", async () => {
+    const { github, handlers, save, draftPlaces } = setup();
+    const saved = await save();
 
-    const publish = await rejectionOf(handlers.publishArticle(web, { id: ID, revision }));
-    const remove = await rejectionOf(handlers.deleteArticle(web, { id: ID, revision }));
+    const result = await handlers.publishArticle(web, { id: ID, revision: saved.revision });
 
-    expect([publish.status, remove.status]).toEqual([501, 501]);
-    expect(github.bodyReads).toBe(readsBefore);
+    expect(result.status).toBe("published");
+    expect(await draftPlaces()).toEqual({ github: false, d1: false });
+    expect([...github.refs.keys()].filter((name) => name.startsWith(historyRefPrefix(ID)))).toEqual(
+      [],
+    );
+    expect(github.fileAt("refs/heads/main", ID)).toContain("Edited.\n");
   });
 });

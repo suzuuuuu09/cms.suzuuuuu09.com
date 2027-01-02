@@ -124,10 +124,11 @@ function gatewayOf(
     listRefs: (prefix) => suspend(`${prefix}* を読む`, null, () => github.listRefs(prefix)),
     readSyncState: () => suspend("main と下書きの一覧を読む", null, () => github.readSyncState()),
     readMainArticles: () => suspend(MAIN_ARTICLES, null, () => github.readMainArticles()),
-    updateRefs: (updates) =>
+    updateRefs: (updates, beforeSend) =>
       suspend(`ref を更新する（${updates.map(({ name }) => name).join("、")}）`, updates, () =>
-        github.updateRefs(updates),
+        github.updateRefs(updates, beforeSend),
       ),
+    containsCommit: (headOid, commitOid) => github.containsCommit(headOid, commitOid),
     readFiles: (requests) => github.readFiles(requests),
     listCommits: (headOid, page) => github.listCommits(headOid, page),
     createCommit: (commit) => github.createCommit(commit),

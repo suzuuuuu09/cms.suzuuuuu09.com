@@ -1,6 +1,7 @@
 import type { CmsApiPrincipal } from "@cms/api-contract/server";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { createGitHubArticleHandlers } from "@/server/github/article-store";
+import { createGitHubDraftStore } from "@/server/github/draft-store";
 import { readSweepArticles } from "@/server/github/sweep-articles";
 import { PUBLIC_COPY_GRACE_MS } from "@/server/r2/public-copies";
 import { sweepPublicCopies } from "@/server/r2/public-copy-sweep";
@@ -54,7 +55,7 @@ function setup(initialMain: Record<string, string> = {}) {
       publicBucket,
       draftBucket,
       copies: tracker.store,
-      readArticles: () => readSweepArticles(github),
+      readArticles: () => readSweepArticles(github, createGitHubDraftStore(github)),
       now,
     });
 
@@ -110,7 +111,7 @@ describe("public copy sweep (ADR-108)", () => {
         publicBucket: bucketWithoutDelete,
         draftBucket: ctx.draftBucket,
         copies: ctx.tracker.store,
-        readArticles: () => readSweepArticles(ctx.github),
+        readArticles: () => readSweepArticles(ctx.github, createGitHubDraftStore(ctx.github)),
         now: ctx.now,
       }),
     ).rejects.toThrow(/delete/i);
