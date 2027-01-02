@@ -313,10 +313,6 @@ describe("mode switch", () => {
     github.faults.push("refuse");
 
     let mode: StoreMode = "github";
-    const originalUpdateRefs = github.updateRefs.bind(github);
-    github.updateRefs = async (updates, beforeSend) => {
-      await originalUpdateRefs(updates, beforeSend);
-    };
 
     const handlers = createGitHubArticleHandlers(github, {
       sleep: async () => {

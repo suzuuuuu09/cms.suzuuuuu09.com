@@ -139,6 +139,13 @@ async function ageJobs() {
   await d1.db.prepare("UPDATE jobs SET created_at = ?").bind(OLD_TIMESTAMP).run();
 }
 
+async function setJobAge(seconds: number) {
+  await d1.db
+    .prepare("UPDATE jobs SET created_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', ?)")
+    .bind(`-${seconds} seconds`)
+    .run();
+}
+
 async function countRows(table: "drafts" | "versions" | "jobs", articleId?: string) {
   const row = articleId
     ? await d1.db
@@ -635,6 +642,32 @@ VALUES (?, 'publish', ?, ?, ?, NULL, NULL, 'web', strftime('%Y-%m-%dT%H:%M:%fZ',
       expect(sentAttempts).toBe(1);
       expect(github.refs.get(MAIN_REF)).toBe(initialMainOid);
     }
+  });
+
+  it.each([
+    [50, true],
+    [70, false],
+  ])("%i seconds after recording the job, resending is allowed: %s", async (seconds, allowed) => {
+    const { github, target, initialMainOid, runOp } = await prepareScenario("publish", true);
+    github.faults.push("refuse");
+
+    const handlers = makeHandlers(github, d1.db, { sleep: () => setJobAge(seconds) });
+    await runOp(handlers, target.revision).catch(() => {});
+
+    expect(github.refs.get(MAIN_REF) !== initialMainOid).toBe(allowed);
+  });
+
+  it.each([
+    [100, 1],
+    [130, 0],
+  ])("%i seconds after recording an unsent job, %i jobs remain", async (seconds, remaining) => {
+    const github = new FakeGitHub({ [ARTICLE_ID]: PUBLISHED_FILE });
+    await insertJobRow(ARTICLE_ID, "c".repeat(40), github.refs.get(MAIN_REF) ?? "");
+    await setJobAge(seconds);
+
+    await makeHandlers(github).getSyncState(web);
+
+    expect(await countRows("jobs")).toBe(remaining);
   });
 
   it("follows main head rules when settling pending jobs", async () => {

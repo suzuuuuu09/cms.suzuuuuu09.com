@@ -358,6 +358,18 @@ VALUES ('blog/draft.md', 'v1:d:${"a".repeat(40)}', '![[${key}]]\n', '20270102T00
     expect(await bucket.head(key)).not.toBeNull();
   });
 
+  it("deletes a copy that stayed unused when mode is d1", async () => {
+    const client = await startObservedWorker({ ...CREDENTIALS, ...GITHUB_ENV });
+    const db = await client.draftsDb();
+    await db.prepare("UPDATE store_state SET mode = 'd1' WHERE id = 1").run();
+    const bucket = await trackUnusedCopy(client);
+
+    await client.publicCopies({ action: "sweepSoon" });
+
+    await waitForSweep(client);
+    expect(await bucket.head(key)).toBeNull();
+  });
+
   it("stays scheduled and deletes nothing when mode is frozen", async () => {
     const client = await startObservedWorker({ ...CREDENTIALS, ...GITHUB_ENV });
     const db = await client.draftsDb();
