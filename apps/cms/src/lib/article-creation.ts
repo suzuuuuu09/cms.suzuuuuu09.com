@@ -1,4 +1,8 @@
-import type { CmsErrorCode, CreatableArticleType } from "@cms/api-contract/schemas";
+import {
+  type CmsErrorCode,
+  type CreatableArticleType,
+  readFrontmatter,
+} from "@cms/api-contract/schemas";
 
 export const SLUG_FORMAT_MESSAGE =
   "slug は半角英小文字・数字と、間に挟む1つのハイフンだけで指定してください。";
@@ -19,4 +23,12 @@ export function describeCreateError(
     default:
       return fallback;
   }
+}
+
+export function defaultSlugOf(articleId: string, frontmatterRaw: string): string {
+  const read = readFrontmatter(frontmatterRaw);
+  if (read.ok && typeof read.fields.slug === "string" && read.fields.slug) {
+    return read.fields.slug;
+  }
+  return (articleId.split("/").at(-1) ?? articleId).replace(/\.md$/, "");
 }

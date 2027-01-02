@@ -20,7 +20,6 @@ import {
   confirmLeaveWhenStorageSaveFailed,
   markStorageLeaveConfirmed,
   shouldAskBeforeStorageLeave,
-  type SyncTimings,
 } from "@/components/article-editor";
 import { ArticlePreview, type PreviewHtmlRenderer } from "@/components/article-preview";
 import { ArticleList } from "@/components/article-list";
@@ -59,6 +58,7 @@ import {
   loadUnsyncedChange,
   type RemoteArticle,
 } from "@/lib/unsynced-changes";
+import type { SyncTimings } from "@/lib/use-article-sync";
 
 type OpenArticle =
   | { status: "none" }
