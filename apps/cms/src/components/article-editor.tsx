@@ -100,6 +100,7 @@ import {
   imagePasteDropExtension,
   type ImageInsertTracker,
   insertImageReference,
+  isInCode,
 } from "@/lib/markdown-commands";
 import { linkTitlePasteExtension } from "@/lib/link-title";
 import {
@@ -406,8 +407,18 @@ export function ArticleEditor({
     onRemoteSynced,
     onArticleRecreated,
     onAuthExpired,
+    onEditable: () => flushPendingImageInsertsRef.current(),
     onFatalSyncError,
   });
+  const otherTabEditingRef = useRef(otherTabEditing);
+  otherTabEditingRef.current = otherTabEditing;
+  const pendingImageInsertsRef = useRef(new Map<string, string>());
+  const flushPendingImageInsertsRef = useRef<() => void>(() => {});
+  useEffect(() => {
+    if (otherTabEditing) {
+      pendingImageInsertsRef.current.clear();
+    }
+  }, [otherTabEditing]);
 
   const [copyNotice, setCopyNotice] = useState<string | null>(null);
 
@@ -788,23 +799,44 @@ export function ArticleEditor({
       const view = getEditorView();
       let message: string | null = null;
       let inserted = false;
+      let clearTracker = false;
       if (!view || internal.tracker.pos === null) {
         message =
           internal.kind === "video"
             ? "エディターが開いていないため、動画の参照を挿入できませんでした。"
             : "エディターが開いていないため、画像の参照を挿入できませんでした。";
+        clearTracker = true;
+      } else if (sync.current().otherTabEditing) {
+        message =
+          internal.kind === "video"
+            ? "いまこのタブでは編集できないため、動画の参照を挿入できませんでした。"
+            : "いまこのタブでは編集できないため、画像の参照を挿入できませんでした。";
+        if (!otherTabEditingRef.current) {
+          pendingImageInsertsRef.current.set(jobId, key);
+        }
       } else if (insertImageReference(view, internal.tracker.pos, key)) {
         inserted = true;
-      } else {
+        clearTracker = true;
+      } else if (
+        isInCode(view.state, Math.max(0, Math.min(internal.tracker.pos, view.state.doc.length)))
+      ) {
         message =
           internal.kind === "video"
             ? "コードブロックの中のため、動画の参照を挿入できませんでした。"
             : "コードブロックの中のため、画像の参照を挿入できませんでした。";
+        clearTracker = true;
+      } else {
+        message =
+          internal.kind === "video"
+            ? "いまこのタブでは編集できないため、動画の参照を挿入できませんでした。"
+            : "いまこのタブでは編集できないため、画像の参照を挿入できませんでした。";
       }
-      internal.tracker.pos = null;
-      imageTrackersRef.current = imageTrackersRef.current.filter(
-        (tracker) => tracker !== internal.tracker,
-      );
+      if (clearTracker) {
+        internal.tracker.pos = null;
+        imageTrackersRef.current = imageTrackersRef.current.filter(
+          (tracker) => tracker !== internal.tracker,
+        );
+      }
       updateImageJob(jobId, {
         phase: "done",
         progressPercent: null,
@@ -836,11 +868,58 @@ export function ArticleEditor({
     }
   };
 
+  flushPendingImageInsertsRef.current = () => {
+    if (
+      imageUnmountedRef.current ||
+      pendingImageInsertsRef.current.size === 0 ||
+      sync.current().otherTabEditing ||
+      sync.current().inConflict ||
+      discarded
+    ) {
+      return;
+    }
+    const view = getEditorView();
+    if (!view) {
+      return;
+    }
+    for (const [jobId, key] of pendingImageInsertsRef.current.entries()) {
+      const internal = imageJobInternalsRef.current.get(jobId);
+      if (!internal || internal.tracker.pos === null) {
+        pendingImageInsertsRef.current.delete(jobId);
+        continue;
+      }
+      if (insertImageReference(view, internal.tracker.pos, key)) {
+        pendingImageInsertsRef.current.delete(jobId);
+        internal.tracker.pos = null;
+        imageTrackersRef.current = imageTrackersRef.current.filter(
+          (tracker) => tracker !== internal.tracker,
+        );
+        updateImageJob(jobId, { inserted: true, message: null });
+      } else if (
+        isInCode(view.state, Math.max(0, Math.min(internal.tracker.pos, view.state.doc.length)))
+      ) {
+        pendingImageInsertsRef.current.delete(jobId);
+        internal.tracker.pos = null;
+        imageTrackersRef.current = imageTrackersRef.current.filter(
+          (tracker) => tracker !== internal.tracker,
+        );
+        updateImageJob(jobId, {
+          inserted: false,
+          message:
+            internal.kind === "video"
+              ? "コードブロックの中のため、動画の参照を挿入できませんでした。"
+              : "コードブロックの中のため、画像の参照を挿入できませんでした。",
+        });
+      }
+    }
+  };
+
   processImageQueueRef.current = async () => {
     if (imageProcessingRef.current) {
       return;
     }
     imageProcessingRef.current = true;
+    const releaseLock = sync.keepLock();
     try {
       while (imageQueueRef.current.length > 0) {
         // Unmounting (switching articles remounts the editor) empties the
@@ -956,11 +1035,12 @@ export function ArticleEditor({
       }
     } finally {
       imageProcessingRef.current = false;
+      releaseLock();
     }
   };
 
   enqueueImageFilesRef.current = (files: File[], pos?: number) => {
-    if (files.length === 0 || imageUnmountedRef.current || sync.current().otherTabEditing) {
+    if (files.length === 0 || imageUnmountedRef.current || otherTabEditingRef.current) {
       return;
     }
     const view = getEditorView();
@@ -1037,6 +1117,7 @@ export function ArticleEditor({
   };
 
   const handleCloseImageJob = (jobId: string) => {
+    pendingImageInsertsRef.current.delete(jobId);
     const internal = imageJobInternalsRef.current.get(jobId);
     if (internal) {
       internal.queued = false;
@@ -1055,6 +1136,7 @@ export function ArticleEditor({
     return () => {
       imageUnmountedRef.current = true;
       imageQueueRef.current = [];
+      pendingImageInsertsRef.current.clear();
       for (const internal of imageJobInternalsRef.current.values()) {
         internal.cancelled = true;
         internal.cancelConversion?.();
@@ -1095,10 +1177,15 @@ export function ArticleEditor({
       return;
     }
 
+    const releaseLock = sync.keepLock();
     setRecreating(true);
     setRecreateError(null);
-    setRecreateError(await sync.recreateArticle(articleType, recreateSlug));
-    setRecreating(false);
+    try {
+      setRecreateError(await sync.recreateArticle(articleType, recreateSlug));
+    } finally {
+      setRecreating(false);
+      releaseLock();
+    }
   };
 
   const handleDiscardDraft = async () => {
@@ -1114,6 +1201,7 @@ export function ArticleEditor({
       return;
     }
 
+    const releaseLock = sync.keepLock();
     setDiscarding(true);
     setDiscardError(null);
     try {
@@ -1158,6 +1246,7 @@ export function ArticleEditor({
       setDiscardError(NETWORK_ERROR_MESSAGE);
     } finally {
       setDiscarding(false);
+      releaseLock();
     }
   };
 
@@ -1258,17 +1347,18 @@ export function ArticleEditor({
     if (!activeClient) {
       return { kind: "error", message: NETWORK_ERROR_MESSAGE };
     }
+    const releaseLock = sync.keepLock();
     publishPreparedRevisionRef.current = null;
-    const saveError = await saveUnsyncedChangesFirst("公開");
-    if (saveError) {
-      return { kind: "error", message: saveError };
-    }
-    // Capture after the save-first step (which may have moved the revision)
-    // but before the check fetch starts: a poll landing while that fetch is
-    // in flight must not silently retarget the confirm. Cleared again on
-    // any failure below, so a failed preparation can never confirm.
-    publishPreparedRevisionRef.current = sync.current().remote.revision;
     try {
+      const saveError = await saveUnsyncedChangesFirst("公開");
+      if (saveError) {
+        return { kind: "error", message: saveError };
+      }
+      // Capture after the save-first step (which may have moved the revision)
+      // but before the check fetch starts: a poll landing while that fetch is
+      // in flight must not silently retarget the confirm. Cleared again on
+      // any failure below, so a failed preparation can never confirm.
+      publishPreparedRevisionRef.current = sync.current().remote.revision;
       const res = await activeClient.api.articles["publication-check"].$get({
         query: { id: articleId },
       });
@@ -1282,6 +1372,8 @@ export function ArticleEditor({
     } catch {
       publishPreparedRevisionRef.current = null;
       return { kind: "error", message: NETWORK_ERROR_MESSAGE };
+    } finally {
+      releaseLock();
     }
   };
 
@@ -1316,6 +1408,7 @@ export function ArticleEditor({
         message: "別の端末で更新されています。最新の内容を確認してから、もう一度公開してください。",
       };
     }
+    const releaseLock = sync.keepLock();
     try {
       const res = await activeClient.api.articles.publish.$post({
         json: {
@@ -1352,6 +1445,8 @@ export function ArticleEditor({
       return { kind: "error", message: formatApiErrorDisplay(parsed) };
     } catch {
       return { kind: "error", message: NETWORK_ERROR_MESSAGE };
+    } finally {
+      releaseLock();
     }
   };
 
@@ -1369,6 +1464,7 @@ export function ArticleEditor({
           "別の端末で更新されています。最新の内容を確認してから、もう一度非公開化してください。",
       };
     }
+    const releaseLock = sync.keepLock();
     try {
       const res = await activeClient.api.articles.unpublish.$post({
         json: { id: articleId, revision: preparedRevision },
@@ -1398,15 +1494,22 @@ export function ArticleEditor({
       return { kind: "error", message: formatApiErrorDisplay(parsed) };
     } catch {
       return { kind: "error", message: NETWORK_ERROR_MESSAGE };
+    } finally {
+      releaseLock();
     }
   };
 
-  const prepareDelete = async (): Promise<BacklinkPreparation> => {
-    const saveError = await saveUnsyncedChangesFirst("削除");
-    if (saveError) {
-      return { kind: "error", message: saveError };
+  const prepareWithBacklinks = async (action: string): Promise<BacklinkPreparation> => {
+    const releaseLock = sync.keepLock();
+    try {
+      const saveError = await saveUnsyncedChangesFirst(action);
+      if (saveError) {
+        return { kind: "error", message: saveError };
+      }
+      return await loadBacklinksForDialog();
+    } finally {
+      releaseLock();
     }
-    return loadBacklinksForDialog();
   };
 
   const handleDeleteConfirmed = async (): Promise<DeleteArticleOutcome> => {
@@ -1422,6 +1525,7 @@ export function ArticleEditor({
         message: "別の端末で更新されています。最新の内容を確認してから、もう一度削除してください。",
       };
     }
+    const releaseLock = sync.keepLock();
     try {
       const res = await activeClient.api.articles.delete.$post({
         json: { id: articleId, revision: preparedRevision },
@@ -1461,6 +1565,8 @@ export function ArticleEditor({
       return { kind: "error", message: formatApiErrorDisplay(parsed) };
     } catch {
       return { kind: "error", message: NETWORK_ERROR_MESSAGE };
+    } finally {
+      releaseLock();
     }
   };
 
@@ -1479,6 +1585,7 @@ export function ArticleEditor({
       return showLatestDiff();
     }
 
+    const releaseLock = sync.keepLock();
     setRestoring(true);
     try {
       if (sync.current().hasUnsentEdits) {
@@ -1525,6 +1632,7 @@ export function ArticleEditor({
       return null;
     } finally {
       setRestoring(false);
+      releaseLock();
     }
   };
 
@@ -1555,6 +1663,14 @@ export function ArticleEditor({
       return;
     }
     if (handleInsertAsset(job.assetKey)) {
+      pendingImageInsertsRef.current.delete(jobId);
+      const internal = imageJobInternalsRef.current.get(jobId);
+      if (internal) {
+        internal.tracker.pos = null;
+        imageTrackersRef.current = imageTrackersRef.current.filter(
+          (tracker) => tracker !== internal.tracker,
+        );
+      }
       updateImageJob(jobId, { inserted: true, message: null });
     }
   };
@@ -1767,7 +1883,7 @@ export function ArticleEditor({
           disabled={discarding || discarded || saveDisabled}
           articleId={articleId}
           articleTitle={readCurrentArticleTitle()}
-          onPrepare={loadBacklinksForDialog}
+          onPrepare={() => prepareWithBacklinks("非公開化")}
           onUnpublish={handleUnpublishConfirmed}
         />
       </span>
@@ -1779,7 +1895,7 @@ export function ArticleEditor({
           disabled={discarding || discarded || saveDisabled}
           articleId={articleId}
           articleTitle={readCurrentArticleTitle()}
-          onPrepare={prepareDelete}
+          onPrepare={() => prepareWithBacklinks("削除")}
           onDelete={handleDeleteConfirmed}
         />
       </span>

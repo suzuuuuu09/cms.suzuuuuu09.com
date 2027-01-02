@@ -1,6 +1,6 @@
 # Architecture Decision Records
 
-現行の設計判断は80件。旧ADR-001〜036・046は判断履歴として保持する。文書整理は機能変更・実装完了を意味しない。
+現行の設計判断は79件。旧ADR-001〜036・046・093・095は判断履歴として保持する。文書整理は機能変更・実装完了を意味しない。
 
 ## 現行ADR
 
@@ -61,9 +61,7 @@
 | [090](090-phone-editor-single-bar.md) | スマホの編集画面を1段の上部と本文だけに（保存ボタンは状態の表示が兼ねる、「⋯」にまとめる、ツールバーは編集中だけ、リンクは下線だけ） | Accepted |
 | [091](091-cli-docs-english-and-discovery.md) | CLIドキュメントの英語化と発見可能性（同梱ドキュメントとSkillは英語、各topicに `description` を付け、`cms --version` とヘルプ・エラーから `cms docs` へ案内する） | Accepted |
 | [092](092-asset-index-key-and-scope.md) | asset_index の行を (key, scope) で識別する（公開で同一キーが両スコープに共存するため、単一主キーによる相互上書きを複合主キーと移行で解消する） | Accepted |
-| [093](093-edit-lock-claimed-by-local-input.md) | 編集ロックはこのタブでの入力だけが主張する（IndexedDB から復元した未同期の変更では主張しない。ADR-060 §5・ADR-086 Decision 2 の主張条件を置き換え） | Superseded by [ADR-127](127-one-second-autosave-and-web-locks.md) |
 | [094](094-asset-key-random-suffix.md) | 新規アセットキーに8桁16進のランダムサフィックスを付ける（同じミリ秒の並列アップロードの衝突を避け、旧形式も受け付ける） | Accepted |
-| [095](095-leave-confirmation-for-yielded-input.md) | 編集ロックを譲ったタブのメモリ上の入力にも離脱確認を出す（ADR-086 Decision 3 の窓を広げる） | Superseded by [ADR-127](127-one-second-autosave-and-web-locks.md) |
 | [096](096-release-bytes-of-failed-r2-writes.md) | R2 に何も残らなかった失敗では予約した bytes を戻す（ADR-067 の例外。Class A は戻さない） | Accepted |
 | [097](097-inline-title-above-body.md) | 本文の上に大きめのタイトル欄を置く（Frontmatter の `title` に読み書きし、本文と一緒にスクロールする） | Accepted |
 | [098](098-save-shortcut-keeps-local.md) | Ctrl+S / Cmd+S は整形と端末への保存だけにする（GitHub へは自動保存で送る。保存ボタンは即時同期のまま） | Accepted |
@@ -129,6 +127,8 @@
 | [035](035-additional-editor-features.md) | 追加編集支援と内部リンク更新 | Superseded by [ADR-040](040-publication-and-references.md)、[ADR-043](043-editor-and-responsive-ui.md) |
 | [036](036-cms-usability-and-recovery.md) | CMS独自の編集・復元・設定機能 | Superseded by [ADR-040](040-publication-and-references.md)、[ADR-041](041-media-storage-and-conversion.md)、[ADR-043](043-editor-and-responsive-ui.md)、[ADR-044](044-lint-and-link-title.md)、[ADR-045](045-history-and-settings.md) |
 | [046](046-agent-cli.md) | 外部エージェント連携用CLI | Superseded by [ADR-047](047-cli-design.md) |
+| [093](093-edit-lock-claimed-by-local-input.md) | 編集ロックはこのタブでの入力だけが主張する | Superseded by [ADR-127](127-one-second-autosave-and-web-locks.md) |
+| [095](095-leave-confirmation-for-yielded-input.md) | 編集ロックを譲ったタブのメモリ上の入力にも離脱確認を出す | Superseded by [ADR-127](127-one-second-autosave-and-web-locks.md) |
 
 ## 運用
 

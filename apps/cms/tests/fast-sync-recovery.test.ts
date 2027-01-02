@@ -1060,6 +1060,7 @@ describe("hidden tab lock release and re-acquisition", () => {
     await clearPendingConflict(id);
     let serverDoc = makeDoc({ id, body: "最初\n", revision: "rev-1" });
     let failSave = false;
+    let getItemCalls = 0;
     const { client } = createFakeClient(
       (input) => {
         if (failSave) {
@@ -1069,7 +1070,10 @@ describe("hidden tab lock release and re-acquisition", () => {
         return jsonOk(serverDoc);
       },
       undefined,
-      () => jsonOk(serverDoc),
+      () => {
+        getItemCalls += 1;
+        return jsonOk(serverDoc);
+      },
     );
 
     const editor = await mountEditor({
@@ -1083,29 +1087,32 @@ describe("hidden tab lock release and re-acquisition", () => {
     // Clean & hidden -> lock is released so another tab can acquire it.
     await setVisibility("hidden");
     const otherRelease = await holdArticleLock(id);
-    // Other tab saves rev-2 AND leaves an unsent edit with baseRevision rev-2.
-    serverDoc = makeDoc({ id, body: "別タブ保存\n", revision: "rev-2" });
+    // Other tab saves rev-2 AND leaves an unsent edit with baseRevision rev-2,
+    // then another device saves rev-3 so re-acquiring must fetch rev-3 from the server.
+    const rev2Doc = makeDoc({ id, body: "別タブ保存\n", revision: "rev-2" });
+    serverDoc = makeDoc({ id, body: "別端末更新\n別タブ保存\n", revision: "rev-3" });
     await set(
       id,
       {
         articleId: id,
         body: "別タブ保存\n別タブ未送信",
-        frontmatterRaw: serverDoc.frontmatterRaw,
+        frontmatterRaw: rev2Doc.frontmatterRaw,
         baseRevision: "rev-2",
         baseBody: "別タブ保存\n",
-        baseFrontmatterRaw: serverDoc.frontmatterRaw,
+        baseFrontmatterRaw: rev2Doc.frontmatterRaw,
         updatedAt: new Date().toISOString(),
       } satisfies UnsyncedChange,
       unsyncedStore,
     );
     otherRelease();
 
-    // Return visible -> re-acquires lock, fetches rev-2, picks up unsent edit.
+    // Return visible -> re-acquires lock, fetches rev-3, merges unsent edit onto rev-3.
     await setVisibility("visible");
     await waitFor(
-      () => editor.handle.getMarkdown() === "別タブ保存\n別タブ未送信",
-      "picked up other tab saved and unsent content",
+      () => editor.handle.getMarkdown() === "別端末更新\n別タブ保存\n別タブ未送信",
+      "fetched rev-3 and merged other tab unsent content",
     );
+    expect(getItemCalls).toBe(1);
 
     // Unsent (503) & hidden -> lock is kept.
     failSave = true;

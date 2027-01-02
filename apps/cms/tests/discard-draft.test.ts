@@ -7,13 +7,14 @@ import {
   alertText,
   createFakeClient,
   FAST_TIMINGS,
+  holdArticleLock,
   jsonErr,
   jsonOk,
   makeDoc,
   mountEditor,
   typeAtEnd,
 } from "./editor-harness";
-import { wait } from "./test-utils";
+import { wait, waitFor } from "./test-utils";
 
 const SLOW_REMOTE = { ...FAST_TIMINGS, remoteSaveDelayMs: 5_000, remoteSaveMaxWaitMs: 5_000 };
 
@@ -153,6 +154,67 @@ describe("discarding a draft from the editor", () => {
     );
     expect(host.querySelector(".cm-editor")?.closest("[inert]")).toBeNull();
     expect(view.state.doc.toString()).toBe(makeDoc({ id }).body);
+  });
+
+  it("completes the discard and keeps the lock until it finishes even if the tab is hidden mid-request", async () => {
+    const id = "blog/discard-while-hidden.md";
+    await clearUnsyncedChange(id);
+    Object.assign(window, { confirm: vi.fn(() => true) });
+    const main = makeDoc({ id, hasDraft: false, revision: "main-rev", ref: "main" });
+    const onDraftDiscarded = vi.fn();
+    let answerDiscard!: (res: Response) => void;
+    const { client, discardCalls } = createFakeClient(
+      async () => expect.unreachable("nothing to save"),
+      undefined,
+      undefined,
+      () =>
+        new Promise<Response>((resolve) => {
+          answerDiscard = resolve;
+        }),
+    );
+    const { host } = await mountEditor({
+      articleId: id,
+      articleType: "blog",
+      remote: makeDoc({ id }),
+      hasDraft: true,
+      client,
+      syncTimings: SLOW_REMOTE,
+      onDraftDiscarded,
+    });
+
+    await clickDiscard(host);
+    expect(discardCalls).toHaveLength(1);
+
+    Object.defineProperty(document, "visibilityState", { configurable: true, value: "hidden" });
+    try {
+      await act(async () => {
+        document.dispatchEvent(new Event("visibilitychange"));
+        await wait(20);
+      });
+      await expect(holdArticleLock(id)).rejects.toThrow("article lock already held");
+
+      await act(async () => {
+        answerDiscard(
+          jsonOk({ id: main.id, lifecycleId: "20261206T000000Z-abc123", article: main }),
+        );
+      });
+      await waitFor(() => onDraftDiscarded.mock.calls.length === 1, "onDraftDiscarded called");
+      expect(alertText(host)).not.toContain("未同期の変更を消せませんでした");
+
+      let release: (() => void) | null = null;
+      await waitFor(() => release !== null, "lock released after discard completes while hidden", {
+        tick: async () => {
+          try {
+            release = await holdArticleLock(id);
+          } catch {
+            await act(() => wait(10));
+          }
+        },
+      });
+      (release as (() => void) | null)?.();
+    } finally {
+      Object.defineProperty(document, "visibilityState", { configurable: true, value: "visible" });
+    }
   });
 
   it("does not reopen the article while the device still holds the discarded text", async () => {

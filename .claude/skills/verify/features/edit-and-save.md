@@ -30,9 +30,9 @@ Preconditions:
 
 - **入力。** `$V browser click .cm-content`、`press Control+End`、`keyboard type " verify-edit"`、`wait 2500`。何も押さずに状態が「保存済み（時刻）」になり、`$V api` の本文に `verify-edit` が入る。
 - **通信断と再開。** `$V browser set offline on` のあと追記し、`wait 3000`。状態が「端末に保存済み・サーバー待ち」になり、`$V api` の本文には入っていない。`set offline off` で、何も押さずに「保存済み」になる。通信を切ったままタブを閉じ、通信を戻してから記事を開いても、文字が残ってサーバーに入る。
-- **ショートカット。** 通信を切って追記し、`$V browser press Control+s`、`wait 1200`。状態は「サーバー待ち」のまま変わらない。
+- **ショートカット。** 通信を切って追記し、`$V browser press Control+s`、`wait 1200`。状態は「サーバー待ち」のまま変わらない。確認後に `$V browser set offline off` で通信を戻す。
 - **すぐ保存。** `$V browser find role button click --name "今すぐ保存"`。
-- **別タブ。** `$V browser tab new` で同じ記事を開く。前のタブは裏に回るので、新しいタブで編集できる。前のタブに戻ると、新しいタブの内容が入っていて編集できる。
+- **別タブ。** `$V browser tab new 'http://localhost:5199/edit?id=blog/phase0-hello-world.md'`、`wait 2500` で同じ記事を開く。前のタブは裏に回るので、新しいタブで編集できる。前のタブに戻ると、新しいタブの内容が入っていて編集できる。
 - **校正。** 本文の末尾で `press Enter` を2回、`$V browser keyboard inserttext "ピンを クリックします。githubを使います。"`、`wait 6000`。`$V browser eval '[...document.querySelectorAll(".cm-lintRange")].map(e => e.textContent)'` が空白と `g` の2件を返す。
 - **整形。** 続けて `$V browser keyboard inserttext $'日本\u200bAPI `co\u200bde`'`、`press Control+s`、`wait 1200`。`get text .cm-content` の `githubを` が `github を` に、`日本` と `API` の間が空白1つになる。`press Control+z` の1回で整形前に戻る。保存して `$V api` で読むと、コードの中の U+200B だけが残っている。
 - **プレビュー。** `$V browser find role button click --name プレビュー`、`wait 2500`。`snapshot -s '[aria-label="公開前プレビュー"]'` に見出しと本文が出る。`$V browser find role button click --name 編集 --exact` で編集に戻る。

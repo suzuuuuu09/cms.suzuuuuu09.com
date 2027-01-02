@@ -675,6 +675,43 @@ describe("unpublishing an article from the editor", () => {
     ]);
     expect(reopened.textContent).toContain("非公開にしました");
   });
+
+  it("saves unsynced edits first before loading backlinks for unpublishing", async () => {
+    const id = "blog/unpublish-save-first.md";
+    const unpublished = { id, status: "unpublished", commitSha: COMMIT_SHA };
+    const { view, host, fake } = await mountPublicationEditor(id, "published", {
+      patch: async (input) => jsonOk(makeDoc({ id, body: String(input.body), revision: "rev-2" })),
+      backlinks: async () => jsonOk([]),
+      unpublish: async () => jsonOk(unpublished),
+    });
+
+    await typeAtEnd(view, "追記");
+    await act(() => wait(FAST_TIMINGS.localSaveDelayMs + 30));
+    const dialog = await openDialog(host, "非公開にする");
+
+    expect(fake.patchCalls).toHaveLength(1);
+    expect(fake.backlinksCalls).toEqual([id]);
+    await clickDialogButton(dialog, "非公開にする");
+    expect(fake.unpublishCalls).toEqual([{ id, revision: "rev-2" }]);
+  });
+
+  it("aborts opening unpublish when saving unsynced edits fails", async () => {
+    const id = "blog/unpublish-save-fails.md";
+    const { view, host, fake } = await mountPublicationEditor(id, "published", {
+      patch: async () => jsonErr(503, "UPSTREAM_UNAVAILABLE", "down"),
+      backlinks: async () => expect.unreachable("backlinks must not load before save succeeds"),
+      unpublish: async () => expect.unreachable("unpublish must not be sent"),
+    });
+
+    await typeAtEnd(view, "まだ要る");
+    await act(() => wait(FAST_TIMINGS.localSaveDelayMs + 30));
+    const dialog = await openDialog(host, "非公開にする");
+
+    expect(fake.backlinksCalls).toHaveLength(0);
+    expect(fake.unpublishCalls).toHaveLength(0);
+    expect(dialogButton(dialog, "非公開にする")?.disabled).toBe(true);
+    expect(alertText(dialog)).toContain("非公開化を中止しました");
+  });
 });
 
 describe("deleting an article from the editor", () => {

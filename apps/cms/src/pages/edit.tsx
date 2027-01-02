@@ -197,6 +197,7 @@ export default function EditPage({
   const lastSyncStateRef = useRef<ArticleSyncState | null>(null);
   const skipNextLoadIdRef = useRef<string | null>(null);
   const savedCountRef = useRef(0);
+  const pendingInitialListIdsRef = useRef<Set<string> | null>(null);
   const flushingUnsentRef = useRef(false);
 
   const pollTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -388,30 +389,51 @@ export default function EditPage({
     pollFailuresRef.current = 0;
     updatePollNotice(null);
 
-    setListLoading(true);
-    void listAllArticles(client)
-      .then((items) => {
-        if (!cancelled) {
-          setListError(null);
-          setArticles(items);
+    const loadInitialList = async () => {
+      const savedIds = new Set<string>();
+      pendingInitialListIdsRef.current = savedIds;
+      try {
+        const items = await listAllArticles(client);
+        if (cancelled) {
+          return;
         }
-      })
-      .catch((error: unknown) => {
+        setListError(null);
+        setArticles((previous) => {
+          let merged = items;
+          for (const id of savedIds) {
+            const current = previous.find((item) => item.id === id);
+            if (current) {
+              merged = upsertListItem(merged, current);
+            }
+          }
+          return merged;
+        });
+      } catch (error: unknown) {
         if (!cancelled) {
           setListError(describeThrownErrorParts(error));
         }
-      })
-      .finally(() => {
-        if (!cancelled) {
-          setListLoading(false);
+      } finally {
+        if (pendingInitialListIdsRef.current === savedIds) {
+          pendingInitialListIdsRef.current = null;
         }
-      });
+      }
+    };
+    setListLoading(true);
+    void loadInitialList().finally(() => {
+      if (!cancelled) {
+        setListLoading(false);
+      }
+    });
 
+    const syncStateBefore = savedCountRef.current;
     void client.api.articles["sync-state"]
       .$get()
       .then(async (res) => {
-        if (res.ok && !cancelled) {
-          lastSyncStateRef.current = (await res.json()).data;
+        if (res.ok && !cancelled && savedCountRef.current === syncStateBefore) {
+          const state = (await res.json()).data;
+          if (!cancelled && savedCountRef.current === syncStateBefore) {
+            lastSyncStateRef.current = state;
+          }
         }
       })
       .catch(() => {});
@@ -687,6 +709,8 @@ export default function EditPage({
           }
           const savedDoc = await sendUnsentArticle(client, id);
           if (savedDoc && !cancelled) {
+            savedCountRef.current += 1;
+            pendingInitialListIdsRef.current?.add(savedDoc.id);
             setArticles((previous) => upsertListItem(previous, toListItem(savedDoc)));
             handleUnsyncedChange(id, false);
           }
@@ -710,6 +734,7 @@ export default function EditPage({
 
   const applySyncedDocument = useCallback((doc: ArticleDocument, forceReady = false) => {
     savedCountRef.current += 1;
+    pendingInitialListIdsRef.current?.add(doc.id);
     knownRevisionRef.current = doc.revision;
     if (lastSyncStateRef.current && doc.hasDraft) {
       lastSyncStateRef.current = {

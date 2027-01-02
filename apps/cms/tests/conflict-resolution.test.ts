@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 import "fake-indexeddb/auto";
 import { act } from "react";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
+import { clearPendingConflict, loadPendingConflict } from "@/lib/article-merge";
 import { clearUnsyncedChange, loadUnsyncedChange, recordEdit } from "@/lib/unsynced-changes";
 import {
   alertText,
@@ -144,8 +145,14 @@ describe("ArticleEditor merges remote changes made on another device", () => {
         articleId: id,
         hasUnsynced: true,
       });
-      await wait(30);
     });
+    await waitFor(
+      () =>
+        [...editor.host.querySelectorAll('[role="status"]')].some((node) =>
+          node.textContent?.includes("別タブでも同じ記事を開いています。"),
+        ),
+      "presence message to arrive",
+    );
     expect(editor.view.state.readOnly).toBe(false);
     expect(patchCalls).toHaveLength(0);
   });
@@ -436,5 +443,70 @@ describe("conflict resolution view", () => {
     expect(editor.handle.getMarkdown()).toBe(newest.body);
     expect(patchCalls).toHaveLength(0);
     expect(await loadUnsyncedChange(id)).toBeUndefined();
+  });
+
+  it("flushes a previously failed local edit when choosing a conflict hunk so reopening keeps both", async () => {
+    const id = "blog/choose-flushes-pending-edit.md";
+    await clearUnsyncedChange(id);
+    await clearPendingConflict(id);
+    const props = {
+      articleId: id,
+      articleType: "blog" as const,
+      syncTimings: { ...FAST_TIMINGS, localSaveDelayMs: 5_000, localSaveMaxWaitMs: 5_000 },
+    };
+    const editor = await mountEditor({
+      ...props,
+      remote: makeDoc({ id, body: BASE_BODY, revision: "rev-1" }),
+    });
+    await typeAtEnd(editor.view, "（端末の未保存）");
+
+    let failOnce = true;
+    const origPut = IDBObjectStore.prototype.put;
+    const putSpy = vi.spyOn(IDBObjectStore.prototype, "put").mockImplementation(function (
+      this: IDBObjectStore,
+      value: unknown,
+      key?: IDBValidKey,
+    ) {
+      if (failOnce) {
+        failOnce = false;
+        throw new DOMException("quota", "QuotaExceededError");
+      }
+      return origPut.call(this, value, key);
+    });
+
+    try {
+      await editor.rerender({
+        ...props,
+        remote: makeDoc({ id, body: OVERLAP_REMOTE, revision: "rev-2" }),
+      });
+      await waitFor(() => conflictView(editor.host) !== null, "conflict view open");
+      expect(await loadUnsyncedChange(id)).toBeUndefined();
+
+      await clickButton(conflictView(editor.host)!, "リモートを採用");
+      let savedLocal: string | undefined;
+      await waitFor(() => savedLocal !== undefined, "pending edit flushed on choose", {
+        tick: async () => {
+          savedLocal = (await loadUnsyncedChange(id))?.body;
+          await act(() => wait(10));
+        },
+      });
+      expect(savedLocal).toBe(`${BASE_BODY}（端末の未保存）`);
+    } finally {
+      putSpy.mockRestore();
+    }
+
+    await editor.close();
+
+    const reopened = await mountEditor({
+      ...props,
+      remote: makeDoc({ id, body: OVERLAP_REMOTE, revision: "rev-2" }),
+    });
+    await waitFor(() => conflictView(reopened.host) !== null, "conflict restored on reopen");
+    const chosen = [...conflictView(reopened.host)!.querySelectorAll("button")].find(
+      (b) => b.textContent === "リモートを採用",
+    );
+    expect(chosen?.getAttribute("aria-pressed")).toBe("true");
+    expect((await loadPendingConflict(id))?.local.body).toBe(`${BASE_BODY}（端末の未保存）`);
+    expect((await loadUnsyncedChange(id))?.body).toBe(`${BASE_BODY}（端末の未保存）`);
   });
 });

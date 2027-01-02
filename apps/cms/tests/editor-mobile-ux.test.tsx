@@ -203,7 +203,7 @@ describe("editor top bar on a narrow screen (ADR-086 Decision 6)", () => {
     const { host, statusSlot, menuSlot } = await mountPublishedEditor("blog/mobile-ux-pc-row.md");
 
     const status = statusSlot.querySelector('[role="status"]');
-    expect(status?.textContent).toContain("保存済み");
+    expect(status?.textContent ?? "").toMatch(/^保存済み/);
     expect(buttonByText(host, "保存")).toBeUndefined();
 
     const details = menuSlot.querySelector("details");
@@ -244,7 +244,7 @@ describe("editor top bar on a narrow screen (ADR-086 Decision 6)", () => {
     expect(buttonByText(host, "保存")).toBeUndefined();
 
     const badges = Array.from(statusSlot.querySelectorAll('[role="status"]')).filter((element) =>
-      element.textContent?.includes("保存済み"),
+      (element.textContent ?? "").startsWith("保存済み"),
     );
     expect(badges).toHaveLength(1);
     const badge = badges[0];
@@ -258,7 +258,7 @@ describe("editor top bar on a narrow screen (ADR-086 Decision 6)", () => {
         (span) =>
           span.textContent === "保存済み" &&
           span.className.includes("lg:hidden") &&
-          span.getAttribute("title")?.includes("保存済み"),
+          span.getAttribute("title") === "保存済み",
       ),
     ).toBe(true);
     expect(
@@ -266,13 +266,11 @@ describe("editor top bar on a narrow screen (ADR-086 Decision 6)", () => {
         (span) =>
           span.className.includes("hidden") &&
           span.className.includes("lg:inline") &&
-          span.textContent?.includes("保存済み"),
+          span.textContent === "保存済み",
       ),
     ).toBe(true);
     expect(
-      forms.some(
-        (span) => span.className.includes("sr-only") && span.textContent?.includes("保存済み"),
-      ),
+      forms.some((span) => span.className.includes("sr-only") && span.textContent === "保存済み"),
     ).toBe(true);
 
     const statusButton = statusSlot.querySelector("button");
@@ -312,20 +310,28 @@ describe("phone header slots (ADR-090 Decisions 1-3)", () => {
       articleType: "blog",
       remote: makeDoc({ id, body: "# 見出し\n\n本文\n", revision: "rev-1" }),
       client,
-      syncTimings: { ...FAST_TIMINGS, remoteSaveDelayMs: 5_000, remoteSaveMaxWaitMs: 10_000 },
+      syncTimings: {
+        ...FAST_TIMINGS,
+        remoteSaveDelayMs: 5_000,
+        remoteSaveMaxWaitMs: 10_000,
+        backoffInitialMs: 60_000,
+        backoffMaxMs: 60_000,
+      },
       statusSlot: slots.statusSlot,
       menuSlot: slots.menuSlot,
     });
 
     await waitFor(
-      () => slots.statusSlot.textContent?.includes("保存済み") ?? false,
+      () => (slots.statusSlot.textContent ?? "").startsWith("保存済み"),
       "synced status in the header slot",
     );
     const syncedButton = statusSaveButton(slots.statusSlot);
     expect(syncedButton).toBeDefined();
     expect(syncedButton?.getAttribute("aria-label")).toBe("今すぐ保存（状態：保存済み）");
     expect(syncedButton?.querySelector("svg")).toBeNull();
-    expect(slots.statusSlot.querySelector('[role="status"]')?.textContent).toContain("保存済み");
+    expect(slots.statusSlot.querySelector('[role="status"]')?.textContent ?? "").toMatch(
+      /^保存済み/,
+    );
     expect(buttonByText(host, "保存")).toBeUndefined();
     expect(host.querySelector("summary")).toBeNull();
 
@@ -384,7 +390,7 @@ describe("phone header slots (ADR-090 Decisions 1-3)", () => {
     await act(async () => render(slots));
 
     await waitFor(
-      () => slots.statusSlot.textContent?.includes("保存済み") ?? false,
+      () => (slots.statusSlot.textContent ?? "").startsWith("保存済み"),
       "status in the late header slot",
     );
     expect(slots.menuSlot.querySelector("summary")).not.toBeNull();
@@ -513,7 +519,7 @@ describe("phone header slots (ADR-090 Decisions 1-3)", () => {
     );
 
     const header = host.querySelector("header");
-    expect(header?.querySelector('[role="status"]')?.textContent).toContain("保存済み");
+    expect(header?.querySelector('[role="status"]')?.textContent ?? "").toMatch(/^保存済み/);
     expect(header?.querySelector('summary[aria-label="その他の操作"]')).not.toBeNull();
     expect(
       [...(header?.querySelectorAll("button") ?? [])].some(

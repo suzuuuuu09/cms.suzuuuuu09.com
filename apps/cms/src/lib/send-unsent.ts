@@ -101,7 +101,10 @@ export async function sendUnsentArticle(
       return null;
     }
 
-    const res = await client.api.articles.item.$get({ query: { id: articleId } });
+    const res = await client.api.articles.item.$get(
+      { query: { id: articleId } },
+      { init: { signal: AbortSignal.timeout(SAVE_TIMEOUT_MS) } },
+    );
     if (!res.ok) {
       return null;
     }

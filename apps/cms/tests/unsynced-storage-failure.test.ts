@@ -14,6 +14,7 @@ import { typeText } from "./type-text";
 
 const storage = vi.hoisted(() => ({
   readFails: false,
+  conflictWriteFails: false,
   writeFails: false,
   deleteFails: false,
   gateDelete: false,
@@ -24,14 +25,17 @@ const storage = vi.hoisted(() => ({
 }));
 
 vi.mock("idb-keyval", () => ({
-  createStore: () => ({}),
+  createStore: (dbName: string) => ({ dbName }),
   get: async () => {
     if (storage.readFails) {
       throw new Error("IndexedDB is blocked");
     }
     return undefined;
   },
-  set: async (key: string, value: UnsyncedChange) => {
+  set: async (key: string, value: UnsyncedChange, store?: { dbName?: string }) => {
+    if (store?.dbName === "cms-conflicts" && storage.conflictWriteFails) {
+      throw new Error("QuotaExceededError");
+    }
     if (storage.writeFails) {
       throw new Error("QuotaExceededError");
     }
@@ -62,6 +66,7 @@ afterEach(() => {
     cleanup();
   }
   storage.readFails = false;
+  storage.conflictWriteFails = false;
   storage.writeFails = false;
   storage.deleteFails = false;
   storage.gateDelete = false;
@@ -451,7 +456,7 @@ describe("when device storage fails", () => {
       "newer text to be recorded after the clear",
     );
 
-    expect(host.textContent).not.toContain("保存済み");
+    expect(host.querySelector('[role="status"]')?.textContent ?? "").not.toMatch(/^保存済み/);
     expect(onUnsyncedChange.mock.calls.some(([, value]) => value === false)).toBe(false);
   });
 
@@ -489,7 +494,12 @@ describe("when device storage fails", () => {
     );
 
     storage.writeFails = false;
-    await waitFor(() => host.textContent.includes("保存済み"), "remote save to land");
+    await waitFor(
+      () =>
+        fake.patchCalls.length === 1 &&
+        (host.querySelector('[role="status"]')?.textContent ?? "").startsWith("保存済み"),
+      "remote save to land",
+    );
 
     expect(alertText(host)).not.toContain("端末に保存できませんでした");
     expect(onStorageSaveProblemChange.mock.calls.at(-1)).toEqual([false]);
@@ -513,7 +523,7 @@ describe("when device storage fails", () => {
     await receiveRemote({ ...remote, body: `${remote.body}追記`, revision: "rev-2" });
     await act(() => wait(20));
 
-    expect(host.textContent).toContain("保存済み");
+    expect(host.querySelector('[role="status"]')?.textContent ?? "").toMatch(/^保存済み/);
     expect(alertText(host)).not.toContain("端末に保存できませんでした");
     const leave = new Event("beforeunload", { cancelable: true });
     window.dispatchEvent(leave);
@@ -542,7 +552,7 @@ describe("when device storage fails", () => {
     await receiveRemote({ ...remote, body: `${remote.body}古い新しい`, revision: "rev-2" });
     await act(() => wait(20));
 
-    expect(host.textContent).toContain("保存済み");
+    expect(host.querySelector('[role="status"]')?.textContent ?? "").toMatch(/^保存済み/);
     expect(storage.records.get("blog/a.md")?.body).toBe(`${remote.body}古い`);
     expect(alertText(host)).toContain("端末に保存できませんでした");
   });
@@ -883,7 +893,12 @@ describe("when device storage fails", () => {
       view.dispatch({ selection: { anchor: view.state.doc.length } });
       typeText(view, "追記");
     });
-    await waitFor(() => host.textContent.includes("保存済み"), "remote save to land");
+    await waitFor(
+      () =>
+        fake.patchCalls.length === 1 &&
+        (host.querySelector('[role="status"]')?.textContent ?? "").startsWith("保存済み"),
+      "remote save to land",
+    );
     expect(alertText(host)).toContain("端末に保存できませんでした");
 
     storage.writeFails = false;
@@ -896,5 +911,28 @@ describe("when device storage fails", () => {
     await waitFor(() => onArticleDeleted.mock.calls.length === 1, "delete to finish");
 
     expect(alertText(host)).not.toContain("端末に保存できませんでした");
+  });
+
+  it("warns when saving the pending conflict record fails", async () => {
+    storage.conflictWriteFails = true;
+    const { client, patchCalls } = createFakeClient(
+      async () => jsonErr(409, "REVISION_CONFLICT", "conflict"),
+      undefined,
+      async () => jsonOk(makeDoc({ id: "blog/a.md", body: "別端末の本文\n", revision: "rev-2" })),
+    );
+    const { view, host } = await openEditor({
+      client,
+      syncTimings: { localSaveDelayMs: 20, localSaveMaxWaitMs: 60, remoteSaveDelayMs: 40 },
+    });
+
+    await act(async () => {
+      view.dispatch({ selection: { anchor: view.state.doc.length } });
+      typeText(view, "端末の追記");
+    });
+    await waitFor(() => patchCalls.length >= 1, "PATCH sent");
+    await waitFor(
+      () => alertText(host).includes("端末に保存できませんでした"),
+      "conflict write failure warning",
+    );
   });
 });

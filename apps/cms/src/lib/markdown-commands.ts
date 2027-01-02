@@ -115,12 +115,13 @@ export function insertImageReference(view: EditorView, pos: number, key: string)
   const text = imageReferenceForKey(key);
   const main = state.selection.main;
   const moveCursor = main.empty && main.head === clamped;
+  const before = state.doc;
   view.dispatch({
     changes: { from: clamped, to: clamped, insert: text },
     ...(moveCursor ? { selection: { anchor: clamped + text.length } } : {}),
     userEvent: "input",
   });
-  return true;
+  return !view.state.doc.eq(before);
 }
 
 export interface ImageInsertTracker {

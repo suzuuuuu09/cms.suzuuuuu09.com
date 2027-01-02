@@ -601,6 +601,7 @@ describe("EditPage common polling and selective refetch", () => {
     const root = createRoot(host);
     let itemGetCount = 0;
     let holdItemGet = true;
+    let advertisedDraftRev = "rev-open-1";
     const gatedClient = createCmsRpcClient("http://cms.local", {
       fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
         const url = new URL(typeof input === "string" ? input : input.toString());
@@ -612,7 +613,11 @@ describe("EditPage common polling and selective refetch", () => {
         }
         if (url.pathname === "/api/articles/sync-state" && method === "GET") {
           backend.counts.syncState += 1;
-          return jsonOk(backend.getSyncState());
+          const state = backend.getSyncState();
+          return jsonOk({
+            ...state,
+            drafts: { ...state.drafts, "blog/open.md": advertisedDraftRev },
+          });
         }
         if (url.pathname === "/api/articles/item" && method === "GET") {
           itemGetCount += 1;
@@ -637,16 +642,23 @@ describe("EditPage common polling and selective refetch", () => {
             body?: string;
             frontmatterRaw?: string;
           };
-          const current = backend.docs.get(body.id)!;
+          const current = backend.docs.get(body.id);
+          if (!current) {
+            return jsonErr(404, "NOT_FOUND", "Not found");
+          }
+          if (current.revision !== body.revision) {
+            return jsonErr(409, "REVISION_CONFLICT", "Conflict");
+          }
           const updated: ArticleDocument = {
             ...current,
             body: body.body ?? current.body,
             frontmatterRaw: body.frontmatterRaw ?? current.frontmatterRaw,
             hasDraft: true,
             ref: "draft",
-            revision: `${current.revision}-saved`,
+            revision: "rev-open-2",
           };
           backend.docs.set(body.id, updated);
+          advertisedDraftRev = updated.revision;
           return jsonOk(updated);
         }
         throw new Error(`Unexpected request: ${method} ${url.pathname}`);
@@ -679,14 +691,14 @@ describe("EditPage common polling and selective refetch", () => {
       await act(() => wait(10));
     }
 
-    // Trigger a poll GET for a remote change that pauses in flight.
-    backend.docs.set("blog/open.md", makeDoc("blog/open.md", "古いリモート\n", "rev-open-2"));
+    // Trigger a poll GET that reads the older rev-open-1 while the server is still at rev-open-1.
+    advertisedDraftRev = "rev-open-pending";
     for (let i = 0; i < 40 && !releaseStaleItem; i += 1) {
       await act(() => wait(10));
     }
     expect(releaseStaleItem).not.toBeNull();
 
-    // Save newer local text while that GET is still in flight.
+    // Save newer local text (PATCH rev-open-1 -> rev-open-2 succeeds with version check).
     const { EditorView } = await import("@codemirror/view");
     const view = EditorView.findFromDOM(host.querySelector(".cm-content") as HTMLElement)!;
     await act(async () => {
@@ -704,21 +716,120 @@ describe("EditPage common polling and selective refetch", () => {
       await act(() => wait(10));
     }
     expect(backend.counts.patch).toBe(1);
+    expect(backend.docs.get("blog/open.md")?.revision).toBe("rev-open-2");
     for (
       let i = 0;
-      i < 40 && !host.querySelector('[role="status"]')?.textContent?.includes("保存済み");
+      i < 40 && !(host.querySelector('[role="status"]')?.textContent ?? "").startsWith("保存済み");
       i += 1
     ) {
       await act(() => wait(10));
     }
 
-    // Now let the stale GET from before the save arrive.
+    // Now the stale rev-open-1 response that started before the save arrives.
     await act(async () => {
-      releaseStaleItem?.(jsonOk(makeDoc("blog/open.md", "古いリモート\n", "rev-open-2")));
+      releaseStaleItem?.(jsonOk(makeDoc("blog/open.md", "初期本文\n", "rev-open-1")));
       await wait(60);
     });
 
     expect(view.state.doc.toString()).toContain("新しい保存");
-    expect(view.state.doc.toString()).not.toContain("古いリモート");
+    expect(backend.docs.get("blog/open.md")?.body).toContain("新しい保存");
+  });
+
+  it("keeps rows saved by flushUnsent during the single initial article list fetch", async () => {
+    const unsentId = "blog/other.md";
+    const secondUnsentId = "blog/third.md";
+    await clearUnsyncedChange(unsentId);
+    await clearUnsyncedChange(secondUnsentId);
+    const backend = new FakeBackend();
+    const baseDoc = makeDoc(unsentId, "別記事\n", "rev-other-1");
+    const thirdDoc = makeDoc(secondUnsentId, "三つ目\n", "rev-third-1");
+    backend.docs.set(secondUnsentId, thirdDoc);
+    await recordEdit(
+      unsentId,
+      { body: "別記事\n回収した本文", frontmatterRaw: baseDoc.frontmatterRaw },
+      baseDoc,
+      "rev-other-1",
+    );
+    await recordEdit(
+      secondUnsentId,
+      { body: "三つ目\n二件目の回収", frontmatterRaw: thirdDoc.frontmatterRaw },
+      thirdDoc,
+      "rev-third-1",
+    );
+
+    let listCallCount = 0;
+    let releaseFirstList: ((res: Response) => void) | null = null;
+    const baseListHandler = () => {
+      const items = [...backend.docs.values()].map(
+        ({ frontmatterRaw: _f, ref: _r, ...item }) => item,
+      );
+      return jsonOk(items, { meta: { total: items.length, nextCursor: null } });
+    };
+    const oldListSnapshot = baseListHandler();
+
+    backend.listOverride = () => {
+      listCallCount += 1;
+      if (listCallCount === 1) {
+        return new Promise<Response>((resolve) => {
+          releaseFirstList = resolve;
+        });
+      }
+      return baseListHandler();
+    };
+
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    await act(async () => {
+      root.render(
+        createElement(EditPage, {
+          client: backend.createClient(),
+          initialArticleId: null,
+          pollIntervalMs: 60_000,
+        }),
+      );
+    });
+    cleanups.push(async () => {
+      await act(async () => root.unmount());
+      host.remove();
+      await wait(20);
+    });
+
+    for (let i = 0; i < 60 && (backend.counts.patch < 2 || !releaseFirstList); i += 1) {
+      await act(() => wait(10));
+    }
+    expect(backend.counts.patch).toBe(2);
+    expect(releaseFirstList).not.toBeNull();
+    // Wait for both flushUnsent state updates before resolving the old list.
+    for (
+      let i = 0;
+      i < 60 &&
+      ((await loadUnsyncedChange(unsentId)) !== undefined ||
+        (await loadUnsyncedChange(secondUnsentId)) !== undefined);
+      i += 1
+    ) {
+      await act(() => wait(10));
+    }
+
+    await act(async () => {
+      releaseFirstList?.(oldListSnapshot);
+      await wait(60);
+    });
+
+    expect(listCallCount).toBe(1);
+    expect(host.querySelectorAll('li a[href*="/edit?id="]').length).toBe(3);
+    const search = host.querySelector<HTMLInputElement>('input[type="search"]')!;
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+      search,
+      "回収した本文",
+    );
+    act(() => search.dispatchEvent(new Event("input", { bubbles: true })));
+    expect(host.querySelector('li a[href*="other.md"]')).not.toBeNull();
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+      search,
+      "二件目の回収",
+    );
+    act(() => search.dispatchEvent(new Event("input", { bubbles: true })));
+    expect(host.querySelector('li a[href*="third.md"]')).not.toBeNull();
   });
 });

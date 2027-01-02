@@ -218,7 +218,7 @@ export function makeDoc(overrides: Partial<ArticleDocument> = {}): ArticleDocume
 export function createFakeClient(
   patchImpl: (body: Record<string, unknown>, init?: RequestInit) => Promise<Response> | Response,
   postImpl?: (body: Record<string, unknown>) => Promise<Response> | Response,
-  getItemImpl?: (id: string) => Promise<Response> | Response,
+  getItemImpl?: (id: string, init?: RequestInit) => Promise<Response> | Response,
   discardImpl?: (body: Record<string, unknown>) => Promise<Response> | Response,
   getImpl?: (url: URL) => Promise<Response> | Response,
   restoreImpl?: (body: Record<string, unknown>) => Promise<Response> | Response,
@@ -251,7 +251,7 @@ export function createFakeClient(
         return patchImpl(body, init);
       }
       if (url.pathname === "/api/articles/item" && method === "GET" && getItemImpl) {
-        return getItemImpl(url.searchParams.get("id") ?? "");
+        return getItemImpl(url.searchParams.get("id") ?? "", init);
       }
       if (url.pathname === "/api/articles" && method === "POST") {
         const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;

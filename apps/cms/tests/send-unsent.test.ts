@@ -18,15 +18,21 @@ describe("sendUnsentArticle", () => {
       remote,
       "rev-1",
     );
+    const seenGetSignals: Array<AbortSignal | null | undefined> = [];
     const { client, patchCalls } = createFakeClient(
       (input) => jsonOk(makeDoc({ id, body: String(input.body), revision: "rev-2" })),
       undefined,
-      () => jsonOk(remote),
+      (_id, init) => {
+        seenGetSignals.push(init?.signal);
+        return jsonOk(remote);
+      },
     );
 
     const result = await sendUnsentArticle(client, id);
 
     expect(result).toMatchObject({ id, body: "元\n追記", revision: "rev-2" });
+    expect(seenGetSignals).toHaveLength(1);
+    expect(seenGetSignals[0] instanceof AbortSignal && !seenGetSignals[0].aborted).toBe(true);
     expect(patchCalls).toEqual([
       {
         id,
