@@ -1233,7 +1233,7 @@ export function ArticleEditor({
     }
     // Capture before the fetch starts: the revision this preparation is
     // checked against. A poll landing while the fetch is in flight moves
-    // remoteRef, but must not silently retarget the confirm (that poll is
+    // the remote, but must not silently retarget the confirm (that poll is
     // exactly what the server's 409 is for). Cleared again on any failure
     // below, so a failed preparation can never confirm.
     backlinkPreparedRevisionRef.current = sync.current().remote.revision;

@@ -224,6 +224,41 @@ describe("saving around other work", () => {
   });
 });
 
+describe("leaving the article", () => {
+  it("writes the last words to the device and sends nothing afterwards", async () => {
+    const id = "blog/leave.md";
+    await clearUnsyncedChange(id);
+    const remote = makeDoc({ id });
+    const { client, patchCalls } = createFakeClient((input) => saved(input, "rev-2"));
+    const { view, close } = await mountEditor({
+      articleId: id,
+      articleType: "blog",
+      remote,
+      client,
+      syncTimings: { ...NO_TIMED_SAVE, remoteSaveDelayMs: 200 },
+    });
+
+    await typeAtEnd(view, "直前");
+    await close();
+    await wait(300);
+
+    expect((await loadUnsyncedChange(id))?.body).toBe(`${remote.body}直前`);
+    expect(patchCalls).toHaveLength(0);
+  });
+
+  it("tells other tabs when the browser puts the page away", async () => {
+    const id = "blog/page-hide.md";
+    await clearUnsyncedChange(id);
+    const otherTab = listenAsOtherTab(id);
+    const { client } = createFakeClient((input) => saved(input, "rev-2"));
+    await mountEditor({ articleId: id, articleType: "blog", remote: makeDoc({ id }), client });
+
+    window.dispatchEvent(new Event("pagehide"));
+
+    await waitFor(() => otherTab.types().includes("closed"), "the closing announcement");
+  });
+});
+
 describe("hiding and showing the page", () => {
   it("writes to the device on hiding, and retries a failed save on coming back", async () => {
     const id = "blog/hide-and-show.md";
