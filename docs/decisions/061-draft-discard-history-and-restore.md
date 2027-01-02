@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted（破棄を `updateRefs` で行うことと、履歴の外のコミットも読めることは [ADR-124](124-drafts-in-d1.md) で置き換える。本番を切り替えるまでは、この記述が現行）
+Accepted（破棄を `updateRefs` で行うことと、履歴の外のコミットも読めることは [ADR-124](124-drafts-in-d1.md) で置き換えた。2027-01-02 に本番を切り替え済み）
 
 ## Date
 
