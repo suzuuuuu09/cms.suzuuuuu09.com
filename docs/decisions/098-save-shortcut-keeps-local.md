@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Accepted（自動保存と保存ボタンの送り先は [ADR-124](124-drafts-in-d1.md) でGitHubからD1に変更）
 
 ## Date
 

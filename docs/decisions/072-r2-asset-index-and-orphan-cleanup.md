@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Accepted（参照を集める下書きは [ADR-124](124-drafts-in-d1.md) でGitHubのブランチからD1に変更）
 
 ## Date
 
