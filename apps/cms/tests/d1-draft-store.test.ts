@@ -600,10 +600,28 @@ describe("D1 draft store", () => {
       });
       expect(await countRows("versions")).toBe(1);
 
-      setTime("2027-01-02T10:00:40.000Z");
-      await handlers.updateArticle(web, {
+      setTime("2027-01-02T10:00:35.000Z");
+      const after199Emoji = await handlers.updateArticle(web, {
         id: created.id,
         revision: afterRefill.revision,
+        body: "😀",
+        autosave: true,
+      });
+      expect(await countRows("versions")).toBe(1);
+
+      setTime("2027-01-02T10:00:40.000Z");
+      const afterRefillAgain = await handlers.updateArticle(web, {
+        id: created.id,
+        revision: after199Emoji.revision,
+        body: "😀".repeat(200),
+        autosave: true,
+      });
+      expect(await countRows("versions")).toBe(1);
+
+      setTime("2027-01-02T10:00:45.000Z");
+      await handlers.updateArticle(web, {
+        id: created.id,
+        revision: afterRefillAgain.revision,
         body: "",
         autosave: true,
       });
