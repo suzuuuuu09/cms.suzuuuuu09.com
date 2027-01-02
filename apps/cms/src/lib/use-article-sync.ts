@@ -44,6 +44,7 @@ import {
   resumeArticle,
   SAVE_TIMEOUT_MS,
   type SendingSnapshot,
+  stripSendingAutosave,
 } from "@/lib/unsynced-changes";
 
 export const LOCAL_SAVE_DELAY_MS = 300;
@@ -212,6 +213,7 @@ export function useArticleSync({
   const lastSaveSucceededRef = useRef(false);
   const sendingRef = useRef<SendingSnapshot | null>(null);
   const sendingArticleIdRef = useRef<string | null>(null);
+  const keepVersionRef = useRef(false);
   const consecutiveFailuresRef = useRef(0);
 
   const [storageProblem, setStorageProblem] = useState<"load" | "save" | null>(null);
@@ -231,7 +233,7 @@ export function useArticleSync({
   const conflictRef = useRef<PendingConflict | null>(null);
   const [conflictError, setConflictError] = useState<string | null>(null);
   const remoteSeenDuringConflictRef = useRef<RemoteArticle | null>(null);
-  const pendingConflictRemainsRef = useRef(false);
+  const pendingConflictRemainsRef = useRef<Set<string>>(new Set());
   const updateConflict = useCallback((next: PendingConflict | null) => {
     conflictRef.current = next;
     setConflictState(next);
@@ -287,6 +289,7 @@ export function useArticleSync({
     remote: RemoteArticle;
     baseRevision: string;
     baseContent?: ArticleContent;
+    autosave: boolean;
   } | null>(null);
   const localSaveTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const localSaveMaxTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -331,6 +334,23 @@ export function useArticleSync({
     [],
   );
 
+  const dropSending = useCallback((landed: boolean, only?: SendingSnapshot) => {
+    const sent = sendingRef.current;
+    if (only && sent !== only) {
+      return;
+    }
+    if (!landed && sent && !sent.autosave) {
+      if (sendingArticleIdRef.current === activeArticleIdRef.current) {
+        keepVersionRef.current = true;
+      }
+      if (pendingEdit.current && pendingEdit.current.articleId === sendingArticleIdRef.current) {
+        pendingEdit.current.autosave = false;
+      }
+    }
+    sendingRef.current = null;
+    sendingArticleIdRef.current = null;
+  }, []);
+
   const enqueueRecordEdit = useCallback(
     (
       editArticleId: string,
@@ -340,9 +360,19 @@ export function useArticleSync({
       baseContent?: ArticleContent,
       sending?: SendingSnapshot,
       allowWithoutLock = false,
+      autosave = false,
     ): Promise<boolean> =>
       enqueueLocalWrite(
-        () => recordEdit(editArticleId, content, editRemote, baseRevision, baseContent, sending),
+        () =>
+          recordEdit(
+            editArticleId,
+            content,
+            editRemote,
+            baseRevision,
+            baseContent,
+            sending,
+            autosave,
+          ),
         editArticleId,
         allowWithoutLock,
       ),
@@ -352,10 +382,10 @@ export function useArticleSync({
   const enqueueClearUnsynced = useCallback(
     (editArticleId: string): Promise<boolean> =>
       enqueueLocalWrite(async () => {
-        if (pendingConflictRemainsRef.current) {
+        if (pendingConflictRemainsRef.current.has(editArticleId)) {
           try {
             await clearPendingConflict(editArticleId);
-            pendingConflictRemainsRef.current = false;
+            pendingConflictRemainsRef.current.delete(editArticleId);
           } catch (error) {
             setStorageProblem("save");
             throw error;
@@ -410,6 +440,7 @@ export function useArticleSync({
           edit.baseRevision,
           edit.baseContent,
           sending,
+          edit.autosave,
         );
       } catch (error) {
         pendingEdit.current ??= edit;
@@ -425,6 +456,56 @@ export function useArticleSync({
       }
     }, edit.articleId);
   };
+
+  const recordKeepVersion = useCallback(() => {
+    if (
+      !differsFromRemote(latestContent.current, remoteRef.current) &&
+      sendingRef.current === null
+    ) {
+      return;
+    }
+    keepVersionRef.current = true;
+    const base = baseRef.current;
+    const content = latestContent.current;
+    const currentRemote = remoteRef.current;
+    const sendingForRecord = sendingRef.current
+      ? stripSendingAutosave(sendingRef.current)
+      : undefined;
+    const edit = {
+      articleId,
+      content,
+      remote: currentRemote,
+      baseRevision: base.revision,
+      ...(base.body !== undefined && base.frontmatterRaw !== undefined
+        ? { baseContent: { body: base.body, frontmatterRaw: base.frontmatterRaw } }
+        : {}),
+      autosave: false,
+    };
+    pendingEdit.current = null;
+    clearLocalTimers();
+    void enqueueLocalWrite(async () => {
+      try {
+        await recordEdit(
+          articleId,
+          content,
+          currentRemote,
+          base.revision,
+          knownBase(base.body, base.frontmatterRaw),
+          sendingForRecord,
+          false,
+        );
+      } catch (error) {
+        pendingEdit.current ??= edit;
+        setStorageProblem("save");
+        setLocalSavePending(true);
+        throw error;
+      }
+      if (pendingEdit.current === null) {
+        clearSaveProblem();
+        setLocalSavePending(false);
+      }
+    }, articleId);
+  }, [articleId, clearLocalTimers, clearSaveProblem, enqueueLocalWrite]);
 
   const tabSyncRef = useRef<TabSyncClient | null>(null);
 
@@ -563,6 +644,9 @@ export function useArticleSync({
         isPublishedOnMainRef.current,
       );
       if (issue) {
+        if (manual) {
+          recordKeepVersion();
+        }
         clearRemoteTimers();
         updateSyncBlock({ kind: "invalid-frontmatter", parts: { message: issue } });
         if (manual) {
@@ -597,21 +681,46 @@ export function useArticleSync({
     }
 
     if (inFlightRef.current !== null) {
+      if (manual) {
+        recordKeepVersion();
+      }
       return;
     }
 
-    const snapshot: SendingSnapshot = sendingRef.current ?? {
-      body: latestContent.current.body,
-      frontmatterRaw: latestContent.current.frontmatterRaw,
-      revision: remoteRef.current.revision,
-    };
+    if (manual && (isResend || differsFromRemote(latestContent.current, remoteRef.current))) {
+      keepVersionRef.current = true;
+    }
+    let snapshot: SendingSnapshot;
+    let shouldRecordSnapshot = false;
+    if (sendingRef.current !== null) {
+      const existing = sendingRef.current;
+      if (keepVersionRef.current) {
+        snapshot = stripSendingAutosave(existing);
+        shouldRecordSnapshot = existing.autosave === true || manual;
+        if (!differsFromRemote(latestContent.current, existing)) {
+          keepVersionRef.current = false;
+        }
+      } else {
+        snapshot = existing;
+      }
+    } else {
+      const autosave = !keepVersionRef.current;
+      snapshot = {
+        body: latestContent.current.body,
+        frontmatterRaw: latestContent.current.frontmatterRaw,
+        revision: remoteRef.current.revision,
+        ...(autosave ? { autosave: true as const } : {}),
+      };
+      keepVersionRef.current = false;
+      shouldRecordSnapshot = true;
+    }
     sendingRef.current = snapshot;
     sendingArticleIdRef.current = targetId;
     clearRemoteTimers();
     setSaving(true);
     lastSaveSucceededRef.current = false;
 
-    if (!isResend || pendingEdit.current !== null) {
+    if (shouldRecordSnapshot || pendingEdit.current !== null) {
       const base = baseRef.current;
       const clearedPending = pendingEdit.current;
       const contentToWrite = clearedPending?.content ?? latestContent.current;
@@ -619,6 +728,9 @@ export function useArticleSync({
       const editBaseRevision = clearedPending?.baseRevision ?? base.revision;
       const editBaseContent =
         clearedPending?.baseContent ?? knownBase(base.body, base.frontmatterRaw);
+      const recordAutosave =
+        !keepVersionRef.current &&
+        (Boolean(snapshot.autosave) || differsFromRemote(contentToWrite, snapshot));
       pendingEdit.current = null;
       clearLocalTimers();
       void enqueueLocalWrite(async () => {
@@ -630,6 +742,7 @@ export function useArticleSync({
             editBaseRevision,
             editBaseContent,
             snapshot,
+            recordAutosave,
           );
         } catch (error) {
           if (clearedPending) {
@@ -656,6 +769,7 @@ export function useArticleSync({
               revision: snapshot.revision,
               body: snapshot.body,
               frontmatterRaw: snapshot.frontmatterRaw,
+              ...(snapshot.autosave ? { autosave: true } : {}),
             },
           },
           { init: { signal: AbortSignal.timeout(timingsRef.current.saveTimeoutMs) } },
@@ -686,10 +800,7 @@ export function useArticleSync({
             return;
           }
 
-          if (sendingRef.current === snapshot) {
-            sendingRef.current = null;
-            sendingArticleIdRef.current = null;
-          }
+          dropSending(false, snapshot);
 
           if (!isCurrentArticle) {
             return;
@@ -704,11 +815,12 @@ export function useArticleSync({
             }
             if (!differsFromRemote(latestContent.current, remoteRef.current)) {
               if (cleared) {
+                keepVersionRef.current = false;
                 setLocalSavePending(false);
                 updateHasUnsynced(false);
                 onUnsyncedChange?.(targetId, false);
                 clearSaveProblem();
-              } else if (!pendingConflictRemainsRef.current) {
+              } else if (!pendingConflictRemainsRef.current.has(targetId)) {
                 const base = baseRef.current;
                 pendingEdit.current ??= {
                   articleId: targetId,
@@ -718,6 +830,7 @@ export function useArticleSync({
                   ...(base.body !== undefined && base.frontmatterRaw !== undefined
                     ? { baseContent: { body: base.body, frontmatterRaw: base.frontmatterRaw } }
                     : {}),
+                  autosave: !keepVersionRef.current,
                 };
                 setStorageProblem("save");
                 setLocalSavePending(true);
@@ -741,6 +854,8 @@ export function useArticleSync({
               curBase.revision,
               knownBase(curBase.body, curBase.frontmatterRaw),
               undefined,
+              false,
+              !keepVersionRef.current,
             );
           }
 
@@ -793,10 +908,7 @@ export function useArticleSync({
         }
 
         const savedDoc = (await res.json()).data;
-        if (sendingRef.current === snapshot) {
-          sendingRef.current = null;
-          sendingArticleIdRef.current = null;
-        }
+        dropSending(true, snapshot);
 
         if (!isCurrentArticle) {
           return;
@@ -828,14 +940,16 @@ export function useArticleSync({
             remote: nextRemote,
             baseRevision: savedDoc.revision,
             baseContent: { body: savedDoc.body, frontmatterRaw: savedDoc.frontmatterRaw },
+            autosave: !keepVersionRef.current,
           };
           flushRef.current();
         } else {
+          keepVersionRef.current = false;
           pendingEdit.current = null;
           setLocalSavePending(false);
           const cleared = await enqueueClearUnsynced(targetId);
           if (!differsFromRemote(latestContent.current, nextRemote)) {
-            if (!pendingConflictRemainsRef.current) {
+            if (!pendingConflictRemainsRef.current.has(targetId)) {
               updateHasUnsynced(false);
               onUnsyncedChange?.(targetId, false);
             }
@@ -849,6 +963,7 @@ export function useArticleSync({
               remote: nextRemote,
               baseRevision: savedDoc.revision,
               baseContent: { body: savedDoc.body, frontmatterRaw: savedDoc.frontmatterRaw },
+              autosave: !keepVersionRef.current,
             };
             flushRef.current();
           }
@@ -895,17 +1010,21 @@ export function useArticleSync({
     setFrontmatterRaw(content.frontmatterRaw);
     applyRemoteBody(content.body);
 
+    const unsynced = differsFromRemote(content, nextRemote);
+    if (!unsynced) {
+      keepVersionRef.current = false;
+    }
     pendingEdit.current = {
       articleId,
       content,
       remote: nextRemote,
       baseRevision: nextRemote.revision,
       baseContent: { body: nextRemote.body, frontmatterRaw: nextRemote.frontmatterRaw },
+      autosave: !keepVersionRef.current,
     };
     setLocalSavePending(true);
     flushRef.current(onWritten);
 
-    const unsynced = differsFromRemote(content, nextRemote);
     updateHasUnsynced(unsynced);
     onUnsyncedChange?.(articleId, unsynced);
     return unsynced;
@@ -913,7 +1032,13 @@ export function useArticleSync({
 
   const enterConflict = useCallback(
     (hunkRemote: RemoteArticle, outcome: MergeConflict) => {
-      flushRef.current();
+      keepVersionRef.current = true;
+      if (pendingEdit.current) {
+        pendingEdit.current.autosave = false;
+        flushRef.current();
+      } else {
+        recordKeepVersion();
+      }
       const pending = startConflict(
         latestContent.current,
         hunkRemote,
@@ -922,24 +1047,30 @@ export function useArticleSync({
       );
 
       clearRemoteTimers();
-      pendingConflictRemainsRef.current = true;
+      pendingConflictRemainsRef.current.add(articleId);
       updateConflict(pending);
       setConflictError(null);
       updateSyncBlock({ kind: "conflict" });
       void enqueueSavePendingConflict(articleId, pending);
     },
-    [articleId, clearRemoteTimers, enqueueSavePendingConflict, updateConflict, updateSyncBlock],
+    [
+      articleId,
+      clearRemoteTimers,
+      enqueueSavePendingConflict,
+      recordKeepVersion,
+      updateConflict,
+      updateSyncBlock,
+    ],
   );
 
   const reconcileRef = useRef<(nextRemote: RemoteArticle) => void>(() => {});
   reconcileRef.current = (nextRemote) => {
     const sent = sendingRef.current;
-    sendingRef.current = null;
-    sendingArticleIdRef.current = null;
     const sentLanded =
       sent !== null &&
       sent.body === nextRemote.body &&
       sent.frontmatterRaw === nextRemote.frontmatterRaw;
+    dropSending(sentLanded);
 
     const outcome = sentLanded
       ? { kind: "merged" as const, content: latestContent.current }
@@ -1003,8 +1134,8 @@ export function useArticleSync({
       }
 
       if (!differsFromRemote(latestContent.current, nextRemote)) {
-        sendingRef.current = null;
-        sendingArticleIdRef.current = null;
+        dropSending(true);
+        keepVersionRef.current = false;
         remoteRef.current = nextRemote;
         setRemoteFrontmatterRaw(nextRemote.frontmatterRaw);
         baseRef.current = {
@@ -1038,6 +1169,8 @@ export function useArticleSync({
         reconcileRef.current(nextRemote);
         return;
       }
+
+      keepVersionRef.current = false;
 
       baseRef.current = {
         revision: nextRemote.revision,
@@ -1120,7 +1253,9 @@ export function useArticleSync({
         ? storedConflict
         : undefined;
     if (storedConflict) {
-      pendingConflictRemainsRef.current = true;
+      pendingConflictRemainsRef.current.add(targetId);
+    } else {
+      pendingConflictRemainsRef.current.delete(targetId);
     }
 
     const conflictBaseRevision = local?.baseRevision ?? storedConflict?.baseRevision ?? "";
@@ -1149,6 +1284,7 @@ export function useArticleSync({
 
     sendingRef.current = conflictInProgress ? null : (next.sending ?? null);
     sendingArticleIdRef.current = sendingRef.current ? targetId : null;
+    keepVersionRef.current = conflictInProgress ? true : next.hasUnsyncedChange && !next.autosave;
 
     if (conflictInProgress && (!local || differsFromRemote(conflictInProgress.local, asStored))) {
       void enqueueRecordEdit(
@@ -1157,9 +1293,21 @@ export function useArticleSync({
         conflictInProgress.remote,
         next.baseRevision,
         knownBase(next.baseBody, next.baseFrontmatterRaw),
+        undefined,
+        false,
+        false,
       );
     } else if (merged) {
-      void enqueueRecordEdit(targetId, next, initialRemote, initialRemote.revision);
+      void enqueueRecordEdit(
+        targetId,
+        next,
+        initialRemote,
+        initialRemote.revision,
+        undefined,
+        undefined,
+        false,
+        next.autosave === true,
+      );
     } else if (
       !conflictInProgress &&
       local?.sending &&
@@ -1167,10 +1315,19 @@ export function useArticleSync({
       next.baseRevision === initialRemote.revision &&
       next.hasUnsyncedChange
     ) {
-      void enqueueRecordEdit(targetId, next, initialRemote, initialRemote.revision, {
-        body: initialRemote.body,
-        frontmatterRaw: initialRemote.frontmatterRaw,
-      });
+      void enqueueRecordEdit(
+        targetId,
+        next,
+        initialRemote,
+        initialRemote.revision,
+        {
+          body: initialRemote.body,
+          frontmatterRaw: initialRemote.frontmatterRaw,
+        },
+        undefined,
+        false,
+        next.autosave === true,
+      );
     }
     if (local && !next.hasUnsyncedChange) {
       void enqueueClearUnsynced(targetId);
@@ -1179,7 +1336,7 @@ export function useArticleSync({
       void enqueueLocalWrite(async () => {
         try {
           await clearPendingConflict(targetId);
-          pendingConflictRemainsRef.current = false;
+          pendingConflictRemainsRef.current.delete(targetId);
         } catch (error) {
           setStorageProblem("save");
           throw error;
@@ -1239,8 +1396,8 @@ export function useArticleSync({
     let shownServerOnly = false;
     resumedRef.current = null;
     editableRef.current = false;
-    sendingRef.current = null;
-    sendingArticleIdRef.current = null;
+    dropSending(true);
+    keepVersionRef.current = false;
     inFlightRef.current = null;
     setSaving(false);
     setResumed(null);
@@ -1327,7 +1484,6 @@ export function useArticleSync({
       acquiringLockRef.current = false;
       lockEpochRef.current += 1;
       lockHoldCountRef.current = 0;
-      pendingConflictRemainsRef.current = false;
       const held = heldLocksRef.current.get(articleId);
       const patchDone = inFlightRef.current ?? Promise.resolve();
       inFlightRef.current = null;
@@ -1581,6 +1737,12 @@ export function useArticleSync({
 
   const saveToServer = async (): Promise<void> => {
     if (inFlightRef.current) {
+      if (
+        differsFromRemote(latestContent.current, remoteRef.current) ||
+        sendingRef.current !== null
+      ) {
+        recordKeepVersion();
+      }
       await inFlightRef.current;
       if (!lastSaveSucceededRef.current) {
         return;
@@ -1630,6 +1792,7 @@ export function useArticleSync({
       ...(base.body !== undefined && base.frontmatterRaw !== undefined
         ? { baseContent: { body: base.body, frontmatterRaw: base.frontmatterRaw } }
         : {}),
+      autosave: !keepVersionRef.current,
     };
 
     setLocalSavePending(true);
@@ -1715,18 +1878,19 @@ export function useArticleSync({
     const newerRemote = remoteSeenDuringConflictRef.current;
     updateConflict(null);
     updateSyncBlock(null);
+    keepVersionRef.current = true;
     let resolvedWritten = false;
     const unsynced = adoptContentOnRemote(resolved, pending.remote, (ok) => {
       resolvedWritten = ok;
     });
-    pendingConflictRemainsRef.current = true;
+    pendingConflictRemainsRef.current.add(articleId);
     void enqueueLocalWrite(async () => {
       if (!resolvedWritten) {
         return;
       }
       try {
         await clearPendingConflict(articleId);
-        pendingConflictRemainsRef.current = false;
+        pendingConflictRemainsRef.current.delete(articleId);
       } catch (error) {
         setStorageProblem("save");
         throw error;
@@ -1737,6 +1901,7 @@ export function useArticleSync({
     }, articleId);
 
     if (newerRemote && newerRemote.revision !== pending.remote.revision) {
+      keepVersionRef.current = true;
       reconcileRef.current(newerRemote);
     } else if (unsynced) {
       void saveToRemoteRef.current(true);
@@ -1748,14 +1913,16 @@ export function useArticleSync({
   const discardLocalEdits = async (): Promise<boolean> => {
     const wasMissing = remoteMissingRef.current || syncBlockRef.current?.kind === "missing";
     pendingEdit.current = null;
-    sendingRef.current = null;
-    sendingArticleIdRef.current = null;
+    dropSending(false);
     clearLocalTimers();
     clearRemoteTimers();
     if (conflictRef.current !== null) {
-      pendingConflictRemainsRef.current = true;
+      pendingConflictRemainsRef.current.add(articleId);
     }
     const cleared = await enqueueClearUnsynced(articleId);
+    if (activeArticleIdRef.current !== articleId) {
+      return cleared;
+    }
     if (!cleared) {
       const base = baseRef.current;
       pendingEdit.current = {
@@ -1766,11 +1933,13 @@ export function useArticleSync({
         ...(base.body !== undefined && base.frontmatterRaw !== undefined
           ? { baseContent: { body: base.body, frontmatterRaw: base.frontmatterRaw } }
           : {}),
+        autosave: !keepVersionRef.current,
       };
       setStorageProblem("save");
       setLocalSavePending(true);
       return false;
     }
+    keepVersionRef.current = false;
     updateConflict(null);
     const currentRemote = remoteRef.current;
     baseRef.current = {
@@ -1857,6 +2026,7 @@ export function useArticleSync({
             undefined,
             undefined,
             created.id !== articleId,
+            false,
           );
           if (!recorded) {
             setStorageProblem("save");
@@ -1871,16 +2041,19 @@ export function useArticleSync({
       }
 
       const movedContent = !editsLeftUnsynced || recorded;
-      const hadConflict = conflictRef.current !== null || pendingConflictRemainsRef.current;
+      const hadConflict =
+        conflictRef.current !== null || pendingConflictRemainsRef.current.has(articleId);
       if (movedContent) {
         updateConflict(null);
         if (hadConflict) {
-          pendingConflictRemainsRef.current = true;
+          pendingConflictRemainsRef.current.add(articleId);
         }
       }
       pendingEdit.current = null;
-      sendingRef.current = null;
-      sendingArticleIdRef.current = null;
+      dropSending(true);
+      if (activeArticleIdRef.current === articleId) {
+        keepVersionRef.current = editsLeftUnsynced;
+      }
       clearLocalTimers();
       clearRemoteTimers();
       let cleared = false;
@@ -1890,7 +2063,7 @@ export function useArticleSync({
         await enqueueLocalWrite(async () => {
           try {
             await clearPendingConflict(articleId);
-            pendingConflictRemainsRef.current = false;
+            pendingConflictRemainsRef.current.delete(articleId);
           } catch (error) {
             setStorageProblem("save");
             throw error;
@@ -1934,12 +2107,12 @@ export function useArticleSync({
 
   const dropLocalCopy = (): Promise<boolean> => {
     pendingEdit.current = null;
-    sendingRef.current = null;
-    sendingArticleIdRef.current = null;
+    dropSending(true);
+    keepVersionRef.current = false;
     clearLocalTimers();
     clearRemoteTimers();
     updateConflict(null);
-    pendingConflictRemainsRef.current = true;
+    pendingConflictRemainsRef.current.add(articleId);
     return enqueueClearUnsynced(articleId);
   };
 
@@ -1990,6 +2163,9 @@ export function useArticleSync({
   const adoptRestored = (replacedRevision: string, doc: ArticleDocument) => {
     if (remoteRef.current.revision !== replacedRevision) {
       return;
+    }
+    if (differsFromRemote(latestContent.current, doc)) {
+      keepVersionRef.current = true;
     }
     applyRemoteUpdate({
       body: doc.body,

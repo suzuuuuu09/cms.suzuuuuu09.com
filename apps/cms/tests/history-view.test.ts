@@ -124,6 +124,8 @@ describe("history view in the editor", () => {
     await settle();
 
     const region = host.querySelector('[role="region"][aria-label="変更履歴"]');
+    expect(region?.textContent).toContain("編集中の内容は一覧に出ません。");
+    expect(region?.textContent).toContain("自動保存は5分ごとに残ります");
     expect(region?.textContent).toContain("編集中");
     expect(region?.textContent).toContain("破棄済み");
     expect(region?.closest('[aria-label="記事情報"]')).not.toBeNull();

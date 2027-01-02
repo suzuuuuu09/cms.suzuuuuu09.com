@@ -282,6 +282,7 @@ export function mergeOnResume(
       baseFrontmatterRaw: remote.frontmatterRaw,
       hasUnsyncedChange: differsFromRemote(outcome.content, remote),
       remoteChangedSinceEdit: false,
+      ...(resumed.autosave ? { autosave: true as const } : {}),
     },
   };
 }

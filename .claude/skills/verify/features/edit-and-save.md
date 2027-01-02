@@ -28,7 +28,7 @@ Preconditions:
 - `$V browser open 'http://localhost:5199/edit?id=blog/phase0-hello-world.md'` のあと `wait 2500` している。
 - 状態は `$V browser eval 'document.querySelector("main [role=status]").innerText'` で読む。
 
-- **入力。** `$V browser click .cm-content`、`press Control+End`、`keyboard type " verify-edit"`、`wait 2500`。何も押さずに状態が「保存済み（時刻）」になり、`$V api` の本文に `verify-edit` が入る。
+- **入力。** `$V browser click .cm-content`、`press Control+End`、`keyboard type " verify-edit"`、`wait 2500`。何も押さずに状態が「保存済み（時刻）」になり、`$V api` の本文に `verify-edit` が入る。`window.fetch` を記録すると、自動保存の `PATCH /api/articles/item` には `autosave: true` が付き、保存ボタンや競合の解決の `PATCH` には付かない。
 - **通信断と再開。** `$V browser set offline on` のあと追記し、`wait 3000`。状態が「端末に保存済み・サーバー待ち」になり、`$V api` の本文には入っていない。`set offline off` で、何も押さずに「保存済み」になる。通信を切ったままタブを閉じ、通信を戻してから記事を開いても、文字が残ってサーバーに入る。
 - **ショートカット。** 通信を切って追記し、`$V browser press Control+s`、`wait 1200`。状態は「サーバー待ち」のまま変わらない。確認後に `$V browser set offline off` で通信を戻す。
 - **すぐ保存。** `$V browser find role button click --name "今すぐ保存"`。

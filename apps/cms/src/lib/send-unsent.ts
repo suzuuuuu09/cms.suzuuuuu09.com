@@ -12,6 +12,7 @@ import {
   resumeArticle,
   SAVE_TIMEOUT_MS,
   type SendingSnapshot,
+  stripSendingAutosave,
 } from "@/lib/unsynced-changes";
 
 async function patchArticle(
@@ -26,6 +27,7 @@ async function patchArticle(
         revision: sending.revision,
         body: sending.body,
         frontmatterRaw: sending.frontmatterRaw,
+        ...(sending.autosave ? { autosave: true } : {}),
       },
     },
     { init: { signal: AbortSignal.timeout(SAVE_TIMEOUT_MS) } },
@@ -53,6 +55,7 @@ async function sendContent(
   doc: ArticleDocument,
   content: ArticleContent,
   remote: RemoteArticle,
+  autosave: boolean,
 ): Promise<ArticleDocument | null> {
   if (hasFrontmatterIssue(doc, content.frontmatterRaw, remote.frontmatterRaw)) {
     return null;
@@ -62,6 +65,7 @@ async function sendContent(
     body: content.body,
     frontmatterRaw: content.frontmatterRaw,
     revision: remote.revision,
+    ...(autosave ? { autosave: true as const } : {}),
   };
   await recordEdit(
     articleId,
@@ -70,6 +74,7 @@ async function sendContent(
     remote.revision,
     { body: remote.body, frontmatterRaw: remote.frontmatterRaw },
     sending,
+    autosave,
   );
 
   const savedDoc = await patchArticle(client, articleId, sending);
@@ -127,7 +132,10 @@ export async function sendUnsentArticle(
         return null;
       }
 
-      const savedDoc = await patchArticle(client, articleId, asStored.sending);
+      const sendingToSend: SendingSnapshot =
+        asStored.autosave === true ? asStored.sending : stripSendingAutosave(asStored.sending);
+
+      const savedDoc = await patchArticle(client, articleId, sendingToSend);
       if (!savedDoc) {
         return null;
       }
@@ -146,8 +154,24 @@ export async function sendUnsentArticle(
         return savedDoc;
       }
 
-      await recordEdit(articleId, remaining, savedRemote, savedRemote.revision, savedRemote);
-      return await sendContent(client, articleId, savedDoc, remaining, savedRemote);
+      const remainingAutosave = asStored.autosave === true;
+      await recordEdit(
+        articleId,
+        remaining,
+        savedRemote,
+        savedRemote.revision,
+        savedRemote,
+        undefined,
+        remainingAutosave,
+      );
+      return await sendContent(
+        client,
+        articleId,
+        savedDoc,
+        remaining,
+        savedRemote,
+        remainingAutosave,
+      );
     }
 
     const { resumed: next, conflict } = mergeOnResume(
@@ -171,6 +195,7 @@ export async function sendUnsentArticle(
       doc,
       { body: next.body, frontmatterRaw: next.frontmatterRaw },
       remote,
+      next.autosave === true,
     );
   } catch {
     return null;

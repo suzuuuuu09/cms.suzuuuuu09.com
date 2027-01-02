@@ -73,6 +73,7 @@ describe("production save intervals", () => {
         baseBody: remote.body,
         baseFrontmatterRaw: remote.frontmatterRaw,
         updatedAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T.*Z$/),
+        autosave: true,
       });
 
       await act(() => vi.advanceTimersByTimeAsync(699));

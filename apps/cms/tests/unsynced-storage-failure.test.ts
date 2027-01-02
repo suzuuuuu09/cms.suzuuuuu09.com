@@ -18,6 +18,7 @@ const storage = vi.hoisted(() => ({
   readRecords: false,
   conflictWriteFails: false,
   conflictDeleteFails: false,
+  conflictDeleteFailKeys: new Set<string>(),
   gateConflictDelete: false,
   conflictDeleteResolvers: [] as Array<() => void>,
   writeFails: false,
@@ -33,11 +34,11 @@ const storage = vi.hoisted(() => ({
 vi.mock("idb-keyval", () => ({
   createStore: (dbName: string) => ({ dbName }),
   get: async (key: string, store?: { dbName?: string }) => {
-    if (store?.dbName === "cms-conflicts") {
-      return storage.conflictRecords.get(key);
-    }
     if (storage.readFails) {
       throw new Error("IndexedDB is blocked");
+    }
+    if (store?.dbName === "cms-conflicts") {
+      return storage.conflictRecords.get(key);
     }
     return storage.readRecords ? storage.records.get(key) : undefined;
   },
@@ -62,7 +63,7 @@ vi.mock("idb-keyval", () => ({
           storage.conflictDeleteResolvers.push(resolve);
         });
       }
-      if (storage.conflictDeleteFails) {
+      if (storage.conflictDeleteFails || storage.conflictDeleteFailKeys.has(key)) {
         throw new Error("conflict delete failed");
       }
       storage.conflictRecords.delete(key);
@@ -94,6 +95,7 @@ afterEach(() => {
   storage.readRecords = false;
   storage.conflictWriteFails = false;
   storage.conflictDeleteFails = false;
+  storage.conflictDeleteFailKeys.clear();
   storage.gateConflictDelete = false;
   for (const resolve of storage.conflictDeleteResolvers.splice(0)) {
     resolve();
@@ -1175,5 +1177,98 @@ describe("when device storage fails", () => {
 
     expect(storage.records.get("blog/a.md")?.body).toContain("再開後に入力");
     expect(storage.conflictRecords.get("blog/a.md")).toBeUndefined();
+  });
+
+  it("tracks remaining pending conflicts per article when switching articles during delete", async () => {
+    storage.readRecords = true;
+    const remoteB = { body: "B本文\n", frontmatterRaw: "title: b\n", revision: "rev-b1" };
+    storage.records.set("blog/a.md", {
+      articleId: "blog/a.md",
+      body: remote.body,
+      frontmatterRaw: remote.frontmatterRaw,
+      baseRevision: "rev-1",
+      baseBody: remote.body,
+      baseFrontmatterRaw: remote.frontmatterRaw,
+      updatedAt: "2026-12-01T00:00:00.000Z",
+    });
+    storage.conflictRecords.set("blog/a.md", {
+      kind: "conflict",
+      reason: "hunks",
+      body: [{ kind: "conflict", base: "元\n", local: "古いA\n", remote: remote.body }],
+      frontmatter: [{ kind: "ok", text: remote.frontmatterRaw }],
+      local: { body: "古いA\n", frontmatterRaw: remote.frontmatterRaw },
+      remote,
+      bodyChoices: [],
+      frontmatterChoices: [],
+      baseRevision: "rev-0",
+    });
+    storage.records.set("blog/b.md", {
+      articleId: "blog/b.md",
+      body: remoteB.body,
+      frontmatterRaw: remoteB.frontmatterRaw,
+      baseRevision: "rev-b1",
+      baseBody: remoteB.body,
+      baseFrontmatterRaw: remoteB.frontmatterRaw,
+      updatedAt: "2026-12-01T00:00:00.000Z",
+    });
+    storage.conflictRecords.set("blog/b.md", {
+      kind: "conflict",
+      reason: "hunks",
+      body: [{ kind: "conflict", base: "元\n", local: "古いB\n", remote: remoteB.body }],
+      frontmatter: [{ kind: "ok", text: remoteB.frontmatterRaw }],
+      local: { body: "古いB\n", frontmatterRaw: remoteB.frontmatterRaw },
+      remote: remoteB,
+      bodyChoices: [],
+      frontmatterChoices: [],
+      baseRevision: "rev-b0",
+    });
+    storage.gateConflictDelete = true;
+
+    const { host, container, slots } = createEditorHost();
+    const root = createRoot(container);
+    const handleRef = { current: null as AtomicCodeMirrorEditorHandle | null };
+    const renderArticle = async (id: string, doc: typeof remote) => {
+      await act(async () => {
+        root.render(
+          createElement(ArticleEditor, {
+            articleId: id,
+            articleType: "blog",
+            remote: doc,
+            editorHandleRef: handleRef,
+            syncTimings: {
+              localSaveDelayMs: 20,
+              localSaveMaxWaitMs: 60,
+              remoteSaveDelayMs: 60_000,
+            },
+            ...slots,
+          }),
+        );
+      });
+    };
+    cleanups.push(() => {
+      root.unmount();
+      host.remove();
+    });
+
+    await renderArticle("blog/a.md", remote);
+    await waitFor(
+      () => storage.conflictDeleteResolvers.length >= 1,
+      "article A conflict delete gated",
+    );
+
+    await renderArticle("blog/b.md", remoteB);
+    await act(() => wait(50));
+
+    storage.conflictDeleteFailKeys.add("blog/b.md");
+    storage.gateConflictDelete = false;
+    for (const resolve of storage.conflictDeleteResolvers.splice(0)) {
+      resolve();
+    }
+    await act(() => wait(80));
+
+    expect(storage.conflictRecords.has("blog/a.md")).toBe(false);
+    expect(storage.records.has("blog/a.md")).toBe(false);
+    expect(storage.conflictRecords.has("blog/b.md")).toBe(true);
+    expect(storage.records.has("blog/b.md")).toBe(true);
   });
 });

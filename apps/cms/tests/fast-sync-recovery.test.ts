@@ -171,6 +171,7 @@ describe("lost PATCH response recovery (sending snapshot)", () => {
       body: "一行目AAA",
       frontmatterRaw: serverDoc.frontmatterRaw,
       revision: "rev-1",
+      autosave: true,
     });
 
     const second = await mountEditor({
@@ -574,6 +575,7 @@ describe("legacy record compatibility and rollback safety", () => {
       baseBody: "元\n",
       baseFrontmatterRaw: remote.frontmatterRaw,
       updatedAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T.*Z$/),
+      autosave: true,
     });
 
     const saveButton = [...editor.host.querySelectorAll<HTMLButtonElement>("button")].find((b) =>
@@ -1507,14 +1509,21 @@ describe("recreating a missing article while in conflict", () => {
     { label: "same id", sameId: true },
     { label: "different id", sameId: false },
   ])("clears the old pending conflict after recreating under $label", async ({ sameId }) => {
-    const id = `blog/recreate-conflict-${sameId ? "same" : "diff"}.md`;
+    const slug = `recreate-conflict-${sameId ? "same" : "diff"}`;
+    const id = `blog/${slug}.md`;
     const newId = sameId ? id : `blog/recreate-conflict-new.md`;
-    const newSlug = sameId ? "recreate-conflict-same" : "recreate-conflict-new";
+    const newSlug = sameId ? slug : "recreate-conflict-new";
     await clearUnsyncedChange(id);
     await clearPendingConflict(id);
     await clearUnsyncedChange(newId);
     await clearPendingConflict(newId);
-    const rev2 = makeDoc({ id, body: "リモート\n", revision: "rev-2" });
+    const rev2 = makeDoc({
+      id,
+      slug,
+      frontmatterRaw: `title: Autosync Title\nslug: ${slug}\n`,
+      body: "リモート\n",
+      revision: "rev-2",
+    });
     await set(
       id,
       {
@@ -1547,7 +1556,7 @@ describe("recreating a missing article while in conflict", () => {
     );
 
     let recreatedDoc = makeDoc({ id: newId, slug: newSlug, body: "空\n", revision: "rev-new-1" });
-    const { client } = createFakeClient(
+    const { client, postCalls, patchCalls } = createFakeClient(
       async (input) => {
         recreatedDoc = makeDoc({
           id: String(input.id),
@@ -1573,17 +1582,16 @@ describe("recreating a missing article while in conflict", () => {
     await waitFor(() => conflictView(editor.host) !== null, "conflict shown before recreate");
     if (!sameId) {
       const slugInput = editor.host.querySelector<HTMLInputElement>(
-        'input[aria-label="新しい slug"]',
+        'input[aria-label="再作成する slug"]',
       );
-      if (slugInput) {
-        await act(async () => {
-          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(
-            slugInput,
-            newSlug,
-          );
-          slugInput.dispatchEvent(new Event("input", { bubbles: true }));
-        });
-      }
+      expect(slugInput).not.toBeNull();
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(
+          slugInput!,
+          newSlug,
+        );
+        slugInput!.dispatchEvent(new Event("input", { bubbles: true }));
+      });
     }
     const recreateBtn = [...editor.host.querySelectorAll<HTMLButtonElement>("button")].find((b) =>
       b.textContent?.includes("新しい記事として再作成"),
@@ -1591,6 +1599,8 @@ describe("recreating a missing article while in conflict", () => {
     expect(recreateBtn).toBeDefined();
     await act(async () => recreateBtn!.click());
     await waitFor(() => onArticleRecreated.mock.calls.length === 1, "recreate finished");
+    expect(postCalls).toEqual([{ type: "blog", slug: newSlug }]);
+    expect(patchCalls[0]?.id).toBe(newId);
 
     let conflictCleared = false;
     await waitFor(() => conflictCleared, "old pending conflict cleared", {
