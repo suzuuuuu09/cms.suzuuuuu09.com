@@ -106,7 +106,7 @@ export async function readTable(
   }
 }
 
-async function countRows(db: DraftsDatabase, table: TableName): Promise<number> {
+export async function countRows(db: DraftsDatabase, table: TableName): Promise<number> {
   const row = await db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).first<{ n: number }>();
   return row?.n ?? 0;
 }

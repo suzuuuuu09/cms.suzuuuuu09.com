@@ -1,6 +1,7 @@
 import { type DraftsDatabase, readStoreMode } from "@/server/d1/database";
 import { MigrationError } from "./migration";
 import {
+  countRows,
   type DumpRows,
   readDump,
   readTable,
@@ -19,7 +20,12 @@ const ROW_ID_COLUMNS = { versions: "id", drafts: "revision", jobs: "commit_oid" 
 type Inventory = Record<TableName, string[]>;
 
 function inventoryEntry(table: TableName, row: Row, bytes: unknown): string {
-  return JSON.stringify([row[TABLES[table].key], row[ROW_ID_COLUMNS[table]], bytes]);
+  return JSON.stringify([
+    row[TABLES[table].key],
+    row[ROW_ID_COLUMNS[table]],
+    row.lifecycle_id,
+    bytes,
+  ]);
 }
 
 async function readInventory(db: DraftsDatabase): Promise<Inventory> {
@@ -27,7 +33,7 @@ async function readInventory(db: DraftsDatabase): Promise<Inventory> {
     const rows = await readTable(
       db,
       table,
-      `${TABLES[table].key}, ${ROW_ID_COLUMNS[table]}, LENGTH(CAST(text AS BLOB)) AS bytes`,
+      `${TABLES[table].key}, ${ROW_ID_COLUMNS[table]}, lifecycle_id, LENGTH(CAST(text AS BLOB)) AS bytes`,
       INVENTORY_PAGE_SIZE,
     );
     return rows.map((row) => inventoryEntry(table, row, row.bytes));
@@ -63,7 +69,12 @@ function quote(value: string | number | null | undefined): string {
   if (typeof value === "number") {
     return String(value);
   }
-  return typeof value === "string" ? `'${value.replaceAll("'", "''")}'` : "NULL";
+  if (typeof value !== "string") {
+    return "NULL";
+  }
+  return value.includes("\0")
+    ? `CAST(X'${Buffer.from(value).toString("hex")}' AS TEXT)`
+    : `'${value.replaceAll("'", "''")}'`;
 }
 
 function toSql(schema: string, mode: string, rows: DumpRows): string {
@@ -95,6 +106,11 @@ export async function exportDump(
     drafts: await readTable(db, "drafts", "*"),
     jobs: await readTable(db, "jobs", "*"),
   };
+  const counts = {
+    versions: await countRows(db, "versions"),
+    drafts: await countRows(db, "drafts"),
+    jobs: await countRows(db, "jobs"),
+  };
   const after = JSON.stringify(await readInventory(db));
 
   if (before !== after) {
@@ -103,7 +119,10 @@ export async function exportDump(
     );
   }
   assertKnownColumns(rows);
-  if (JSON.stringify(inventoryOf(rows)) !== before) {
+  if (
+    JSON.stringify(inventoryOf(rows)) !== before ||
+    TABLE_NAMES.some((table) => counts[table] !== rows[table].length)
+  ) {
     throw new MigrationError(
       "読んだ件数か本文の長さが、データベースと一致しませんでした。書き出していません。",
     );

@@ -186,6 +186,39 @@ describe("exporting a D1 database", () => {
     });
   });
 
+  it("keeps a body with a NUL character through export and restore", async () => {
+    const text = "前\0後\n";
+    await d1.setMode("github");
+    await d1.db
+      .prepare(
+        "INSERT INTO versions (id, article_id, lifecycle_id, text, actor, created_at) VALUES ('n', 'blog/nul.md', 'l1', CAST(? AS TEXT), 'web', ?)",
+      )
+      .bind(text, TIME)
+      .run();
+    const { sql } = await exportDump(d1.db, SCHEMA);
+    await d1.reset();
+    await d1.setMode("github");
+    await restoreDump(d1.db, readDump(sql));
+    expect(await rows("versions")).toMatchObject([{ id: "n", text }]);
+  });
+
+  it("refuses when an import replaces only the lifecycle while the tables are being read", async () => {
+    await fill();
+    const db = saveDuringRead(() =>
+      d1.db.batch([
+        d1.db.prepare("UPDATE drafts SET lifecycle_id = 'l9'"),
+        d1.db.prepare("UPDATE versions SET lifecycle_id = 'l9' WHERE seq = 7"),
+      ]),
+    );
+    await expect(exportDump(db, SCHEMA)).rejects.toThrow("下書きが変わりました");
+  });
+
+  it("refuses rows that paging cannot reach instead of leaving them out", async () => {
+    await fill();
+    await d1.db.prepare("UPDATE versions SET seq = 0 WHERE seq = 3").run();
+    await expect(exportDump(d1.db, SCHEMA)).rejects.toThrow("件数");
+  });
+
   it("reads every page", async () => {
     const rows = Array.from({ length: 25 }, (_, index) =>
       insert("versions", [

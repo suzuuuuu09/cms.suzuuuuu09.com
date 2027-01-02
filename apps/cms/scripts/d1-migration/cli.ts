@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { readStoreMode } from "@/server/d1/database";
 import { createHttpGitHubGateway } from "@/server/github/http-gateway";
@@ -151,8 +151,9 @@ function printCounts(
   );
 }
 
-async function exportToFile(databaseId: string, dumpPath: string) {
-  assertOutsideRepo(dumpPath, REPO_ROOT, "--dump");
+async function exportToFile(databaseId: string, requestedPath: string) {
+  const parentReal = assertOutsideRepo(requestedPath, REPO_ROOT, "--dump");
+  const dumpPath = join(parentReal, basename(requestedPath));
   assertNotExisting(dumpPath);
 
   const db = createCfDatabase(createCfExecutor(findCfBinary(), databaseId));
