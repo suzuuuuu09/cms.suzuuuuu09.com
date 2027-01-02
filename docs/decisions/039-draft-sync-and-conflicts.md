@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Accepted（下書きの正本をGitHubのブランチに置くことは [ADR-124](124-drafts-in-d1.md) で置き換える。本番を切り替えるまでは、この記述が現行）
 
 ## Date
 

@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Accepted（公開と削除で `main`・履歴・下書きを1回の `updateRefs` で更新することは [ADR-124](124-drafts-in-d1.md) で置き換える。本番を切り替えるまでは、この記述が現行）
 
 ## Date
 

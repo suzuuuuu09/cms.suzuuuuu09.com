@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Accepted（破棄を `updateRefs` で行うことと、履歴の外のコミットも読めることは [ADR-124](124-drafts-in-d1.md) で置き換える。本番を切り替えるまでは、この記述が現行）
 
 ## Date
 

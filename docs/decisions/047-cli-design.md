@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted（実行環境・Citty・導入方法・変えられる項目・ログアウトは [ADR-064](064-cli-minimum.md) で置き換え）
+Accepted（実行環境・Citty・導入方法・変えられる項目・ログアウトは [ADR-064](064-cli-minimum.md) で置き換え。下書きの正本をGitHubとすることと、追加のD1を導入しないことは [ADR-124](124-drafts-in-d1.md) で置き換える。本番を切り替えるまでは、この記述が現行）
 
 ## Date
 
