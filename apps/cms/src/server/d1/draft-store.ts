@@ -22,6 +22,7 @@ import { createLifecycleId, isLifecycleId, lifecycleStartedAt } from "../github/
 import { type DraftsDatabase, draftsUnavailableError } from "./database";
 
 const MAX_ARTICLE_BYTES = 500_000;
+const UNDO_RETRY_DELAYS_MS = [1000, 2000];
 const textEncoder = new TextEncoder();
 
 const WRITABLE_CONDITION =
@@ -141,7 +142,10 @@ export function createD1DraftStore(
   db: DraftsDatabase,
   options: D1DraftStoreOptions = {},
 ): DraftStore {
-  const { now = () => new Date(), sleep } = options;
+  const {
+    now = () => new Date(),
+    sleep = (ms) => new Promise<void>((resolve) => setTimeout(resolve, ms)),
+  } = options;
 
   return {
     async readAll(): Promise<DraftRecord[]> {
@@ -273,25 +277,40 @@ WHERE article_id = ? AND revision = ?`,
     },
 
     async undoOpen(id: string, revision: string): Promise<void> {
-      await queryD1(() =>
-        db.batch([
-          db
-            .prepare(
-              `DELETE FROM versions
+      const statements = [
+        db
+          .prepare(
+            `DELETE FROM versions
 WHERE article_id = ?
   AND lifecycle_id = (SELECT lifecycle_id FROM drafts WHERE article_id = ? AND revision = ?)
   AND ${WRITABLE_CONDITION}`,
-            )
-            .bind(id, id, revision, id),
-          db
-            .prepare(
-              `DELETE FROM drafts
+          )
+          .bind(id, id, revision, id),
+        db
+          .prepare(
+            `DELETE FROM drafts
 WHERE article_id = ? AND revision = ?
   AND ${WRITABLE_CONDITION}`,
-            )
-            .bind(id, revision, id),
-        ]),
-      );
+          )
+          .bind(id, revision, id),
+      ];
+
+      for (let attempt = 0; ; attempt += 1) {
+        try {
+          await db.batch(statements);
+          break;
+        } catch (error) {
+          const delay = UNDO_RETRY_DELAYS_MS[attempt];
+          if (delay === undefined) {
+            throw draftsUnavailableError("An outdated draft could not be removed.", error);
+          }
+          await sleep(delay);
+        }
+      }
+
+      if ((await queryD1(() => readDraftRevision(db, id))) === revision) {
+        throw draftsUnavailableError("An outdated draft could not be removed.");
+      }
     },
 
     async save(draft: DraftRecord, edit: DraftEdit): Promise<string> {

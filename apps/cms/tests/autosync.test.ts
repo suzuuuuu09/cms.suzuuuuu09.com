@@ -1555,12 +1555,13 @@ describe("PAYLOAD_TOO_LARGE in ArticleEditor", () => {
       articleType: "blog",
       remote: makeDoc({ id }),
       client,
-      syncTimings: FAST_TIMINGS,
+      syncTimings: { ...FAST_TIMINGS, remoteSaveDelayMs: 60_000, remoteSaveMaxWaitMs: 60_000 },
     });
 
     await typeAtEnd(view, "追記");
+    await waitFor(() => statusSaveButton(host) !== undefined, "manual save button");
     await act(async () => {
-      statusSaveButton(host)?.click();
+      statusSaveButton(host)!.click();
     });
     await waitFor(
       () => alertText(host).includes("記事が大きすぎるため自動保存を一時停止しています。"),

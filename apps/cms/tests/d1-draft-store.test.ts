@@ -249,40 +249,106 @@ describe("D1 draft store", () => {
     expect(await countRows("versions")).toBe(2);
   });
 
-  it("cleans up draft and versions when main moves during the first save", async () => {
-    const { github, handlers } = setup();
-    const original = await handlers.getArticle(web, { id: PUBLISHED_ID, ref: "draft" });
-    const mainOid = github.refs.get("refs/heads/main") ?? "";
-    const originalReadRef = github.readRef.bind(github);
-    let readCount = 0;
-    github.readRef = async (name) => {
-      const result = await originalReadRef(name);
-      if (name === "refs/heads/main") {
-        readCount += 1;
-        if (readCount === 2) {
-          const nextMain = await github.createCommit({
-            parentOid: mainOid,
-            message: "Concurrent publish",
-            files: [{ path: PUBLISHED_ID, text: PUBLISHED_FILE.replace("Hello body.", "Other.") }],
-          });
-          github.refs.set("refs/heads/main", nextMain);
-          return nextMain;
+  function afterFirstBatch(action: () => void | Promise<void>, failures = 0): DraftsDatabase {
+    let batches = 0;
+    return {
+      prepare: (query) => d1.db.prepare(query),
+      async batch<T>(statements: DraftsPreparedStatement[]) {
+        batches += 1;
+        if (batches > 1 && batches <= 1 + failures) {
+          throw new Error("connection failed");
         }
-      }
-      return result;
+        const results = await d1.db.batch<T>(statements);
+        if (batches === 1) {
+          await action();
+        }
+        return results;
+      },
     };
+  }
 
-    const error = await rejectionOf(
+  function publishElsewhere(github: FakeGitHub) {
+    return async () => {
+      const oid = await github.createCommit({
+        parentOid: github.refs.get("refs/heads/main") ?? null,
+        message: "Concurrent publish",
+        files: [{ path: PUBLISHED_ID, text: PUBLISHED_FILE.replace("Hello body.", "Other.") }],
+      });
+      github.refs.set("refs/heads/main", oid);
+    };
+  }
+
+  async function firstSaveWhileMainMoves(
+    beforeUndo: () => void | Promise<void> = () => {},
+    failures = 0,
+  ) {
+    const files = { [PUBLISHED_ID]: PUBLISHED_FILE };
+    const github = new FakeGitHub(files);
+    const publish = publishElsewhere(github);
+    const db = afterFirstBatch(async () => {
+      await publish();
+      await beforeUndo();
+    }, failures);
+    const store = createD1DraftStore(github, db, { sleep: async () => {} });
+    const handlers = createArticleHandlers(github, store);
+    const original = await handlers.getArticle(web, { id: PUBLISHED_ID, ref: "draft" });
+    return rejectionOf(
       handlers.updateArticle(web, {
         id: PUBLISHED_ID,
         revision: original.revision,
         body: "Mine.\n",
       }),
     );
+  }
+
+  it.each([0, 2])(
+    "removes the outdated draft and its versions when main moves during the first save (%i failures)",
+    async (failures) => {
+      const error = await firstSaveWhileMainMoves(undefined, failures);
+
+      expect(error.code).toBe("REVISION_CONFLICT");
+      expect(await countRows("drafts")).toBe(0);
+      expect(await countRows("versions")).toBe(0);
+    },
+  );
+
+  it("reports 503 when the outdated draft cannot be removed because the store was frozen", async () => {
+    const error = await firstSaveWhileMainMoves(() => d1.setMode("frozen"));
+
+    expect(error.code).toBe("UPSTREAM_UNAVAILABLE");
+    expect(await countRows("drafts")).toBe(1);
+  });
+
+  it("keeps earlier lifecycles when the outdated draft is removed", async () => {
+    const { handlers } = setup();
+    const main = await handlers.getArticle(web, { id: PUBLISHED_ID, ref: "draft" });
+    const earlier = await handlers.updateArticle(web, {
+      id: PUBLISHED_ID,
+      revision: main.revision,
+      body: "Earlier.\n",
+    });
+    await handlers.discardDraft(web, { id: PUBLISHED_ID, revision: earlier.revision });
+
+    await firstSaveWhileMainMoves();
+
+    expect(await countRows("versions")).toBe(2);
+    expect(await handlers.listHistory(web, { id: PUBLISHED_ID })).toHaveLength(1);
+  });
+
+  it("does not discard a draft another device saved after it was read", async () => {
+    const { store, handlers } = setup();
+    const created = await handlers.createArticle(web, { type: "blog", slug: "fresh" });
+    const [stale] = await store.readAll();
+    const newer = await handlers.updateArticle(cli, {
+      id: created.id,
+      revision: created.revision,
+      body: "Newer.\n",
+    });
+
+    const error = await rejectionOf(store.discard(stale!));
 
     expect(error.code).toBe("REVISION_CONFLICT");
-    expect(await countRows("drafts")).toBe(0);
-    expect(await countRows("versions")).toBe(0);
+    expect((await store.readAll())[0]?.revision).toBe(newer.revision);
   });
 
   it("keeps another device's draft and versions when undoOpen runs after it moved on", async () => {
@@ -328,20 +394,34 @@ describe("D1 draft store", () => {
       revision: main.revision,
       body: "Applied.\n",
     });
-    expect(saved.body).toBe("Applied.\n");
+    const savedAgain = await handlers.updateArticle(web, {
+      id: PUBLISHED_ID,
+      revision: saved.revision,
+      body: "Applied again.\n",
+    });
+    expect(savedAgain.body).toBe("Applied again.\n");
     expect(await countRows("drafts")).toBe(1);
 
     mode = "throw-before-apply";
     const failed = await rejectionOf(
       handlers.updateArticle(web, {
         id: PUBLISHED_ID,
-        revision: saved.revision,
+        revision: savedAgain.revision,
         body: "Lost.\n",
       }),
     );
     expect(failed.status).toBe(503);
     expect(failed.code).toBe("UPSTREAM_UNAVAILABLE");
-    expect(await countRows("versions")).toBe(2);
+    expect(await countRows("versions")).toBe(3);
+
+    const notDiscarded = await rejectionOf(
+      handlers.discardDraft(web, { id: PUBLISHED_ID, revision: savedAgain.revision }),
+    );
+    expect(notDiscarded.code).toBe("UPSTREAM_UNAVAILABLE");
+
+    mode = "apply-then-throw";
+    await handlers.discardDraft(web, { id: PUBLISHED_ID, revision: savedAgain.revision });
+    expect(await countRows("drafts")).toBe(0);
   });
 
   it("allows exactly 500,000 UTF-8 bytes and rejects 500,001 bytes with 422 without writing", async () => {

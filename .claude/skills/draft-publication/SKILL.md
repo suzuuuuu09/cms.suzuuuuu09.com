@@ -1,6 +1,6 @@
 ---
 name: draft-publication
-description: 複数の端末で保存・公開・破棄・削除が重なったときに本文が失われないことを、実コードの全インターリーブを走査して確かめる。apps/cms/src/server/github/article-store.ts の保存・公開・破棄・削除・ref更新の再送や、ref-names.ts を変更したとき、409 REVISION_CONFLICT や下書き・履歴refの扱いを変えるときに使う。
+description: 複数の端末で保存・公開・破棄・削除が重なったときに本文が失われないことを、実コードの全インターリーブを走査して確かめる。apps/cms/src/server/github/ の article-store.ts・draft-store.ts の保存・公開・破棄・削除・ref更新の再送や、ref-names.ts を変更したとき、409 REVISION_CONFLICT や下書き・履歴refの扱いを変えるときに使う。
 ---
 
 # 下書きと公開の競合検証

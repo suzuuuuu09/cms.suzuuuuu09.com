@@ -340,6 +340,19 @@ describe.each(["github", "d1"] as const)("article store contract (%s)", (kind) =
     });
 
     expect(restored).toMatchObject({ body: "Wanted after all.", hasDraft: true });
+    const edited = await handlers.updateArticle(web, {
+      id: PUBLISHED_ID,
+      revision: restored.revision,
+      body: "Changed my mind.",
+    });
+    const commit = draft.revision.slice("v1:d:".length);
+    await handlers.restoreVersion(web, { id: PUBLISHED_ID, revision: edited.revision, commit });
+    const versions = await handlers.listVersions(web, { id: PUBLISHED_ID });
+    expect(versions.slice(0, 3).map((version) => version.restoredFrom)).toEqual([
+      commit,
+      null,
+      commit,
+    ]);
     const lifecycles = await handlers.listHistory(web, { id: PUBLISHED_ID });
     expect(lifecycles.map((item) => item.state)).toEqual(["editing", "discarded"]);
   });

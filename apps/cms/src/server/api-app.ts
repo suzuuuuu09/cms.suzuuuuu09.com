@@ -4,16 +4,9 @@ import {
   createAccessAuthHooks,
   loadAccessAuthConfigFromEnv,
 } from "./auth/access-jwt";
-import {
-  type DraftsDatabase,
-  draftsDatabaseFromEnv,
-  draftsUnavailableError,
-  readStoreMode,
-} from "./d1/database";
-import { createD1DraftStore } from "./d1/draft-store";
-import { createArticleHandlers, createGitHubArticleHandlers } from "./github/article-store";
+import { createArticleStoreHandlers } from "./article-store";
+import { type DraftsDatabase, draftsDatabaseFromEnv } from "./d1/database";
 import { createHttpGitHubGateway, loadGitHubAppConfigFromEnv } from "./github/http-gateway";
-import { createModeSwitchedHandlers } from "./mode-switch";
 import { createMockArticleHandlers } from "./mock/article-store";
 import { assetBucketFromEnv, publicAssetBucketFromEnv } from "./r2/buckets-from-env";
 import {
@@ -118,18 +111,7 @@ function createHandlersFromEnv(env: Record<string, unknown>): CmsApiHandlers {
     return createFailingHandlers(error);
   }
 
-  const gateway = createHttpGitHubGateway(config);
-  const readMode = () => readStoreMode(db);
-  const github = createGitHubArticleHandlers(gateway, {
-    assetUpload,
-    assertWritable: async () => {
-      if ((await readMode()) !== "github") {
-        throw draftsUnavailableError("Draft storage mode changed from github.");
-      }
-    },
-  });
-  const d1 = createArticleHandlers(gateway, createD1DraftStore(gateway, db), { assetUpload });
-  return createModeSwitchedHandlers(readMode, { github, d1 });
+  return createArticleStoreHandlers(createHttpGitHubGateway(config), db, { assetUpload });
 }
 
 function getWorkerApiApp(env: Record<string, unknown>) {
