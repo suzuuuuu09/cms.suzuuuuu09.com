@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Accepted（下書きの保存先は [ADR-124](124-drafts-in-d1.md) でGitHubからD1に変更）
 
 ## Date
 

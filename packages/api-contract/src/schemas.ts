@@ -175,6 +175,7 @@ export const updateArticleInputSchema = z
     /** Web only: it can rewrite the fields publishing sets (ADR-064). */
     frontmatterRaw: z.string().max(100_000).optional(),
     body: z.string().max(1_000_000).optional(),
+    autosave: z.boolean().optional(),
   })
   .superRefine((data, ctx) => {
     const editsSingleFields =

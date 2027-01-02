@@ -100,6 +100,7 @@ import {
   imagePasteDropExtension,
   type ImageInsertTracker,
   insertImageReference,
+  isInCode,
 } from "@/lib/markdown-commands";
 import { linkTitlePasteExtension } from "@/lib/link-title";
 import {
@@ -406,8 +407,18 @@ export function ArticleEditor({
     onRemoteSynced,
     onArticleRecreated,
     onAuthExpired,
+    onEditable: () => flushPendingImageInsertsRef.current(),
     onFatalSyncError,
   });
+  const otherTabEditingRef = useRef(otherTabEditing);
+  otherTabEditingRef.current = otherTabEditing;
+  const pendingImageInsertsRef = useRef(new Map<string, string>());
+  const flushPendingImageInsertsRef = useRef<() => void>(() => {});
+  useEffect(() => {
+    if (otherTabEditing) {
+      pendingImageInsertsRef.current.clear();
+    }
+  }, [otherTabEditing]);
 
   const [copyNotice, setCopyNotice] = useState<string | null>(null);
 
@@ -659,8 +670,7 @@ export function ArticleEditor({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
-  const leaveNeedsConfirmation =
-    storageProblem === "save" || (otherTabEditing && localSavePending && hasUnsyncedChange);
+  const leaveNeedsConfirmation = storageProblem === "save";
 
   useEffect(() => {
     onStorageSaveProblemChange?.(leaveNeedsConfirmation);
@@ -789,23 +799,44 @@ export function ArticleEditor({
       const view = getEditorView();
       let message: string | null = null;
       let inserted = false;
+      let clearTracker = false;
       if (!view || internal.tracker.pos === null) {
         message =
           internal.kind === "video"
             ? "エディターが開いていないため、動画の参照を挿入できませんでした。"
             : "エディターが開いていないため、画像の参照を挿入できませんでした。";
+        clearTracker = true;
+      } else if (sync.current().otherTabEditing) {
+        message =
+          internal.kind === "video"
+            ? "いまこのタブでは編集できないため、動画の参照を挿入できませんでした。"
+            : "いまこのタブでは編集できないため、画像の参照を挿入できませんでした。";
+        if (!otherTabEditingRef.current) {
+          pendingImageInsertsRef.current.set(jobId, key);
+        }
       } else if (insertImageReference(view, internal.tracker.pos, key)) {
         inserted = true;
-      } else {
+        clearTracker = true;
+      } else if (
+        isInCode(view.state, Math.max(0, Math.min(internal.tracker.pos, view.state.doc.length)))
+      ) {
         message =
           internal.kind === "video"
             ? "コードブロックの中のため、動画の参照を挿入できませんでした。"
             : "コードブロックの中のため、画像の参照を挿入できませんでした。";
+        clearTracker = true;
+      } else {
+        message =
+          internal.kind === "video"
+            ? "いまこのタブでは編集できないため、動画の参照を挿入できませんでした。"
+            : "いまこのタブでは編集できないため、画像の参照を挿入できませんでした。";
       }
-      internal.tracker.pos = null;
-      imageTrackersRef.current = imageTrackersRef.current.filter(
-        (tracker) => tracker !== internal.tracker,
-      );
+      if (clearTracker) {
+        internal.tracker.pos = null;
+        imageTrackersRef.current = imageTrackersRef.current.filter(
+          (tracker) => tracker !== internal.tracker,
+        );
+      }
       updateImageJob(jobId, {
         phase: "done",
         progressPercent: null,
@@ -837,11 +868,58 @@ export function ArticleEditor({
     }
   };
 
+  flushPendingImageInsertsRef.current = () => {
+    if (
+      imageUnmountedRef.current ||
+      pendingImageInsertsRef.current.size === 0 ||
+      sync.current().otherTabEditing ||
+      sync.current().inConflict ||
+      discarded
+    ) {
+      return;
+    }
+    const view = getEditorView();
+    if (!view) {
+      return;
+    }
+    for (const [jobId, key] of pendingImageInsertsRef.current.entries()) {
+      const internal = imageJobInternalsRef.current.get(jobId);
+      if (!internal || internal.tracker.pos === null) {
+        pendingImageInsertsRef.current.delete(jobId);
+        continue;
+      }
+      if (insertImageReference(view, internal.tracker.pos, key)) {
+        pendingImageInsertsRef.current.delete(jobId);
+        internal.tracker.pos = null;
+        imageTrackersRef.current = imageTrackersRef.current.filter(
+          (tracker) => tracker !== internal.tracker,
+        );
+        updateImageJob(jobId, { inserted: true, message: null });
+      } else if (
+        isInCode(view.state, Math.max(0, Math.min(internal.tracker.pos, view.state.doc.length)))
+      ) {
+        pendingImageInsertsRef.current.delete(jobId);
+        internal.tracker.pos = null;
+        imageTrackersRef.current = imageTrackersRef.current.filter(
+          (tracker) => tracker !== internal.tracker,
+        );
+        updateImageJob(jobId, {
+          inserted: false,
+          message:
+            internal.kind === "video"
+              ? "コードブロックの中のため、動画の参照を挿入できませんでした。"
+              : "コードブロックの中のため、画像の参照を挿入できませんでした。",
+        });
+      }
+    }
+  };
+
   processImageQueueRef.current = async () => {
     if (imageProcessingRef.current) {
       return;
     }
     imageProcessingRef.current = true;
+    const releaseLock = sync.keepLock();
     try {
       while (imageQueueRef.current.length > 0) {
         // Unmounting (switching articles remounts the editor) empties the
@@ -957,11 +1035,12 @@ export function ArticleEditor({
       }
     } finally {
       imageProcessingRef.current = false;
+      releaseLock();
     }
   };
 
   enqueueImageFilesRef.current = (files: File[], pos?: number) => {
-    if (files.length === 0 || imageUnmountedRef.current || sync.current().otherTabEditing) {
+    if (files.length === 0 || imageUnmountedRef.current || otherTabEditingRef.current) {
       return;
     }
     const view = getEditorView();
@@ -1038,6 +1117,7 @@ export function ArticleEditor({
   };
 
   const handleCloseImageJob = (jobId: string) => {
+    pendingImageInsertsRef.current.delete(jobId);
     const internal = imageJobInternalsRef.current.get(jobId);
     if (internal) {
       internal.queued = false;
@@ -1056,6 +1136,7 @@ export function ArticleEditor({
     return () => {
       imageUnmountedRef.current = true;
       imageQueueRef.current = [];
+      pendingImageInsertsRef.current.clear();
       for (const internal of imageJobInternalsRef.current.values()) {
         internal.cancelled = true;
         internal.cancelConversion?.();
@@ -1096,10 +1177,15 @@ export function ArticleEditor({
       return;
     }
 
+    const releaseLock = sync.keepLock();
     setRecreating(true);
     setRecreateError(null);
-    setRecreateError(await sync.recreateArticle(articleType, recreateSlug));
-    setRecreating(false);
+    try {
+      setRecreateError(await sync.recreateArticle(articleType, recreateSlug));
+    } finally {
+      setRecreating(false);
+      releaseLock();
+    }
   };
 
   const handleDiscardDraft = async () => {
@@ -1115,13 +1201,14 @@ export function ArticleEditor({
       return;
     }
 
+    const releaseLock = sync.keepLock();
     setDiscarding(true);
     setDiscardError(null);
     try {
       if (sync.current().hasUnsentEdits) {
         await sync.saveToServer();
         if (sync.current().hasUnsentEdits) {
-          setDiscardError("未同期の変更を GitHub へ保存できなかったため、破棄を中止しました。");
+          setDiscardError("未同期の変更をサーバーへ保存できなかったため、破棄を中止しました。");
           return;
         }
       }
@@ -1159,6 +1246,7 @@ export function ArticleEditor({
       setDiscardError(NETWORK_ERROR_MESSAGE);
     } finally {
       setDiscarding(false);
+      releaseLock();
     }
   };
 
@@ -1171,20 +1259,21 @@ export function ArticleEditor({
       return "この記事は複製できません。";
     }
 
-    // Checked before saving: a refused save opens the side sheet over the dialog.
-    const issue = sync.currentFrontmatterIssue();
-    if (issue) {
-      return `Frontmatter に不備があるため、複製を中止しました（${issue}）。`;
-    }
-
-    if (sync.current().hasUnsentEdits) {
-      await sync.saveToServer();
-      if (sync.current().hasUnsentEdits) {
-        return "未同期の変更を GitHub へ保存できなかったため、複製を中止しました。";
-      }
-    }
-
+    const releaseLock = sync.keepLock();
     try {
+      // Checked before saving: a refused save opens the side sheet over the dialog.
+      const issue = sync.currentFrontmatterIssue();
+      if (issue) {
+        return `Frontmatter に不備があるため、複製を中止しました（${issue}）。`;
+      }
+
+      if (sync.current().hasUnsentEdits) {
+        await sync.saveToServer();
+        if (sync.current().hasUnsentEdits) {
+          return "未同期の変更をサーバーへ保存できなかったため、複製を中止しました。";
+        }
+      }
+
       const res = await activeClient.api.articles.duplicate.$post({
         json: { id: articleId, revision: sync.current().remote.revision, ...input },
       });
@@ -1209,6 +1298,8 @@ export function ArticleEditor({
       );
     } catch {
       return NETWORK_ERROR_MESSAGE;
+    } finally {
+      releaseLock();
     }
   };
 
@@ -1222,7 +1313,7 @@ export function ArticleEditor({
     }
     await sync.saveToServer();
     return sync.current().hasUnsentEdits
-      ? `未同期の変更を GitHub へ保存できなかったため、${action}を中止しました。`
+      ? `未同期の変更をサーバーへ保存できなかったため、${action}を中止しました。`
       : null;
   };
 
@@ -1259,17 +1350,18 @@ export function ArticleEditor({
     if (!activeClient) {
       return { kind: "error", message: NETWORK_ERROR_MESSAGE };
     }
+    const releaseLock = sync.keepLock();
     publishPreparedRevisionRef.current = null;
-    const saveError = await saveUnsyncedChangesFirst("公開");
-    if (saveError) {
-      return { kind: "error", message: saveError };
-    }
-    // Capture after the save-first step (which may have moved the revision)
-    // but before the check fetch starts: a poll landing while that fetch is
-    // in flight must not silently retarget the confirm. Cleared again on
-    // any failure below, so a failed preparation can never confirm.
-    publishPreparedRevisionRef.current = sync.current().remote.revision;
     try {
+      const saveError = await saveUnsyncedChangesFirst("公開");
+      if (saveError) {
+        return { kind: "error", message: saveError };
+      }
+      // Capture after the save-first step (which may have moved the revision)
+      // but before the check fetch starts: a poll landing while that fetch is
+      // in flight must not silently retarget the confirm. Cleared again on
+      // any failure below, so a failed preparation can never confirm.
+      publishPreparedRevisionRef.current = sync.current().remote.revision;
       const res = await activeClient.api.articles["publication-check"].$get({
         query: { id: articleId },
       });
@@ -1283,6 +1375,8 @@ export function ArticleEditor({
     } catch {
       publishPreparedRevisionRef.current = null;
       return { kind: "error", message: NETWORK_ERROR_MESSAGE };
+    } finally {
+      releaseLock();
     }
   };
 
@@ -1317,6 +1411,7 @@ export function ArticleEditor({
         message: "別の端末で更新されています。最新の内容を確認してから、もう一度公開してください。",
       };
     }
+    const releaseLock = sync.keepLock();
     try {
       const res = await activeClient.api.articles.publish.$post({
         json: {
@@ -1353,6 +1448,8 @@ export function ArticleEditor({
       return { kind: "error", message: formatApiErrorDisplay(parsed) };
     } catch {
       return { kind: "error", message: NETWORK_ERROR_MESSAGE };
+    } finally {
+      releaseLock();
     }
   };
 
@@ -1370,6 +1467,7 @@ export function ArticleEditor({
           "別の端末で更新されています。最新の内容を確認してから、もう一度非公開化してください。",
       };
     }
+    const releaseLock = sync.keepLock();
     try {
       const res = await activeClient.api.articles.unpublish.$post({
         json: { id: articleId, revision: preparedRevision },
@@ -1399,15 +1497,22 @@ export function ArticleEditor({
       return { kind: "error", message: formatApiErrorDisplay(parsed) };
     } catch {
       return { kind: "error", message: NETWORK_ERROR_MESSAGE };
+    } finally {
+      releaseLock();
     }
   };
 
-  const prepareDelete = async (): Promise<BacklinkPreparation> => {
-    const saveError = await saveUnsyncedChangesFirst("削除");
-    if (saveError) {
-      return { kind: "error", message: saveError };
+  const prepareWithBacklinks = async (action: string): Promise<BacklinkPreparation> => {
+    const releaseLock = sync.keepLock();
+    try {
+      const saveError = await saveUnsyncedChangesFirst(action);
+      if (saveError) {
+        return { kind: "error", message: saveError };
+      }
+      return await loadBacklinksForDialog();
+    } finally {
+      releaseLock();
     }
-    return loadBacklinksForDialog();
   };
 
   const handleDeleteConfirmed = async (): Promise<DeleteArticleOutcome> => {
@@ -1423,6 +1528,7 @@ export function ArticleEditor({
         message: "別の端末で更新されています。最新の内容を確認してから、もう一度削除してください。",
       };
     }
+    const releaseLock = sync.keepLock();
     try {
       const res = await activeClient.api.articles.delete.$post({
         json: { id: articleId, revision: preparedRevision },
@@ -1462,6 +1568,8 @@ export function ArticleEditor({
       return { kind: "error", message: formatApiErrorDisplay(parsed) };
     } catch {
       return { kind: "error", message: NETWORK_ERROR_MESSAGE };
+    } finally {
+      releaseLock();
     }
   };
 
@@ -1480,13 +1588,14 @@ export function ArticleEditor({
       return showLatestDiff();
     }
 
+    const releaseLock = sync.keepLock();
     setRestoring(true);
     try {
       if (sync.current().hasUnsentEdits) {
         // Checked before saving: a refused save switches the side pane away from the history.
         const issue = sync.currentFrontmatterIssue();
         if (issue) {
-          return `未同期の変更を GitHub へ保存できないため、復元を中止しました（${issue}）。`;
+          return `未同期の変更をサーバーへ保存できないため、復元を中止しました（${issue}）。`;
         }
 
         await sync.saveToServer();
@@ -1497,7 +1606,7 @@ export function ArticleEditor({
           return showLatestDiff();
         }
         if (sync.current().hasUnsentEdits) {
-          return "未同期の変更を GitHub へ保存できなかったため、復元を中止しました。";
+          return "未同期の変更をサーバーへ保存できなかったため、復元を中止しました。";
         }
       }
 
@@ -1526,6 +1635,7 @@ export function ArticleEditor({
       return null;
     } finally {
       setRestoring(false);
+      releaseLock();
     }
   };
 
@@ -1556,6 +1666,14 @@ export function ArticleEditor({
       return;
     }
     if (handleInsertAsset(job.assetKey)) {
+      pendingImageInsertsRef.current.delete(jobId);
+      const internal = imageJobInternalsRef.current.get(jobId);
+      if (internal) {
+        internal.tracker.pos = null;
+        imageTrackersRef.current = imageTrackersRef.current.filter(
+          (tracker) => tracker !== internal.tracker,
+        );
+      }
       updateImageJob(jobId, { inserted: true, message: null });
     }
   };
@@ -1608,7 +1726,6 @@ export function ArticleEditor({
   const effectiveMissing = remoteMissing || syncBlock?.kind === "missing";
   const effectiveOnMain = onMain ?? articleStatus !== "draft";
   const saveDisabled =
-    saving ||
     restoring ||
     effectiveMissing ||
     otherTabEditing ||
@@ -1616,26 +1733,37 @@ export function ArticleEditor({
     syncBlock?.kind === "conflict" ||
     syncBlock?.kind === "fatal";
 
-  const syncStatus = saving
-    ? { long: "GitHub に保存中…", short: "保存中…", tone: "bg-primary" }
+  const autoSaveActive =
+    hasUnsyncedChange &&
+    Boolean(client) &&
+    syncBlock === null &&
+    syncPausedReason === null &&
+    storageProblem !== "save" &&
+    !effectiveMissing &&
+    !otherTabEditing;
+  const isSavingDisplay = saving || autoSaveActive;
+
+  const syncStatus = isSavingDisplay
+    ? { long: "保存中…", short: "保存中…", tone: "bg-primary" }
     : hasUnsyncedChange
       ? localSavePending
         ? { long: "端末に未保存", short: "端末未保存", tone: "bg-warning" }
-        : { long: "端末に保存済み・GitHub 待ち", short: "GitHub 待ち", tone: "bg-warning" }
+        : { long: "端末に保存済み・サーバー待ち", short: "サーバー待ち", tone: "bg-warning" }
       : effectiveMissing
         ? { long: "リモートに記事なし", short: "記事なし", tone: "bg-destructive" }
         : {
             long: lastRemoteSavedAt
-              ? `GitHub と一致（${formatSaveClock(lastRemoteSavedAt)} 保存）`
-              : "GitHub と一致",
-            short: "一致",
+              ? `保存済み（${formatSaveClock(lastRemoteSavedAt)}）`
+              : "保存済み",
+            short: "保存済み",
             tone: "bg-success",
           };
 
   const firstFrontmatterIssueField =
     checkDraftFrontmatter(articleType, frontmatterRaw, remoteFrontmatterRaw, isPublishedOnMain)[0]
       ?.field ?? null;
-  const statusActsAsSave = hasUnsyncedChange && Boolean(client) && !saveDisabled;
+  const statusActsAsSave = Boolean(client) && !saveDisabled;
+  const isWaitingUnsynced = hasUnsyncedChange && !isSavingDisplay;
 
   const handleDangerousToggle = (event: FormEvent<HTMLDetailsElement>) => {
     setDangerousOpen(event.currentTarget.open);
@@ -1674,7 +1802,7 @@ export function ArticleEditor({
     <>
       <span aria-hidden="true" className="relative h-2 w-2 shrink-0">
         <span
-          className={`block h-full w-full rounded-full transition-colors duration-200 ${syncStatus.tone}${saving ? " motion-safe:animate-pulse" : ""}`}
+          className={`block h-full w-full rounded-full transition-colors duration-200 ${syncStatus.tone}${isSavingDisplay ? " motion-safe:animate-pulse" : ""}`}
         />
         {matchedSync && syncPulseKey > 0 && (
           <span
@@ -1697,12 +1825,16 @@ export function ArticleEditor({
     <span role="status" aria-live="polite" className="min-w-0">
       <button
         type="button"
-        className="quiet-status inline-flex min-w-0 items-center gap-1.5 rounded-full bg-accent px-2.5 py-1 text-xs font-medium text-accent-foreground transition-colors hover:bg-accent/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        aria-label={`今すぐ GitHub に保存（状態：${syncStatus.long}）`}
+        className={
+          isWaitingUnsynced
+            ? "quiet-status inline-flex min-w-0 items-center gap-1.5 rounded-full bg-accent px-2.5 py-1 text-xs font-medium text-accent-foreground transition-colors hover:bg-accent/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            : "quiet-status inline-flex min-w-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-xs text-muted-foreground transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        }
+        aria-label={`今すぐ保存（状態：${syncStatus.long}）`}
         onClick={() => void handleManualSave()}
       >
         {renderSyncStatusContent()}
-        <ArrowUp aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+        {isWaitingUnsynced && <ArrowUp aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />}
       </button>
     </span>
   ) : (
@@ -1754,7 +1886,7 @@ export function ArticleEditor({
           disabled={discarding || discarded || saveDisabled}
           articleId={articleId}
           articleTitle={readCurrentArticleTitle()}
-          onPrepare={loadBacklinksForDialog}
+          onPrepare={() => prepareWithBacklinks("非公開化")}
           onUnpublish={handleUnpublishConfirmed}
         />
       </span>
@@ -1766,7 +1898,7 @@ export function ArticleEditor({
           disabled={discarding || discarded || saveDisabled}
           articleId={articleId}
           articleTitle={readCurrentArticleTitle()}
-          onPrepare={prepareDelete}
+          onPrepare={() => prepareWithBacklinks("削除")}
           onDelete={handleDeleteConfirmed}
         />
       </span>
@@ -1960,14 +2092,14 @@ export function ArticleEditor({
           )}
           {syncBlock?.kind === "unavailable" && (
             <span role="alert" className="text-destructive">
-              GitHub に一時的に接続できません。しばらくして自動再試行します。
+              サーバーに一時的に接続できません。しばらくして自動再試行します。
             </span>
           )}
           {syncBlock?.kind === "invalid-frontmatter" && (
             <span role="alert" className="text-destructive">
               {syncBlock.parts.code === "PAYLOAD_TOO_LARGE"
                 ? "記事が大きすぎるため自動保存を一時停止しています。"
-                : "Frontmatter に不備があるため GitHub への自動保存を一時停止しています。"}
+                : "Frontmatter に不備があるため自動保存を一時停止しています。"}
               <ApiErrorText parts={syncBlock.parts} />
               {syncBlock.parts.code !== "PAYLOAD_TOO_LARGE" && (
                 <Button
@@ -2032,25 +2164,7 @@ export function ArticleEditor({
           role="alert"
           className="notice-enter border-b border-destructive/40 bg-destructive/10 px-4 py-2 text-sm font-medium text-destructive"
         >
-          別タブで同じ記事を編集中のため、このタブでは編集できません。編集するには、もう一方のタブを閉じるか、編集中扱いが解除されるのを待ってください。
-          {localSavePending && hasUnsyncedChange && (
-            <span className="block pt-1">
-              このタブの入力はまだ保存されていません。
-              <Button
-                size="sm"
-                variant="outline"
-                className="ml-2"
-                onClick={() => void handleCopyArticleText()}
-              >
-                本文と Frontmatter をコピー
-              </Button>
-              {copyNotice && (
-                <span role="status" className="ml-2">
-                  {copyNotice}
-                </span>
-              )}
-            </span>
-          )}
+          別タブで同じ記事を編集中のため、このタブでは編集できません。もう一方のタブを閉じるか、裏に回して保存が終わるのを待ってください。
         </div>
       )}
 

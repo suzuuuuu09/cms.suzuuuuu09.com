@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Accepted（保存ボタンを未同期の間だけ出すことは [ADR-127](127-one-second-autosave-and-web-locks.md) で変更。本文の「GitHub と一致」「GitHub 待ち」などは当時の文言。下書きの保存先は [ADR-124](124-drafts-in-d1.md) でD1に変更）
 
 ## Date
 

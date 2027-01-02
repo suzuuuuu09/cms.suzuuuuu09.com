@@ -124,6 +124,8 @@ describe("history view in the editor", () => {
     await settle();
 
     const region = host.querySelector('[role="region"][aria-label="変更履歴"]');
+    expect(region?.textContent).toContain("編集中の内容は一覧に出ません。");
+    expect(region?.textContent).toContain("自動保存は5分ごとに残ります");
     expect(region?.textContent).toContain("編集中");
     expect(region?.textContent).toContain("破棄済み");
     expect(region?.closest('[aria-label="記事情報"]')).not.toBeNull();
@@ -337,7 +339,7 @@ describe("restoring a version from the editor", () => {
     expect(view.state.doc.toString()).toBe(VERSION.body);
     expect(host.querySelectorAll("pre")).toHaveLength(0);
     expect(view.hasFocus).toBe(true);
-    expect(host.textContent).toContain("GitHub と一致");
+    expect(host.querySelector('[role="status"]')?.textContent ?? "").toMatch(/^保存済み/);
   });
 
   it("does not restore when the unsynced edits cannot reach GitHub", async () => {

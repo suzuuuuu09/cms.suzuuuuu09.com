@@ -591,4 +591,314 @@ describe("EditPage common polling and selective refetch", () => {
     expect(confirm).toHaveBeenCalledTimes(1);
     expect(window.location.href).toContain("/edit?id=blog%2Fopen.md");
   });
+
+  it("does not revert the open article when a GET started before a save resolves afterwards", async () => {
+    await clearUnsyncedChange("blog/open.md");
+    const backend = new FakeBackend();
+    let releaseStaleItem: ((response: Response) => void) | null = null;
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    let itemGetCount = 0;
+    let holdItemGet = true;
+    let advertisedDraftRev = "rev-open-1";
+    const gatedClient = createCmsRpcClient("http://cms.local", {
+      fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = new URL(typeof input === "string" ? input : input.toString());
+        const method = init?.method ?? "GET";
+        if (url.pathname === "/api/articles" && method === "GET") {
+          backend.counts.list += 1;
+          const items = [...backend.docs.values()].map(toSummary);
+          return jsonOk(items, { meta: { total: items.length, nextCursor: null } });
+        }
+        if (url.pathname === "/api/articles/sync-state" && method === "GET") {
+          backend.counts.syncState += 1;
+          const state = backend.getSyncState();
+          return jsonOk({
+            ...state,
+            drafts: { ...state.drafts, "blog/open.md": advertisedDraftRev },
+          });
+        }
+        if (url.pathname === "/api/articles/item" && method === "GET") {
+          itemGetCount += 1;
+          backend.counts.item += 1;
+          const doc = backend.docs.get(url.searchParams.get("id") ?? "");
+          if (itemGetCount === 2 && holdItemGet) {
+            holdItemGet = false;
+            return new Promise<Response>((resolve) => {
+              releaseStaleItem = resolve;
+            });
+          }
+          return doc ? jsonOk(doc) : jsonErr(404, "NOT_FOUND", "Not found");
+        }
+        if (url.pathname === "/api/articles/backlinks" && method === "GET") {
+          return jsonOk([]);
+        }
+        if (url.pathname === "/api/articles/item" && method === "PATCH") {
+          backend.counts.patch += 1;
+          const body = JSON.parse(String(init?.body ?? "{}")) as {
+            id: string;
+            revision: string;
+            body?: string;
+            frontmatterRaw?: string;
+          };
+          const current = backend.docs.get(body.id);
+          if (!current) {
+            return jsonErr(404, "NOT_FOUND", "Not found");
+          }
+          if (current.revision !== body.revision) {
+            return jsonErr(409, "REVISION_CONFLICT", "Conflict");
+          }
+          const updated: ArticleDocument = {
+            ...current,
+            body: body.body ?? current.body,
+            frontmatterRaw: body.frontmatterRaw ?? current.frontmatterRaw,
+            hasDraft: true,
+            ref: "draft",
+            revision: "rev-open-2",
+          };
+          backend.docs.set(body.id, updated);
+          advertisedDraftRev = updated.revision;
+          return jsonOk(updated);
+        }
+        throw new Error(`Unexpected request: ${method} ${url.pathname}`);
+      },
+    });
+
+    await act(async () => {
+      root.render(
+        createElement(EditPage, {
+          client: gatedClient,
+          initialArticleId: "blog/open.md",
+          pollIntervalMs: 120,
+          syncTimings: {
+            localSaveDelayMs: 20,
+            localSaveMaxWaitMs: 60,
+            remoteSaveDelayMs: 40,
+            remoteSaveMaxWaitMs: 120,
+            backoffInitialMs: 40,
+            backoffMaxMs: 160,
+          },
+        }),
+      );
+    });
+    cleanups.push(async () => {
+      await act(async () => root.unmount());
+      host.remove();
+      await wait(20);
+    });
+    for (let i = 0; i < 60 && !host.querySelector(".cm-content"); i += 1) {
+      await act(() => wait(10));
+    }
+
+    // Trigger a poll GET that reads the older rev-open-1 while the server is still at rev-open-1.
+    advertisedDraftRev = "rev-open-pending";
+    for (let i = 0; i < 40 && !releaseStaleItem; i += 1) {
+      await act(() => wait(10));
+    }
+    expect(releaseStaleItem).not.toBeNull();
+
+    // Save newer local text (PATCH rev-open-1 -> rev-open-2 succeeds with version check).
+    const { EditorView } = await import("@codemirror/view");
+    const view = EditorView.findFromDOM(host.querySelector(".cm-content") as HTMLElement)!;
+    await act(async () => {
+      view.dispatch({ selection: { anchor: view.state.doc.length } });
+      typeText(view, "新しい保存");
+    });
+    const saveButton = [...host.querySelectorAll<HTMLButtonElement>("button")].find((b) =>
+      b.getAttribute("aria-label")?.startsWith("今すぐ保存"),
+    );
+    await act(async () => {
+      saveButton?.click();
+      await wait(10);
+    });
+    for (let i = 0; i < 60 && backend.counts.patch < 1; i += 1) {
+      await act(() => wait(10));
+    }
+    expect(backend.counts.patch).toBe(1);
+    expect(backend.docs.get("blog/open.md")?.revision).toBe("rev-open-2");
+    for (
+      let i = 0;
+      i < 40 && !(host.querySelector('[role="status"]')?.textContent ?? "").startsWith("保存済み");
+      i += 1
+    ) {
+      await act(() => wait(10));
+    }
+
+    // Now the stale rev-open-1 response that started before the save arrives.
+    await act(async () => {
+      releaseStaleItem?.(jsonOk(makeDoc("blog/open.md", "初期本文\n", "rev-open-1")));
+      await wait(60);
+    });
+
+    expect(view.state.doc.toString()).toContain("新しい保存");
+    expect(backend.docs.get("blog/open.md")?.body).toContain("新しい保存");
+  });
+
+  it("keeps rows saved by flushUnsent during the single initial article list fetch", async () => {
+    const unsentId = "blog/other.md";
+    const secondUnsentId = "blog/third.md";
+    await clearUnsyncedChange(unsentId);
+    await clearUnsyncedChange(secondUnsentId);
+    const backend = new FakeBackend();
+    const baseDoc = makeDoc(unsentId, "別記事\n", "rev-other-1");
+    const thirdDoc = makeDoc(secondUnsentId, "三つ目\n", "rev-third-1");
+    backend.docs.set(secondUnsentId, thirdDoc);
+    await recordEdit(
+      unsentId,
+      { body: "別記事\n回収した本文", frontmatterRaw: baseDoc.frontmatterRaw },
+      baseDoc,
+      "rev-other-1",
+    );
+    await recordEdit(
+      secondUnsentId,
+      { body: "三つ目\n二件目の回収", frontmatterRaw: thirdDoc.frontmatterRaw },
+      thirdDoc,
+      "rev-third-1",
+    );
+
+    let listCallCount = 0;
+    let releaseFirstList: ((res: Response) => void) | null = null;
+    const baseListHandler = () => {
+      const items = [...backend.docs.values()].map(
+        ({ frontmatterRaw: _f, ref: _r, ...item }) => item,
+      );
+      return jsonOk(items, { meta: { total: items.length, nextCursor: null } });
+    };
+    const oldListSnapshot = baseListHandler();
+
+    backend.listOverride = () => {
+      listCallCount += 1;
+      if (listCallCount === 1) {
+        return new Promise<Response>((resolve) => {
+          releaseFirstList = resolve;
+        });
+      }
+      return baseListHandler();
+    };
+
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    await act(async () => {
+      root.render(
+        createElement(EditPage, {
+          client: backend.createClient(),
+          initialArticleId: null,
+          pollIntervalMs: 60_000,
+        }),
+      );
+    });
+    cleanups.push(async () => {
+      await act(async () => root.unmount());
+      host.remove();
+      await wait(20);
+    });
+
+    for (let i = 0; i < 60 && (backend.counts.patch < 2 || !releaseFirstList); i += 1) {
+      await act(() => wait(10));
+    }
+    expect(backend.counts.patch).toBe(2);
+    expect(releaseFirstList).not.toBeNull();
+    // Wait for both flushUnsent state updates before resolving the old list.
+    for (
+      let i = 0;
+      i < 60 &&
+      ((await loadUnsyncedChange(unsentId)) !== undefined ||
+        (await loadUnsyncedChange(secondUnsentId)) !== undefined);
+      i += 1
+    ) {
+      await act(() => wait(10));
+    }
+
+    await act(async () => {
+      releaseFirstList?.(oldListSnapshot);
+      await wait(60);
+    });
+
+    expect(listCallCount).toBe(1);
+    expect(host.querySelectorAll('li a[href*="/edit?id="]').length).toBe(3);
+    const search = host.querySelector<HTMLInputElement>('input[type="search"]')!;
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+      search,
+      "回収した本文",
+    );
+    act(() => search.dispatchEvent(new Event("input", { bubbles: true })));
+    expect(host.querySelector('li a[href*="other.md"]')).not.toBeNull();
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+      search,
+      "二件目の回収",
+    );
+    act(() => search.dispatchEvent(new Event("input", { bubbles: true })));
+    expect(host.querySelector('li a[href*="third.md"]')).not.toBeNull();
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(search, "");
+    act(() => search.dispatchEvent(new Event("input", { bubbles: true })));
+  });
+
+  it("ignores a slow initial article list that resolves after a newer poll list", async () => {
+    const backend = new FakeBackend();
+    const staleList = jsonOk(
+      [...backend.docs.values()].map(({ frontmatterRaw: _f, ref: _r, ...item }) => item),
+      { meta: { total: 2, nextCursor: null } },
+    );
+    let listCalls = 0;
+    let releaseFirstList: ((res: Response) => void) | null = null;
+    backend.syncStateOverride = () => {
+      if (backend.counts.syncState >= 2) {
+        backend.docs.set("blog/newer.md", makeDoc("blog/newer.md", "新しい記事\n", "rev-newer-1"));
+      }
+      return jsonOk(backend.getSyncState());
+    };
+    backend.listOverride = () => {
+      listCalls += 1;
+      if (listCalls === 1) {
+        return new Promise<Response>((resolve) => {
+          releaseFirstList = resolve;
+        });
+      }
+      const items = [...backend.docs.values()].map(
+        ({ frontmatterRaw: _f, ref: _r, ...item }) => item,
+      );
+      return jsonOk(items, { meta: { total: items.length, nextCursor: null } });
+    };
+
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    await act(async () => {
+      root.render(
+        createElement(EditPage, {
+          client: backend.createClient(),
+          initialArticleId: null,
+          pollIntervalMs: 40,
+        }),
+      );
+    });
+    cleanups.push(async () => {
+      await act(async () => root.unmount());
+      host.remove();
+      await wait(20);
+    });
+
+    for (let i = 0; i < 200 && !releaseFirstList; i += 1) {
+      await act(() => wait(10));
+    }
+    expect(releaseFirstList).not.toBeNull();
+
+    // Poll adds blog/newer.md on the 2nd sync-state response while the initial list is still in flight.
+    for (let i = 0; i < 200 && !host.querySelector('li a[href*="newer.md"]'); i += 1) {
+      await act(() => wait(10));
+    }
+    expect(host.querySelector('li a[href*="newer.md"]')).not.toBeNull();
+    expect(host.textContent ?? "").not.toContain("読み込み中");
+
+    // Now the stale initial list arrives and must not overwrite the newer list or hide it.
+    await act(async () => {
+      releaseFirstList?.(staleList);
+      await wait(40);
+    });
+
+    expect(host.querySelector('li a[href*="newer.md"]')).not.toBeNull();
+    expect(host.querySelectorAll('li a[href*="/edit?id="]').length).toBe(3);
+  });
 });

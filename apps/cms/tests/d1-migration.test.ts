@@ -878,6 +878,7 @@ describe("d1 migration", () => {
       readSyncState: () => github.readSyncState(),
       readMainArticles: () => github.readMainArticles(),
       readFiles: (r) => github.readFiles(r),
+      readTextFile: (o, p) => github.readTextFile(o, p),
       listCommits: (h, p) => github.listCommits(h, p),
       containsCommit: (h, c) => github.containsCommit(h, c),
       listRunsForCommit: (c) => github.listRunsForCommit(c),
@@ -1022,6 +1023,7 @@ describe("d1 migration", () => {
       readSyncState: () => github.readSyncState(),
       readMainArticles: () => github.readMainArticles(),
       readFiles: (r) => github.readFiles(r),
+      readTextFile: (o, p) => github.readTextFile(o, p),
       listCommits: (h, p) => github.listCommits(h, p),
       containsCommit: (h, c) => github.containsCommit(h, c),
       listRunsForCommit: (c) => github.listRunsForCommit(c),
@@ -1165,6 +1167,45 @@ describe("d1 migration", () => {
     expect(github.createdCommits).toBe(commitsBefore);
     expect(github.refs).toEqual(refsBefore);
     expect(await manifest.read()).toEqual(manifestBefore);
+  });
+
+  it("still runs verification and write-back without a manifest, but reports that the target was not checked", async () => {
+    const { deps, ghHandlers } = setup({});
+    await ghHandlers.createArticle(web, { type: "blog", slug: "lost", body: "V1" });
+    await d1.setMode("frozen");
+    await importDrafts(deps);
+
+    let unchecked = 0;
+    const observed: MigrationDeps = {
+      ...deps,
+      onTargetUnchecked: () => {
+        unchecked += 1;
+      },
+    };
+
+    await verifyMigration(observed, { after: "import" });
+    await writeBack(observed);
+    expect(unchecked).toBe(0);
+
+    const withoutManifest = { ...observed, manifest: createMemoryManifest() };
+    expect((await verifyMigration(withoutManifest, { after: "import" })).matched).toBe(true);
+    expect(unchecked).toBe(1);
+
+    await writeBack(withoutManifest);
+    expect(unchecked).toBe(2);
+  });
+
+  it("refuses checkRefs while the manifest is from an unfinished import, even when refs are unchanged", async () => {
+    const manifest = createMemoryManifest();
+    const { deps, ghHandlers } = setup({}, { manifest });
+    await ghHandlers.createArticle(web, { type: "blog", slug: "half", body: "V1" });
+    await d1.setMode("frozen");
+    await importDrafts(deps);
+    expect((await checkRefs(deps)).matched).toBe(true);
+
+    manifest.value = { ...manifest.writes.at(-1)!, complete: false };
+
+    expect(await rejectionOf(checkRefs(deps))).toBeInstanceOf(MigrationError);
   });
 
   it("reports mismatch when D1 has an extra history or its histories are in the wrong order", async () => {
@@ -1379,6 +1420,7 @@ describe("d1 migration", () => {
       readSyncState: () => github.readSyncState(),
       readMainArticles: () => github.readMainArticles(),
       readFiles: (r) => github.readFiles(r),
+      readTextFile: (o, p) => github.readTextFile(o, p),
       listCommits: (h, p) => github.listCommits(h, p),
       containsCommit: (h, c) => github.containsCommit(h, c),
       listRunsForCommit: (c) => github.listRunsForCommit(c),
@@ -1447,5 +1489,68 @@ describe("d1 migration", () => {
     expect(error.message).not.toContain(secretBody);
 
     expect(gitBlobOid("hello\n")).toBe("ce013625030ba8dba906f756967f9e9ca394464a");
+  });
+
+  it("writes back and verifies a draft that is not yet stored in versions", async () => {
+    const fixedNow = makeClock(Date.UTC(2027, 0, 2, 10, 0, 0), 10_000);
+    const { github, ghHandlers, d1Handlers, deps } = setup({}, { now: fixedNow });
+    const created = await ghHandlers.createArticle(web, {
+      type: "blog",
+      slug: "unsaved-wb",
+      body: "v0\n",
+    });
+
+    await d1.setMode("frozen");
+    await importDrafts(deps);
+
+    await d1.setMode("d1");
+    await d1Handlers.updateArticle(web, {
+      id: created.id,
+      revision: created.revision,
+      body: "unsaved body 日本語\r\n",
+      autosave: true,
+    });
+    expect(await rawVersionTexts(created.id)).toHaveLength(1);
+
+    await d1.setMode("frozen");
+    const wb = await writeBack(deps);
+    expect(wb.writtenVersions).toBe(1);
+    const verified = await verifyMigration(deps, { after: "write-back" });
+    expect(verified.matched).toBe(true);
+    expect(await rawVersionTexts(created.id)).toHaveLength(1);
+    expect(github.fileAt(draftRefName(created.id), created.id)).toContain(
+      "unsaved body 日本語\r\n",
+    );
+  });
+
+  it("refuses writeBack when a draft shares a version ID with an earlier or mismatched version", async () => {
+    const { ghHandlers, d1Handlers, deps } = setup();
+    const created = await ghHandlers.createArticle(web, {
+      type: "blog",
+      slug: "not-last",
+      body: "v0\n",
+    });
+    await d1.setMode("frozen");
+    await importDrafts(deps);
+
+    await d1.setMode("d1");
+    await d1Handlers.updateArticle(web, {
+      id: created.id,
+      revision: created.revision,
+      body: "v1\n",
+    });
+    await d1.db
+      .prepare("UPDATE drafts SET revision = ? WHERE article_id = ?")
+      .bind(created.revision, created.id)
+      .run();
+
+    await d1.setMode("frozen");
+    await expect(writeBack(deps)).rejects.toThrow("最後の版ではありません");
+
+    await d1.db
+      .prepare("UPDATE drafts SET revision = 'v1:d:' WHERE article_id = ?")
+      .bind(created.id)
+      .run();
+    await expect(writeBack(deps)).rejects.toThrow("版番号の形式が不正です");
   });
 });

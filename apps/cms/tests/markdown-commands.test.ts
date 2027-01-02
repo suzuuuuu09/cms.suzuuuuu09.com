@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it } from "vite-plus/test";
 import {
   HEADING_MARKER,
   hardBreakKeymap,
+  insertImageReference,
   insertLink,
   LIST_MARKER,
   toggleLinePrefix,
@@ -147,5 +148,22 @@ describe("toolbar commands", () => {
 
     toggleLinePrefix(view, "- [ ] ", LIST_MARKER);
     expect(view.state.doc.toString()).toBe("- 親\n  - [ ] 子");
+  });
+
+  it("returns false when a transaction filter prevents inserting an image reference", () => {
+    const view = new EditorView({
+      state: EditorState.create({
+        doc: "本文",
+        extensions: [
+          markdown(),
+          EditorState.transactionFilter.of((tr) => (tr.docChanged ? [] : tr)),
+        ],
+      }),
+      parent: document.body,
+    });
+    views.push(view);
+
+    expect(insertImageReference(view, 2, "assets/blocked.webp")).toBe(false);
+    expect(view.state.doc.toString()).toBe("本文");
   });
 });

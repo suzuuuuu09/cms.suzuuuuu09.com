@@ -51,7 +51,7 @@ async function setVisibility(state: "hidden" | "visible") {
 }
 
 describe("production save intervals", () => {
-  it("writes to the device after 500ms and to the server after 30 seconds", async () => {
+  it("writes to the device after 300ms and to the server after 1 second", async () => {
     const id = "blog/default-delays.md";
     await clearUnsyncedChange(id);
     const remote = makeDoc({ id });
@@ -61,7 +61,7 @@ describe("production save intervals", () => {
     try {
       vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
       await typeAtEnd(view, "追記");
-      await act(() => vi.advanceTimersByTimeAsync(499));
+      await act(() => vi.advanceTimersByTimeAsync(299));
       expect(await loadUnsyncedChange(id)).toBeUndefined();
 
       await act(() => vi.advanceTimersByTimeAsync(1));
@@ -73,9 +73,10 @@ describe("production save intervals", () => {
         baseBody: remote.body,
         baseFrontmatterRaw: remote.frontmatterRaw,
         updatedAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T.*Z$/),
+        autosave: true,
       });
 
-      await act(() => vi.advanceTimersByTimeAsync(29_499));
+      await act(() => vi.advanceTimersByTimeAsync(699));
       expect(patchCalls).toHaveLength(0);
       await act(() => vi.advanceTimersByTimeAsync(1));
       expect(patchCalls).toHaveLength(1);
@@ -84,7 +85,7 @@ describe("production save intervals", () => {
     }
   });
 
-  it("while typing never stops, writes to the device by 5 seconds and to the server by 5 minutes", async () => {
+  it("while typing never stops, writes to the device by 1 second and to the server by 10 seconds", async () => {
     const id = "blog/default-max-waits.md";
     await clearUnsyncedChange(id);
     const { client, patchCalls } = createFakeClient((input) => saved(input, "rev-2"));
@@ -103,13 +104,13 @@ describe("production save intervals", () => {
 
     try {
       vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-      await typeEvery(400, 4_800);
+      await typeEvery(200, 800);
       expect(await loadUnsyncedChange(id)).toBeUndefined();
       await typeEvery(200, 200);
       expect((await loadUnsyncedChange(id))?.body).toContain("あ");
 
-      await typeEvery(25_000, 275_000);
-      await typeEvery(19_999, 19_999);
+      await typeEvery(800, 8_800);
+      await typeEvery(199, 199);
       expect(patchCalls).toHaveLength(0);
       await act(() => vi.advanceTimersByTimeAsync(1));
       expect(patchCalls).toHaveLength(1);
@@ -159,8 +160,72 @@ describe("saving around other work", () => {
     expect(await loadUnsyncedChange(id)).toBeUndefined();
   });
 
-  it("does not publish while a save is still on its way, and keeps the text", async () => {
+  it("waits for an in-flight save before publishing and proceeds with the saved revision", async () => {
     const id = "blog/publish-during-save.md";
+    await clearUnsyncedChange(id);
+    const remote = makeDoc({ id });
+    let finishSave!: (response: Response) => void;
+    const slowSave = new Promise<Response>((resolve) => {
+      finishSave = resolve;
+    });
+    const { client, patchCalls, publishCalls, publicationCheckCalls } = createFakeClient(
+      () => slowSave,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      () => jsonOk({ id, commitSha: "0123456789abcdef" }),
+      undefined,
+      undefined,
+      () =>
+        jsonOk({
+          frontmatterIssues: [],
+          referenceIssues: [],
+          assetsToCopy: [],
+          missingAssets: [],
+        }),
+    );
+    const { view, host } = await mountEditor({
+      articleId: id,
+      articleType: "blog",
+      remote,
+      client,
+      hasDraft: true,
+      syncTimings: { ...NO_AUTO_SAVE, backoffInitialMs: 60_000, backoffMaxMs: 60_000 },
+    });
+    const publish = [...host.querySelectorAll("button")].find((b) => b.textContent === "公開");
+
+    await typeAtEnd(view, "送信中");
+    await act(async () => {
+      statusSaveButton(host)?.click();
+      publish?.click();
+      await wait(40);
+    });
+
+    expect(patchCalls).toHaveLength(1);
+    expect(publicationCheckCalls).toHaveLength(0);
+
+    await act(async () => {
+      finishSave(jsonOk(makeDoc({ id, body: `${remote.body}送信中`, revision: "rev-2" })));
+      await wait(40);
+    });
+
+    expect(publicationCheckCalls).toEqual([id]);
+    const confirmPublish = [
+      ...host.querySelectorAll<HTMLButtonElement>("dialog[open] button"),
+    ].find((b) => b.textContent === "公開する");
+    expect(confirmPublish?.hasAttribute("disabled")).toBe(false);
+    await act(async () => {
+      confirmPublish?.click();
+      await wait(30);
+    });
+    expect(publishCalls).toEqual([{ id, revision: "rev-2" }]);
+  });
+
+  it("aborts publishing and keeps the text when an in-flight save fails", async () => {
+    const id = "blog/publish-during-failed-save.md";
     await clearUnsyncedChange(id);
     const remote = makeDoc({ id });
     let finishSave!: (response: Response) => void;
@@ -170,7 +235,7 @@ describe("saving around other work", () => {
     const { client, patchCalls, publicationCheckCalls } = createFakeClient(
       () => slowSave,
       ...(Array.from({ length: 9 }) as undefined[]),
-      () => expect.unreachable("the check must not run before the save ends"),
+      () => expect.unreachable("the check must not run when the save fails"),
     );
     const { view, host } = await mountEditor({
       articleId: id,
@@ -178,22 +243,25 @@ describe("saving around other work", () => {
       remote,
       client,
       hasDraft: true,
-      syncTimings: NO_AUTO_SAVE,
+      syncTimings: { ...NO_AUTO_SAVE, backoffInitialMs: 60_000, backoffMaxMs: 60_000 },
     });
     const publish = [...host.querySelectorAll("button")].find((b) => b.textContent === "公開");
 
-    await typeAtEnd(view, "送信中");
+    await typeAtEnd(view, "失敗する保存");
     await act(async () => {
       statusSaveButton(host)?.click();
       publish?.click();
-      await wait(60);
+      await wait(30);
+    });
+    await act(async () => {
+      finishSave(jsonErr(503, "UPSTREAM_UNAVAILABLE", "down"));
+      await wait(40);
     });
 
     expect(patchCalls).toHaveLength(1);
     expect(publicationCheckCalls).toHaveLength(0);
     expect(host.querySelector("dialog[open]")?.textContent).toContain("公開を中止しました");
-    expect((await loadUnsyncedChange(id))?.body).toBe(`${remote.body}送信中`);
-    finishSave(jsonErr(503, "UPSTREAM_UNAVAILABLE", "down"));
+    expect((await loadUnsyncedChange(id))?.body).toBe(`${remote.body}失敗する保存`);
   });
 
   it("keeps text typed just before switching articles, under the article it was typed into", async () => {
@@ -260,7 +328,7 @@ describe("leaving the article", () => {
 });
 
 describe("hiding and showing the page", () => {
-  it("writes to the device on hiding, and retries a failed save on coming back", async () => {
+  it("writes to the device and sends immediately on hiding, and retries a failed save on coming back", async () => {
     const id = "blog/hide-and-show.md";
     await clearUnsyncedChange(id);
     const remote = makeDoc({ id });
@@ -269,7 +337,7 @@ describe("hiding and showing the page", () => {
         ? jsonErr(503, "UPSTREAM_UNAVAILABLE", "down")
         : saved(input, "rev-2"),
     );
-    const { view, host } = await mountEditor({
+    const { view } = await mountEditor({
       articleId: id,
       articleType: "blog",
       remote,
@@ -281,12 +349,6 @@ describe("hiding and showing the page", () => {
     await typeAtEnd(view, "移動中");
     await setVisibility("hidden");
     expect((await loadUnsyncedChange(id))?.body).toBe(`${remote.body}移動中`);
-    expect(patchCalls).toHaveLength(0);
-
-    await act(async () => {
-      statusSaveButton(host)?.click();
-      await wait(30);
-    });
     expect(patchCalls).toHaveLength(1);
 
     await setVisibility("visible");
@@ -296,7 +358,7 @@ describe("hiding and showing the page", () => {
 });
 
 describe("what other tabs are told", () => {
-  it("announces opening, editing, going back to the saved text, saving and leaving", async () => {
+  it("announces opening, holding the lock, saving and leaving", async () => {
     const id = "blog/announcements.md";
     await clearUnsyncedChange(id);
     const remote = makeDoc({ id });
@@ -323,38 +385,105 @@ describe("what other tabs are told", () => {
     await close();
     await waitFor(() => otherTab.types().includes("closed"), "the closing announcement");
 
-    expect(otherTab.types()).toEqual([
-      "opened",
-      "local-edit",
-      "cleared",
-      "local-edit",
-      "synced",
-      "closed",
-    ]);
+    expect(otherTab.types()).toEqual(["opened", "local-edit", "synced", "closed"]);
     expect(otherTab.heard.find(({ type }) => type === "synced")?.doc).toMatchObject({
       revision: "rev-2",
       body: `${remote.body}y`,
     });
   });
 
-  it("keeps repeating that it is editing, so a live lock is not taken for a crashed tab", async () => {
+  it("keeps repeating presence every 30 seconds while holding the article lock", async () => {
     const id = "blog/heartbeat.md";
     await clearUnsyncedChange(id);
     const otherTab = listenAsOtherTab(id);
     const { client } = createFakeClient((input) => saved(input, "rev-2"));
+    try {
+      vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+      await mountEditor({
+        articleId: id,
+        articleType: "blog",
+        remote: makeDoc({ id }),
+        client,
+        syncTimings: NO_AUTO_SAVE,
+      });
+
+      otherTab.channel.postMessage({ type: "opened", tabId: "other-tab", articleId: id });
+      await act(() => vi.advanceTimersByTimeAsync(90_000));
+
+      const claims = () =>
+        otherTab.heard.filter(
+          ({ type, hasUnsynced }) => type === "presence" && hasUnsynced === true,
+        );
+      await waitFor(() => claims().length >= 3, "repeated claims");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("IME composition during auto-save", () => {
+  it("defers the 1s debounce save while composing and sends once composition ends", async () => {
+    const id = "blog/ime-defer-save.md";
+    await clearUnsyncedChange(id);
+    const remote = makeDoc({ id });
+    const { client, patchCalls } = createFakeClient((input) => saved(input, "rev-2"));
     const { view } = await mountEditor({
       articleId: id,
       articleType: "blog",
-      remote: makeDoc({ id }),
+      remote,
       client,
-      syncTimings: { ...NO_AUTO_SAVE, otherTabTimeoutMs: 60 },
+      syncTimings: {
+        ...FAST_TIMINGS,
+        remoteSaveDelayMs: 1_000,
+        remoteSaveMaxWaitMs: 10_000,
+      },
     });
 
-    otherTab.channel.postMessage({ type: "opened", tabId: "other-tab", articleId: id });
-    await typeAtEnd(view, "編集中");
+    try {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      Object.defineProperty(view, "composing", { configurable: true, get: () => true });
+      await typeAtEnd(view, "へんかん");
+      await act(() => vi.advanceTimersByTimeAsync(1_500));
+      expect(patchCalls).toHaveLength(0);
 
-    const claims = () =>
-      otherTab.heard.filter(({ type, hasUnsynced }) => type === "presence" && hasUnsynced === true);
-    await waitFor(() => claims().length >= 3, "repeated claims");
+      Object.defineProperty(view, "composing", { configurable: true, get: () => false });
+      await act(() => vi.advanceTimersByTimeAsync(150));
+      expect(patchCalls).toHaveLength(1);
+      expect(patchCalls[0]?.body).toBe(`${remote.body}へんかん`);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("still sends at the 10s max wait even while composing", async () => {
+    const id = "blog/ime-max-wait-save.md";
+    await clearUnsyncedChange(id);
+    const remote = makeDoc({ id });
+    const { client, patchCalls } = createFakeClient((input) => saved(input, "rev-2"));
+    const { view } = await mountEditor({
+      articleId: id,
+      articleType: "blog",
+      remote,
+      client,
+      syncTimings: {
+        ...FAST_TIMINGS,
+        remoteSaveDelayMs: 1_000,
+        remoteSaveMaxWaitMs: 10_000,
+      },
+    });
+
+    try {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      Object.defineProperty(view, "composing", { configurable: true, get: () => true });
+      await typeAtEnd(view, "ながいへんかん");
+      await act(() => vi.advanceTimersByTimeAsync(9_999));
+      expect(patchCalls).toHaveLength(0);
+
+      await act(() => vi.advanceTimersByTimeAsync(1));
+      expect(patchCalls).toHaveLength(1);
+      expect(patchCalls[0]?.body).toBe(`${remote.body}ながいへんかん`);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

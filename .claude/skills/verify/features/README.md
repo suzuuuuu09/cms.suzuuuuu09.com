@@ -23,7 +23,7 @@
 
 - [記事を探す](find-articles.md)：種別・検索・公開状態での絞り込み、0件の表示
 - [記事を作る](create-article.md)：新規作成ダイアログ、slug の検証
-- [編集して保存する](edit-and-save.md)：端末への保存、再開、GitHub への保存、プレビュー
+- [編集して保存する](edit-and-save.md)：端末への保存、再開、サーバーへの保存、プレビュー
 - [公開・非公開化・削除](publish.md)：公開前の検証、main への反映
 - [破棄と履歴からの復元](discard-and-history.md)：下書きの破棄、版の表示と復元
 - [記事情報パネル](article-info.md)：Frontmatter、アウトライン、バックリンク、画像の一覧

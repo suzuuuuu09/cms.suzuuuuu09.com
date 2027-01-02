@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted（2026-12-21に末尾へゼロ幅スペースの削除を追記。整形の件数表示は [ADR-100](100-quiet-single-screen-editor.md) Decision 6 で廃止）
+Accepted（2026-12-21に末尾へゼロ幅スペースの削除を追記。整形の件数表示は [ADR-100](100-quiet-single-screen-editor.md) Decision 6 で廃止。本文にあるGitHubへの下書きの保存・同期は、[ADR-124](124-drafts-in-d1.md) でD1への保存に変更）
 
 ## Date
 

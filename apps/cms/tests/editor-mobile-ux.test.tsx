@@ -203,7 +203,7 @@ describe("editor top bar on a narrow screen (ADR-086 Decision 6)", () => {
     const { host, statusSlot, menuSlot } = await mountPublishedEditor("blog/mobile-ux-pc-row.md");
 
     const status = statusSlot.querySelector('[role="status"]');
-    expect(status?.textContent).toContain("GitHub と一致");
+    expect(status?.textContent ?? "").toMatch(/^保存済み/);
     expect(buttonByText(host, "保存")).toBeUndefined();
 
     const details = menuSlot.querySelector("details");
@@ -244,7 +244,7 @@ describe("editor top bar on a narrow screen (ADR-086 Decision 6)", () => {
     expect(buttonByText(host, "保存")).toBeUndefined();
 
     const badges = Array.from(statusSlot.querySelectorAll('[role="status"]')).filter((element) =>
-      element.textContent?.includes("GitHub と一致"),
+      (element.textContent ?? "").startsWith("保存済み"),
     );
     expect(badges).toHaveLength(1);
     const badge = badges[0];
@@ -256,9 +256,9 @@ describe("editor top bar on a narrow screen (ADR-086 Decision 6)", () => {
     expect(
       forms.some(
         (span) =>
-          span.textContent === "一致" &&
+          span.textContent === "保存済み" &&
           span.className.includes("lg:hidden") &&
-          span.getAttribute("title")?.includes("GitHub と一致"),
+          span.getAttribute("title") === "保存済み",
       ),
     ).toBe(true);
     expect(
@@ -266,17 +266,17 @@ describe("editor top bar on a narrow screen (ADR-086 Decision 6)", () => {
         (span) =>
           span.className.includes("hidden") &&
           span.className.includes("lg:inline") &&
-          span.textContent?.includes("GitHub と一致"),
+          span.textContent === "保存済み",
       ),
     ).toBe(true);
     expect(
-      forms.some(
-        (span) => span.className.includes("sr-only") && span.textContent?.includes("GitHub と一致"),
-      ),
+      forms.some((span) => span.className.includes("sr-only") && span.textContent === "保存済み"),
     ).toBe(true);
 
-    expect(badge?.className).toContain("rounded-full");
-    expect(statusSlot.querySelector("button")).toBeNull();
+    const statusButton = statusSlot.querySelector("button");
+    expect(statusButton).not.toBeNull();
+    expect(statusButton?.className).toContain("rounded-full");
+    expect(statusButton?.querySelector("svg")).toBeNull();
     const dot = forms.find((span) => span.className.includes("bg-success"));
     expect(dot?.closest("[aria-hidden='true']")).not.toBeNull();
     expect(dot?.parentElement?.className).toContain("h-2");
@@ -286,37 +286,51 @@ describe("editor top bar on a narrow screen (ADR-086 Decision 6)", () => {
 });
 
 describe("phone header slots (ADR-090 Decisions 1-3)", () => {
-  it("status is a save button only while an unsynced change can be pushed, and pressing it saves", async () => {
+  it("status is always a save button while editable, shows the arrow only when waiting unsynced, and pressing it saves", async () => {
     const id = "blog/mobile-ux-phone-status.md";
     await clearUnsyncedChange(id).catch(() => {});
     const slots = createHeaderSlots();
-    const { client, patchCalls } = createFakeClient(async (input) =>
-      jsonOk(
+    let shouldFail = false;
+    const { client, patchCalls } = createFakeClient(async (input) => {
+      if (shouldFail) {
+        shouldFail = false;
+        return jsonErr(503, "UPSTREAM_UNAVAILABLE", "down");
+      }
+      return jsonOk(
         makeDoc({
           id,
           body: String(input.body),
           frontmatterRaw: String(input.frontmatterRaw),
           revision: "rev-2",
         }),
-      ),
-    );
+      );
+    });
     const { host, view } = await mountEditor({
       articleId: id,
       articleType: "blog",
       remote: makeDoc({ id, body: "# 見出し\n\n本文\n", revision: "rev-1" }),
       client,
-      syncTimings: { ...FAST_TIMINGS, remoteSaveDelayMs: 5_000, remoteSaveMaxWaitMs: 10_000 },
+      syncTimings: {
+        ...FAST_TIMINGS,
+        remoteSaveDelayMs: 5_000,
+        remoteSaveMaxWaitMs: 10_000,
+        backoffInitialMs: 60_000,
+        backoffMaxMs: 60_000,
+      },
       statusSlot: slots.statusSlot,
       menuSlot: slots.menuSlot,
     });
 
     await waitFor(
-      () => slots.statusSlot.textContent?.includes("GitHub と一致") ?? false,
+      () => (slots.statusSlot.textContent ?? "").startsWith("保存済み"),
       "synced status in the header slot",
     );
-    expect(statusSaveButton(slots.statusSlot)).toBeUndefined();
-    expect(slots.statusSlot.querySelector('[role="status"]')?.textContent).toContain(
-      "GitHub と一致",
+    const syncedButton = statusSaveButton(slots.statusSlot);
+    expect(syncedButton).toBeDefined();
+    expect(syncedButton?.getAttribute("aria-label")).toBe("今すぐ保存（状態：保存済み）");
+    expect(syncedButton?.querySelector("svg")).toBeNull();
+    expect(slots.statusSlot.querySelector('[role="status"]')?.textContent ?? "").toMatch(
+      /^保存済み/,
     );
     expect(buttonByText(host, "保存")).toBeUndefined();
     expect(host.querySelector("summary")).toBeNull();
@@ -325,17 +339,28 @@ describe("phone header slots (ADR-090 Decisions 1-3)", () => {
     await waitFor(
       () =>
         statusSaveButton(slots.statusSlot)?.getAttribute("aria-label") ===
-        "今すぐ GitHub に保存（状態：端末に保存済み・GitHub 待ち）",
-      "save status button",
+        "今すぐ保存（状態：保存中…）",
+      "saving status button",
     );
-    const button = statusSaveButton(slots.statusSlot);
-    expect(button?.querySelector("svg")).not.toBeNull();
-    expect(button?.closest('[role="status"]')).not.toBeNull();
-    expect(button?.hasAttribute("role")).toBe(false);
+    const autoButton = statusSaveButton(slots.statusSlot);
+    expect(autoButton?.querySelector("svg")).toBeNull();
+    expect(autoButton?.closest('[role="status"]')).not.toBeNull();
+    expect(autoButton?.hasAttribute("role")).toBe(false);
 
-    await clickButton(button);
-    await waitFor(() => patchCalls.length === 1, "manual save from the status button");
-    expect(patchCalls[0]?.body).toContain("追記");
+    shouldFail = true;
+    await clickButton(autoButton);
+    await waitFor(
+      () =>
+        statusSaveButton(slots.statusSlot)?.getAttribute("aria-label") ===
+        "今すぐ保存（状態：端末に保存済み・サーバー待ち）",
+      "waiting save status button",
+    );
+    const waitingButton = statusSaveButton(slots.statusSlot);
+    expect(waitingButton?.querySelector("svg")).not.toBeNull();
+
+    await clickButton(waitingButton);
+    await waitFor(() => patchCalls.length === 2, "manual save from the status button");
+    expect(patchCalls[1]?.body).toContain("追記");
   });
 
   it("shows only the loading text until the header slots exist, then fills them", async () => {
@@ -365,7 +390,7 @@ describe("phone header slots (ADR-090 Decisions 1-3)", () => {
     await act(async () => render(slots));
 
     await waitFor(
-      () => slots.statusSlot.textContent?.includes("GitHub と一致") ?? false,
+      () => (slots.statusSlot.textContent ?? "").startsWith("保存済み"),
       "status in the late header slot",
     );
     expect(slots.menuSlot.querySelector("summary")).not.toBeNull();
@@ -494,7 +519,7 @@ describe("phone header slots (ADR-090 Decisions 1-3)", () => {
     );
 
     const header = host.querySelector("header");
-    expect(header?.querySelector('[role="status"]')?.textContent).toContain("GitHub と一致");
+    expect(header?.querySelector('[role="status"]')?.textContent ?? "").toMatch(/^保存済み/);
     expect(header?.querySelector('summary[aria-label="その他の操作"]')).not.toBeNull();
     expect(
       [...(header?.querySelectorAll("button") ?? [])].some(

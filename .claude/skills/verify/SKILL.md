@@ -47,7 +47,7 @@ $V browser set viewport 1280 900                                        # PC 幅
 $V browser open 'http://localhost:5199/edit?id=blog/phase0-hello-world.md'
 $V browser wait 2500
 $V browser snapshot -i -s main                                          # ラベルと @ref を調べる
-$V browser find role button click --name "今すぐ GitHub に保存"            # 未同期の変更があるときだけ出る
+$V browser find role button click --name "今すぐ保存"                      # 状態の表示が兼ねる。整形もする
 $V browser eval 'document.querySelector("main [role=status]").innerText' # 同期状態
 ```
 

@@ -41,6 +41,7 @@ import {
 } from "@/lib/api-error-display";
 import { listAllArticles } from "@/lib/list-all-articles";
 import { requestRestore } from "@/lib/restore-version";
+import { sendUnsentArticle } from "@/lib/send-unsent";
 import { useQuietChrome } from "@/lib/use-quiet-chrome";
 import {
   ApiResponseError,
@@ -195,6 +196,10 @@ export default function EditPage({
   const knownRevisionRef = useRef<string | null>(null);
   const lastSyncStateRef = useRef<ArticleSyncState | null>(null);
   const skipNextLoadIdRef = useRef<string | null>(null);
+  const savedCountRef = useRef(0);
+  const listGenerationRef = useRef(0);
+  const pendingInitialListIdsRef = useRef<Set<string> | null>(null);
+  const flushingUnsentRef = useRef(false);
 
   const pollTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const pollStoppedRef = useRef(false);
@@ -286,12 +291,22 @@ export default function EditPage({
 
   const fetchArticleDocument = useCallback(
     async (activeClient: CmsRpcClient, id: string, options: { fromPoll?: boolean } = {}) => {
+      const savedBefore = savedCountRef.current;
       const res = await activeClient.api.articles.item.$get({ query: { id } });
       if (activeArticleIdRef.current !== id) {
         return;
       }
+      if (savedCountRef.current !== savedBefore) {
+        return fetchArticleDocument(activeClient, id, options);
+      }
       if (!res.ok) {
         const parsed = await parseApiErrorResponse(res);
+        if (activeArticleIdRef.current !== id) {
+          return;
+        }
+        if (savedCountRef.current !== savedBefore) {
+          return fetchArticleDocument(activeClient, id, options);
+        }
         if (parsed.status === 404 || parsed.code === "NOT_FOUND") {
           if (openArticleRef.current.status === "ready" && openArticleRef.current.id === id) {
             setOpenArticle({ ...openArticleRef.current, remoteMissing: true });
@@ -341,6 +356,9 @@ export default function EditPage({
       if (activeArticleIdRef.current !== id) {
         return;
       }
+      if (savedCountRef.current !== savedBefore) {
+        return fetchArticleDocument(activeClient, id, options);
+      }
       knownRevisionRef.current = doc.revision;
       setOpenArticle({
         status: "ready",
@@ -372,30 +390,52 @@ export default function EditPage({
     pollFailuresRef.current = 0;
     updatePollNotice(null);
 
-    setListLoading(true);
-    void listAllArticles(client)
-      .then((items) => {
-        if (!cancelled) {
-          setListError(null);
-          setArticles(items);
+    const loadInitialList = async () => {
+      const generation = listGenerationRef.current;
+      const savedIds = new Set<string>();
+      pendingInitialListIdsRef.current = savedIds;
+      try {
+        const items = await listAllArticles(client);
+        if (cancelled || listGenerationRef.current !== generation) {
+          return;
         }
-      })
-      .catch((error: unknown) => {
-        if (!cancelled) {
+        setListError(null);
+        setArticles((previous) => {
+          let merged = items;
+          for (const id of savedIds) {
+            const current = previous.find((item) => item.id === id);
+            if (current) {
+              merged = upsertListItem(merged, current);
+            }
+          }
+          return merged;
+        });
+      } catch (error: unknown) {
+        if (!cancelled && listGenerationRef.current === generation) {
           setListError(describeThrownErrorParts(error));
         }
-      })
-      .finally(() => {
-        if (!cancelled) {
-          setListLoading(false);
+      } finally {
+        if (pendingInitialListIdsRef.current === savedIds) {
+          pendingInitialListIdsRef.current = null;
         }
-      });
+      }
+    };
+    setListLoading(true);
+    void loadInitialList().finally(() => {
+      if (!cancelled) {
+        setListLoading(false);
+      }
+    });
 
+    const syncStateBefore = savedCountRef.current;
     void client.api.articles["sync-state"]
       .$get()
       .then(async (res) => {
-        if (res.ok && !cancelled) {
-          lastSyncStateRef.current = (await res.json()).data;
+        if (res.ok && !cancelled && savedCountRef.current === syncStateBefore) {
+          const state = (await res.json()).data;
+          if (!cancelled && savedCountRef.current === syncStateBefore) {
+            lastSyncStateRef.current = state;
+          }
         }
       })
       .catch(() => {});
@@ -496,8 +536,13 @@ export default function EditPage({
       pollInFlight = true;
 
       try {
+        const savedBefore = savedCountRef.current;
         const res = await client.api.articles["sync-state"].$get();
         if (disposed || pollStoppedRef.current) {
+          return;
+        }
+        if (savedCountRef.current !== savedBefore) {
+          schedulePoll(pollIntervalMs);
           return;
         }
         if (!res.ok) {
@@ -506,6 +551,13 @@ export default function EditPage({
         }
 
         const nextState = (await res.json()).data;
+        if (disposed || pollStoppedRef.current) {
+          return;
+        }
+        if (savedCountRef.current !== savedBefore) {
+          schedulePoll(pollIntervalMs);
+          return;
+        }
         const prevState = lastSyncStateRef.current;
         const openId = activeArticleIdRef.current;
         // Its own request may still answer with older text than a refetch
@@ -522,6 +574,12 @@ export default function EditPage({
           if (disposed) {
             return;
           }
+          if (savedCountRef.current !== savedBefore) {
+            schedulePoll(pollIntervalMs);
+            return;
+          }
+          listGenerationRef.current += 1;
+          setListLoading(false);
           setListError(null);
           setArticles(nextArticles);
 
@@ -544,6 +602,10 @@ export default function EditPage({
           }
         }
 
+        if (savedCountRef.current !== savedBefore) {
+          schedulePoll(pollIntervalMs);
+          return;
+        }
         lastSyncStateRef.current = nextState;
         pollFailuresRef.current = 0;
         if (pollNoticeRef.current?.kind === "unavailable") {
@@ -630,7 +692,53 @@ export default function EditPage({
     });
   }, []);
 
+  useEffect(() => {
+    if (!client) {
+      return;
+    }
+    let cancelled = false;
+    const flushUnsent = async () => {
+      if (flushingUnsentRef.current || cancelled) {
+        return;
+      }
+      flushingUnsentRef.current = true;
+      try {
+        const ids = await listUnsyncedArticleIds();
+        for (const id of ids) {
+          if (cancelled) {
+            return;
+          }
+          if (id === activeArticleIdRef.current) {
+            continue;
+          }
+          const savedDoc = await sendUnsentArticle(client, id);
+          if (savedDoc && !cancelled) {
+            savedCountRef.current += 1;
+            pendingInitialListIdsRef.current?.add(savedDoc.id);
+            setArticles((previous) => upsertListItem(previous, toListItem(savedDoc)));
+            handleUnsyncedChange(id, false);
+          }
+        }
+      } catch {
+      } finally {
+        flushingUnsentRef.current = false;
+      }
+    };
+
+    void flushUnsent();
+    const onOnline = () => {
+      void flushUnsent();
+    };
+    window.addEventListener("online", onOnline);
+    return () => {
+      cancelled = true;
+      window.removeEventListener("online", onOnline);
+    };
+  }, [client, handleUnsyncedChange]);
+
   const applySyncedDocument = useCallback((doc: ArticleDocument, forceReady = false) => {
+    savedCountRef.current += 1;
+    pendingInitialListIdsRef.current?.add(doc.id);
     knownRevisionRef.current = doc.revision;
     if (lastSyncStateRef.current && doc.hasDraft) {
       lastSyncStateRef.current = {
@@ -692,6 +800,8 @@ export default function EditPage({
     }
     try {
       const items = await listAllArticles(client);
+      listGenerationRef.current += 1;
+      setListLoading(false);
       setListError(null);
       setArticles(items);
     } catch (error: unknown) {

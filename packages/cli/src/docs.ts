@@ -268,7 +268,9 @@ The exit code is 0 even when a check fails, so read \`ok\`.
 - \`INPUT_UNREADABLE\`: the body or image file could not be read. Check the file location and, for a body, that it is UTF-8.
 - \`FILTER_UNSUPPORTED\`: the server does not support \`--has-draft\` yet. Retry after the CMS is deployed.
 - \`OUTPUT_UNWRITABLE\`: the body could not be written to \`--output\`. An existing file is never overwritten; give a new file name in a writable directory.
-- \`BUN_REQUIRED\` / \`IMAGE_UNREADABLE\` / \`SETTINGS_UNSUPPORTED\` / \`PAYLOAD_TOO_LARGE\`: image upload errors. See \`cms docs show image\`.
+- \`UPSTREAM_UNAVAILABLE\` (503): the draft storage or GitHub is unavailable, or the article is still being published or deleted. Wait a few minutes, get the article again, then redo the write if it was not saved.
+- \`PAYLOAD_TOO_LARGE\`: from \`article create\` or \`article update\`, the server rejected the article because it exceeds 500 KB (500,000 UTF-8 bytes, Frontmatter and body together), the limit when drafts are stored in D1, as in production; shorten or split it. From \`image upload\`, the image is too large. See \`cms docs show image\`.
+- \`BUN_REQUIRED\` / \`IMAGE_UNREADABLE\` / \`SETTINGS_UNSUPPORTED\`: image upload errors. See \`cms docs show image\`.
 - \`TEXTLINT_UNAVAILABLE\` / \`TEXTLINT_FAILED\`: the textlint worker for linting was not found, or linting failed. Rerun \`pnpm --filter @cms/cli install:local\`. See \`cms docs show article\`.
 - \`NETWORK_ERROR\` / \`TIMEOUT\`: check the connection, and that \`CMS_API_URL\` is correct.
 - \`UNEXPECTED_RESPONSE\`: the API response was malformed. For a write, the result may be unknown (saved or not). See "Retries and checking results" below.
@@ -302,7 +304,7 @@ This constraint alone does not fully prevent prompt injection. Follow it togethe
 
 With CLI permission you can read, create, and update drafts, and upload private assets. Publishing and unpublishing, deleting articles, renaming files, viewing and restoring history, and discarding drafts are limited to Web UI permission, and the API side also rejects them (\`FORBIDDEN_FOR_CLI\`).
 
-Do not try to change the published state through a generic Frontmatter update, or bypass CLI permissions by operating GitHub or R2 directly. If asked for such an operation, direct the user to the Web UI.
+Do not try to change the published state through a generic Frontmatter update, or bypass CLI permissions by operating GitHub, D1 (where drafts are stored), or R2 directly. If asked for such an operation, direct the user to the Web UI.
 
 ## Do not send private content outside
 

@@ -1,5 +1,14 @@
 import { createStore, del, get, keys, set, type UseStore } from "idb-keyval";
 
+export const SAVE_TIMEOUT_MS = 30_000;
+
+export interface SendingSnapshot {
+  body: string;
+  frontmatterRaw: string;
+  revision: string;
+  autosave?: true;
+}
+
 export interface UnsyncedChange {
   articleId: string;
   body: string;
@@ -10,6 +19,8 @@ export interface UnsyncedChange {
   baseBody?: string;
   baseFrontmatterRaw?: string;
   updatedAt: string;
+  sending?: SendingSnapshot;
+  autosave?: true;
 }
 
 export interface ArticleContent {
@@ -27,6 +38,8 @@ export interface ResumedArticle extends ArticleContent {
   baseFrontmatterRaw?: string;
   hasUnsyncedChange: boolean;
   remoteChangedSinceEdit: boolean;
+  sending?: SendingSnapshot;
+  autosave?: true;
 }
 
 let store: UseStore | undefined;
@@ -54,8 +67,10 @@ export async function recordEdit(
   remote: RemoteArticle,
   baseRevision: string,
   baseContent?: ArticleContent,
+  sending?: SendingSnapshot,
+  autosave?: boolean,
 ): Promise<void> {
-  if (!differsFromRemote(content, remote)) {
+  if (!differsFromRemote(content, remote) && !sending) {
     await del(articleId, unsyncedStore());
     return;
   }
@@ -73,12 +88,25 @@ export async function recordEdit(
     baseRevision,
     ...(base ? { baseBody: base.body, baseFrontmatterRaw: base.frontmatterRaw } : {}),
     updatedAt: new Date().toISOString(),
+    ...(sending ? { sending } : {}),
+    ...(autosave ? { autosave: true as const } : {}),
   };
   await set(articleId, change, unsyncedStore());
 }
 
 export function differsFromRemote(content: ArticleContent, remote: ArticleContent): boolean {
   return content.body !== remote.body || content.frontmatterRaw !== remote.frontmatterRaw;
+}
+
+export function stripSendingAutosave(snapshot: SendingSnapshot): SendingSnapshot {
+  if (!snapshot.autosave) {
+    return snapshot;
+  }
+  return {
+    body: snapshot.body,
+    frontmatterRaw: snapshot.frontmatterRaw,
+    revision: snapshot.revision,
+  };
 }
 
 export function resumeArticle(remote: RemoteArticle, local?: UnsyncedChange): ResumedArticle {
@@ -107,6 +135,24 @@ export function resumeArticle(remote: RemoteArticle, local?: UnsyncedChange): Re
     };
   }
 
+  if (local.sending && !differsFromRemote(local.sending, remote)) {
+    return {
+      body: local.body,
+      frontmatterRaw,
+      baseRevision: remote.revision,
+      baseBody: remote.body,
+      baseFrontmatterRaw: remote.frontmatterRaw,
+      hasUnsyncedChange: true,
+      remoteChangedSinceEdit: false,
+      ...(local.autosave === true ? { autosave: true as const } : {}),
+    };
+  }
+
+  const sendingToRetry =
+    local.sending && remote.revision === local.sending.revision ? local.sending : undefined;
+  const unknownSending = local.sending !== undefined && !sendingToRetry;
+  const autosave = local.autosave === true && (!unknownSending || local.sending?.autosave === true);
+
   return {
     body: local.body,
     frontmatterRaw,
@@ -117,5 +163,7 @@ export function resumeArticle(remote: RemoteArticle, local?: UnsyncedChange): Re
       : {}),
     hasUnsyncedChange: true,
     remoteChangedSinceEdit: local.baseRevision !== remote.revision,
+    ...(sendingToRetry ? { sending: sendingToRetry } : {}),
+    ...(autosave ? { autosave: true as const } : {}),
   };
 }

@@ -7,6 +7,7 @@ import {
   cleanups,
   createFakeClient,
   FAST_TIMINGS,
+  holdArticleLock,
   jsonOk,
   makeDoc,
   mountEditor,
@@ -77,10 +78,19 @@ function makeFakeOffscreenCanvas(convertToBlob?: () => Promise<Blob>) {
 const FakeOffscreenCanvas = makeFakeOffscreenCanvas();
 
 afterEach(async () => {
+  Object.defineProperty(document, "visibilityState", { configurable: true, value: "visible" });
   await wait(0);
   vi.unstubAllGlobals();
   FakeXhr.instances = [];
 });
+
+async function setVisibility(state: "visible" | "hidden") {
+  Object.defineProperty(document, "visibilityState", { configurable: true, value: state });
+  await act(async () => {
+    document.dispatchEvent(new Event("visibilitychange"));
+    await wait(20);
+  });
+}
 
 interface StubImagePlatformOptions {
   createImageBitmap?: () => Promise<{ width: number; height: number; close(): void }>;
@@ -542,5 +552,142 @@ describe("editor image upload (ADR-070)", () => {
         (button) => button.textContent === "本文に挿入",
       ),
     ).toBe(false);
+  });
+
+  it("keeps the article lock during upload when hidden and inserts once on return", async () => {
+    const id = "blog/image-hidden-lock.md";
+    const { view, host } = await mountWithFakeUpload(id);
+
+    await act(async () => {
+      pastePng(view, "hidden.png");
+    });
+    const xhr = await waitForXhr(0);
+
+    await setVisibility("hidden");
+    await expect(holdArticleLock(id)).rejects.toThrow("article lock already held");
+
+    await act(async () => {
+      xhr.respond(201, { data: { key: "assets/hidden-1.webp" } });
+    });
+    await waitFor(
+      () => jobRow(host, "hidden.png").textContent?.includes("完了（本文に挿入済み）") ?? false,
+      "upload inserted while hidden with lock held",
+    );
+
+    await setVisibility("visible");
+    expect(view.state.doc.toString().match(/!\[\[hidden-1\.webp\]\]/g)).toHaveLength(1);
+  });
+
+  it("releases the article lock once an un-inserted upload finishes while hidden", async () => {
+    const id = "blog/image-hidden-release.md";
+    stubImagePlatform();
+    await clearUnsyncedChange(id);
+    const body = "# 見出し\n\n```\ncode\n```\n";
+    const remote = makeDoc({ id, body });
+    const { client } = createFakeClient(async (input) =>
+      jsonOk(makeDoc({ id, body: String(input.body), revision: "rev-2" })),
+    );
+    const { view, host } = await mountEditor({
+      articleId: id,
+      articleType: "blog",
+      remote,
+      client,
+      syncTimings: FAST_TIMINGS,
+    });
+    await act(async () => {
+      view.dispatch({ selection: { anchor: 13 } });
+      pastePng(view, "hidden-code.png");
+    });
+    const xhr = await waitForXhr(0);
+
+    await setVisibility("hidden");
+    await expect(holdArticleLock(id)).rejects.toThrow("article lock already held");
+
+    await act(async () => {
+      xhr.respond(201, { data: { key: "assets/hidden-code.webp" } });
+    });
+    await waitFor(
+      () =>
+        jobRow(host, "hidden-code.png").textContent?.includes("コードブロックの中のため") ?? false,
+      "code block failure row",
+    );
+
+    let release: (() => void) | null = null;
+    await waitFor(() => release !== null, "lock released after upload finishes while hidden", {
+      tick: async () => {
+        try {
+          release = await holdArticleLock(id);
+        } catch {
+          await act(() => wait(10));
+        }
+      },
+    });
+    (release as (() => void) | null)?.();
+  });
+
+  it("accepts a paste during lock re-acquisition and inserts once editable", async () => {
+    const id = "blog/image-reacquire-paste.md";
+    stubImagePlatform();
+    await clearUnsyncedChange(id);
+    const remote = makeDoc({ id });
+    const { client } = createFakeClient(async (input) =>
+      jsonOk(makeDoc({ id, body: String(input.body), revision: "rev-2" })),
+    );
+    const { view, host } = await mountEditor({
+      articleId: id,
+      articleType: "blog",
+      remote,
+      client,
+      syncTimings: FAST_TIMINGS,
+    });
+
+    // Release lock by going hidden while clean.
+    await setVisibility("hidden");
+    let otherRelease: (() => void) | null = null;
+    await waitFor(() => otherRelease !== null, "lock released while hidden", {
+      tick: async () => {
+        try {
+          otherRelease = await holdArticleLock(id);
+        } catch {
+          await act(() => wait(10));
+        }
+      },
+    });
+
+    // Return visible while another tab still holds the lock (re-acquisition pending).
+    await setVisibility("visible");
+    await act(async () => {
+      view.dispatch({ selection: { anchor: 9 } });
+      pastePng(view, "reacquire.png");
+    });
+    const xhr = await waitForXhr(0);
+    await act(async () => {
+      xhr.respond(201, { data: { key: "assets/reacquire-1.webp" } });
+    });
+    await waitFor(
+      () => jobRow(host, "reacquire.png").textContent?.includes("完了（") ?? false,
+      "upload done while still awaiting lock",
+    );
+    const rowWhileLocked = jobRow(host, "reacquire.png");
+    expect(rowWhileLocked.textContent).toContain("いまこのタブでは編集できないため");
+    expect(rowWhileLocked.textContent).not.toContain("コードブロックの中のため");
+    expect(rowWhileLocked.textContent).not.toContain("本文に挿入済み");
+    expect(
+      [...rowWhileLocked.querySelectorAll("button")].some(
+        (button) => button.textContent === "本文に挿入",
+      ),
+    ).toBe(true);
+    expect(view.state.doc.toString()).not.toContain("reacquire-1.webp");
+
+    // Releasing the other tab's lock lets this tab re-acquire and auto-insert once.
+    await act(async () => {
+      otherRelease?.();
+    });
+    await waitFor(
+      () => view.state.doc.toString().includes("![[reacquire-1.webp]]"),
+      "auto-inserted after lock re-acquired",
+    );
+    expect(view.state.doc.toString().match(/!\[\[reacquire-1\.webp\]\]/g)).toHaveLength(1);
+    expect(jobRow(host, "reacquire.png").textContent).toContain("完了（本文に挿入済み）");
   });
 });

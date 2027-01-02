@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Accepted（下書きと履歴の正本は [ADR-124](124-drafts-in-d1.md) でGitHubの下書きブランチと履歴refからD1に変更。画像の参照は、`main` とD1のすべての下書きから集める）
 
 ## Date
 

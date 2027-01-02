@@ -154,6 +154,10 @@ export class FakeGitHub implements GitHubGateway {
     });
   }
 
+  async readTextFile(commitOid: string, path: string): Promise<string | null> {
+    return this.commit(commitOid).files.get(path) ?? null;
+  }
+
   // Oldest first: the opposite of what the store needs, so it cannot rely on
   // REST's date order matching parentage (ADR-061).
   async listCommits(headOid: string, page: number): Promise<CommitInfo[]> {

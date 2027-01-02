@@ -50,7 +50,10 @@ describe("CJK spacing on manual save (ADR-075)", () => {
     expect(handle.getMarkdown()).toBe("日本語 API\n");
     expect(host.textContent).not.toContain("整形");
 
-    expect(statusSaveButton(host)).toBeUndefined();
+    expect(statusSaveButton(host)?.querySelector("svg")).toBeNull();
+    expect(statusSaveButton(host)?.getAttribute("aria-label")).toMatch(
+      /^今すぐ保存（状態：保存済み(?:（\d{2}:\d{2}）)?）$/,
+    );
     await act(() => wait(20));
     expect(host.textContent).not.toContain("整形");
     expect(patchCalls).toHaveLength(1);
