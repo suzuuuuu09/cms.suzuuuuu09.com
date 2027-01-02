@@ -1,5 +1,5 @@
 import { generateKeyPairSync } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { convertV4MiniflareOptions, Miniflare, Response as WorkerResponse } from "miniflare";
@@ -24,6 +24,11 @@ const EMPTY_BUCKET = {
   },
   errors: null,
 };
+
+const SCHEMA_STATEMENTS = readFileSync(resolve(import.meta.dirname, "../sql/d1-schema.sql"), "utf8")
+  .split(";")
+  .map((statement) => statement.trim())
+  .filter((statement) => statement.length > 0);
 
 const GITHUB_ENV = {
   GITHUB_APP_ID: "12345",
@@ -103,7 +108,9 @@ function encodeWriteBody(write: R2Write): string {
 async function startObservedWorker(
   bindings: Record<string, string> = CREDENTIALS,
   usageStatus = 200,
+  options: { withD1?: boolean; applySchema?: boolean } = {},
 ) {
+  const { withD1 = true, applySchema = withD1 } = options;
   await worker?.dispose();
   let outboundCalls = 0;
   const started = new Miniflare(
@@ -114,6 +121,7 @@ async function startObservedWorker(
       bindings,
       durableObjects: { COORDINATOR: { className: "TestWriteCoordinator", useSQLite: true } },
       r2Buckets: ["DRAFT_ASSETS", "PUBLIC_ASSETS"],
+      ...(withD1 ? { d1Databases: { DRAFTS_DB: "drafts-test" } } : {}),
       resourcePersistencePath: storageDir,
       outboundService: async (request) => {
         outboundCalls += 1;
@@ -125,6 +133,16 @@ async function startObservedWorker(
     }),
   );
   worker = started;
+
+  if (withD1 && applySchema) {
+    const db = await started.getD1Database("DRAFTS_DB");
+    const existing = await db
+      .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'store_state'")
+      .first();
+    if (!existing) {
+      await db.batch(SCHEMA_STATEMENTS.map((sql) => db.prepare(sql)));
+    }
+  }
 
   return {
     send: async (write: R2Write) =>
@@ -139,6 +157,7 @@ async function startObservedWorker(
         | { action: "beginSweep"; limit: number }
         | { action: "finishSweep"; results: SweepResult[] }
         | { action: "nextSweepAt" }
+        | { action: "countFinishedSweeps" }
         | { action: "sweepSoon" }
         | { action: "markUnusedSince"; key: string; unusedSince: number },
     ): Promise<T> => {
@@ -149,6 +168,7 @@ async function startObservedWorker(
       return (await response.json()) as T;
     },
     publicBucket: () => started.getR2Bucket("PUBLIC_ASSETS"),
+    draftsDb: () => started.getD1Database("DRAFTS_DB"),
     outboundCalls: () => outboundCalls,
   };
 }
@@ -270,10 +290,11 @@ describe("the daily public copy sweep on workerd (ADR-110)", () => {
   async function waitForSweep(client: Client) {
     await vi.waitFor(
       async () => {
-        expect(await nextSweepAt(client)).toBe(nextPublicCopySweepAt(Date.now()));
+        expect(await client.publicCopies<number>({ action: "countFinishedSweeps" })).toBe(1);
       },
       { timeout: 5000, interval: 50 },
     );
+    expect(await nextSweepAt(client)).toBe(nextPublicCopySweepAt(Date.now()));
   }
 
   async function trackUnusedCopy(client: Client) {
@@ -309,12 +330,86 @@ describe("the daily public copy sweep on workerd (ADR-110)", () => {
     await trackUnusedCopy(before);
     await before.publicCopies({ action: "sweepSoon" });
 
-    const client = await startObservedWorker({ ...CREDENTIALS, ...GITHUB_ENV });
+    const client = await startObservedWorker({ ...CREDENTIALS, ...GITHUB_ENV }, 200, {
+      applySchema: false,
+    });
     const bucket = await client.publicBucket();
     await nextSweepAt(client);
 
     await vi.waitFor(async () => expect(await bucket.head(key)).toBeNull(), { timeout: 5000 });
     await waitForSweep(client);
+  });
+
+  it("keeps the last copy referenced only by a D1 draft when mode is d1", async () => {
+    const client = await startObservedWorker({ ...CREDENTIALS, ...GITHUB_ENV });
+    const db = await client.draftsDb();
+    await db.prepare("UPDATE store_state SET mode = 'd1' WHERE id = 1").run();
+    await db
+      .prepare(
+        `INSERT INTO drafts (article_id, revision, text, lifecycle_id, updated_at, updated_by)
+VALUES ('blog/draft.md', 'v1:d:${"a".repeat(40)}', '![[${key}]]\n', '20270102T000000Z-abc123', '2027-01-02T00:00:00.000Z', 'web')`,
+      )
+      .run();
+    const bucket = await trackUnusedCopy(client);
+
+    await client.publicCopies({ action: "sweepSoon" });
+
+    await waitForSweep(client);
+    expect(await bucket.head(key)).not.toBeNull();
+  });
+
+  it("deletes a copy that stayed unused when mode is d1", async () => {
+    const client = await startObservedWorker({ ...CREDENTIALS, ...GITHUB_ENV });
+    const db = await client.draftsDb();
+    await db.prepare("UPDATE store_state SET mode = 'd1' WHERE id = 1").run();
+    const bucket = await trackUnusedCopy(client);
+
+    await client.publicCopies({ action: "sweepSoon" });
+
+    await waitForSweep(client);
+    expect(await bucket.head(key)).toBeNull();
+  });
+
+  it("stays scheduled and deletes nothing when mode is frozen", async () => {
+    const client = await startObservedWorker({ ...CREDENTIALS, ...GITHUB_ENV });
+    const db = await client.draftsDb();
+    await db.prepare("UPDATE store_state SET mode = 'frozen' WHERE id = 1").run();
+    const bucket = await trackUnusedCopy(client);
+
+    await client.publicCopies({ action: "sweepSoon" });
+
+    await waitForSweep(client);
+    expect(await bucket.head(key)).not.toBeNull();
+  });
+
+  it("stays scheduled and deletes nothing when store_state table or row is missing", async () => {
+    const withoutTable = await startObservedWorker({ ...CREDENTIALS, ...GITHUB_ENV }, 200, {
+      applySchema: false,
+    });
+    const bucketNoTable = await trackUnusedCopy(withoutTable);
+    await withoutTable.publicCopies({ action: "sweepSoon" });
+    await waitForSweep(withoutTable);
+    expect(await bucketNoTable.head(key)).not.toBeNull();
+
+    const withoutRow = await startObservedWorker({ ...CREDENTIALS, ...GITHUB_ENV });
+    const db = await withoutRow.draftsDb();
+    await db.prepare("DELETE FROM store_state").run();
+    const bucketNoRow = await trackUnusedCopy(withoutRow);
+    await withoutRow.publicCopies({ action: "sweepSoon" });
+    await waitForSweep(withoutRow);
+    expect(await bucketNoRow.head(key)).not.toBeNull();
+  });
+
+  it("stays scheduled and deletes nothing when DRAFTS_DB binding is absent", async () => {
+    const client = await startObservedWorker({ ...CREDENTIALS, ...GITHUB_ENV }, 200, {
+      withD1: false,
+    });
+    const bucket = await trackUnusedCopy(client);
+
+    await client.publicCopies({ action: "sweepSoon" });
+
+    await waitForSweep(client);
+    expect(await bucket.head(key)).not.toBeNull();
   });
 
   it("stays scheduled and deletes nothing when a sweep fails", async () => {

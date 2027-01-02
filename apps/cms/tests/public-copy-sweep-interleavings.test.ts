@@ -1,6 +1,7 @@
 import type { CmsApiPrincipal } from "@cms/api-contract/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { createGitHubArticleHandlers } from "@/server/github/article-store";
+import { createGitHubDraftStore } from "@/server/github/draft-store";
 import { readSweepArticles } from "@/server/github/sweep-articles";
 import { PUBLIC_COPY_GRACE_MS } from "@/server/r2/public-copies";
 import { sweepPublicCopies } from "@/server/r2/public-copy-sweep";
@@ -149,7 +150,7 @@ async function playSchedule(start: Start, choices: number[], pauseMs: number) {
         beginSweep: (limit) => gate(() => tracker.store.beginSweep(limit)),
         finishSweep: (results) => gate(() => tracker.store.finishSweep(results)),
       },
-      readArticles: () => gate(() => readSweepArticles(github)),
+      readArticles: () => gate(() => readSweepArticles(github, createGitHubDraftStore(github))),
       now,
     });
   await sweep.run(() => {

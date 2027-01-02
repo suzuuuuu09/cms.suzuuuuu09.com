@@ -667,6 +667,9 @@ export function createArticleHandlers(
         });
         assertPublishable(preparation);
 
+        const text = joinArticleFile(preparation.frontmatterRaw, current.body);
+        drafts.assertArticleSize(text);
+
         const { assertStillProtected } = await copyPublicationAssets(
           referencedAssetKeys({
             id: input.id,
@@ -675,7 +678,6 @@ export function createArticleHandlers(
           }),
         );
 
-        const text = joinArticleFile(preparation.frontmatterRaw, current.body);
         const publishOid = await drafts.publish({
           id: input.id,
           mainOid,
@@ -802,6 +804,7 @@ export function createArticleHandlers(
         const commitOid = await drafts.deleteFromMain({
           id: input.id,
           mainOid,
+          mainText: article.main.text,
           draft: article.draft?.record,
           subject: `content(${article.main.doc.type}): delete ${article.main.doc.slug}`,
           actor: principal.actor,

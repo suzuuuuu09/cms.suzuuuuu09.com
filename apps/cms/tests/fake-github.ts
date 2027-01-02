@@ -186,7 +186,10 @@ export class FakeGitHub implements GitHubGateway {
     return this.workflowRunsHidden ? null : [...this.workflowRuns];
   }
 
-  async updateRefs(updates: RefUpdate[]) {
+  async updateRefs(updates: RefUpdate[], beforeSend?: () => Promise<void>) {
+    if (beforeSend) {
+      await beforeSend();
+    }
     const fault = this.faults.shift();
     if (fault === "refuse") {
       throw new GitHubError("rejected", "refused");
@@ -213,5 +216,14 @@ export class FakeGitHub implements GitHubGateway {
     if (fault === "lose-response") {
       throw new GitHubError("unavailable", "connection reset");
     }
+  }
+
+  async containsCommit(headOid: string, commitOid: string): Promise<boolean> {
+    for (let oid: string | null = headOid; oid !== null; oid = this.parentOf(oid)) {
+      if (oid === commitOid) {
+        return true;
+      }
+    }
+    return false;
   }
 }

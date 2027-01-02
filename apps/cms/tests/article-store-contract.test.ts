@@ -29,7 +29,7 @@ const d1 = useTestD1();
 function createHandlers(
   kind: "github" | "d1",
   files: Record<string, string> = { [PUBLISHED_ID]: PUBLISHED_FILE, "README.md": "not an article" },
-  options: { now?: () => Date } = {},
+  options: { now?: () => Date; sleep?: (ms: number) => Promise<void> } = {},
 ) {
   const github = new FakeGitHub(files);
   const handlers: CmsApiHandlers =
@@ -346,7 +346,12 @@ describe.each(["github", "d1"] as const)("article store contract (%s)", (kind) =
       body: "Changed my mind.",
     });
     const commit = draft.revision.slice("v1:d:".length);
-    await handlers.restoreVersion(web, { id: PUBLISHED_ID, revision: edited.revision, commit });
+    const restoredAgain = await handlers.restoreVersion(web, {
+      id: PUBLISHED_ID,
+      revision: edited.revision,
+      commit,
+    });
+    expect(restoredAgain.body).toBe("Wanted after all.");
     const versions = await handlers.listVersions(web, { id: PUBLISHED_ID });
     expect(versions.slice(0, 3).map((version) => version.restoredFrom)).toEqual([
       commit,
@@ -426,5 +431,141 @@ describe.each(["github", "d1"] as const)("article store contract (%s)", (kind) =
     );
 
     expect([moved.code, gone.code]).toEqual(["REVISION_CONFLICT", "NOT_FOUND"]);
+  });
+
+  it("publishes with a draft: updates main, closes draft, keeps final draft in history, allows next edit", async () => {
+    const { github, handlers } = setupWithClock();
+    const draft = await editPublished(handlers, "Published draft.\n");
+
+    const result = await handlers.publishArticle(web, {
+      id: PUBLISHED_ID,
+      revision: draft.revision,
+    });
+    expect(result.status).toBe("published");
+    expect(github.fileAt("refs/heads/main", PUBLISHED_ID)).toContain("Published draft.\n");
+
+    const after = await handlers.getArticle(web, { id: PUBLISHED_ID, ref: "draft" });
+    expect(after.hasDraft).toBe(false);
+    expect(after.ref).toBe("main");
+    expect(after.body).toBe("Published draft.\n");
+
+    const [lifecycle] = await handlers.listHistory(web, { id: PUBLISHED_ID });
+    expect(lifecycle?.state).toBe("discarded");
+    expect(github.messageAt(result.commitSha)).toContain(lifecycle?.lifecycleId);
+    const versions = await handlers.listVersions(web, {
+      id: PUBLISHED_ID,
+      lifecycle: lifecycle?.lifecycleId ?? undefined,
+    });
+    const latest = await handlers.getVersion(web, {
+      id: PUBLISHED_ID,
+      commit: versions[0]?.commit ?? "",
+    });
+    expect(latest.body).toBe("Published draft.\n");
+
+    const nextEdit = await handlers.updateArticle(web, {
+      id: PUBLISHED_ID,
+      revision: after.revision,
+      body: "Follow-up edit.\n",
+    });
+    expect(nextEdit.hasDraft).toBe(true);
+    expect(nextEdit.body).toBe("Follow-up edit.\n");
+  });
+
+  it("publishes without a draft: updates main, adds no history, allows next edit", async () => {
+    const { github, handlers } = setupWithClock();
+    const main = await handlers.getArticle(web, { id: PUBLISHED_ID, ref: "draft" });
+
+    const result = await handlers.publishArticle(web, {
+      id: PUBLISHED_ID,
+      revision: main.revision,
+    });
+    expect(result.status).toBe("published");
+    expect(github.fileAt("refs/heads/main", PUBLISHED_ID)).toContain("Hello body.\n");
+    expect(await handlers.listHistory(web, { id: PUBLISHED_ID })).toEqual([]);
+
+    const after = await handlers.getArticle(web, { id: PUBLISHED_ID, ref: "draft" });
+    const nextEdit = await handlers.updateArticle(web, {
+      id: PUBLISHED_ID,
+      revision: after.revision,
+      body: "Edited after publish.\n",
+    });
+    expect(nextEdit.hasDraft).toBe(true);
+  });
+
+  it.each([false, true])(
+    "deletes an article (withDraft=%s), lists it under removed, and restores its text",
+    async (withDraft) => {
+      const { github, handlers } = setupWithClock();
+      const target = withDraft
+        ? await editPublished(handlers, "Draft before delete.\n")
+        : await handlers.getArticle(web, { id: PUBLISHED_ID, ref: "draft" });
+      const expectedBody = withDraft ? "Draft before delete.\n" : "Hello body.\n";
+
+      await handlers.deleteArticle(web, { id: PUBLISHED_ID, revision: target.revision });
+
+      expect(github.fileAt("refs/heads/main", PUBLISHED_ID)).toBeUndefined();
+      const removed = await handlers.listArticles(web, { removed: true, limit: 20 });
+      expect(removed.items.map((item) => item.id)).toEqual([PUBLISHED_ID]);
+
+      const [lifecycle] = await handlers.listHistory(web, { id: PUBLISHED_ID });
+      expect(lifecycle?.state).toBe("discarded");
+      const [latestVersion] = await handlers.listVersions(web, {
+        id: PUBLISHED_ID,
+        lifecycle: lifecycle?.lifecycleId ?? undefined,
+      });
+      const restored = await handlers.restoreVersion(web, {
+        id: PUBLISHED_ID,
+        revision: null,
+        commit: latestVersion?.commit ?? "",
+      });
+      expect(restored.body).toBe(expectedBody);
+      expect(restored.onMain).toBe(false);
+    },
+  );
+
+  it("rejects publish with 409 without changing main when another file advances main", async () => {
+    const { github, handlers } = setupWithClock();
+    const draft = await editPublished(handlers, "Mine.\n");
+    const otherOid = await github.createCommit({
+      parentOid: github.refs.get("refs/heads/main") ?? null,
+      message: "Other article",
+      files: [{ path: "blog/other.md", text: "---\ntitle: Other\nslug: other\n---\n" }],
+    });
+    github.faults.push((fake) => {
+      fake.refs.set("refs/heads/main", otherOid);
+    });
+
+    const error = await rejectionOf(
+      handlers.publishArticle(web, { id: PUBLISHED_ID, revision: draft.revision }),
+    );
+
+    expect(error.status).toBe(409);
+    expect(error.code).toBe("REVISION_CONFLICT");
+    expect(github.refs.get("refs/heads/main")).toBe(otherOid);
+    expect(github.fileAt("refs/heads/main", PUBLISHED_ID)).toContain("Hello body.\n");
+    expect((await handlers.getArticle(web, { id: PUBLISHED_ID, ref: "draft" })).body).toBe(
+      "Mine.\n",
+    );
+  });
+
+  it("returns success when updateRefs applies to main but loses its response", async () => {
+    const { github, handlers } = createHandlers(
+      kind,
+      { [PUBLISHED_ID]: PUBLISHED_FILE },
+      { sleep: async () => {} },
+    );
+    const draft = await editPublished(handlers, "Landed.\n");
+    github.faults.push("lose-response");
+
+    const result = await handlers.publishArticle(web, {
+      id: PUBLISHED_ID,
+      revision: draft.revision,
+    });
+
+    expect(result.status).toBe("published");
+    expect(github.fileAt("refs/heads/main", PUBLISHED_ID)).toContain("Landed.\n");
+    expect((await handlers.getArticle(web, { id: PUBLISHED_ID, ref: "draft" })).hasDraft).toBe(
+      false,
+    );
   });
 });

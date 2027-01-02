@@ -2,6 +2,17 @@ import { WriteCoordinatorObject } from "../src/server/r2/write-coordinator";
 import type { SweepResult } from "../src/server/r2/public-copies";
 
 export class TestWriteCoordinator extends WriteCoordinatorObject {
+  private finishedSweeps = 0;
+
+  override async alarm(): Promise<void> {
+    await super.alarm();
+    this.finishedSweeps += 1;
+  }
+
+  async countFinishedSweeps(): Promise<number> {
+    return this.finishedSweeps;
+  }
+
   async nextSweepAt(): Promise<number | null> {
     return this.ctx.storage.getAlarm();
   }
@@ -32,6 +43,7 @@ interface Env {
       | "beginPublicCopySweep"
       | "finishPublicCopySweep"
       | "nextSweepAt"
+      | "countFinishedSweeps"
       | "sweepSoon"
       | "markUnusedSince"
     >;
@@ -50,6 +62,7 @@ export default {
         | { action: "beginSweep"; limit: number }
         | { action: "finishSweep"; results: SweepResult[] }
         | { action: "nextSweepAt" }
+        | { action: "countFinishedSweeps" }
         | { action: "sweepSoon" }
         | { action: "markUnusedSince"; key: string; unusedSince: number };
       switch (payload.action) {
@@ -65,6 +78,8 @@ export default {
           return Response.json({ ok: true });
         case "nextSweepAt":
           return Response.json(await coordinator.nextSweepAt());
+        case "countFinishedSweeps":
+          return Response.json(await coordinator.countFinishedSweeps());
         case "sweepSoon":
           await coordinator.sweepSoon();
           return Response.json({ ok: true });

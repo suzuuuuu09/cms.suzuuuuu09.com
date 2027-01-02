@@ -5,9 +5,11 @@ import {
   type LifecycleSummary,
   type VersionSummary,
 } from "@cms/api-contract/schemas";
-import { revisionConflict, versionNotFound } from "../articles";
+import { versionNotFound } from "../articles";
 import {
+  type DraftDeleteInput,
   type DraftEdit,
+  type DraftPublishInput,
   type DraftRecord,
   draftRevision,
   DRAFT_REVISION_PREFIX,
@@ -16,17 +18,15 @@ import {
   type MainRead,
   type VersionRecord,
 } from "../draft-store";
-import { applyRefUpdates } from "../github/draft-store";
+import { applyRefUpdates, contentCommitMessage } from "../github/draft-store";
 import { GitHubError, type GitHubGateway } from "../github/gateway";
 import { createLifecycleId, isLifecycleId, lifecycleStartedAt } from "../github/ref-names";
-import { type DraftsDatabase, draftsUnavailableError } from "./database";
+import { type DraftsDatabase, draftsUnavailableError, queryD1 } from "./database";
+import { assertWritableInD1, createMainJobs, throwWriteFailure, WRITABLE_CONDITION } from "./jobs";
 
 const MAX_ARTICLE_BYTES = 500_000;
 const UNDO_RETRY_DELAYS_MS = [1000, 2000];
 const textEncoder = new TextEncoder();
-
-const WRITABLE_CONDITION =
-  "(SELECT mode FROM store_state WHERE id = 1) = 'd1' AND NOT EXISTS (SELECT 1 FROM jobs WHERE article_id = ?)";
 
 interface DraftRow {
   article_id: string;
@@ -101,40 +101,12 @@ function assertArticleSize(text: string): void {
   }
 }
 
-async function queryD1<T>(run: () => Promise<T>): Promise<T> {
-  try {
-    return await run();
-  } catch (error) {
-    throw draftsUnavailableError("Draft storage is not available right now.", error);
-  }
-}
-
 async function readDraftRevision(db: DraftsDatabase, id: string): Promise<string | null> {
   const row = await db
     .prepare("SELECT revision FROM drafts WHERE article_id = ?")
     .bind(id)
     .first<{ revision: string }>();
   return row?.revision ?? null;
-}
-
-async function isWritableInD1(db: DraftsDatabase, id: string): Promise<boolean> {
-  const row = await queryD1(() =>
-    db.prepare(`SELECT 1 AS ok WHERE ${WRITABLE_CONDITION}`).bind(id).first<{ ok: number }>(),
-  );
-  return row !== null;
-}
-
-async function assertWritableInD1(db: DraftsDatabase, id: string): Promise<void> {
-  if (!(await isWritableInD1(db, id))) {
-    throw draftsUnavailableError("Draft cannot be written right now.");
-  }
-}
-
-async function throwWriteFailure(db: DraftsDatabase, id: string): Promise<never> {
-  if (!(await isWritableInD1(db, id))) {
-    throw draftsUnavailableError("Draft cannot be written right now.");
-  }
-  throw revisionConflict(id);
 }
 
 export function createD1DraftStore(
@@ -146,8 +118,11 @@ export function createD1DraftStore(
     now = () => new Date(),
     sleep = (ms) => new Promise<void>((resolve) => setTimeout(resolve, ms)),
   } = options;
+  const jobs = createMainJobs(gateway, db, { sleep });
 
   return {
+    assertArticleSize,
+
     async readAll(): Promise<DraftRecord[]> {
       const result = await queryD1(() =>
         db
@@ -536,20 +511,48 @@ WHERE seq IN (SELECT MAX(seq) FROM versions GROUP BY article_id)
       };
     },
 
-    async publish(): Promise<string> {
-      throw new CmsApiHttpError(
-        501,
-        "NOT_IMPLEMENTED",
-        "Publishing with D1 draft storage is not implemented yet.",
+    async publish(input: DraftPublishInput): Promise<string> {
+      const commitOid = await gateway.createCommit({
+        parentOid: input.mainOid,
+        message: contentCommitMessage(
+          { subject: input.subject, actor: input.actor },
+          input.draft?.lifecycleId ?? null,
+        ),
+        files: [{ path: input.id, text: input.text }],
+      });
+      await jobs.run(
+        {
+          id: input.id,
+          kind: "publish",
+          commitOid,
+          parentOid: input.mainOid,
+          draftRevision: input.draft?.revision ?? null,
+          removed: null,
+          actor: input.actor,
+        },
+        input.assertStillProtected,
       );
+      return commitOid;
     },
 
-    async deleteFromMain(): Promise<string> {
-      throw new CmsApiHttpError(
-        501,
-        "NOT_IMPLEMENTED",
-        "Deleting with D1 draft storage is not implemented yet.",
-      );
+    async deleteFromMain(input: DraftDeleteInput): Promise<string> {
+      const commitOid = await gateway.createCommit({
+        parentOid: input.mainOid,
+        message: contentCommitMessage({ subject: input.subject, actor: input.actor }, null),
+        files: [{ path: input.id, text: null }],
+      });
+      await jobs.run({
+        id: input.id,
+        kind: "delete",
+        commitOid,
+        parentOid: input.mainOid,
+        draftRevision: input.draft?.revision ?? null,
+        removed: input.draft
+          ? null
+          : { text: input.mainText, lifecycleId: createLifecycleId(now()) },
+        actor: input.actor,
+      });
+      return commitOid;
     },
 
     async updateMain(id: string, mainOid: string, commitOid: string): Promise<void> {

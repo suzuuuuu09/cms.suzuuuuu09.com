@@ -639,4 +639,85 @@ describe("writing commits and refs", () => {
     expect(second - first).toBeGreaterThan(1000);
     expect(third - second).toBeGreaterThan(1000);
   });
+
+  it("calls updateRefs beforeSend after waiting for the write queue, and skips GraphQL when it throws", async () => {
+    const order: string[] = [];
+    let commitSentAt = 0;
+    let checkedAt = 0;
+    const { gateway, requests } = connectAsApp(({ method, url, body }) => {
+      if (url === `${REPO}/git/commits` && method === "POST") {
+        commitSentAt = Date.now();
+        order.push("commit-sent");
+        return json({ sha: "commit-1" });
+      }
+      if (url.endsWith("/graphql")) {
+        if (body.query.includes("updateRefs")) {
+          order.push("updateRefs-sent");
+          return json({ data: { updateRefs: {} } });
+        }
+        return json({ data: { repository: { id: "repo-id" } } });
+      }
+      return undefined;
+    });
+
+    const first = gateway.createCommit({ parentOid: null, message: "First", files: [] });
+    const second = gateway.updateRefs(
+      [{ name: "refs/heads/main", beforeOid: "old", afterOid: "new" }],
+      async () => {
+        order.push("beforeSend");
+        checkedAt = Date.now();
+        throw new Error("mode changed");
+      },
+    );
+
+    const results = await advanceClockUntilSettled(Promise.allSettled([first, second]));
+
+    expect(results[0]?.status).toBe("fulfilled");
+    expect(results[1]).toMatchObject({ status: "rejected", reason: new Error("mode changed") });
+    expect(order).toEqual(["commit-sent", "beforeSend"]);
+    expect(checkedAt - commitSentAt).toBeGreaterThan(1000);
+    expect(requests.some(({ body }) => body?.query?.includes("updateRefs"))).toBe(false);
+  });
+});
+
+describe("comparing commits", () => {
+  it.each([
+    ["ahead", true],
+    ["identical", true],
+    ["behind", false],
+    ["diverged", false],
+  ] as const)(
+    "maps compare status %s to %s and requests commit...head",
+    async (status, expected) => {
+      const { gateway, requests } = connectAsApp(({ url }) =>
+        url.includes("/compare/") ? json({ status }) : undefined,
+      );
+
+      expect(await gateway.containsCommit("head-oid", "commit-oid")).toBe(expected);
+      expect(requests.at(-1)).toMatchObject({
+        method: "GET",
+        url: `${REPO}/compare/commit-oid...head-oid?per_page=1`,
+      });
+    },
+  );
+
+  it("reports an unknown compare status as unavailable", async () => {
+    const { gateway } = connectAsApp(({ url }) =>
+      url.includes("/compare/") ? json({ status: "mystery" }) : undefined,
+    );
+
+    await expect(gateway.containsCommit("head-oid", "commit-oid")).rejects.toMatchObject({
+      kind: "unavailable",
+    });
+  });
+
+  it("propagates 404 from compare as a rest error", async () => {
+    const { gateway } = connectAsApp(({ url }) =>
+      url.includes("/compare/") ? new Response("not found", { status: 404 }) : undefined,
+    );
+
+    await expect(gateway.containsCommit("head-oid", "missing-oid")).rejects.toMatchObject({
+      kind: "misconfigured",
+    });
+  });
 });

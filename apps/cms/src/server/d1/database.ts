@@ -29,6 +29,14 @@ export function draftsUnavailableError(
   });
 }
 
+export async function queryD1<T>(run: () => Promise<T>): Promise<T> {
+  try {
+    return await run();
+  } catch (error) {
+    throw draftsUnavailableError("Draft storage is not available right now.", error);
+  }
+}
+
 export function draftsDatabaseFromEnv(env: Record<string, unknown>): DraftsDatabase {
   const candidate = env.DRAFTS_DB;
   if (

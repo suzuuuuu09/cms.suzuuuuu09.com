@@ -64,7 +64,9 @@ export interface GitHubGateway {
   listCommits(headOid: string, page: number): Promise<CommitInfo[]>;
   createCommit(commit: NewCommit): Promise<string>;
   /** All updates apply or none do; each is conditional on its `beforeOid`. */
-  updateRefs(updates: RefUpdate[]): Promise<void>;
+  updateRefs(updates: RefUpdate[], beforeSend?: () => Promise<void>): Promise<void>;
+  /** Whether `commitOid` is `headOid` or one of its ancestors. */
+  containsCommit(headOid: string, commitOid: string): Promise<boolean>;
   listRunsForCommit(commitSha: string): Promise<WorkflowRunInfo[] | null>;
 }
 

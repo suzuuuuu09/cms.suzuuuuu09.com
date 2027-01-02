@@ -238,6 +238,21 @@ describe("production build configuration guards", () => {
 
       await expect(runPublicCopySweep({ ...GITHUB_ENV })).rejects.toThrow("PUBLIC_ASSETS");
     });
+
+    it("fails when GitHub and R2 are configured without DRAFTS_DB", async () => {
+      vi.stubEnv("DEV", false);
+      const runPublicCopySweep = await loadSweep();
+      const bucket = {
+        head: async () => null,
+        get: async () => null,
+        put: async () => {},
+        delete: async () => {},
+      };
+
+      await expect(
+        runPublicCopySweep({ ...GITHUB_ENV, DRAFT_ASSETS: bucket, PUBLIC_ASSETS: bucket }),
+      ).rejects.toThrow("DRAFTS_DB");
+    });
   });
 
   describe("local development defaults", () => {

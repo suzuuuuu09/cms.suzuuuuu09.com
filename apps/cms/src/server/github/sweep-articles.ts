@@ -1,10 +1,8 @@
 import { readFrontmatter, validateArticleId } from "@cms/api-contract/schemas";
 import { splitArticleFile } from "../articles";
+import type { DraftStore } from "../draft-store";
 import type { SweepArticle } from "../r2/public-copy-sweep";
 import type { GitHubGateway } from "./gateway";
-import { decodeArticleIdFromRef } from "./ref-names";
-
-const DRAFT_REF_PREFIX = "refs/heads/draft/";
 
 function isMainFilePublic(path: string, text: string): boolean {
   const validated = validateArticleId(path);
@@ -23,36 +21,19 @@ function isMainFilePublic(path: string, text: string): boolean {
   return true;
 }
 
-export async function readSweepArticles(gateway: GitHubGateway): Promise<SweepArticle[]> {
-  const [main, draftRefs] = await Promise.all([
-    gateway.readMainArticles(),
-    gateway.listRefs(DRAFT_REF_PREFIX),
-  ]);
+export async function readSweepArticles(
+  gateway: GitHubGateway,
+  drafts: Pick<DraftStore, "readAll">,
+): Promise<SweepArticle[]> {
+  const [main, draftRecords] = await Promise.all([gateway.readMainArticles(), drafts.readAll()]);
 
   const articles: SweepArticle[] = main.files.map((file) => ({
     isPublic: isMainFilePublic(file.path, file.text),
     text: file.text,
   }));
 
-  const drafts = draftRefs
-    .map((ref) => ({
-      id: decodeArticleIdFromRef(ref.name.slice(DRAFT_REF_PREFIX.length)),
-      ...ref,
-    }))
-    .filter((ref) => validateArticleId(ref.id).ok);
-
-  if (drafts.length === 0) {
-    return articles;
-  }
-
-  const reads = await gateway.readFiles(
-    drafts.map((ref) => ({ commitOid: ref.oid, path: ref.id })),
-  );
-  for (const read of reads) {
-    if (!read?.file) {
-      continue;
-    }
-    articles.push({ isPublic: false, text: read.file.text });
+  for (const draft of draftRecords) {
+    articles.push({ isPublic: false, text: draft.text });
   }
 
   return articles;

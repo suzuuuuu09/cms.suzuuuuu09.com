@@ -3,12 +3,16 @@ import { draftsUnavailableError, type StoreMode } from "./d1/database";
 
 export function createModeSwitchedHandlers(
   readMode: () => Promise<StoreMode>,
+  settleJobs: (articleId?: string) => Promise<void>,
   { github, d1 }: { github: CmsApiHandlers; d1: CmsApiHandlers },
 ): CmsApiHandlers {
-  async function selectHandlers(): Promise<CmsApiHandlers> {
+  async function selectHandlers(settle?: { articleId?: string }): Promise<CmsApiHandlers> {
     const mode = await readMode();
     if (mode === "github") {
       return github;
+    }
+    if (settle) {
+      await settleJobs(settle.articleId);
     }
     if (mode === "d1") {
       return d1;
@@ -21,7 +25,7 @@ export function createModeSwitchedHandlers(
       return (await selectHandlers()).listArticles(principal, query);
     },
     async getSyncState(principal) {
-      return (await selectHandlers()).getSyncState(principal);
+      return (await selectHandlers({})).getSyncState(principal);
     },
     async getArticle(principal, query) {
       return (await selectHandlers()).getArticle(principal, query);
@@ -30,16 +34,16 @@ export function createModeSwitchedHandlers(
       return (await selectHandlers()).listBacklinks(principal, query);
     },
     async createArticle(principal, input) {
-      return (await selectHandlers()).createArticle(principal, input);
+      return (await selectHandlers({})).createArticle(principal, input);
     },
     async duplicateArticle(principal, input) {
-      return (await selectHandlers()).duplicateArticle(principal, input);
+      return (await selectHandlers({})).duplicateArticle(principal, input);
     },
     async updateArticle(principal, input) {
-      return (await selectHandlers()).updateArticle(principal, input);
+      return (await selectHandlers({ articleId: input.id })).updateArticle(principal, input);
     },
     async publishArticle(principal, input) {
-      return (await selectHandlers()).publishArticle(principal, input);
+      return (await selectHandlers({ articleId: input.id })).publishArticle(principal, input);
     },
     async getPublicationCheck(principal, query) {
       return (await selectHandlers()).getPublicationCheck(principal, query);
@@ -48,13 +52,13 @@ export function createModeSwitchedHandlers(
       return github.getDeployStatus(principal, query);
     },
     async unpublishArticle(principal, input) {
-      return (await selectHandlers()).unpublishArticle(principal, input);
+      return (await selectHandlers({ articleId: input.id })).unpublishArticle(principal, input);
     },
     async deleteArticle(principal, input) {
-      return (await selectHandlers()).deleteArticle(principal, input);
+      return (await selectHandlers({ articleId: input.id })).deleteArticle(principal, input);
     },
     async discardDraft(principal, input) {
-      return (await selectHandlers()).discardDraft(principal, input);
+      return (await selectHandlers({ articleId: input.id })).discardDraft(principal, input);
     },
     async listHistory(principal, query) {
       return (await selectHandlers()).listHistory(principal, query);
@@ -66,7 +70,7 @@ export function createModeSwitchedHandlers(
       return (await selectHandlers()).getVersion(principal, query);
     },
     async restoreVersion(principal, input) {
-      return (await selectHandlers()).restoreVersion(principal, input);
+      return (await selectHandlers({ articleId: input.id })).restoreVersion(principal, input);
     },
     async uploadAsset(principal, input) {
       return (await selectHandlers()).uploadAsset(principal, input);
