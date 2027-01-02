@@ -3,12 +3,13 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vite-plus/test";
 import { createCfDatabase } from "../scripts/d1-migration/cf-database";
+import { exportDump } from "../scripts/d1-migration/export";
 import { MigrationError } from "../scripts/d1-migration/migration";
-import { readDump, restoreDump } from "../scripts/d1-migration/restore";
+import { readDump, restoreDump, sealDump } from "../scripts/d1-migration/restore";
 import { useTestD1 } from "./d1-database";
 
 const SCHEMA = readFileSync(resolve(import.meta.dirname, "../sql/d1-schema.sql"), "utf8");
-const LARGE = `${"あ".repeat(166_000)}\r\n'quoted' \\ "end"`;
+const LARGE = `${"あ".repeat(166_000)}\r\n'quoted' \\ "end" console.log("a\\nb\\r")\n`;
 const TIME = "2027-01-02T00:00:00.000Z";
 
 const d1 = useTestD1();
@@ -22,7 +23,7 @@ function insert(table: string, values: Array<string | number | null>): string {
   return `INSERT INTO "${table}" VALUES(${values.map(quote).join(",")});`;
 }
 
-const DUMP = [
+const DUMP_SQL = [
   "PRAGMA defer_foreign_keys=TRUE;",
   SCHEMA.replace("'github')", "'d1')"),
   insert("versions", [
@@ -48,6 +49,7 @@ const DUMP = [
   insert("drafts", ["blog/large.md", `v1:d:${"b".repeat(40)}`, LARGE, "l2", TIME, "cli"]),
   insert("jobs", ["blog/gone.md", "delete", "d", "e", null, "", "l3", "web", TIME]),
 ].join("\n");
+const DUMP = sealDump(DUMP_SQL);
 
 async function rows(table: string) {
   return (await d1.db.prepare(`SELECT * FROM ${table}`).all()).results;
@@ -57,7 +59,7 @@ describe("restoring an exported D1 database", () => {
   it("restores every row unchanged, including a body too long for one SQL statement", async () => {
     await d1.setMode("github");
     const source = new DatabaseSync(":memory:");
-    source.exec(DUMP);
+    source.exec(DUMP_SQL);
 
     expect(await restoreDump(d1.db, readDump(DUMP))).toEqual({ versions: 2, drafts: 1, jobs: 1 });
 
@@ -75,8 +77,11 @@ describe("restoring an exported D1 database", () => {
 
     await d1.setMode("github");
     await restoreDump(d1.db, { versions: [], drafts: [], jobs: dump.jobs });
+    const before = await Promise.all(["versions", "drafts", "jobs", "store_state"].map(rows));
     await expect(restoreDump(d1.db, dump)).rejects.toThrow(MigrationError);
-    expect(await rows("versions")).toEqual([]);
+    expect(await Promise.all(["versions", "drafts", "jobs", "store_state"].map(rows))).toEqual(
+      before,
+    );
   });
 
   it("reports a restored row that differs from the dump", async () => {
@@ -108,7 +113,125 @@ describe("restoring an exported D1 database", () => {
   });
 
   it("refuses a file that is not an export of the drafts database", () => {
-    expect(() => readDump("CREATE TABLE other (id TEXT);")).toThrow(MigrationError);
-    expect(() => readDump("not sql")).toThrow(MigrationError);
+    expect(() => readDump(sealDump("CREATE TABLE other (id TEXT);"))).toThrow(MigrationError);
+    expect(() => readDump(sealDump("not sql"))).toThrow(MigrationError);
+  });
+
+  it("refuses a file made by another tool, cut short, or damaged", () => {
+    const damaged = Buffer.from(DUMP);
+    damaged[damaged.length - 20] = 0xff;
+    const refused = [DUMP_SQL, DUMP.slice(0, DUMP.lastIndexOf("INSERT")), damaged.toString("utf8")];
+    for (const dump of refused) {
+      expect(() => readDump(dump)).toThrow(MigrationError);
+    }
+  });
+});
+
+describe("exporting a D1 database", () => {
+  const saveDuringRead = (change: () => Promise<unknown>) => {
+    let pending = true;
+    return {
+      batch: d1.db.batch.bind(d1.db),
+      prepare(sql: string) {
+        if (sql.startsWith("SELECT * FROM drafts")) {
+          const statement = d1.db.prepare(sql);
+          return {
+            ...statement,
+            bind: (...values: unknown[]) => ({
+              ...statement,
+              all: async <T>() => {
+                if (pending) {
+                  pending = false;
+                  await change();
+                }
+                return await statement.bind(...values).all<T>();
+              },
+            }),
+          };
+        }
+        return d1.db.prepare(sql);
+      },
+    };
+  };
+  const alterResults = (sqlStart: string, alter: (row: Record<string, unknown>) => unknown) =>
+    createCfDatabase(async (statements) => {
+      const results = await d1.db.batch<Record<string, unknown>>(
+        statements.map(({ sql, params }) => d1.db.prepare(sql).bind(...(params ?? []))),
+      );
+      return results.map(({ results: rows, meta }, index) => ({
+        results: statements[index]!.sql.startsWith(sqlStart) ? rows.map(alter) : rows,
+        meta,
+        success: true,
+      }));
+    });
+
+  async function fill() {
+    await d1.setMode("github");
+    await restoreDump(d1.db, readDump(DUMP));
+    await d1.setMode("d1");
+  }
+
+  it("writes SQL that restores every row and records the mode, while the CMS is in use", async () => {
+    await fill();
+
+    const { sql, summary } = await exportDump(d1.db, SCHEMA);
+
+    expect(summary).toEqual({ versions: 2, drafts: 1, jobs: 1 });
+    expect(readDump(sql)).toEqual(readDump(DUMP));
+    const restored = new DatabaseSync(":memory:");
+    restored.exec(sql);
+    expect({ ...restored.prepare("SELECT * FROM store_state").get() }).toEqual({
+      id: 1,
+      mode: "d1",
+    });
+  });
+
+  it("reads every page", async () => {
+    const rows = Array.from({ length: 25 }, (_, index) =>
+      insert("versions", [
+        index + 1,
+        `v${index}`,
+        "blog/a.md",
+        "l1",
+        `本文${index}`,
+        "web",
+        null,
+        TIME,
+      ]),
+    );
+    const dump = readDump(sealDump([SCHEMA, ...rows].join("\n")));
+    await d1.setMode("github");
+    await restoreDump(d1.db, dump);
+    expect(readDump((await exportDump(d1.db, SCHEMA)).sql)).toEqual(dump);
+  });
+
+  it("refuses when a draft is saved while the tables are being read", async () => {
+    await fill();
+    const db = saveDuringRead(() =>
+      d1.db.batch([
+        d1.db.prepare("UPDATE drafts SET revision = 'v1:d:new', text = text || 'x'"),
+        d1.db
+          .prepare(
+            "INSERT INTO versions (id, article_id, lifecycle_id, text, actor, created_at) VALUES ('new', 'blog/large.md', 'l2', 'x', 'web', ?)",
+          )
+          .bind(TIME),
+      ]),
+    );
+    await expect(exportDump(db, SCHEMA)).rejects.toThrow("下書きが変わりました");
+  });
+
+  it("refuses a body that arrives shorter than it is stored", async () => {
+    await fill();
+    const db = alterResults("SELECT * FROM versions", (row) => ({
+      ...row,
+      text: String(row.text).slice(0, -1),
+    }));
+    await expect(exportDump(db, SCHEMA)).rejects.toThrow("本文の長さ");
+  });
+
+  it("refuses a table with a column it does not know", async () => {
+    await fill();
+    const db = alterResults("SELECT * FROM drafts", (row) => ({ ...row, added_later: "x" }));
+    await expect(exportDump(db, SCHEMA)).rejects.toThrow("列");
   });
 });

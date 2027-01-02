@@ -1,10 +1,11 @@
+import { createHash } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import type { DraftsDatabase } from "@/server/d1/database";
 import { readStoreMode } from "@/server/d1/database";
-import { MigrationError } from "./migration";
+import { MigrationError, splitImportBatches } from "./migration";
 
 const PAGE_SIZE = 10;
-const TABLES = {
+export const TABLES = {
   versions: {
     key: "seq",
     columns: [
@@ -38,15 +39,30 @@ const TABLES = {
   },
 } as const;
 
-type TableName = keyof typeof TABLES;
-type Row = Record<string, string | number | null>;
+export type TableName = keyof typeof TABLES;
+export type Row = Record<string, string | number | null>;
 
 export type DumpRows = Record<TableName, Row[]>;
 export type RestoreSummary = Record<TableName, number>;
 
-const TABLE_NAMES = Object.keys(TABLES) as TableName[];
+export const TABLE_NAMES = Object.keys(TABLES) as TableName[];
 
-export function readDump(sql: string): DumpRows {
+function dumpHeader(sql: string): string {
+  return `-- cms-d1-export sha256=${createHash("sha256").update(sql).digest("hex")}`;
+}
+
+export function sealDump(sql: string): string {
+  return `${dumpHeader(sql)}\n${sql}`;
+}
+
+export function readDump(dump: string): DumpRows {
+  const sql = dump.slice(dump.indexOf("\n") + 1);
+  if (dump !== sealDump(sql)) {
+    throw new MigrationError(
+      "このツールの export で作ったファイルではないか、途中で切れているか、書き換えられています。何も変更していません。",
+    );
+  }
+
   const sqlite = new DatabaseSync(":memory:");
   try {
     sqlite.exec(sql);
@@ -64,8 +80,30 @@ export function readDump(sql: string): DumpRows {
   }
 }
 
-function rowValues(table: TableName, row: Row): string {
+export function rowValues(table: TableName, row: Row): string {
   return JSON.stringify(TABLES[table].columns.map((column) => row[column]));
+}
+
+export async function readTable(
+  db: DraftsDatabase,
+  table: TableName,
+  select: string,
+  pageSize = PAGE_SIZE,
+): Promise<Row[]> {
+  const { key } = TABLES[table];
+  const after = key === "seq" ? "CAST(? AS INTEGER)" : "?";
+  const page = db.prepare(
+    `SELECT ${select} FROM ${table} WHERE ${key} > ${after} ORDER BY ${key} LIMIT ${pageSize}`,
+  );
+
+  const rows: Row[] = [];
+  for (;;) {
+    const { results } = await page.bind(String(rows.at(-1)?.[key] ?? "")).all<Row>();
+    if (results.length === 0) {
+      return rows;
+    }
+    rows.push(...results);
+  }
 }
 
 async function countRows(db: DraftsDatabase, table: TableName): Promise<number> {
@@ -94,35 +132,26 @@ export async function restoreDump(
   for (const table of TABLE_NAMES) {
     const { columns } = TABLES[table];
     const values = columns.map((_, index) => `json_extract(?1, '$[${index}]')`).join(", ");
-    const insert = db.prepare(`INSERT INTO ${table} (${columns.join(", ")}) SELECT ${values}`);
+    const sql = `INSERT INTO ${table} (${columns.join(", ")}) SELECT ${values}`;
+    const statements = dump[table].map((row) => ({
+      sql,
+      params: [rowValues(table, row)],
+      expectChange: true,
+    }));
 
-    for (let start = 0; start < dump[table].length; start += PAGE_SIZE) {
-      const rows = dump[table].slice(start, start + PAGE_SIZE);
-      await db.batch(rows.map((row) => insert.bind(rowValues(table, row))));
-      done += rows.length;
+    for (const batch of splitImportBatches(statements)) {
+      await db.batch(batch.map(({ params }) => db.prepare(sql).bind(...params)));
+      done += batch.length;
       onProgress?.(done, total);
     }
   }
 
   for (const table of TABLE_NAMES) {
-    const { columns, key } = TABLES[table];
     const expected = dump[table];
-    let matched = (await countRows(db, table)) === expected.length;
-
-    for (let start = 0; matched && start < expected.length; start += PAGE_SIZE) {
-      const { results } = await db
-        .prepare(
-          `SELECT ${columns.join(", ")} FROM ${table} ORDER BY ${key} LIMIT ${PAGE_SIZE} OFFSET ${start}`,
-        )
-        .all<Row>();
-      matched = expected
-        .slice(start, start + PAGE_SIZE)
-        .every(
-          (row, index) =>
-            results[index] !== undefined &&
-            rowValues(table, results[index]) === rowValues(table, row),
-        );
-    }
+    const actual = await readTable(db, table, TABLES[table].columns.join(", "));
+    const matched =
+      actual.length === expected.length &&
+      actual.every((row, index) => rowValues(table, row) === rowValues(table, expected[index]!));
 
     if (!matched) {
       throw new MigrationError(

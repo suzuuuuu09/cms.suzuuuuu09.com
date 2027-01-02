@@ -615,7 +615,7 @@ async function checkManifestTarget(
   }
 }
 
-function splitImportBatches(statements: InsertStatement[]): InsertStatement[][] {
+export function splitImportBatches(statements: InsertStatement[]): InsertStatement[][] {
   const batches: InsertStatement[][] = [];
   let current: InsertStatement[] = [];
   let currentBytes = 0;

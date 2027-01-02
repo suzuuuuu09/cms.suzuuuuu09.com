@@ -6,7 +6,13 @@ import { parseArgs } from "node:util";
 import { readStoreMode } from "@/server/d1/database";
 import { createHttpGitHubGateway } from "@/server/github/http-gateway";
 import { createCfDatabase, createCfExecutor } from "./cf-database";
-import { assertOutsideRepo, formatError } from "./cli-guards";
+import {
+  assertNotExisting,
+  assertOutsideRepo,
+  formatError,
+  writeNewPrivateFile,
+} from "./cli-guards";
+import { exportDump } from "./export";
 import {
   checkRefs,
   importDrafts,
@@ -30,6 +36,7 @@ type Command = (typeof VALID_COMMANDS)[number];
 
 const USAGE =
   "使い方: node apps/cms/scripts/d1-migration/run.mjs <import|verify-import|check-refs|write-back|verify-write-back> --database <D1のID> --repo <owner/name> --manifest <絶対パス>\n" +
+  "        node apps/cms/scripts/d1-migration/run.mjs export --database <D1のID> --dump <新しいSQLファイルの絶対パス>\n" +
   "        node apps/cms/scripts/d1-migration/run.mjs restore --database <空のD1のID> --dump <書き出したSQLファイル>";
 
 const REPO_ROOT = resolve(import.meta.dirname, "../../../..");
@@ -144,7 +151,29 @@ function printCounts(
   );
 }
 
+async function exportToFile(databaseId: string, dumpPath: string) {
+  assertOutsideRepo(dumpPath, REPO_ROOT, "--dump");
+  assertNotExisting(dumpPath);
+
+  const db = createCfDatabase(createCfExecutor(findCfBinary(), databaseId));
+  console.log(`書き出し元: データベース=${databaseId}`);
+
+  const schema = readFileSync(join(REPO_ROOT, "apps/cms/sql/d1-schema.sql"), "utf8");
+  const { sql, summary } = await exportDump(db, schema);
+  writeNewPrivateFile(dumpPath, sql);
+  console.log(
+    `書き出し完了（全件一致）: 版=${summary.versions} 下書き=${summary.drafts} jobs=${summary.jobs}`,
+  );
+}
+
 async function restore(databaseId: string, dumpPath: string) {
+  const config = readFileSync(join(REPO_ROOT, "apps/cms/void.config.ts"), "utf8");
+  if (config.toLowerCase().includes(databaseId.trim().toLowerCase())) {
+    throw new MigrationError(
+      "本番のCMSにつながっているデータベースには復元できません。何も変更していません。",
+    );
+  }
+
   let sql: string;
   try {
     sql = readFileSync(dumpPath, "utf8");
@@ -154,7 +183,7 @@ async function restore(databaseId: string, dumpPath: string) {
 
   const dump = readDump(sql);
   const db = createCfDatabase(createCfExecutor(findCfBinary(), databaseId));
-  console.log(`復元先: データベース=${databaseId}`);
+  console.log(`復元先: データベース=${databaseId} mode=${await readStoreMode(db)}`);
 
   const result = await restoreDump(db, dump, (done, total) => {
     console.log(`進捗: ${done}/${total}`);
@@ -189,11 +218,17 @@ async function main() {
   const databaseId = parsed.values.database;
   const dumpPath = parsed.values.dump;
 
-  if (command === "restore") {
-    if (parsed.positionals.length !== 1 || !databaseId || !dumpPath) {
+  if (command === "export" || command === "restore") {
+    if (
+      parsed.positionals.length !== 1 ||
+      !databaseId ||
+      !dumpPath ||
+      parsed.values.repo ||
+      parsed.values.manifest
+    ) {
       failUsage();
     }
-    await restore(databaseId, dumpPath);
+    await (command === "export" ? exportToFile : restore)(databaseId, dumpPath);
     return;
   }
 
