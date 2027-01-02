@@ -1,6 +1,6 @@
 # 下書きをD1へ移す手順
 
-2027-01-02 に、利用者が下書きの保存先をGitHubからCloudflare D1へ移すと決めた。この文書は、その移行の計画と手順である。**CMSのコードはまだD1を使っていない。現行仕様は[ADR一覧](decisions/README.md)のままである。** 「作る」と書いたものは、まだ存在しない。
+2027-01-02 に、利用者が下書きの保存先をGitHubからCloudflare D1へ移すと決めた。この文書は、その移行の計画と手順である。**CMSのコードはまだD1を使っていない。現行仕様は[ADR一覧](decisions/README.md)のままである。** 段階2まで完了し、本番のCMSには空のD1がつながっている。段階3以降で「作る」と書いたものは、まだ存在しない。
 
 **本番に触る手順（段階2・4・5・7）は、その場で利用者の承認を得てから行う。**
 
@@ -172,10 +172,11 @@ store_state(id, mode)
 
 **Cron、Queue、Workflowは足さない。** 足すと自動デプロイが止まる。
 
-**2027-01-02 時点の状況**：
+**2027-01-02 に完了した。手順3・4をもう一度行わない。**
 
-- 済み：手順1〜6。契約にWorkers Paidはなく、既存のD1は3個で、作成後は4個。`cms-drafts` に表4つ（`drafts`・`versions`・`jobs`・`store_state`）を作り、`drafts`・`versions`・`jobs` が0行、`store_state` が1行で `mode` が `github` であることを確認した。`void.lock.json` の中身の差分はD1の追加だけで、`migrations_dir` は足されなかった。
-- 未実施：マージ、自動デプロイの確認。
+- 契約にWorkers Paidはなく、既存のD1は3個で、作成後は4個。`cms-drafts` に表4つ（`drafts`・`versions`・`jobs`・`store_state`）を作り、`drafts`・`versions`・`jobs` が0行、`store_state` が1行で `mode` が `github` であることを確認した。`void.lock.json` の中身の差分はD1の追加だけで、`migrations_dir` は足されなかった。
+- マージ後の自動デプロイは2回続けて成功した。本番の版に `DRAFTS_DB` がつながり、`preserve` も残っている。CIの `CLOUDFLARE_API_TOKEN` に、D1の権限を足す必要はなかった。
+- 本番で、公開済みの記事を編集し、GitHubの下書きに保存できた（利用者が確認）。
 
 **完了の条件**：
 
@@ -377,7 +378,6 @@ Workers FreeのD1は、1日に読み取り500万行、書き込み10万行、保
 
 ## まだ確かめていないこと
 
-- D1を足した後の自動デプロイと、CIのトークンに要る権限（段階2で確かめる）
 - 本番のWorkers、D1、GitHubを合わせた動作。段階4では別々に試すため、段階5の直後に確かめる
 - 500KB近い記事が、Workers Freeの処理時間に収まるか。本番で失敗したら、受け付ける大きさを下げる
 - `main` に載らなかったコミットに対する、RESTの `compare` の応答（段階3で確かめる）
