@@ -76,7 +76,7 @@ GitHubのGraphQLは、512,000バイトを超える本文を途中で切って返
 | ADR | 置き換える部分 |
 | --- | --- |
 | [039](039-draft-sync-and-conflicts.md) | 下書きの正本をGitHubの記事単位のブランチに置くこと。公開した記事の正本は変えない |
-| [040](040-publication-and-references.md) | 公開の前に履歴用Git refを確かめることと、下書きブランチの削除。公開の規則は残す |
+| [040](040-publication-and-references.md) | 公開の後、下書きを消す前に、履歴用Git refでの保持を確かめることと、下書きブランチの削除。公開の規則は残す |
 | [045](045-history-and-settings.md) | 履歴を専用のGit refで保持すること |
 | [047](047-cli-design.md) | 下書きの正本をGitHubとすることと、追加のD1を導入しないこと。画像アップロードの冪等キーは今のまま |
 | [055](055-draft-and-history-refs.md)・[057](057-history-refs-over-rest.md) | 下書きrefと履歴refの作成・更新・読み取り。ライフサイクルIDの形式は残す |

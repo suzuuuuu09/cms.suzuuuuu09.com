@@ -25,7 +25,7 @@
 | [052](052-article-template-and-word-count.md) | 記事テンプレートによる新規作成と文字数・単語数の表示 | Accepted |
 | [053](053-frontmatter-raw-and-form.md) | Frontmatter の原文正本とフォーム編集 | Accepted |
 | [054](054-article-references.md) | 記事参照の補完とバックリンク | Accepted |
-| [055](055-draft-and-history-refs.md) | 下書き ref・履歴 ref の命名と下書きライフサイクルの識別（refの作成・更新はADR-124で置き換え。IDの形式は現行） | Accepted |
+| [055](055-draft-and-history-refs.md) | 下書き ref・履歴 ref の命名と下書きライフサイクルの識別（refの作成・更新・読み取りはADR-124で置き換え。IDの形式は現行） | Accepted |
 | [056](056-zero-cost-configuration.md) | 費用が発生しない構成 | Accepted |
 | [057](057-history-refs-over-rest.md) | 履歴 ref の読み取りを REST で行う（ADR-124で置き換え。今の履歴はD1から読む） | Accepted |
 | [058](058-auth-poc-timing.md) | 認証PoCを実環境への接続前に行う | Accepted |

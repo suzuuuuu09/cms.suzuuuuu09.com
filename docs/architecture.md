@@ -44,7 +44,7 @@ CLIはTypeScript / Node.js 24 / Hono RPCで実装し（[ADR-064](decisions/064-c
 2. IndexedDB・D1へ自動保存し、競合は3-way mergeまたは手動解決する。
 3. 明示的な公開操作で検証し、参照アセットを公開R2へコピーしてからmainに反映する。
 4. GitHub ActionsがDeploy Hookを呼び、Workers Buildsが公開サイトを更新する。main反映と配信成功は別の状態。
-5. mainに反映できたら、下書きの最後の本文を履歴に残し、下書きを消す。D1とGitHubは同時に更新できないので、公開と削除は先にD1の `jobs` へ記録し、片付くまで同じ記事の変更を断る。[ADR-124](decisions/124-drafts-in-d1.md) に従う。
+5. mainに反映できたら、下書きがある記事は、最後の本文を履歴に残して下書きを消す。下書きがない記事を削除したときは、削除前の `main` の本文を履歴に残す。D1とGitHubは同時に更新できないので、公開と削除は先にD1の `jobs` へ記録し、片付くまで同じ記事の変更を断る。[ADR-124](decisions/124-drafts-in-d1.md) に従う。
 
 保存先は、D1の `store_state.mode` で切り替わる。本番は `d1` である。下書きと履歴をGitHubに保存する処理（`mode` が `github` のとき）は、戻すときのために[移行手順の段階7](d1-migration.md#段階7片付ける)までコードに残る。GitHubの `draft/` と `refs/history/` は古い控えで、CMSは下書きや履歴として使わない。**`mode` だけを `github` に戻すと、古い下書きが見える。** 戻すときは[GitHubへ戻す手順](d1-migration.md#githubへ戻す手順)に従う。
 
