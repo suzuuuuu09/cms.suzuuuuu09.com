@@ -1546,5 +1546,11 @@ describe("d1 migration", () => {
 
     await d1.setMode("frozen");
     await expect(writeBack(deps)).rejects.toThrow("最後の版ではありません");
+
+    await d1.db
+      .prepare("UPDATE drafts SET revision = 'v1:d:' WHERE article_id = ?")
+      .bind(created.id)
+      .run();
+    await expect(writeBack(deps)).rejects.toThrow("版番号の形式が不正です");
   });
 });

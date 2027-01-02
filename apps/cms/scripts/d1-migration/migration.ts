@@ -537,10 +537,12 @@ async function readD1State(db: DraftsDatabase): Promise<D1State> {
   }
 
   for (const draft of drafts) {
-    if (!draft.revision.startsWith(DRAFT_REVISION_PREFIX)) {
+    const versionId = draft.revision.startsWith(DRAFT_REVISION_PREFIX)
+      ? draft.revision.slice(DRAFT_REVISION_PREFIX.length)
+      : "";
+    if (!/^[0-9a-f]{40}$/.test(versionId)) {
       throw new MigrationError("D1の下書きの版番号の形式が不正です。");
     }
-    const versionId = draft.revision.slice(DRAFT_REVISION_PREFIX.length);
     const updatedAt = normalizeIsoDate(draft.updated_at);
     const updatedBy = actorValue(draft.updated_by);
 
