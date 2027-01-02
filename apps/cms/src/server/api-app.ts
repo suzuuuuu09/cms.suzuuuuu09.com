@@ -4,8 +4,16 @@ import {
   createAccessAuthHooks,
   loadAccessAuthConfigFromEnv,
 } from "./auth/access-jwt";
-import { createGitHubArticleHandlers } from "./github/article-store";
+import {
+  type DraftsDatabase,
+  draftsDatabaseFromEnv,
+  draftsUnavailableError,
+  readStoreMode,
+} from "./d1/database";
+import { createD1DraftStore } from "./d1/draft-store";
+import { createArticleHandlers, createGitHubArticleHandlers } from "./github/article-store";
 import { createHttpGitHubGateway, loadGitHubAppConfigFromEnv } from "./github/http-gateway";
+import { createModeSwitchedHandlers } from "./mode-switch";
 import { createMockArticleHandlers } from "./mock/article-store";
 import { assetBucketFromEnv, publicAssetBucketFromEnv } from "./r2/buckets-from-env";
 import {
@@ -43,41 +51,45 @@ const publicCopies: PublicStorage["copies"] = {
   track: trackPublicCopy,
 };
 
+function createFailingHandlers(error: unknown): CmsApiHandlers {
+  const fail = async (): Promise<never> => {
+    throw error;
+  };
+  return {
+    listArticles: fail,
+    getSyncState: fail,
+    getArticle: fail,
+    listBacklinks: fail,
+    createArticle: fail,
+    duplicateArticle: fail,
+    updateArticle: fail,
+    publishArticle: fail,
+    getPublicationCheck: fail,
+    getDeployStatus: fail,
+    unpublishArticle: fail,
+    deleteArticle: fail,
+    discardDraft: fail,
+    listHistory: fail,
+    listVersions: fail,
+    getVersion: fail,
+    restoreVersion: fail,
+    uploadAsset: fail,
+    getAsset: fail,
+    listAssets: fail,
+    listOrphanAssets: fail,
+    deleteAsset: fail,
+    rebuildAssetIndex: fail,
+    getSettings: fail,
+    updateSettings: fail,
+  };
+}
+
 function createHandlersFromEnv(env: Record<string, unknown>): CmsApiHandlers {
   let config: ReturnType<typeof loadGitHubAppConfigFromEnv>;
   try {
     config = loadGitHubAppConfigFromEnv(env);
   } catch (error) {
-    const fail = async (): Promise<never> => {
-      throw error;
-    };
-    return {
-      listArticles: fail,
-      getSyncState: fail,
-      getArticle: fail,
-      listBacklinks: fail,
-      createArticle: fail,
-      duplicateArticle: fail,
-      updateArticle: fail,
-      publishArticle: fail,
-      getPublicationCheck: fail,
-      getDeployStatus: fail,
-      unpublishArticle: fail,
-      deleteArticle: fail,
-      discardDraft: fail,
-      listHistory: fail,
-      listVersions: fail,
-      getVersion: fail,
-      restoreVersion: fail,
-      uploadAsset: fail,
-      getAsset: fail,
-      listAssets: fail,
-      listOrphanAssets: fail,
-      deleteAsset: fail,
-      rebuildAssetIndex: fail,
-      getSettings: fail,
-      updateSettings: fail,
-    };
+    return createFailingHandlers(error);
   }
 
   const assetIndex: AssetIndexStore = {
@@ -95,9 +107,29 @@ function createHandlersFromEnv(env: Record<string, unknown>): CmsApiHandlers {
     recordAsset: recordIndexedAsset,
     assetIndex,
   };
-  return config
-    ? createGitHubArticleHandlers(createHttpGitHubGateway(config), { assetUpload })
-    : createMockArticleHandlers({ assetUpload });
+  if (!config) {
+    return createMockArticleHandlers({ assetUpload });
+  }
+
+  let db: DraftsDatabase;
+  try {
+    db = draftsDatabaseFromEnv(env);
+  } catch (error) {
+    return createFailingHandlers(error);
+  }
+
+  const gateway = createHttpGitHubGateway(config);
+  const readMode = () => readStoreMode(db);
+  const github = createGitHubArticleHandlers(gateway, {
+    assetUpload,
+    assertWritable: async () => {
+      if ((await readMode()) !== "github") {
+        throw draftsUnavailableError("Draft storage mode changed from github.");
+      }
+    },
+  });
+  const d1 = createArticleHandlers(gateway, createD1DraftStore(gateway, db), { assetUpload });
+  return createModeSwitchedHandlers(readMode, { github, d1 });
 }
 
 function getWorkerApiApp(env: Record<string, unknown>) {

@@ -113,6 +113,19 @@ describe("production build configuration guards", () => {
       },
     );
 
+    it("fails with 500 UPSTREAM_MISCONFIGURED when DRAFTS_DB is missing", async () => {
+      vi.stubEnv("DEV", false);
+      const handleCmsApiRequest = await loadApiHandler();
+      const env = baseAuthEnv({ ...HOST_ENV, ...GITHUB_ENV });
+
+      const res = await handleCmsApiRequest(await webRequest(TEST_WEB_HOST, "/api/articles"), env);
+      const body = (await res.json()) as { error?: { code?: string; message?: string } };
+
+      expect(res.status).toBe(500);
+      expect(body.error?.code).toBe("UPSTREAM_MISCONFIGURED");
+      expect(body.error?.message).toContain("DRAFTS_DB");
+    });
+
     it("calls GitHub instead of the mock store when all four GitHub variables are set", async () => {
       vi.stubEnv("DEV", false);
       const requestedUrls: string[] = [];
@@ -131,7 +144,18 @@ describe("production build configuration guards", () => {
       );
 
       const handleCmsApiRequest = await loadApiHandler();
-      const env = baseAuthEnv({ ...HOST_ENV, ...GITHUB_ENV });
+      const fakeDb = {
+        prepare: () => ({
+          bind: function () {
+            return this;
+          },
+          first: async () => ({ mode: "github" }),
+          all: async () => ({ results: [], meta: { changes: 0 } }),
+          run: async () => ({ results: [], meta: { changes: 0 } }),
+        }),
+        batch: async () => [],
+      };
+      const env = baseAuthEnv({ ...HOST_ENV, ...GITHUB_ENV, DRAFTS_DB: fakeDb });
 
       const res = await handleCmsApiRequest(await webRequest(TEST_WEB_HOST, "/api/articles"), env);
       const raw = await res.text();

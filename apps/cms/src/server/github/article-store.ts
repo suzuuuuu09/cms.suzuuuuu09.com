@@ -6,7 +6,6 @@ import {
   type ArticleVersion,
   buildNewArticle,
   CmsApiHttpError,
-  type CmsActorType,
   type CreateArticleInput,
   type DeleteArticleInput,
   type DeleteArticleResult,
@@ -57,32 +56,8 @@ import {
   splitArticleFile,
   statusFromMain,
   summaryFields,
-  versionNotFound,
 } from "../articles";
-import {
-  type ArticleFile,
-  type CommitInfo,
-  GitHubError,
-  type GitHubGateway,
-  type RefUpdate,
-} from "./gateway";
-import {
-  createLifecycleId,
-  decodeArticleIdFromRef,
-  draftRefName,
-  HISTORY_REF_PREFIX,
-  historyRefName,
-  historyRefPrefix,
-  isLifecycleId,
-  LIFECYCLE_TRAILER,
-  lifecycleCommitMessage,
-  lifecycleIdOf,
-  lifecycleStartedAt,
-  parseHistoryRefName,
-  RESTORED_FROM_TRAILER,
-  trailerOf,
-  ZERO_OID,
-} from "./ref-names";
+import { type DraftEdit, type DraftRecord, type DraftStore, MAIN_REF } from "../draft-store";
 import {
   assertPublishable,
   deployStatusFromRuns,
@@ -92,34 +67,23 @@ import {
   preparePublication,
   prepareUnpublish,
 } from "../publication";
-import { createGitHubSettingsStore } from "./settings-store";
-import type { AssetUploadDeps } from "../r2/asset-upload";
 import type { AssetIndexStore } from "../r2/asset-manager";
+import type { AssetUploadDeps } from "../r2/asset-upload";
 import { createAssetStack } from "../r2/asset-stack";
 import { referencedAssetKeys, type PublicStorage } from "../r2/publication-assets";
-
-const ACTOR_TRAILER = "CMS-Actor";
-
-const MAIN_REF = "refs/heads/main";
-const DRAFT_REF_PREFIX = "refs/heads/draft/";
-
-const RETRY_DELAYS_MS = [1000, 2000];
+import { contentCommitMessage, createGitHubDraftStore } from "./draft-store";
+import { type ArticleFile, GitHubError, type GitHubGateway } from "./gateway";
+import { createGitHubSettingsStore } from "./settings-store";
 
 interface StoredArticle {
-  main?: { doc: ArticleDocument; commitOid: string };
-  draft?: { doc: ArticleDocument; headOid: string; lifecycleId: string | null };
-}
-
-interface DraftCommit {
-  subject: string;
-  actor: CmsActorType;
-  text: string;
-  restoredFrom?: string;
+  main?: { doc: ArticleDocument; commitOid: string; text: string };
+  draft?: { doc: ArticleDocument; record: DraftRecord };
 }
 
 export interface GitHubArticleStoreOptions {
   now?: () => Date;
   sleep?: (ms: number) => Promise<void>;
+  assertWritable?: () => Promise<void>;
   assetUpload?: Pick<
     AssetUploadDeps,
     "bucket" | "reserveR2Write" | "releaseReservedBytes" | "recordAsset" | "randomSuffix"
@@ -133,29 +97,6 @@ function mainRevision(blobOid: string) {
   return `v1:m:${blobOid}`;
 }
 
-function draftRevision(headOid: string) {
-  return `v1:d:${headOid}`;
-}
-
-function actorOf(commitMessage: string): CmsActorType {
-  const match = new RegExp(`^${ACTOR_TRAILER}: (web|cli)$`, "m").exec(commitMessage);
-  return match?.[1] === "cli" ? "cli" : "web";
-}
-
-function contentCommitMessage(
-  { subject, actor, restoredFrom }: DraftCommit,
-  lifecycleId: string | null,
-) {
-  const trailers = [`${ACTOR_TRAILER}: ${actor}`];
-  if (lifecycleId !== null) {
-    trailers.push(`${LIFECYCLE_TRAILER}: ${lifecycleId}`);
-  }
-  if (restoredFrom !== undefined) {
-    trailers.push(`${RESTORED_FROM_TRAILER}: ${restoredFrom}`);
-  }
-  return `${subject}\n\n${trailers.join("\n")}\n`;
-}
-
 // ponytail: main articles are dated by their frontmatter, not their last commit;
 // asking GitHub for each file's history costs a query per article.
 function mainUpdatedAt(frontmatterRaw: string, fallback: string): string {
@@ -164,15 +105,6 @@ function mainUpdatedAt(frontmatterRaw: string, fallback: string): string {
   const date = fields.updateDate || fields.publishDate;
   const parsed = typeof date === "string" ? new Date(date) : null;
   return parsed && !Number.isNaN(parsed.getTime()) ? parsed.toISOString() : fallback;
-}
-
-function versionOf(commit: Pick<CommitInfo, "oid" | "committedDate" | "message">): VersionSummary {
-  return {
-    commit: commit.oid,
-    committedDate: commit.committedDate,
-    actor: actorOf(commit.message),
-    restoredFrom: trailerOf(commit.message, RESTORED_FROM_TRAILER),
-  };
 }
 
 type FileMetadata = Pick<
@@ -231,11 +163,13 @@ async function translateErrors<T>(run: () => Promise<T>): Promise<T> {
   }
 }
 
-export function createGitHubArticleHandlers(
+export function createArticleHandlers(
   gateway: GitHubGateway,
+  drafts: DraftStore,
   options: GitHubArticleStoreOptions = {},
 ): CmsApiHandlers {
-  const { now = () => new Date(), sleep = (ms) => new Promise((r) => setTimeout(r, ms)) } = options;
+  const { now = () => new Date() } = options;
+
   function mainEntry(id: string, file: ArticleFile, commitOid: string, committedDate: string) {
     const doc = documentFromFile(id, file, (frontmatterRaw) => ({
       status: statusFromMain(frontmatterRaw),
@@ -246,31 +180,28 @@ export function createGitHubArticleHandlers(
       updatedBy: "web",
       ref: "main",
     }));
-    return { doc, commitOid };
+    return { doc, commitOid, text: file.text };
   }
 
-  function draftEntry(
-    id: string,
-    read: { commitOid: string; committedDate: string; message: string; file: ArticleFile },
-    main: StoredArticle["main"],
-  ) {
-    const doc = documentFromFile(id, read.file, () => ({
-      status: statusFromMain(main?.doc.frontmatterRaw),
-      hasDraft: true,
-      onMain: main !== undefined,
-      revision: draftRevision(read.commitOid),
-      updatedAt: read.committedDate,
-      updatedBy: actorOf(read.message),
-      ref: "draft",
-    }));
-    return { doc, headOid: read.commitOid, lifecycleId: lifecycleIdOf(read.message) };
+  function draftEntry(record: DraftRecord, main: StoredArticle["main"]) {
+    const doc = documentFromFile(
+      record.id,
+      { path: record.id, blobOid: "", text: record.text },
+      () => ({
+        status: statusFromMain(main?.doc.frontmatterRaw),
+        hasDraft: true,
+        onMain: main !== undefined,
+        revision: record.revision,
+        updatedAt: record.updatedAt,
+        updatedBy: record.updatedBy,
+        ref: "draft",
+      }),
+    );
+    return { doc, record };
   }
 
   async function loadAll(): Promise<{ articles: Map<string, StoredArticle>; mainOid: string }> {
-    const [main, draftRefs] = await Promise.all([
-      gateway.readMainArticles(),
-      gateway.listRefs(DRAFT_REF_PREFIX),
-    ]);
+    const [main, draftRecords] = await Promise.all([gateway.readMainArticles(), drafts.readAll()]);
 
     const articles = new Map<string, StoredArticle>();
     for (const file of main.files) {
@@ -279,50 +210,27 @@ export function createGitHubArticleHandlers(
       });
     }
 
-    const drafts = draftRefs
-      .map((ref) => ({
-        id: decodeArticleIdFromRef(ref.name.slice(DRAFT_REF_PREFIX.length)),
-        ...ref,
-      }))
-      .filter((ref) => validateArticleId(ref.id).ok);
-    const reads = await gateway.readFiles(
-      drafts.map((ref) => ({ commitOid: ref.oid, path: ref.id })),
-    );
-
-    drafts.forEach((ref, index) => {
-      const read = reads[index];
-      if (!read?.file) {
-        return;
-      }
-      const stored = articles.get(ref.id) ?? {};
-      stored.draft = draftEntry(ref.id, { ...read, file: read.file }, stored.main);
-      articles.set(ref.id, stored);
-    });
+    for (const record of draftRecords) {
+      const stored = articles.get(record.id) ?? {};
+      stored.draft = draftEntry(record, stored.main);
+      articles.set(record.id, stored);
+    }
 
     return { articles, mainOid: main.commitOid };
   }
 
   async function loadOne(id: string): Promise<{ article: StoredArticle; mainOid: string }> {
-    const [draftOid, mainOid] = await Promise.all([
-      gateway.readRef(draftRefName(id)),
-      gateway.readRef(MAIN_REF),
-    ]);
-    if (!mainOid) {
-      throw new GitHubError("misconfigured", "The content repository has no main branch.");
-    }
-
-    const requests = [{ commitOid: mainOid, path: id }];
-    if (draftOid) {
-      requests.push({ commitOid: draftOid, path: id });
-    }
-    const [mainRead, draftRead] = await gateway.readFiles(requests);
+    const {
+      draft: draftRecord,
+      main: { mainOid, read: mainRead },
+    } = await drafts.readWithMain(id);
 
     const article: StoredArticle = {};
     if (mainRead?.file) {
       article.main = mainEntry(id, mainRead.file, mainOid, mainRead.committedDate);
     }
-    if (draftRead?.file) {
-      article.draft = draftEntry(id, { ...draftRead, file: draftRead.file }, article.main);
+    if (draftRecord) {
+      article.draft = draftEntry(draftRecord, article.main);
     }
     return { article, mainOid };
   }
@@ -377,46 +285,29 @@ export function createGitHubArticleHandlers(
     );
   }
 
-  async function startDraft(id: string, mainOid: string, commit: DraftCommit) {
-    const lifecycleId = createLifecycleId(now());
-    const lifecycleOid = await gateway.createCommit({
-      parentOid: mainOid,
-      message: lifecycleCommitMessage(id, lifecycleId),
-      files: [],
-    });
-    return gateway.createCommit({
-      parentOid: lifecycleOid,
-      message: contentCommitMessage(commit, lifecycleId),
-      files: [{ path: id, text: commit.text }],
-    });
-  }
-
   async function openDraft(
     id: string,
-    { mainOid, mainRevision: readRevision }: { mainOid: string; mainRevision: string | undefined },
-    commit: DraftCommit,
-  ) {
-    const name = draftRefName(id);
-    let headOid = "";
-    const prepareUpdates = async () => {
-      headOid = await startDraft(id, mainOid, commit);
-      return [{ name, beforeOid: ZERO_OID, afterOid: headOid }];
-    };
-
-    await applyRefUpdates(id, await prepareUpdates(), prepareUpdates);
+    {
+      mainOid,
+      mainRevision: readRevision,
+      baseText,
+    }: { mainOid: string; mainRevision: string | undefined; baseText: string | undefined },
+    edit: DraftEdit,
+  ): Promise<string> {
+    const revision = await drafts.open(id, { mainOid, text: baseText }, edit);
 
     // "No draft" also holds after another device published and closed one, so main is read
     // again. Not a no-op main update in the same call: GitHub is not known to accept one (ADR-101).
     let failure: unknown = revisionConflict(id);
     try {
       if ((await currentMainRevision(id, mainOid, readRevision)) === readRevision) {
-        return headOid;
+        return revision;
       }
     } catch (error) {
       failure = error;
     }
 
-    await applyRefUpdates(id, [{ name, beforeOid: headOid, afterOid: ZERO_OID }]);
+    await drafts.undoOpen(id, revision);
     throw failure;
   }
 
@@ -443,9 +334,9 @@ export function createGitHubArticleHandlers(
     article: NewArticle,
     subject: string,
   ): Promise<ArticleDocument> {
-    const headOid = await openDraft(
+    const revision = await openDraft(
       article.id,
-      { mainOid, mainRevision: undefined },
+      { mainOid, mainRevision: undefined, baseText: undefined },
       {
         subject,
         actor: principal.actor,
@@ -454,177 +345,56 @@ export function createGitHubArticleHandlers(
     );
 
     return newDraftDocument(article, {
-      revision: draftRevision(headOid),
+      revision,
       updatedAt: now().toISOString(),
       updatedBy: principal.actor,
     });
   }
 
-  async function ensureLifecycle(
-    id: string,
-    { headOid, lifecycleId }: { headOid: string; lifecycleId: string | null },
-  ) {
-    if (lifecycleId !== null) {
-      return { headOid, lifecycleId };
-    }
-    const created = createLifecycleId(now());
-    const markerOid = await gateway.createCommit({
-      parentOid: headOid,
-      message: lifecycleCommitMessage(id, created),
-      files: [],
-    });
-    return { headOid: markerOid, lifecycleId: created };
-  }
-
   async function saveDraft(
     id: string,
     { article, mainOid }: { article: StoredArticle; mainOid: string },
-    commit: DraftCommit,
-  ) {
+    edit: DraftEdit,
+  ): Promise<string> {
     if (!article.draft) {
       // Based on the main commit the revision's blob was read from, so the draft starts from what the editor saw.
-      return openDraft(id, { mainOid, mainRevision: article.main?.doc.revision }, commit);
+      return openDraft(
+        id,
+        { mainOid, mainRevision: article.main?.doc.revision, baseText: article.main?.text },
+        edit,
+      );
     }
 
-    const parent =
-      commit.restoredFrom === undefined ? article.draft : await ensureLifecycle(id, article.draft);
-    const headOid = await gateway.createCommit({
-      parentOid: parent.headOid,
-      message: contentCommitMessage(commit, parent.lifecycleId),
-      files: [{ path: id, text: commit.text }],
-    });
-    await applyRefUpdates(id, [
-      { name: draftRefName(id), beforeOid: article.draft.headOid, afterOid: headOid },
-    ]);
-    return headOid;
+    return drafts.save(article.draft.record, edit);
   }
 
   async function readVersion({ id, commit }: GetVersionQuery): Promise<ArticleVersion> {
-    // shortcut: any commit holding the file is served, not only this article's lifecycles;
-    // it is the same repository and Web only. Check membership if the CLI ever reads history.
-    const [read] = await gateway.readFiles([{ commitOid: commit, path: id }]);
-    if (!read?.file) {
-      throw versionNotFound(id);
-    }
+    const record = await drafts.readVersion(id, commit);
     return {
       id,
-      ...versionOf({ oid: read.commitOid, ...read }),
-      ...splitArticleFile(read.file.text),
+      commit: record.commit,
+      committedDate: record.committedDate,
+      actor: record.actor,
+      restoredFrom: record.restoredFrom,
+      ...splitArticleFile(record.text),
     };
   }
 
-  /** ADR-055: after any failure, re-read the refs instead of trusting the error. */
-  async function applyRefUpdates(
-    id: string,
-    firstUpdates: RefUpdate[],
-    prepareResend?: () => Promise<RefUpdate[]>,
-  ) {
-    let updates = firstUpdates;
-    for (let attempt = 0; ; attempt += 1) {
-      try {
-        await gateway.updateRefs(updates);
-        return;
-      } catch (error) {
-        if (!(error instanceof GitHubError) || error.kind === "misconfigured") {
-          throw error;
-        }
-
-        const current = await Promise.all(
-          updates.map(async (update) => (await gateway.readRef(update.name)) ?? ZERO_OID),
-        );
-        if (updates.every((update, i) => current[i] === update.afterOid)) {
-          return;
-        }
-        if (!updates.every((update, i) => current[i] === update.beforeOid)) {
-          throw revisionConflict(id);
-        }
-
-        const delay = RETRY_DELAYS_MS[attempt];
-        if (delay === undefined) {
-          throw new GitHubError("unavailable", error.message, error.retryAfterSeconds);
-        }
-        await sleep(delay);
-        updates = (await prepareResend?.()) ?? updates;
-      }
-    }
-  }
-
-  async function lifecycleCommits(headOid: string): Promise<CommitInfo[]> {
-    const loaded = new Map<string, CommitInfo>();
-    const chain: CommitInfo[] = [];
-    let page = 1;
-    let exhausted = false;
-    let lifecycleId: string | null = null;
-
-    for (let oid: string | undefined = headOid; oid !== undefined;) {
-      const commit = loaded.get(oid);
-      if (!commit) {
-        if (exhausted) {
-          break;
-        }
-        // REST orders by date, so a parent can sit on any later page.
-        const commits = await gateway.listCommits(headOid, page);
-        page += 1;
-        exhausted = commits.length === 0;
-        for (const item of commits) {
-          loaded.set(item.oid, item);
-        }
-        continue;
-      }
-
-      const commitLifecycle = lifecycleIdOf(commit.message);
-      if (chain.length === 0) {
-        lifecycleId = commitLifecycle;
-      } else if (commitLifecycle !== lifecycleId) {
-        break;
-      }
-      chain.push(commit);
-      oid = lifecycleId === null ? undefined : commit.parentOids[0];
-    }
-
-    return chain;
-  }
-
   async function removedDocuments(): Promise<ArticleDocument[]> {
-    const [{ articles }, historyRefs] = await Promise.all([
-      loadAll(),
-      gateway.listRefs(HISTORY_REF_PREFIX),
-    ]);
+    const { articles } = await loadAll();
+    const records = await drafts.readRemoved(new Set(articles.keys()));
 
-    const latest = new Map<string, { lifecycleId: string; oid: string }>();
-    for (const ref of historyRefs) {
-      const parsed = parseHistoryRefName(ref.name);
-      if (!parsed || articles.has(parsed.articleId) || !validateArticleId(parsed.articleId).ok) {
-        continue;
-      }
-      const seen = latest.get(parsed.articleId);
-      if (!seen || seen.lifecycleId < parsed.lifecycleId) {
-        latest.set(parsed.articleId, { lifecycleId: parsed.lifecycleId, oid: ref.oid });
-      }
-    }
-
-    const ids = [...latest.keys()];
-    // shortcut: one query for every removed article; measured at PoC scale only (ADR-061).
-    const reads = await gateway.readFiles(
-      ids.map((id) => ({ commitOid: latest.get(id)?.oid ?? "", path: id })),
-    );
-
-    return ids.map((id, index) => {
-      const read = reads[index];
-      if (!read) {
-        throw new GitHubError("unavailable", "A history head could not be read.");
-      }
-      const file = read.file ?? { path: id, blobOid: "", text: "" };
-      return documentFromFile(id, file, () => ({
+    return records.map((record) =>
+      documentFromFile(record.id, { path: record.id, blobOid: "", text: record.text }, () => ({
         status: statusFromMain(undefined),
         hasDraft: false,
         onMain: false,
-        revision: `v1:h:${read.commitOid}`,
-        updatedAt: read.committedDate,
-        updatedBy: actorOf(read.message),
+        revision: record.revision,
+        updatedAt: record.updatedAt,
+        updatedBy: record.updatedBy,
         ref: "draft",
-      }));
-    });
+      })),
+    );
   }
 
   return {
@@ -642,20 +412,7 @@ export function createGitHubArticleHandlers(
     },
 
     getSyncState(): Promise<ArticleSyncState> {
-      return translateErrors(async () => {
-        const { mainOid, draftRefs } = await gateway.readSyncState();
-        const drafts: Record<string, string> = {};
-        for (const ref of draftRefs) {
-          if (!ref.name.startsWith(DRAFT_REF_PREFIX)) {
-            continue;
-          }
-          const id = decodeArticleIdFromRef(ref.name.slice(DRAFT_REF_PREFIX.length));
-          if (validateArticleId(id).ok) {
-            drafts[id] = draftRevision(ref.oid);
-          }
-        }
-        return { mainVersion: mainOid, drafts };
-      });
+      return translateErrors(() => drafts.readSyncState());
     },
 
     getArticle(_principal: CmsApiPrincipal, query: GetArticleQuery): Promise<ArticleDocument> {
@@ -737,7 +494,7 @@ export function createGitHubArticleHandlers(
           return current;
         }
 
-        const headOid = await saveDraft(input.id, loaded, {
+        const revision = await saveDraft(input.id, loaded, {
           subject: `Update ${input.id}`,
           actor: principal.actor,
           text: joinArticleFile(next.frontmatterRaw, next.body),
@@ -748,7 +505,7 @@ export function createGitHubArticleHandlers(
           ...summaryFields(next.frontmatterRaw, current.slug),
           ...next,
           hasDraft: true,
-          revision: draftRevision(headOid),
+          revision,
           updatedAt: now().toISOString(),
           updatedBy: principal.actor,
           ref: "draft",
@@ -773,80 +530,17 @@ export function createGitHubArticleHandlers(
           throw revisionConflict(input.id);
         }
 
-        const { headOid } = article.draft;
-        const { headOid: historyOid, lifecycleId } = await ensureLifecycle(input.id, article.draft);
-
-        await applyRefUpdates(input.id, [
-          {
-            name: historyRefName(input.id, lifecycleId),
-            beforeOid: ZERO_OID,
-            afterOid: historyOid,
-          },
-          { name: draftRefName(input.id), beforeOid: headOid, afterOid: ZERO_OID },
-        ]);
-
+        const lifecycleId = await drafts.discard(article.draft.record);
         return { id: input.id, lifecycleId, article: article.main?.doc ?? null };
       });
     },
 
     listHistory(_principal: CmsApiPrincipal, query: GetHistoryQuery): Promise<LifecycleSummary[]> {
-      return translateErrors(async () => {
-        const [draftOid, historyRefs] = await Promise.all([
-          gateway.readRef(draftRefName(query.id)),
-          gateway.listRefs(historyRefPrefix(query.id)),
-        ]);
-
-        const discarded = historyRefs
-          .map((ref) => parseHistoryRefName(ref.name)?.lifecycleId)
-          .filter((lifecycleId) => lifecycleId !== undefined)
-          .sort()
-          .reverse()
-          .map((lifecycleId): LifecycleSummary => ({
-            lifecycleId,
-            state: "discarded",
-            startedAt: lifecycleStartedAt(lifecycleId),
-          }));
-        if (!draftOid) {
-          return discarded;
-        }
-
-        const [head] = await gateway.readFiles([{ commitOid: draftOid, path: query.id }]);
-        const lifecycleId = head ? lifecycleIdOf(head.message) : null;
-        return [
-          {
-            lifecycleId,
-            state: "editing",
-            startedAt: lifecycleId === null ? null : lifecycleStartedAt(lifecycleId),
-          },
-          ...discarded,
-        ];
-      });
+      return translateErrors(() => drafts.listHistory(query.id));
     },
 
     listVersions(_principal: CmsApiPrincipal, query: ListVersionsQuery): Promise<VersionSummary[]> {
-      return translateErrors(async () => {
-        if (query.lifecycle !== undefined && !isLifecycleId(query.lifecycle)) {
-          throw versionNotFound(query.id);
-        }
-        const headOid = await gateway.readRef(
-          query.lifecycle === undefined
-            ? draftRefName(query.id)
-            : historyRefName(query.id, query.lifecycle),
-        );
-        if (!headOid) {
-          throw versionNotFound(query.id);
-        }
-
-        const commits = await lifecycleCommits(headOid);
-        const oldest = commits.at(-1);
-        if (oldest) {
-          const [read] = await gateway.readFiles([{ commitOid: oldest.oid, path: query.id }]);
-          if (!read?.file) {
-            commits.pop();
-          }
-        }
-        return commits.map(versionOf);
-      });
+      return translateErrors(() => drafts.listVersions(query.id, query.lifecycle));
     },
 
     getVersion(_principal: CmsApiPrincipal, query: GetVersionQuery): Promise<ArticleVersion> {
@@ -904,13 +598,13 @@ export function createGitHubArticleHandlers(
           ref: "draft",
         }));
 
-        const headOid = await saveDraft(input.id, loaded, {
+        const revision = await saveDraft(input.id, loaded, {
           subject: `Restore ${input.id}`,
           actor: principal.actor,
           text,
           restoredFrom: version.commit,
         });
-        return { ...restored, revision: draftRevision(headOid) };
+        return { ...restored, revision };
       });
     },
 
@@ -982,40 +676,15 @@ export function createGitHubArticleHandlers(
         );
 
         const text = joinArticleFile(preparation.frontmatterRaw, current.body);
-        let lifecycleId: string | null = null;
-        let historyOid: string | undefined;
-        if (stored.draft) {
-          const ensured = await ensureLifecycle(input.id, stored.draft);
-          lifecycleId = ensured.lifecycleId;
-          historyOid = ensured.headOid;
-        }
-
-        const publishOid = await gateway.createCommit({
-          parentOid: mainOid,
-          message: contentCommitMessage(
-            {
-              subject: `content(${current.type}): publish ${current.slug}`,
-              actor: principal.actor,
-              text,
-            },
-            lifecycleId,
-          ),
-          files: [{ path: input.id, text }],
+        const publishOid = await drafts.publish({
+          id: input.id,
+          mainOid,
+          draft: stored.draft?.record,
+          subject: `content(${current.type}): publish ${current.slug}`,
+          actor: principal.actor,
+          text,
+          assertStillProtected,
         });
-
-        const updates: RefUpdate[] = [{ name: MAIN_REF, beforeOid: mainOid, afterOid: publishOid }];
-        if (stored.draft && historyOid !== undefined && lifecycleId !== null) {
-          updates.push(
-            {
-              name: historyRefName(input.id, lifecycleId),
-              beforeOid: ZERO_OID,
-              afterOid: historyOid,
-            },
-            { name: draftRefName(input.id), beforeOid: stored.draft.headOid, afterOid: ZERO_OID },
-          );
-        }
-        assertStillProtected();
-        await applyRefUpdates(input.id, updates);
 
         return {
           id: input.id,
@@ -1102,15 +771,12 @@ export function createGitHubArticleHandlers(
             {
               subject: `content(${article.main.doc.type}): unpublish ${article.main.doc.slug}`,
               actor: principal.actor,
-              text,
             },
             null,
           ),
           files: [{ path: input.id, text }],
         });
-        await applyRefUpdates(input.id, [
-          { name: MAIN_REF, beforeOid: mainOid, afterOid: commitOid },
-        ]);
+        await drafts.updateMain(input.id, mainOid, commitOid);
 
         return { id: input.id, status: "unpublished", commitSha: commitOid };
       });
@@ -1133,42 +799,28 @@ export function createGitHubArticleHandlers(
           throw revisionConflict(input.id);
         }
 
-        const ensured = article.draft
-          ? await ensureLifecycle(input.id, article.draft)
-          : await ensureLifecycle(input.id, { headOid: mainOid, lifecycleId: null });
-
-        const commitOid = await gateway.createCommit({
-          parentOid: mainOid,
-          message: contentCommitMessage(
-            {
-              subject: `content(${article.main.doc.type}): delete ${article.main.doc.slug}`,
-              actor: principal.actor,
-              text: "",
-            },
-            null,
-          ),
-          files: [{ path: input.id, text: null }],
+        const commitOid = await drafts.deleteFromMain({
+          id: input.id,
+          mainOid,
+          draft: article.draft?.record,
+          subject: `content(${article.main.doc.type}): delete ${article.main.doc.slug}`,
+          actor: principal.actor,
         });
-
-        const updates: RefUpdate[] = [
-          { name: MAIN_REF, beforeOid: mainOid, afterOid: commitOid },
-          {
-            name: historyRefName(input.id, ensured.lifecycleId),
-            beforeOid: ZERO_OID,
-            afterOid: ensured.headOid,
-          },
-        ];
-        if (article.draft) {
-          updates.push({
-            name: draftRefName(input.id),
-            beforeOid: article.draft.headOid,
-            afterOid: ZERO_OID,
-          });
-        }
-        await applyRefUpdates(input.id, updates);
 
         return { id: input.id, commitSha: commitOid };
       });
     },
   };
+}
+
+export function createGitHubArticleHandlers(
+  gateway: GitHubGateway,
+  options: GitHubArticleStoreOptions = {},
+): CmsApiHandlers {
+  const drafts = createGitHubDraftStore(gateway, {
+    now: options.now,
+    sleep: options.sleep,
+    assertWritable: options.assertWritable,
+  });
+  return createArticleHandlers(gateway, drafts, options);
 }

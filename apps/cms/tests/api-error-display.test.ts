@@ -101,6 +101,12 @@ describe("API error display (ADR-086 Decision 5)", () => {
     );
   });
 
+  it("describes PAYLOAD_TOO_LARGE as an article size limit", () => {
+    expect(formatApiErrorDisplay({ code: "PAYLOAD_TOO_LARGE" })).toBe(
+      "記事が大きすぎます。 Frontmatterと本文を合わせて500KBまでです。記事を分けるか、短くしてください。（PAYLOAD_TOO_LARGE）",
+    );
+  });
+
   it("names the possible reasons an unknown deploy state happens", () => {
     expect(DEPLOY_STATUS_UNKNOWN_REASON).toContain("GitHub の実行を読み取れなかった");
     expect(DEPLOY_STATUS_UNKNOWN_REASON).toContain("権限がないなど");
