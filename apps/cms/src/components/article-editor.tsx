@@ -1109,7 +1109,7 @@ export function ArticleEditor({
         }
         if (action.kind === "invalid-frontmatter") {
           updateSyncBlock({ kind: "invalid-frontmatter", parts: action.parts });
-          if (manual) {
+          if (manual && action.parts.code !== "PAYLOAD_TOO_LARGE") {
             openFrontmatterForIssue(
               checkDraftFrontmatter(
                 articleType,
@@ -3358,18 +3358,22 @@ export function ArticleEditor({
           )}
           {syncBlock?.kind === "invalid-frontmatter" && (
             <span role="alert" className="text-destructive">
-              Frontmatter に不備があるため GitHub への自動保存を一時停止しています。
+              {syncBlock.parts.code === "PAYLOAD_TOO_LARGE"
+                ? "記事が大きすぎるため自動保存を一時停止しています。"
+                : "Frontmatter に不備があるため GitHub への自動保存を一時停止しています。"}
               <ApiErrorText parts={syncBlock.parts} />
-              <Button
-                size="sm"
-                variant="outline"
-                className="ml-2"
-                onClick={(event) =>
-                  openFrontmatterForIssue(firstFrontmatterIssueField, event.currentTarget)
-                }
-              >
-                記事情報で修正
-              </Button>
+              {syncBlock.parts.code !== "PAYLOAD_TOO_LARGE" && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="ml-2"
+                  onClick={(event) =>
+                    openFrontmatterForIssue(firstFrontmatterIssueField, event.currentTarget)
+                  }
+                >
+                  記事情報で修正
+                </Button>
+              )}
             </span>
           )}
           {syncBlock?.kind === "fatal" && (

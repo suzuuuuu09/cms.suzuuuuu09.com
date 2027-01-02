@@ -1,6 +1,6 @@
 ---
 name: draft-publication
-description: 複数の端末で保存・公開・破棄・削除が重なったときに本文が失われないことを、実コードの全インターリーブを走査して確かめる。apps/cms/src/server/github/article-store.ts の保存・公開・破棄・削除・ref更新の再送や、ref-names.ts を変更したとき、409 REVISION_CONFLICT や下書き・履歴refの扱いを変えるときに使う。
+description: 複数の端末で保存・公開・破棄・削除が重なったときに本文が失われないことを、実コードの全インターリーブを走査して確かめる。apps/cms/src/server/github/ の article-store.ts・draft-store.ts の保存・公開・破棄・削除・ref更新の再送や、ref-names.ts を変更したとき、409 REVISION_CONFLICT や下書き・履歴refの扱いを変えるときに使う。
 ---
 
 # 下書きと公開の競合検証
@@ -60,7 +60,8 @@ description: 複数の端末で保存・公開・破棄・削除が重なった�
 
 | ファイル | 対象 |
 | --- | --- |
-| `apps/cms/src/server/github/article-store.ts` | `loadOne`・`loadAll`・`startDraft`・`openDraft`・`currentMainRevision`・`saveDraft`・`ensureLifecycle`・`applyRefUpdates`、`updateArticle`・`publishArticle`・`discardDraft`・`deleteArticle`・`getArticle` |
+| `apps/cms/src/server/github/article-store.ts` | `loadOne`・`loadAll`・`openDraft`・`currentMainRevision`・`saveDraft`、`updateArticle`・`publishArticle`・`discardDraft`・`deleteArticle`・`getArticle` |
+| `apps/cms/src/server/github/draft-store.ts` | `startDraft`・`ensureLifecycle`・`applyRefUpdates`、`readAll`・`readWithMain`・`open`・`undoOpen`・`save`・`discard`・`publish`・`deleteFromMain`・`updateMain` |
 | `apps/cms/src/server/github/ref-names.ts` | ref 名とライフサイクルID |
 | `apps/cms/src/server/github/http-gateway.ts` | 実行はしない。各メソッドが ref に触れるのは1回、という前提の根拠 |
 | `apps/cms/tests/fake-github.ts` | GitHub の代わり。`updateRefs` は全件が条件付きで、一括して反映される |

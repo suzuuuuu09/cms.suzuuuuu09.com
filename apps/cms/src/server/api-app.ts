@@ -4,7 +4,8 @@ import {
   createAccessAuthHooks,
   loadAccessAuthConfigFromEnv,
 } from "./auth/access-jwt";
-import { createGitHubArticleHandlers } from "./github/article-store";
+import { createArticleStoreHandlers } from "./article-store";
+import { type DraftsDatabase, draftsDatabaseFromEnv } from "./d1/database";
 import { createHttpGitHubGateway, loadGitHubAppConfigFromEnv } from "./github/http-gateway";
 import { createMockArticleHandlers } from "./mock/article-store";
 import { assetBucketFromEnv, publicAssetBucketFromEnv } from "./r2/buckets-from-env";
@@ -43,41 +44,45 @@ const publicCopies: PublicStorage["copies"] = {
   track: trackPublicCopy,
 };
 
+function createFailingHandlers(error: unknown): CmsApiHandlers {
+  const fail = async (): Promise<never> => {
+    throw error;
+  };
+  return {
+    listArticles: fail,
+    getSyncState: fail,
+    getArticle: fail,
+    listBacklinks: fail,
+    createArticle: fail,
+    duplicateArticle: fail,
+    updateArticle: fail,
+    publishArticle: fail,
+    getPublicationCheck: fail,
+    getDeployStatus: fail,
+    unpublishArticle: fail,
+    deleteArticle: fail,
+    discardDraft: fail,
+    listHistory: fail,
+    listVersions: fail,
+    getVersion: fail,
+    restoreVersion: fail,
+    uploadAsset: fail,
+    getAsset: fail,
+    listAssets: fail,
+    listOrphanAssets: fail,
+    deleteAsset: fail,
+    rebuildAssetIndex: fail,
+    getSettings: fail,
+    updateSettings: fail,
+  };
+}
+
 function createHandlersFromEnv(env: Record<string, unknown>): CmsApiHandlers {
   let config: ReturnType<typeof loadGitHubAppConfigFromEnv>;
   try {
     config = loadGitHubAppConfigFromEnv(env);
   } catch (error) {
-    const fail = async (): Promise<never> => {
-      throw error;
-    };
-    return {
-      listArticles: fail,
-      getSyncState: fail,
-      getArticle: fail,
-      listBacklinks: fail,
-      createArticle: fail,
-      duplicateArticle: fail,
-      updateArticle: fail,
-      publishArticle: fail,
-      getPublicationCheck: fail,
-      getDeployStatus: fail,
-      unpublishArticle: fail,
-      deleteArticle: fail,
-      discardDraft: fail,
-      listHistory: fail,
-      listVersions: fail,
-      getVersion: fail,
-      restoreVersion: fail,
-      uploadAsset: fail,
-      getAsset: fail,
-      listAssets: fail,
-      listOrphanAssets: fail,
-      deleteAsset: fail,
-      rebuildAssetIndex: fail,
-      getSettings: fail,
-      updateSettings: fail,
-    };
+    return createFailingHandlers(error);
   }
 
   const assetIndex: AssetIndexStore = {
@@ -95,9 +100,18 @@ function createHandlersFromEnv(env: Record<string, unknown>): CmsApiHandlers {
     recordAsset: recordIndexedAsset,
     assetIndex,
   };
-  return config
-    ? createGitHubArticleHandlers(createHttpGitHubGateway(config), { assetUpload })
-    : createMockArticleHandlers({ assetUpload });
+  if (!config) {
+    return createMockArticleHandlers({ assetUpload });
+  }
+
+  let db: DraftsDatabase;
+  try {
+    db = draftsDatabaseFromEnv(env);
+  } catch (error) {
+    return createFailingHandlers(error);
+  }
+
+  return createArticleStoreHandlers(createHttpGitHubGateway(config), db, { assetUpload });
 }
 
 function getWorkerApiApp(env: Record<string, unknown>) {

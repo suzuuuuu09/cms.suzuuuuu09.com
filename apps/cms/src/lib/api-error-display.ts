@@ -45,8 +45,8 @@ export const API_ERROR_DISPLAY: Record<
     hint: "対応している形式のファイルを選んでください。",
   },
   PAYLOAD_TOO_LARGE: {
-    message: "ファイルが大きすぎます。",
-    hint: "小さいファイルにしてからお試しください。",
+    message: "記事が大きすぎます。",
+    hint: "Frontmatterと本文を合わせて500KBまでです。記事を分けるか、短くしてください。",
   },
   ASSET_CONFLICT: {
     message: "同じ内容のアップロードが競合しました。",

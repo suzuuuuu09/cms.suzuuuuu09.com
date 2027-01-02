@@ -1542,3 +1542,36 @@ describe("classifySyncError", () => {
     expect(classifySyncError({ status: 403, code: "FORBIDDEN" })).toEqual({ kind: "auth" });
   });
 });
+
+describe("PAYLOAD_TOO_LARGE in ArticleEditor", () => {
+  it("shows the article-too-large message without opening frontmatter or showing the frontmatter button", async () => {
+    const id = "blog/too-large.md";
+    await clearUnsyncedChange(id);
+    const { client } = createFakeClient(() =>
+      jsonErr(422, "PAYLOAD_TOO_LARGE", "Article size exceeds the 500 KB limit."),
+    );
+    const { host, view } = await mountEditor({
+      articleId: id,
+      articleType: "blog",
+      remote: makeDoc({ id }),
+      client,
+      syncTimings: { ...FAST_TIMINGS, remoteSaveDelayMs: 60_000, remoteSaveMaxWaitMs: 60_000 },
+    });
+
+    await typeAtEnd(view, "追記");
+    await waitFor(() => statusSaveButton(host) !== undefined, "manual save button");
+    await act(async () => {
+      statusSaveButton(host)!.click();
+    });
+    await waitFor(
+      () => alertText(host).includes("記事が大きすぎるため自動保存を一時停止しています。"),
+      "payload too large alert",
+    );
+
+    const alert = alertText(host);
+    expect(alert).toContain("記事が大きすぎるため自動保存を一時停止しています。");
+    expect(alert).not.toContain("Frontmatter に不備がある");
+    expect(alert).not.toContain("記事情報で修正");
+    expect(host.querySelector('textarea[aria-label="Frontmatter（YAML）"]')).toBeNull();
+  });
+});
