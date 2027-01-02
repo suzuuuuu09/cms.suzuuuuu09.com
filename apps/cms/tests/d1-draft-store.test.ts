@@ -3,7 +3,7 @@ import type { CmsApiPrincipal } from "@cms/api-contract/server";
 import { describe, expect, it } from "vite-plus/test";
 import type { DraftsDatabase, DraftsPreparedStatement } from "@/server/d1/database";
 import { createD1DraftStore } from "@/server/d1/draft-store";
-import { createArticleHandlers } from "@/server/github/article-store";
+import { createArticleHandlers, createGitHubArticleHandlers } from "@/server/github/article-store";
 import { useTestD1 } from "./d1-database";
 import { FakeGitHub } from "./fake-github";
 
@@ -489,5 +489,418 @@ describe("D1 draft store", () => {
     const loaded = await handlers.getArticle(web, { id, ref: "draft" });
     expect(loaded.revision).toBe(updated.revision);
     expect(loaded.body).toBe("更新後の本文。\n");
+  });
+
+  describe("autosave version retention (ADR-126)", () => {
+    function setupWithClock(
+      initialIso: string,
+      files: Record<string, string> = { [PUBLISHED_ID]: PUBLISHED_FILE },
+    ) {
+      let current = new Date(initialIso);
+      const github = new FakeGitHub(files);
+      const store = createD1DraftStore(github, d1.db, {
+        now: () => new Date(current),
+        sleep: async () => {},
+      });
+      const handlers = createArticleHandlers(github, store, {
+        now: () => new Date(current),
+        sleep: async () => {},
+      });
+      return {
+        github,
+        store,
+        handlers,
+        setTime(iso: string) {
+          current = new Date(iso);
+        },
+      };
+    }
+
+    async function versionTexts(articleId: string): Promise<string[]> {
+      const rows = await d1.db
+        .prepare("SELECT text FROM versions WHERE article_id = ? ORDER BY seq ASC")
+        .bind(articleId)
+        .all<{ text: string }>();
+      return rows.results.map((row) => row.text);
+    }
+
+    it("skips versions inside the same 5-minute bucket and keeps the previous draft when crossing it", async () => {
+      const { handlers, setTime } = setupWithClock("2027-01-02T10:00:00.000Z");
+      const created = await handlers.createArticle(web, {
+        type: "blog",
+        slug: "bucket",
+        body: "v0\n",
+      });
+
+      setTime("2027-01-02T10:01:00.000Z");
+      const s1 = await handlers.updateArticle(web, {
+        id: created.id,
+        revision: created.revision,
+        body: "v1\n",
+        autosave: true,
+      });
+      setTime("2027-01-02T10:04:59.999Z");
+      const s2 = await handlers.updateArticle(web, {
+        id: created.id,
+        revision: s1.revision,
+        body: "v2\n",
+        autosave: true,
+      });
+      expect(await countRows("versions")).toBe(1);
+
+      setTime("2027-01-02T10:05:00.000Z");
+      const s3 = await handlers.updateArticle(web, {
+        id: created.id,
+        revision: s2.revision,
+        body: "v3\n",
+        autosave: true,
+      });
+      expect(s3.revision).not.toBe(s2.revision);
+      const textsAfterCross = await versionTexts(created.id);
+      expect(textsAfterCross).toHaveLength(2);
+      expect(textsAfterCross[0]).toContain("v0\n");
+      expect(textsAfterCross[1]).toContain("v2\n");
+    });
+
+    it("keeps the previous draft only when text shrinks by 200 characters or more", async () => {
+      const { handlers, setTime } = setupWithClock("2027-01-02T10:00:00.000Z");
+      const baseBody = "あ".repeat(300);
+      const created = await handlers.createArticle(web, {
+        type: "blog",
+        slug: "shrink",
+        body: baseBody,
+      });
+
+      setTime("2027-01-02T10:00:10.000Z");
+      const afterBase = await handlers.updateArticle(web, {
+        id: created.id,
+        revision: created.revision,
+        body: `${baseBody}い`,
+        autosave: true,
+      });
+      expect(await countRows("versions")).toBe(1);
+
+      setTime("2027-01-02T10:00:20.000Z");
+      const shrink199Body = "あ".repeat(102);
+      expect(baseBody.length + 1 - shrink199Body.length).toBe(199);
+      const after199 = await handlers.updateArticle(web, {
+        id: created.id,
+        revision: afterBase.revision,
+        body: shrink199Body,
+        autosave: true,
+      });
+      expect(await countRows("versions")).toBe(1);
+
+      setTime("2027-01-02T10:00:30.000Z");
+      const afterRefill = await handlers.updateArticle(web, {
+        id: created.id,
+        revision: after199.revision,
+        body: "😀".repeat(200),
+        autosave: true,
+      });
+      expect(await countRows("versions")).toBe(1);
+
+      setTime("2027-01-02T10:00:35.000Z");
+      const after199Emoji = await handlers.updateArticle(web, {
+        id: created.id,
+        revision: afterRefill.revision,
+        body: "😀",
+        autosave: true,
+      });
+      expect(await countRows("versions")).toBe(1);
+
+      setTime("2027-01-02T10:00:40.000Z");
+      const afterRefillAgain = await handlers.updateArticle(web, {
+        id: created.id,
+        revision: after199Emoji.revision,
+        body: "😀".repeat(200),
+        autosave: true,
+      });
+      expect(await countRows("versions")).toBe(1);
+
+      setTime("2027-01-02T10:00:45.000Z");
+      await handlers.updateArticle(web, {
+        id: created.id,
+        revision: afterRefillAgain.revision,
+        body: "",
+        autosave: true,
+      });
+      const texts = await versionTexts(created.id);
+      expect(texts).toHaveLength(2);
+      expect(texts[1]).toContain("😀".repeat(200));
+    });
+
+    it("keeps both the previous draft and the new text on non-autosave (omitted and false)", async () => {
+      const { handlers, setTime } = setupWithClock("2027-01-02T10:00:00.000Z");
+      const created = await handlers.createArticle(web, {
+        type: "blog",
+        slug: "manual",
+        body: "v0\n",
+      });
+
+      setTime("2027-01-02T10:00:10.000Z");
+      const auto1 = await handlers.updateArticle(web, {
+        id: created.id,
+        revision: created.revision,
+        body: "auto1\n",
+        autosave: true,
+      });
+      expect(await countRows("versions")).toBe(1);
+
+      setTime("2027-01-02T10:00:20.000Z");
+      const manual1 = await handlers.updateArticle(web, {
+        id: created.id,
+        revision: auto1.revision,
+        body: "manual1\n",
+      });
+      expect((await versionTexts(created.id)).map((t) => t.split("---\n").at(-1))).toEqual([
+        "v0\n",
+        "auto1\n",
+        "manual1\n",
+      ]);
+
+      setTime("2027-01-02T10:00:30.000Z");
+      const auto2 = await handlers.updateArticle(web, {
+        id: created.id,
+        revision: manual1.revision,
+        body: "auto2\n",
+        autosave: true,
+      });
+      setTime("2027-01-02T10:00:40.000Z");
+      await handlers.updateArticle(web, {
+        id: created.id,
+        revision: auto2.revision,
+        body: "manual2\n",
+        autosave: false,
+      });
+      expect((await versionTexts(created.id)).map((t) => t.split("---\n").at(-1))).toEqual([
+        "v0\n",
+        "auto1\n",
+        "manual1\n",
+        "auto2\n",
+        "manual2\n",
+      ]);
+    });
+
+    it("preserves the unselected side when conflict resolution saves without autosave after an autosave", async () => {
+      const { handlers, setTime } = setupWithClock("2027-01-02T10:00:00.000Z");
+      const created = await handlers.createArticle(web, {
+        type: "blog",
+        slug: "conflict-resolve",
+        body: "base\n",
+      });
+
+      setTime("2027-01-02T10:00:10.000Z");
+      const otherDevice = await handlers.updateArticle(cli, {
+        id: created.id,
+        revision: created.revision,
+        body: "other device text\n",
+        autosave: true,
+      });
+      expect(await countRows("versions")).toBe(1);
+
+      setTime("2027-01-02T10:00:20.000Z");
+      const conflict = await rejectionOf(
+        handlers.updateArticle(web, {
+          id: created.id,
+          revision: created.revision,
+          body: "my device text\n",
+          autosave: true,
+        }),
+      );
+      expect(conflict.code).toBe("REVISION_CONFLICT");
+
+      setTime("2027-01-02T10:00:30.000Z");
+      await handlers.updateArticle(web, {
+        id: created.id,
+        revision: otherDevice.revision,
+        body: "my device text\n",
+      });
+
+      expect((await versionTexts(created.id)).map((t) => t.split("---\n").at(-1))).toEqual([
+        "base\n",
+        "other device text\n",
+        "my device text\n",
+      ]);
+    });
+
+    it("does not insert previous draft or update drafts on conflict or while a job exists", async () => {
+      const { handlers, setTime } = setupWithClock("2027-01-02T10:00:00.000Z");
+      const created = await handlers.createArticle(web, {
+        type: "blog",
+        slug: "guarded",
+        body: "start\n",
+      });
+
+      setTime("2027-01-02T10:00:10.000Z");
+      const unsaved = await handlers.updateArticle(web, {
+        id: created.id,
+        revision: created.revision,
+        body: "unsaved draft\n",
+        autosave: true,
+      });
+      expect(await countRows("versions")).toBe(1);
+
+      setTime("2027-01-02T10:10:00.000Z");
+      const conflict = await rejectionOf(
+        handlers.updateArticle(web, {
+          id: created.id,
+          revision: created.revision,
+          body: "stale\n",
+          autosave: true,
+        }),
+      );
+      expect(conflict.code).toBe("REVISION_CONFLICT");
+      expect(await countRows("versions")).toBe(1);
+      expect((await handlers.getArticle(web, { id: created.id, ref: "draft" })).body).toBe(
+        "unsaved draft\n",
+      );
+
+      await insertJob(created.id);
+      for (const autosave of [true, false]) {
+        const blocked = await rejectionOf(
+          handlers.updateArticle(web, {
+            id: created.id,
+            revision: unsaved.revision,
+            body: "blocked\n",
+            autosave,
+          }),
+        );
+        expect(blocked.status).toBe(503);
+        expect(blocked.code).toBe("UPSTREAM_UNAVAILABLE");
+        expect(await countRows("versions")).toBe(1);
+      }
+      const row = await d1.db
+        .prepare("SELECT revision, text FROM drafts WHERE article_id = ?")
+        .bind(created.id)
+        .first<{ revision: string; text: string }>();
+      expect(row?.revision).toBe(unsaved.revision);
+      expect(row?.text).toContain("unsaved draft\n");
+    });
+
+    it("saves the last written draft as a version even when resuming days later", async () => {
+      const { handlers, setTime } = setupWithClock("2027-01-02T10:00:00.000Z");
+      const created = await handlers.createArticle(web, {
+        type: "blog",
+        slug: "days-later",
+        body: "start\n",
+      });
+
+      setTime("2027-01-02T10:00:10.000Z");
+      const lastDay0 = await handlers.updateArticle(web, {
+        id: created.id,
+        revision: created.revision,
+        body: "finished writing\n",
+        autosave: true,
+      });
+      expect(await countRows("versions")).toBe(1);
+
+      setTime("2027-01-12T08:00:00.000Z");
+      await handlers.updateArticle(web, {
+        id: created.id,
+        revision: lastDay0.revision,
+        body: "resumed ten days later\n",
+        autosave: true,
+      });
+
+      expect((await versionTexts(created.id)).map((t) => t.split("---\n").at(-1))).toEqual([
+        "start\n",
+        "finished writing\n",
+      ]);
+    });
+
+    it("preserves an unsaved draft on discard, publish, delete, and restore", async () => {
+      const { handlers, setTime } = setupWithClock("2027-01-02T10:00:00.000Z");
+
+      const toDiscard = await handlers.createArticle(web, {
+        type: "blog",
+        slug: "discard-unsaved",
+        body: "v0\n",
+      });
+      setTime("2027-01-02T10:00:10.000Z");
+      const discardUnsaved = await handlers.updateArticle(web, {
+        id: toDiscard.id,
+        revision: toDiscard.revision,
+        body: "discard keeps me\n",
+        autosave: true,
+      });
+      await handlers.discardDraft(web, { id: toDiscard.id, revision: discardUnsaved.revision });
+      expect((await versionTexts(toDiscard.id)).at(-1)).toContain("discard keeps me\n");
+
+      const toPublish = await handlers.createArticle(web, {
+        type: "blog",
+        slug: "publish-unsaved",
+        title: "Pub",
+        category: "tech",
+        body: "v0\n",
+      });
+      setTime("2027-01-02T10:00:20.000Z");
+      const publishUnsaved = await handlers.updateArticle(web, {
+        id: toPublish.id,
+        revision: toPublish.revision,
+        body: "publish keeps me\n",
+        autosave: true,
+      });
+      await handlers.publishArticle(web, { id: toPublish.id, revision: publishUnsaved.revision });
+      expect((await versionTexts(toPublish.id)).at(-1)).toContain("publish keeps me\n");
+
+      const pubMain = await handlers.getArticle(web, { id: PUBLISHED_ID, ref: "draft" });
+      setTime("2027-01-02T10:00:30.000Z");
+      const deleteOpen = await handlers.updateArticle(web, {
+        id: PUBLISHED_ID,
+        revision: pubMain.revision,
+        body: "v1\n",
+      });
+      setTime("2027-01-02T10:00:40.000Z");
+      const deleteUnsaved = await handlers.updateArticle(web, {
+        id: PUBLISHED_ID,
+        revision: deleteOpen.revision,
+        body: "delete keeps me\n",
+        autosave: true,
+      });
+      await handlers.deleteArticle(web, { id: PUBLISHED_ID, revision: deleteUnsaved.revision });
+      expect((await versionTexts(PUBLISHED_ID)).at(-1)).toContain("delete keeps me\n");
+
+      const toRestore = await handlers.createArticle(web, {
+        type: "blog",
+        slug: "restore-unsaved",
+        body: "original\n",
+      });
+      const originalCommit = toRestore.revision.slice("v1:d:".length);
+      setTime("2027-01-02T10:00:50.000Z");
+      const restoreUnsaved = await handlers.updateArticle(web, {
+        id: toRestore.id,
+        revision: toRestore.revision,
+        body: "restore keeps me\n",
+        autosave: true,
+      });
+      await handlers.restoreVersion(web, {
+        id: toRestore.id,
+        revision: restoreUnsaved.revision,
+        commit: originalCommit,
+      });
+      expect((await versionTexts(toRestore.id)).map((t) => t.split("---\n").at(-1))).toEqual([
+        "original\n",
+        "restore keeps me\n",
+        "original\n",
+      ]);
+    });
+
+    it("keeps saving every version on GitHub mode even when autosave is true", async () => {
+      const github = new FakeGitHub({ [PUBLISHED_ID]: PUBLISHED_FILE });
+      const ghHandlers = createGitHubArticleHandlers(github, { sleep: async () => {} });
+      const created = await ghHandlers.createArticle(web, {
+        type: "blog",
+        slug: "gh-autosave",
+        body: "v0\n",
+      });
+      await ghHandlers.updateArticle(web, {
+        id: created.id,
+        revision: created.revision,
+        body: "v1\n",
+        autosave: true,
+      });
+      expect(await ghHandlers.listVersions(web, { id: created.id })).toHaveLength(2);
+    });
   });
 });

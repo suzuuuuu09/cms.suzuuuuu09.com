@@ -241,6 +241,33 @@ describe("backing up D1 drafts to GitHub", () => {
     expect(await readTables()).toEqual(original);
   });
 
+  it("backs up and restores an autosaved draft that is not yet in versions", async () => {
+    let current = new Date("2027-01-02T10:00:00.000Z");
+    const clocked = createD1DraftStore(github, d1.db, { now: () => new Date(current) });
+    await clocked.open(
+      "blog/autosaved.md",
+      { mainOid: "unused", text: undefined },
+      { subject: "s", actor: "web", text: "v0" },
+    );
+    const [draft] = await clocked.readAll();
+    current = new Date("2027-01-02T10:00:10.000Z");
+    await clocked.save(draft!, {
+      subject: "s",
+      actor: "web",
+      text: "unsaved autosave text 日本語",
+      autosave: true,
+    });
+    const original = await readTables();
+    expect(original.versions).toHaveLength(1);
+
+    const summary = await backUpDrafts(github, d1.db);
+    expect(summary).toEqual({ drafts: 1, versions: 1, added: 1, pending: 0 });
+    expect(backedUpManifest().drafts[0]?.text).toBe("unsaved autosave text 日本語");
+
+    await restoreIntoEmptyD1();
+    expect(await readTables()).toEqual(original);
+  });
+
   it("saves current drafts first when there is too much for one day, and the rest later", async () => {
     await openDraft("blog/history.md", "start");
     const insert = d1.db.prepare(

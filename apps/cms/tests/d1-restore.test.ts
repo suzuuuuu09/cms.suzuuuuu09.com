@@ -285,4 +285,36 @@ describe("exporting a D1 database", () => {
     const db = alterResults("SELECT * FROM drafts", (row) => ({ ...row, added_later: "x" }));
     await expect(exportDump(db, SCHEMA)).rejects.toThrow("列");
   });
+
+  it("exports and restores a draft that is not yet in versions without losing any text", async () => {
+    const unsavedText = '未版の本文 日本語\r\nconsole.log("a\\nb")';
+    const rowsSql = [
+      SCHEMA.replace("'github')", "'d1')"),
+      insert("versions", [1, "a".repeat(40), "blog/a.md", "l1", "v0", "web", null, TIME]),
+      insert("drafts", ["blog/a.md", `v1:d:${"b".repeat(40)}`, unsavedText, "l1", TIME, "web"]),
+    ].join("\n");
+    const dump = readDump(sealDump(rowsSql));
+    await d1.setMode("github");
+    await restoreDump(d1.db, dump);
+
+    const exported = await exportDump(d1.db, SCHEMA);
+    const reloaded = readDump(exported.sql);
+    expect(reloaded.versions).toHaveLength(1);
+    expect(reloaded.drafts).toHaveLength(1);
+    expect(reloaded.drafts[0]?.text).toBe(unsavedText);
+
+    await d1.reset();
+    await d1.setMode("github");
+    await restoreDump(d1.db, reloaded);
+    expect(await rows("drafts")).toEqual([
+      {
+        article_id: "blog/a.md",
+        revision: `v1:d:${"b".repeat(40)}`,
+        text: unsavedText,
+        lifecycle_id: "l1",
+        updated_at: TIME,
+        updated_by: "web",
+      },
+    ]);
+  });
 });
