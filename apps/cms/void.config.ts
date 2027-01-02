@@ -24,6 +24,13 @@ export default defineConfig({
       // Publishing copies referenced assets into the same bucket the public-assets Worker serves at content.suzuuuuu09.com, so a published image is reachable there (ADR-083, ADR-084).
       { binding: "PUBLIC_ASSETS", bucket_name: "portfolio-content" },
     ],
+    d1_databases: [
+      {
+        binding: "DRAFTS_DB",
+        database_name: "cms-drafts",
+        database_id: "b6d5cdb1-62bb-4aae-b7c3-4a2c95c39469",
+      },
+    ],
     // Link-title fetches (ADR-076) take user-given URLs; without this flag a URL on our own zone
     // goes straight to the origin and skips Access and the zone's security settings.
     compatibility_flags: ["nodejs_als", "global_fetch_strictly_public"],
