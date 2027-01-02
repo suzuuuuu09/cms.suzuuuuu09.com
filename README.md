@@ -97,7 +97,7 @@ CLIが変えるのは下書きだけで、公開・削除・改名・履歴の�
 - [公開とデプロイの手順](docs/deployment.md)：Accessの設定、初回デプロイ、自動デプロイの開始と停止
 - [ADR一覧](docs/decisions/README.md)：設計判断の理由と履歴
 - [ゼロから作り直すならどうするか](docs/rebuild-memo.md)：作り直す場合の構成と順番のメモ（決定ではない）
-- [下書きをD1へ移す手順](docs/d1-migration.md)：保存先をGitHubからD1へ移す計画と手順（未実施）
+- [下書きをD1へ移す手順](docs/d1-migration.md)：保存先をGitHubからD1へ移す計画と手順（段階2を実施中。CMSはまだD1を使っていない）
 - [AGENTS.md](AGENTS.md)：開発時のルール
 
 ## 関連リポジトリ
